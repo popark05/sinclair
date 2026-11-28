@@ -1,0 +1,45 @@
+// 탐색(spec 0003 티켓 02): act 루프의 변형. 목표 하나와 예산으로 앱을 조작하며 발견을 기록하고 끝 평가를 남긴다.
+// 루프는 runLoop 를 탐색 상태와 함께 돌린다 — 안전망·Incident 복구·Ledger·비밀값·PII 가림을 act 와 그대로 공유한다.
+import { EXPLORE_ASSESSMENT_MAX, type AttemptArtifact, type Engine, type ExploreFinished, type Finding, type StepUsage } from '@sinclair/protocol';
+import { runLoop, type ActOptions, type ExploreLoopState } from './loop.ts';
+
+export interface ExploreBudget {
+  maxTurns: number;
+  timeoutMs: number;
+  /** 입력+출력 토큰 상한(넘으면 endedBy budget-cost). 단가 표가 없어 비용 대신 토큰으로 잰다 */
+  maxTokens?: number;
+}
+
+export interface ExploreOptions extends Omit<ActOptions, 'replayedPrefix' | 'anchorsFrom' | 'maxTurns' | 'timeoutMs'> {
+  budget: ExploreBudget;
+  /** 발견마다(기록 직전): 러너가 그 순간의 스크린샷·화면 트리를 남기고 아티팩트를 돌려준다 */
+  onFinding?: (f: Omit<Finding, 'artifacts'>) => Promise<AttemptArtifact[] | void> | AttemptArtifact[] | void;
+}
+
+export interface ExploreResult {
+  findings: Finding[];
+  endedBy: ExploreFinished['endedBy'];
+  /** 모델이 쓴 평가(끝까지 덮었을 때) 또는 끝난 사유, 뒤에 건너뛴 영역 */
+  assessment: string;
+  turns: number;
+  modelCalls: number;
+  usage?: StepUsage;
+}
+
+export async function runExplore(engine: Engine, goal: string, opts: ExploreOptions): Promise<ExploreResult> {
+  const { budget, onFinding, ...act } = opts;
+  const ex: ExploreLoopState = { findings: [], blockedNotes: [], executedSteps: [], ...(budget.maxTokens !== undefined ? { maxTokens: budget.maxTokens } : {}), ...(onFinding ? { onFinding } : {}) };
+  const r = await runLoop(engine, goal, { ...act, maxTurns: budget.maxTurns, timeoutMs: budget.timeoutMs }, ex);
+  // 끝난 사유: 루프가 정한 것(covered·budget-cost)이 먼저, 아니면 실패 사유로 가린다
+  const endedBy: ExploreFinished['endedBy'] = ex.endedBy
+    ?? (opts.signal?.aborted ? 'cancelled'
+      : r.reason?.startsWith('시간 한도') ? 'budget-time'
+        : r.reason?.startsWith('턴 한도') ? 'budget-turns'
+          : 'blocked');
+  const head = endedBy === 'covered' ? ex.assessment ?? '' : `끝남(${endedBy}): ${r.reason ?? ''}`;
+  const skipped = ex.blockedNotes.length ? `\n건너뛴 영역: ${ex.blockedNotes.join(' / ')}` : '';
+  return {
+    findings: ex.findings, endedBy, assessment: `${head}${skipped}`.trim().slice(0, EXPLORE_ASSESSMENT_MAX),
+    turns: r.turns, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}),
+  };
+}

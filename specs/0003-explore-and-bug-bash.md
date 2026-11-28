@@ -51,13 +51,14 @@ interface ExploreFinished extends Base {
 
 ```ts
 export interface ExploreOptions extends Omit<ActOptions, 'replayedPrefix' | 'anchorsFrom'> {
-  budget: { maxTurns: number; timeoutMs: number; maxCostUsd?: number };
-  onFinding?: (f: Omit<Finding, 'findingId' | 'artifacts'>) => Promise<void> | void; // 러너가 아티팩트를 찍어 붙인다
+  budget: { maxTurns: number; timeoutMs: number; maxTokens?: number }; // 비용 예산은 토큰으로(리포에 단가 표가 없다) — 넘으면 endedBy budget-cost
+  onFinding?: (f: Omit<Finding, 'artifacts'>) => Promise<AttemptArtifact[] | void> | AttemptArtifact[] | void; // 러너가 그 순간의 스크린샷·트리를 남기고 아티팩트를 돌려준다
 }
 export interface ExploreResult { findings: Finding[]; endedBy: ExploreFinished['endedBy']; assessment: string; turns: number; modelCalls: number; usage?: StepUsage }
 export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): Promise<ExploreResult>;
 ```
 
+- 실행기 요청에 `mode: 'explore'` — Claude 실행기는 탐색용 system(act 공통 규칙 + 탐색 규칙, done 줄 없음)을 쓴다.
 - 닫힌 툴 = act 의 툴에서 `done` 을 빼고 `report_finding { kind, severity, summary, expected }` 와 `end_exploration { assessment }`(terminal) 를 더한다. `blocked` 는 탐색을 끝내지 않고(그 영역을 건너뜀) 평가에 남긴다. 단일 action spec 에서 툴 스키마를 만들고 계약 테스트가 지킨다.
 - 실패한 스텝(error·rejected·안전망)은 탐색을 끝내지 않는다. 반복 고리 Incident 는 알림 뒤에도 계속되면 `endedBy: blocked`.
 - `steps` 는 루프가 실행한 액션의 요약(녹화 캐시 `actionSummary`)에서 만든다 — 모델이 쓴 재현 단계를 믿지 않는다.
@@ -66,7 +67,7 @@ export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): 
 ### runner / runner-agent
 
 - `runExploreRun(engine, { goal, budget, app })`: `app.restart(앱)` 으로 시작해 `runExplore` → 발견마다 스크린샷·트리 아티팩트 → 이벤트.
-- CLI `sinclair-agent explore --control-plane --cycle --target --goal "..." [--app|--ios-app] [--max-turns 40] [--max-minutes 15] [--max-cost-usd]`. 종료 코드: 0 = issue 없음, 1 = issue 있음, 2 = blocked/기기 불가.
+- CLI `sinclair-agent explore --control-plane --cycle --target --goal "..." [--app|--ios-app] [--max-turns 40] [--max-minutes 15] [--max-tokens]`. 종료 코드: 0 = issue 없음, 1 = issue 있음, 2 = blocked/기기 불가.
 - 데몬: 클레임한 Run 이 `kind: 'explore'` 면 테스트 대신 탐색을 돈다(기기 하나에 탐색 하나 — 기기 lease 그대로).
 - 러너 `excludeTags`: 제목의 `@태그` 가 겹치는 테스트는 attempt 없이 건너뛴다. Cycle `suite.excludeTags` → 데몬이 전달.
 

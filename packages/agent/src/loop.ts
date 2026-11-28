@@ -1,8 +1,8 @@
 // agent.act 툴 루프: 매 턴 화면을 관찰해 실행기(모델)에 다음 툴을 묻고, 닫힌 검사를 통과한 호출만 엔진에 실행한다.
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
-import { EngineError, type Engine, type EngineErrorCode, type SemanticNode, type StepUsage, type CacheAction, type CacheTarget, type CacheGapReason } from '@sinclair/protocol';
-import { ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec } from './action-spec.ts';
+import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheTarget, type CacheGapReason } from '@sinclair/protocol';
+import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
 import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, targetLeaks, type ActRecording } from './recording.ts';
@@ -118,6 +118,28 @@ export function actProgressOf(err: unknown): ActProgress | undefined {
 
 /** 모델이 고칠 수 없는 엔진 오류(기기 없음 등)와 관찰 실패는 EngineError 로 던진다 — 결과로 돌려주지 않는다. 던진 오류의 진행은 actProgressOf 로 읽는다 */
 export async function runAct(engine: Engine, goal: string, opts: ActOptions): Promise<ActResult> {
+  return runLoop(engine, goal, opts);
+}
+
+/**
+ * 탐색(spec 0003)이 루프에 주는 상태. 있으면 루프는 탐색 툴 표를 쓰고, blocked 를 기록만 하고 계속하며, report_finding 을 발견으로,
+ * end_exploration 을 끝으로 다루고, 녹화하지 않는다. 결과는 runExplore 가 이 상태와 ActResult 로 만든다
+ */
+export interface ExploreLoopState {
+  findings: Finding[];
+  /** 건너뛴 영역(blocked 사유) — 평가에 붙는다 */
+  blockedNotes: string[];
+  /** 지금까지 실행한 액션 요약(발견의 재현 단계) */
+  executedSteps: string[];
+  maxTokens?: number;
+  onFinding?: (f: Omit<Finding, 'artifacts'>) => Promise<AttemptArtifact[] | void> | AttemptArtifact[] | void;
+  /** 루프가 정한 끝: covered(end_exploration)·budget-cost(토큰). 나머지는 runExplore 가 실패 사유로 가린다 */
+  endedBy?: 'covered' | 'budget-cost';
+  assessment?: string;
+}
+
+export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex?: ExploreLoopState): Promise<ActResult> {
+  const table: ToolTable = ex ? EXPLORE_ACTIONS : ACTIONS;
   const maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_ACT_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
@@ -181,7 +203,7 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
   };
   // 녹화: 실행에 성공한 툴 호출. 기술자가 가림에 걸리면 이 act 의 녹화는 버린다
   const recorded: CacheAction[] = [];
-  let recordable = true;
+  let recordable = !ex; // 탐색은 녹화하지 않는다
   let notRecorded: ActResult['notRecorded'];
   /** 바로 앞 턴이 녹화에 넣은 액션(그 턴 번호와 자리) — 다음 관찰에서 화면이 안 바뀌었으면 뺀다 */
   let lastRecorded: { turn: number; index: number } | undefined;
@@ -298,7 +320,7 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
         // 실행기가 시간 한도를 넘기면 기다리지 않는다. 스키마는 매번 새로(실행기가 고쳐도 다음 턴에 영향 없게)
         const incident = note; note = undefined;
         // 목표는 작성자의 글이라 개인정보 가림을 하지 않는다(작성자가 쓴 이메일·번호를 입력하는 목표가 있다) — 비밀값만
-        const request = { goal: secrets ? secrets.redact(goal) : goal, ...(handOff ? { handOff } : {}), ...(incident ? { incident: hide(incident) } : {}), observation, history: history.map((h) => ({ ...h })), tools: toolSchemas(), ...(pixels && observed.pixels ? { pixels: observed.pixels } : {}) };
+        const request = { goal: secrets ? secrets.redact(goal) : goal, ...(handOff ? { handOff } : {}), ...(incident ? { incident: hide(incident) } : {}), observation, history: history.map((h) => ({ ...h })), tools: toolSchemas(table), ...(ex ? { mode: 'explore' as const } : {}), ...(pixels && observed.pixels ? { pixels: observed.pixels } : {}) };
         reply = await raceAbort(opts.executor.next(request, aborter.signal), aborter.signal);
       } catch (err) {
         if (err instanceof ModelConfigError) throw err; // 설정 문제는 테스트 실패가 아니다: 러너가 blocked 로 다룬다
@@ -308,19 +330,26 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
         return fail(`모델 호출 실패: ${msg.length > MAX_DETAIL ? `${msg.slice(0, MAX_DETAIL)}…` : msg}`);
       }
       usage = addUsage(usage, reply.usage);
+      // 탐색의 토큰 예산: 넘으면 이번 호출을 실행하지 않고 끝낸다
+      if (ex?.maxTokens !== undefined && usage && usage.inputTokens + usage.outputTokens >= ex.maxTokens) {
+        ex.endedBy = 'budget-cost';
+        return fail(`토큰 예산 ${ex.maxTokens} 에 닿음`);
+      }
       const call = reply.call;
       if (!call) {
         const said = reply.text?.trim() ? `: ${reply.text.trim().slice(0, MAX_DETAIL)}` : '';
         history.push({ result: 'rejected', detail: `툴을 부르지 않음 — 한 턴에 툴 하나를 불러야 함${said}` });
         continue;
       }
-      const checked = checkToolCall(call);
+      const checked = checkToolCall(call, table);
       if (!checked.ok) { history.push({ call, result: 'rejected', detail: checked.error }); continue; }
-      const spec: ActionSpec = ACTIONS[checked.call.name];
+      const spec: ActionSpec = table[checked.call.name]!;
       // blocked: 진행할 수 없다고 모델이 판단(목표에 없는 비밀값·사람만 할 단계) — 지어내지 않고 곧바로 멈춘다
       if (spec.blocks) {
-        history.push({ call, result: 'ok' });
         const reason = hide((checked.call.input.reason ?? '').trim() || '사유 없음').slice(0, MAX_DETAIL);
+        // 탐색: 그 영역만 건너뛰고 계속한다(평가에 남는다)
+        if (ex) { ex.blockedNotes.push(reason); history.push({ call, result: 'ok', detail: '건너뜀으로 기록함 — 다른 영역을 계속 탐색하라' }); continue; }
+        history.push({ call, result: 'ok' });
         const name = checked.call.input.secret?.trim();
         return result({ ok: false, reason: `막힘: ${reason}`, blocked: { reason, ...(name && SECRET_NAME.test(name) ? { secret: name } : {}) } });
       }
@@ -328,6 +357,23 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
       const input = { ...checked.call.input };
       const misplaced = Object.entries(input).find(([k, v]) => !(checked.call.name === 'type' && k === 'text') && /\{\{secret:/.test(v));
       if (misplaced) { history.push({ call, result: 'rejected', detail: `비밀값 자리표시는 type 의 text 에만 쓸 수 있음(${checked.call.name}.${misplaced[0]})` }); continue; }
+      // 탐색의 발견: 모델이 쓴 요약·기대(가림 적용, 상한에서 자름) + 루프가 실행한 액션 요약(재현 단계) + 그 순간의 화면
+      if (ex && checked.call.name === 'report_finding') {
+        const summary = hide((input.summary ?? '').trim()).slice(0, FINDING_LIMITS.summary);
+        const expected = hide((input.expected ?? '').trim()).slice(0, FINDING_LIMITS.expected);
+        if (!summary || !expected) { history.push({ call, result: 'rejected', detail: 'report_finding: summary·expected 는 비어 있으면 안 됨' }); continue; }
+        const screen = appPackageOf(observed.root) ?? appPackage;
+        const f: Omit<Finding, 'artifacts'> = {
+          findingId: `f${ex.findings.length + 1}`, kind: input.kind as Finding['kind'], severity: input.severity as Finding['severity'], summary, expected,
+          steps: ex.executedSteps.slice(-FINDING_LIMITS.steps).map((st) => hide(st).slice(0, FINDING_LIMITS.step)),
+          ...(screen ? { screen: screen.slice(0, FINDING_LIMITS.screen) } : {}),
+        };
+        let artifacts: AttemptArtifact[] | void = undefined;
+        try { artifacts = await ex.onFinding?.(f); } catch { /* 근거를 못 남겨도 발견은 남긴다 */ }
+        ex.findings.push({ ...f, ...(artifacts && artifacts.length ? { artifacts } : {}) });
+        history.push({ call, result: 'ok', detail: `발견 ${f.findingId} 기록함` });
+        continue;
+      }
       // enter_secret: 목표에 자리표시가 주어진 이름만 실제 값으로(type 의 자리표시와 같은 규칙). 값은 실행 문맥으로만 건넨다
       let ctx: ActionContext | undefined;
       if (checked.call.name === 'enter_secret') {
@@ -425,6 +471,17 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
       history.push({ call, result: 'ok', ...(retargeted ? { retargeted } : {}) });
       executed.push(callKey);
       { const c = cycleCheck(); if (c) return c; }
+      if (ex && spec.terminal) {
+        ex.endedBy = 'covered';
+        ex.assessment = hide((checked.call.input.assessment ?? '').trim()).slice(0, EXPLORE_ASSESSMENT_MAX);
+        return result({ ok: true });
+      }
+      // 탐색의 재현 단계: 실행한 액션의 요약(녹화 캐시와 같은 형식 — 입력 글자는 넣지 않는다)
+      if (ex) {
+        const node = checked.call.input.ref !== undefined ? findRef(observed.root, checked.call.input.ref) : undefined;
+        const direction = checked.call.name === 'scroll' ? (checked.call.input.direction as 'up' | 'down') : undefined;
+        ex.executedSteps.push(actionSummary({ tool: checked.call.name as CacheAction['tool'], ...(node ? { target: cacheTargetOf(node) } : {}), ...(direction ? { direction } : {}) }));
+      }
       if (spec.terminal) {
         const from = opts.anchorsFrom ?? startRoot;
         const gone = recordable ? goneAnchors(from, observed.root, hide) : [];

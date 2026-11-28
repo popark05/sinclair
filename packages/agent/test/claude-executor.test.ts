@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loginScenario, FakeEngine, LOGIN_SCREEN, HOME_SCREEN } from '@sinclair/protocol/testing';
 import type { SemanticNode } from '@sinclair/protocol';
-import { createClaudeExecutor, claudeOptionsFromEnv, probeClaude, runAct, judgeAssert, judgeExtract, SecretBox, secretPlaceholder, toolSchemas, DEFAULT_AGENT_MODEL, ModelConfigError, type ClaudeExecutorOptions } from '../src/index.ts';
+import { createClaudeExecutor, claudeOptionsFromEnv, probeClaude, runAct, runExplore, exploreToolSchemas, judgeAssert, judgeExtract, SecretBox, secretPlaceholder, toolSchemas, DEFAULT_AGENT_MODEL, ModelConfigError, type ClaudeExecutorOptions } from '../src/index.ts';
 
 const KEY = 'sk-ant-test-0123456789abcdef';
 type Reply = { status?: number; body: unknown };
@@ -370,5 +370,29 @@ describe('agentFromEnv', () => {
     expect(() => agentFromEnv({ SINCLAIR_AGENT_ACT_SAFETY_PIXELS: 'on' })).toThrow(/SAFETY_PIXELS/);
     expect(agentFromEnv({ SINCLAIR_AGENT_ACT_PERMISSION: 'deny' })).toMatchObject({ incidents: { permission: 'deny' } });
     expect(() => agentFromEnv({ SINCLAIR_AGENT_ACT_PERMISSION: 'maybe' })).toThrow(/SINCLAIR_AGENT_ACT_PERMISSION/);
+  });
+});
+
+// 탐색(spec 0003 티켓 02): 요청이 mode explore 면 탐색용 지시(이상한 점을 찾아 report_finding, 덮으면 end_exploration)를 쓴다
+describe('createClaudeExecutor · 탐색 모드', () => {
+  it('탐색은 탐색용 system 과 탐색 툴(report_finding·end_exploration, done 없음)을 보낸다; act 는 그대로', async () => {
+    const api = await fakeApi([
+      toolUse('report_finding', { kind: 'issue', severity: 'medium', summary: '로그인 버튼 문구가 잘렸다', expected: '"로그인" 전체가 보인다' }),
+      toolUse('end_exploration', { assessment: '로그인 화면을 덮음' }),
+    ]);
+    const r = await runExplore(loginScenario(), '로그인 화면을 둘러보고 이상한 점을 보고', { executor: createClaudeExecutor(opts(api.baseURL)), budget: { maxTurns: 5, timeoutMs: 10_000 } });
+    expect(r).toMatchObject({ endedBy: 'covered', assessment: '로그인 화면을 덮음', findings: [expect.objectContaining({ summary: '로그인 버튼 문구가 잘렸다' })] });
+    const b = api.captured[0]!.body;
+    const system = (b.system as Array<{ text: string }>).map((x) => x.text).join('\n');
+    expect(system).toMatch(/탐색/);
+    expect(system).toMatch(/report_finding/);
+    expect(system).toMatch(/end_exploration/);
+    expect(system).not.toMatch(/done 을 부르고/);
+    expect((b.tools as Array<{ name: string }>).map((t) => t.name)).toEqual(exploreToolSchemas().map((t) => t.name));
+    expect(api.captured[1]!.body.system).toEqual(b.system); // 매 턴 같은 system(캐시)
+
+    const act = await fakeApi(LOGIN);
+    await runAct(loginScenario(), '로그인', { executor: createClaudeExecutor(opts(act.baseURL)) });
+    expect((act.captured[0]!.body.system as Array<{ text: string }>).map((x) => x.text).join('\n')).not.toMatch(/report_finding/);
   });
 });

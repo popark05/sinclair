@@ -79,12 +79,43 @@ export const ACTIONS = {
 } satisfies Record<string, ActionSpec>;
 
 export type ActionName = keyof typeof ACTIONS;
+
+/**
+ * 탐색(spec 0003)에만 있는 툴. 탐색 툴 표 = act 툴 − done + 이것들. 화면을 건드리지 않는다.
+ * report_finding 은 루프가 발견으로 기록하고(재현 단계는 루프가 실행한 액션 요약을 붙인다), end_exploration 은 탐색을 끝낸다
+ */
+export const EXPLORE_ONLY_ACTIONS = {
+  report_finding: {
+    description: '탐색 중 본 이상한 점 하나를 기록한다(앱 동작은 바꾸지 않는다). 지금 화면에 근거가 있을 때만 쓰고, 같은 문제를 두 번 기록하지 않는다. 재현 단계는 지금까지 실행한 액션으로 자동으로 붙으니 쓰지 않는다.',
+    params: {
+      kind: { type: 'string', description: 'issue = 결함으로 보임(틀린 값·깨진 문구·동작 안 함·오류 화면 없음), warning = 개선·의심(어색함·느림·애매한 안내)', enum: ['issue', 'warning'] },
+      severity: { type: 'string', description: '사용자에게 주는 영향: critical(데이터 손실·진행 불가) high(주요 기능이 틀림) medium(우회 가능) low(사소함)', enum: ['critical', 'high', 'medium', 'low'] },
+      summary: { type: 'string', description: '무엇이 잘못됐는지 한 줄(200자 이내). 화면의 근거를 담는다' },
+      expected: { type: 'string', description: '기대 동작(300자 이내)' },
+    },
+    run: async () => {},
+  },
+  end_exploration: {
+    description: '목표를 다 덮었을 때 탐색을 끝낸다. 무엇을 덮었고 무엇을 못 봤는지(금지돼 하지 않은 동작 포함) assessment 에 쓴다.',
+    params: { assessment: { type: 'string', description: '덮은 것·못 본 것(1000자 이내)' } },
+    run: async () => {},
+    terminal: true,
+  },
+} satisfies Record<string, ActionSpec>;
+
+const { done: _done, ...ACT_WITHOUT_DONE } = ACTIONS;
+/** 탐색의 닫힌 툴 표: act 툴에서 done 을 빼고(탐색은 '목표 달성' 이 아니라 덮고 끝낸다) 탐색 툴을 더한다 */
+export const EXPLORE_ACTIONS = { ...ACT_WITHOUT_DONE, ...EXPLORE_ONLY_ACTIONS };
+
+export type ToolName = ActionName | keyof typeof EXPLORE_ONLY_ACTIONS;
+/** 루프가 쓰는 툴 표(act 또는 탐색) */
+export type ToolTable = Readonly<Partial<Record<ToolName, ActionSpec>>>;
 export interface ToolCall { name: string; input: unknown }
-export interface CheckedCall { name: ActionName; input: Record<string, string> }
+export interface CheckedCall { name: ToolName; input: Record<string, string> }
 
 /** 모델 API 의 tool 정의 모양(이름·설명·JSON 스키마). 추가 속성을 막아 닫힌 스키마로 준다 */
 export interface ToolSchema {
-  name: ActionName;
+  name: ToolName;
   description: string;
   input_schema: { type: 'object'; additionalProperties: false; required: string[]; properties: Record<string, ParamSpec> };
 }
@@ -96,8 +127,8 @@ const requiredOf = (spec: ActionSpec): string[] => Object.keys(spec.params);
 const toSchemaProperty = (p: ParamSpec): ParamSpec => ({ type: p.type, description: p.description, ...(p.enum ? { enum: [...p.enum] } : {}) });
 
 /** 매번 새 객체를 만든다: 실행기가 스키마를 고쳐도 ACTIONS 는 바뀌지 않는다 */
-export function toolSchemas(): ToolSchema[] {
-  return (Object.entries(ACTIONS) as Array<[ActionName, ActionSpec]>).map(([name, a]) => ({
+export function toolSchemas(table: ToolTable = ACTIONS): ToolSchema[] {
+  return (Object.entries(table) as Array<[ToolName, ActionSpec]>).map(([name, a]) => ({
     name, description: a.description,
     input_schema: { type: 'object', additionalProperties: false, required: requiredOf(a), properties: Object.fromEntries(Object.entries(a.params).map(([k, p]) => [k, toSchemaProperty(p)])) },
   }));
@@ -106,10 +137,10 @@ export function toolSchemas(): ToolSchema[] {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** 실행 전 검사. 스키마와 같은 규칙(모든 인자 필수·문자열·enum·추가 인자 금지)을 같은 표에서 읽는다. 실패 사유는 모델에게 그대로 돌려준다 */
-export function checkToolCall(call: ToolCall): { ok: true; call: CheckedCall } | { ok: false; error: string } {
-  if (!Object.hasOwn(ACTIONS, call.name)) return { ok: false, error: `모르는 툴: ${call.name} (쓸 수 있는 툴: ${Object.keys(ACTIONS).join(', ')})` };
-  const name = call.name as ActionName;
-  const spec: ActionSpec = ACTIONS[name];
+export function checkToolCall(call: ToolCall, table: ToolTable = ACTIONS): { ok: true; call: CheckedCall } | { ok: false; error: string } {
+  if (!Object.hasOwn(table, call.name)) return { ok: false, error: `모르는 툴: ${call.name} (쓸 수 있는 툴: ${Object.keys(table).join(', ')})` };
+  const name = call.name as ToolName;
+  const spec: ActionSpec = table[name]!;
   if (!isRecord(call.input)) return { ok: false, error: `${name}: 인자는 객체여야 함` };
   const errors: string[] = [];
   for (const k of Object.keys(call.input)) if (!Object.hasOwn(spec.params, k)) errors.push(`${k}: ${name} 에 없는 인자`);
@@ -122,3 +153,6 @@ export function checkToolCall(call: ToolCall): { ok: true; call: CheckedCall } |
   }
   return errors.length ? { ok: false, error: `${name}: ${errors.join('; ')}` } : { ok: true, call: { name, input: call.input as Record<string, string> } };
 }
+
+/** 탐색 툴의 스키마(EXPLORE_ACTIONS) */
+export const exploreToolSchemas = (): ToolSchema[] => toolSchemas(EXPLORE_ACTIONS);

@@ -26,6 +26,8 @@ export interface StepRequest {
   incident?: string;
   /** 녹화 재생을 이어받는 act 면 매 턴: 재생이 이미 한 액션·멈춘 곳·이유(recording-cache 03) */
   handOff?: string;
+  /** explore = 탐색(spec 0003): 실행기는 탐색용 지시(이상한 점을 찾아 report_finding, 덮으면 end_exploration)를 쓴다. 없으면 act */
+  mode?: 'act' | 'explore';
 }
 
 /** 실행기의 답: 툴 호출 하나, 또는 툴 없이 낸 글(거부로 기록돼 다음 턴에 다시 묻는다). usage 는 이 턴의 토큰(모르면 생략) */

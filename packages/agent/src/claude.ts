@@ -49,7 +49,7 @@ export interface ClaudeExecutorOptions {
 
 const SUMMARY_SYSTEM = '너는 모바일 앱 테스트 에이전트의 지난 턴 기록을 요약한다. 무엇을 시도했고 화면이 어떻게 바뀌었고 무엇이 실패했는지 한국어 한두 문장으로만 쓴다. 입력 값은 적지 않는다.';
 
-const SYSTEM = [
+const SYSTEM_LINES = [
   '너는 모바일·웹 앱을 조작해 사용자가 준 목표를 이루는 테스트 에이전트다.',
   '매 턴 지금 화면(접근성 트리, 한 줄에 노드 하나: @ref 역할 "이름" 속성 (상태))과 지난 턴의 결과를 받는다.',
   '한 턴에 툴을 정확히 하나 부른다. 대상은 지금 화면에 있는 @ref 로만 고른다(지난 화면의 ref 는 바뀌었을 수 있다).',
@@ -60,6 +60,16 @@ const SYSTEM = [
   '입력이 목표의 마지막 단계면(제출·검색하라는 말이 목표에 없으면) 지금 화면에서 그 칸에 값이 목표대로 보일 때 바로 done 을 부른다. 다시 입력하거나 제출하지 않는다. 입력칸 옆의 지우기(✕)·음성 버튼은 누르지 않는다 — 지우기는 입력을 없애고 음성은 다른 화면을 연다.',
   'secure 로 표시된 칸의 값은 보이지 않는다. 입력할 값은 목표에 주어진 것만 쓴다.',
   '목표에 {{secret:이름}} 으로 주어진 비밀값(PIN·비밀번호)은 enter_secret 으로 넣는다(키패드 숫자를 직접 탭하지 않는다). 목표에 없는 비밀값이 필요하거나 사람만 할 단계(본인인증 등)를 만나면 값을 지어내지 말고 blocked 를 부른다.',
+];
+const SYSTEM = SYSTEM_LINES.join('\n');
+
+// 탐색(spec 0003): act 의 공통 규칙(관찰 형식·한 턴 한 툴·거부·Incident·비밀값)은 그대로, done 이 들어간 줄은 빼고 탐색 규칙을 더한다
+const SYSTEM_EXPLORE = [
+  '너는 모바일·웹 앱을 탐색해 결함을 찾는 테스트 에이전트다. 목표(charter)가 말하는 영역과 관점으로 앱을 조작하며 이상한 점을 찾는다.',
+  ...SYSTEM_LINES.slice(1).filter((l) => !/\bdone\b/.test(l)),
+  '이상한 점(틀린 값·합계, 깨진·잘린·틀린 문구, 동작하지 않는 버튼, 오류 안내 없는 실패, 재시작 뒤 사라진 상태, 끝나지 않는 로딩)을 지금 화면에서 확인하면 report_finding 으로 하나씩 기록한다. 화면에 근거가 없는 추측은 기록하지 않고, 같은 문제를 두 번 기록하지 않는다.',
+  '되돌릴 수 없는 동작(결제·구매·삭제·탈퇴·전송)은 목표가 허락하지 않는 한 하지 않는다. 목표의 금지는 늘 지킨다.',
+  '진행할 수 없는 영역(목표에 없는 비밀값·사람만 할 단계)은 blocked 로 알리고 다른 영역을 계속한다. 목표의 영역을 다 덮었으면 end_exploration 으로 끝내고 assessment 에 덮은 것·못 본 것을 쓴다.',
 ].join('\n');
 
 const JUDGE_SYSTEM = [
@@ -189,7 +199,7 @@ export function createClaudeExecutor(options: ClaudeExecutorOptions = {}): StepE
       const ledger = renderLedger(req, { budgetTokens: options.ledgerBudget ?? DEFAULT_LEDGER_BUDGET, blockSummary: (from) => summaries.get(blockKey(req, from - 1)) || undefined });
       // 본 요청이 실패해도 요약에 쓴 토큰은 비용으로 남긴다
       const res = await send(signal, {
-        system: SYSTEM,
+        system: req.mode === 'explore' ? SYSTEM_EXPLORE : SYSTEM,
         content: [...imageBlock(req.pixels), { type: 'text', text: ledger.text }],
         // action spec 에서 만든 스키마 그대로 + strict(스키마를 지키는 입력만). 강제 tool_choice 는 Sonnet 5.5 에서 400 이라 auto + 지시
         extra: { tools: req.tools.map((t) => ({ ...t, strict: true })), tool_choice: { type: 'auto', disable_parallel_tool_use: true } },
