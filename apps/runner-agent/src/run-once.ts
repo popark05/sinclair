@@ -124,7 +124,8 @@ const UPLOAD_BACKOFF_MS = 500;
 
 /** run 이 신고한 아티팩트(attempt.finished.artifacts)를 control-plane 에 올린다. 실패는 로그만 — run 결과는 바꾸지 않는다(파일은 로컬에 남는다) */
 export async function uploadArtifacts(controlPlane: string, runId: string, dir: string, events: readonly RunEvent[], opts: { removeAfter: boolean; log: (line: string) => void }): Promise<{ uploaded: number; failed: number }> {
-  const keys = [...new Set(events.flatMap((e) => (e.type === 'attempt.finished' ? e.artifacts.map((a) => a.key) : [])))];
+  // 테스트 시도의 실패 스냅샷과 탐색 발견의 근거(spec 0003)
+  const keys = [...new Set(events.flatMap((e) => (e.type === 'attempt.finished' ? e.artifacts.map((a) => a.key) : e.type === 'finding.recorded' ? (e.finding.artifacts ?? []).map((a) => a.key) : [])))];
   let uploaded = 0, failed = 0;
   for (const key of keys) {
     const file = path.join(dir, key);

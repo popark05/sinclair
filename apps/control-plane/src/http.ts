@@ -221,7 +221,8 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         }
         const stored = await store.eventsForRun(runId);
         if (stored.length === 0) return json(res, 404, { error: '모르는 run' });
-        const declared = stored.some((e) => e.type === 'attempt.finished' && e.artifacts.some((a) => a.key === key));
+        // 신고한 키만: 테스트 시도의 실패 스냅샷(attempt.finished) 또는 탐색 발견의 근거(finding.recorded, spec 0003)
+        const declared = stored.some((e) => (e.type === 'attempt.finished' && e.artifacts.some((a) => a.key === key)) || (e.type === 'finding.recorded' && (e.finding.artifacts ?? []).some((a) => a.key === key)));
         if (!declared) return json(res, 409, { error: `run ${runId} 이 신고하지 않은 아티팩트: ${key}` });
         const bytes = await readBytes(req, res, opts.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES);
         if (!bytes) return;

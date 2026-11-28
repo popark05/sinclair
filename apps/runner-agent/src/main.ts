@@ -1,5 +1,6 @@
 // CLI 엔트리: `sinclair-agent run [옵션]`. bin/sinclair-agent.mjs 가 부른다.
-import { parseRunArgs, parseResumeArgs, parseDaemonArgs, AgentConfigError, RUN_HELP, RESUME_HELP, DAEMON_HELP } from './args.ts';
+import { parseRunArgs, parseResumeArgs, parseDaemonArgs, parseExploreArgs, AgentConfigError, RUN_HELP, RESUME_HELP, DAEMON_HELP, EXPLORE_HELP } from './args.ts';
+import { exploreOnce } from './explore.ts';
 import { agentFromEnv, ModelConfigError } from '@sinclair/agent';
 import { runOnce, EXIT } from './run-once.ts';
 import { resumeSpool } from './spool.ts';
@@ -11,6 +12,7 @@ import { killLiveRunners } from '@sinclair/device-layer';
 const HELP = `사용법: sinclair-agent <명령> [옵션]
 
   run      Cycle 의 Run 하나를 이 노드에서 실행하고 control-plane 에 보고한다
+  explore  테스트 파일 없이 목표 하나로 앱을 탐색해 발견·평가를 보고한다
   daemon   타깃별로 대기 중인 Run 을 클레임해 실행·보고를 반복한다
   resume   스풀에 남은(보내지 못한) 이벤트를 이어 보낸다
 
@@ -21,13 +23,18 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
   const [command, ...rest] = argv;
   if (command === '__worker') return workerMain(); // 데몬이 run 마다 띄우는 숨은 명령(device-fleet 04)
   if (!command || command === '--help' || command === '-h') { process.stdout.write(HELP); return command ? EXIT.ok : EXIT.config; }
-  if (command !== 'run' && command !== 'resume' && command !== 'daemon') { console.error(`모르는 명령: ${command}\n\n${HELP}`); return EXIT.config; }
-  const help = command === 'run' ? RUN_HELP : command === 'daemon' ? DAEMON_HELP : RESUME_HELP;
+  if (command !== 'run' && command !== 'resume' && command !== 'daemon' && command !== 'explore') { console.error(`모르는 명령: ${command}\n\n${HELP}`); return EXIT.config; }
+  const help = command === 'run' ? RUN_HELP : command === 'daemon' ? DAEMON_HELP : command === 'explore' ? EXPLORE_HELP : RESUME_HELP;
   try {
     if (command === 'run') {
       const args = parseRunArgs(rest, env);
       if ('help' in args) { process.stdout.write(RUN_HELP); return EXIT.ok; }
       return await runOnce(args, { env });
+    }
+    if (command === 'explore') {
+      const args = parseExploreArgs(rest, env);
+      if ('help' in args) { process.stdout.write(EXPLORE_HELP); return EXIT.ok; }
+      return await exploreOnce(args, { env });
     }
     if (command === 'daemon') {
       const args = parseDaemonArgs(rest, env);

@@ -240,3 +240,50 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   const cache = cacheMode(out.cache);
   return { ...rest, cache, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}) } as unknown as DaemonCliArgs;
 }
+
+/** explore 옵션(spec 0003): run 의 표에서 테스트 전용(tests·timeout·retries·cache)을 빼고 목표·예산을 더한다 */
+const EXPLORE_OPTIONS: readonly OptionSpec[] = [
+  ...OPTIONS.filter((o) => ['control-plane', 'cycle', 'target'].includes(o.name)),
+  { name: 'goal', key: 'goal', env: 'SINCLAIR_AGENT_GOAL', required: true, help: '탐색 목표(charter): 영역·관점과 금지(예: "결제 전에 멈춘다")를 한 문장으로' },
+  ...OPTIONS.filter((o) => ['engine', 'run', 'device', 'app', 'ios-app', 'artifacts', 'upload-artifacts', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  { name: 'max-turns', key: 'maxTurns', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TURNS', required: false, help: '턴 예산 1~200 (기본 40)' },
+  { name: 'max-minutes', key: 'maxMinutes', env: 'SINCLAIR_AGENT_EXPLORE_MAX_MINUTES', required: false, help: '시간 예산(분) 1~120 (기본 15)' },
+  { name: 'max-tokens', key: 'maxTokens', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TOKENS', required: false, help: '입력+출력 토큰 예산(없으면 무제한). 넘으면 budget-cost 로 끝난다' },
+];
+
+export const EXPLORE_HELP = `사용법: sinclair-agent explore [옵션]
+
+${helpTable(EXPLORE_OPTIONS)}
+  --help
+
+테스트 파일 없이 목표 하나로 Run 을 등록해 앱을 탐색하고, 발견(issue·warning)·끝 평가와 발견의 화면 근거(스크린샷·화면 트리)를 control-plane 에 보고한다.
+--app/--ios-app 을 주면 탐색 전에 그 앱을 처음 화면에서 다시 띄운다. 되돌릴 수 없는 동작(결제·삭제·탈퇴)은 목표가 허락하지 않는 한 하지 않는다.
+종료 코드: 0 issue 없음, 1 issue 있음, 2 기기 불가·탐색이 막혀 끝남, 3 설정 오류
+
+${AGENT_ENV_HELP}`;
+
+export interface ExploreArgs extends Omit<RunArgs, 'tests' | 'timeoutMs' | 'retries' | 'cache' | 'skipTests'> {
+  goal: string;
+  maxTurns: number;
+  maxMinutes: number;
+  maxTokens?: number;
+}
+
+export function parseExploreArgs(argv: string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): ExploreArgs | { help: true } {
+  const parsed = parseWithTable(EXPLORE_OPTIONS, argv, env);
+  if (parsed.help) return { help: true };
+  const out = parsed.values;
+  try { new URL(out.controlPlane!); } catch { throw new AgentConfigError(`--control-plane 은 URL 이어야 함: ${out.controlPlane}`); }
+  const engine = out.engine ?? 'mobile';
+  if (!(ENGINES as readonly string[]).includes(engine)) throw new AgentConfigError(`--engine 은 ${ENGINES.join('|')} 중 하나여야 함: ${engine}`);
+  if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
+  const { maxTurns: turnsText, maxMinutes: minutesText, maxTokens: tokensText, ...rest } = out;
+  const maxTurns = positiveInt('max-turns', turnsText, 1, 200) ?? 40;
+  const maxMinutes = positiveInt('max-minutes', minutesText, 1, 120) ?? 15;
+  const maxTokens = positiveInt('max-tokens', tokensText, 1);
+  return {
+    ...(rest as Omit<ExploreArgs, 'engine' | 'spool' | 'helperCache' | 'maxTurns' | 'maxMinutes' | 'maxTokens'>), engine: engine as ExploreArgs['engine'],
+    spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform),
+    maxTurns, maxMinutes, ...(maxTokens !== undefined ? { maxTokens } : {}),
+  };
+}

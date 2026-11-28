@@ -60,3 +60,16 @@ describe('설정 --artifacts-dir', () => {
     expect(parseConfig([], { SINCLAIR_CP_ARTIFACTS_DIR: '/data/b' }, 'linux')).toMatchObject({ artifactsDir: path.resolve('/data/b') });
   });
 });
+
+// 탐색(spec 0003 티켓 03): 발견(finding.recorded)이 신고한 스크린샷·트리도 받는다. 신고하지 않은 키는 여전히 409
+describe('아티팩트 API · 탐색 발견', () => {
+  it('finding.recorded 의 artifacts 키는 받고, 신고 안 된 키는 409', async () => {
+    server = await serveControlPlane(createMemoryEventStore());
+    await fetch(url('/ingest'), { method: 'POST', body: JSON.stringify([
+      { schema: 1, eventId: 'x1', runId: 'rx', at: '2026-11-10T00:00:00.000Z', type: 'run.started', targetId: 'android', kind: 'explore' },
+      { schema: 1, eventId: 'x2', runId: 'rx', at: '2026-11-10T00:00:01.000Z', type: 'finding.recorded', finding: { findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [], artifacts: [{ kind: 'screenshot', key: 'f1.screenshot.png' }] } },
+    ]) });
+    expect((await put('/artifacts/rx/f1.screenshot.png', PNG)).status).toBe(201);
+    expect((await put('/artifacts/rx/f2.screenshot.png', PNG)).status).toBe(409);
+  });
+});

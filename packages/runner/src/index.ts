@@ -6,3 +6,4 @@ export { createHttpReporter, type HttpReporter, type HttpReporterOptions } from 
 export { postIngestBatch, type IngestOutcome } from './ingest-client.ts';
 export type { ExtractType, ExtractValue } from '@sinclair/agent';
 export { cacheKey, normalizeInstruction, createFileCacheStore, CACHE_POLICY, CACHE_MODES, type CacheMode, type CacheKeyFields } from './recording-cache.ts';
+export { runExploreRun, type ExploreRunOptions, type ExploreRunReport } from './explore-run.ts';
