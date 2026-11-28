@@ -114,3 +114,30 @@ describe('입력창 라벨(실기기 YouTube: 검색창에 직전 검색어가 �
     expect(cacheTargetOf(box('플로렌스 게랭').children![0]!)).toEqual({ role: 'textbox', testId: 'com.app:id/search', placeholder: '검색' });
   });
 });
+
+describe('replayRecording · gap 항목(recording-cache 08)', () => {
+  const gapEntry = (reason: 'minted-token' | 'date' = 'minted-token'): CacheEntry => entry({
+    actions: [{ tool: 'type', target: { role: 'textbox', testId: 'com.app:id/username', placeholder: '아이디' }, text: 'qa', summary: 'type textbox [아이디]' }],
+    end: { anchors: [] }, gap: { reason },
+  });
+
+  it('앞 액션만 하고 이어받는다: 끝 확인 없이 diverged, 이유에 gap 의 이유가 든다 — 다음 입력은 이번 실행의 값이라 에이전트가 화면에서 다시 얻어야 한다', async () => {
+    const engine = login();
+    const r = await replayRecording(engine, gapEntry(), { goal, secrets: secrets() });
+    expect(r).toMatchObject({ outcome: 'diverged', executed: 1, total: 1, done: ['type textbox [아이디]'], reason: expect.stringMatching(/이번 실행의 값.*minted-token/) });
+    expect(engine.performed.map((p) => [p.ref, p.action, p.arg])).toEqual([['@e2', 'type', 'qa']]);
+  });
+
+  it('이어받을 화면(startRoot)도 돌려준다 — 끝 anchor 는 재생 시작 화면 기준이다', async () => {
+    const r = await replayRecording(login(), gapEntry('date'), { goal, secrets: secrets() });
+    expect(r.outcome).toBe('diverged');
+    if (r.outcome === 'diverged') expect(r.startRoot).toBeDefined();
+  });
+
+  it('앞 액션을 못 찾으면 gap 이 아니라 그 이유로 멈춘다(missed)', async () => {
+    const e = gapEntry();
+    e.actions[0]!.target = { role: 'textbox', placeholder: '없는 칸' };
+    const r = await replayRecording(login(), e, { goal, secrets: secrets(), findTimeoutMs: 200 });
+    expect(r).toMatchObject({ outcome: 'missed', executed: 0, reason: expect.stringMatching(/찾지 못함/) });
+  });
+});

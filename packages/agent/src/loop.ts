@@ -5,7 +5,8 @@ import { EngineError, type Engine, type EngineErrorCode, type SemanticNode, type
 import { ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
-import { actionSummary, cacheTargetOf, endAnchors, targetLeaks } from './recording.ts';
+import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, targetLeaks, type ActRecording } from './recording.ts';
+import { derivedJoinReason, derivedReason, shownTexts } from './derived.ts';
 import { exactMatches } from './replay.ts';
 import { addUsage } from './usage.ts';
 import { SecretBox, SECRET_NAME, secretPlaceholder } from './secrets.ts';
@@ -95,7 +96,9 @@ export interface ActResult {
   /** 결정적으로 복구한 Incident(종류·복구 동작·횟수) */
   incidents?: Array<{ kind: IncidentKind; action: string; count: number }>;
   /** 녹화(recording-cache): 성공했고 기술자가 가림에 걸리지 않았을 때만. 실행한 툴 호출(대상 기술자·자리표시 글자)과 끝 anchor */
-  recording?: { actions: CacheAction[]; end: { anchors: CacheTarget[] } };
+  recording?: ActRecording;
+  /** 성공했는데 녹화를 남기지 못한 이유(recording-cache 11): 대상이 그 화면에서 하나로 정해지지 않았거나, 기술자가 가림(비밀값·개인정보)에 걸렸다 */
+  notRecorded?: 'ambiguous-target' | 'leak';
   /** act 시작 화면의 foreground 앱(녹화 키·재생 전제) */
   startApp?: string;
   /** 모델이 blocked 로 멈췄을 때: 사유와 필요한 비밀값 이름(있으면) */
@@ -178,8 +181,13 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
   // 녹화: 실행에 성공한 툴 호출. 기술자가 가림에 걸리면 이 act 의 녹화는 버린다
   const recorded: CacheAction[] = [];
   let recordable = true;
+  let notRecorded: ActResult['notRecorded'];
   /** 바로 앞 턴이 녹화에 넣은 액션(그 턴 번호와 자리) — 다음 관찰에서 화면이 안 바뀌었으면 뺀다 */
   let lastRecorded: { turn: number; index: number } | undefined;
+  // 이번 실행의 값(recording-cache 08): 모델이 이 act 에서 본 글자, 처음 만난 gap, 여러 칸에 이어 친 값(탭이 사이에 끼어도 한 줄)
+  const seenText = new Set<string>();
+  let gap: ActRecording['gap'];
+  let typedRun: { start: number; pieces: number; joined: string } | undefined;
   let startRoot: SemanticNode | undefined;
   const record = (kind: IncidentKind, rawAction: string, countAttempt = true): void => {
     const action = hide(rawAction);
@@ -188,7 +196,7 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
     const r = recovered.get(key);
     if (r) r.count++; else recovered.set(key, { kind, action, count: 1 });
   };
-  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(appPackage ? { startApp: appPackage } : {}) });
+  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(appPackage ? { startApp: appPackage } : {}) });
   const goalSecrets = new Set(SecretBox.mentioned(goal));
   const rp = opts.replayedPrefix;
   const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.`) : undefined;
@@ -259,6 +267,7 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
       }
       if (!startRoot) startRoot = observed.root;
       turnScreen = observed.root;
+      for (const t of shownTexts(observed.root)) seenText.add(t);
       // 트리의 문자열 잎을 가린 뒤 그린다(그린 글에 가리면 JSON 이스케이프된 값을 놓친다)
       const shown = hideTree(observed.root);
       // Ledger: 앞 턴이 실행한 뒤 화면이 바뀐 부분을 그 턴의 기록에 붙인다(이전 관찰을 통째로 싣는 대신)
@@ -416,15 +425,17 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
       executed.push(callKey);
       { const c = cycleCheck(); if (c) return c; }
       if (spec.terminal) {
-        const recording = recordable ? { actions: recorded, end: { anchors: endAnchors(opts.anchorsFrom ?? startRoot, observed.root, hide) } } : undefined;
-        return result({ ok: true, ...(checked.call.input.summary ? { summary: checked.call.input.summary } : {}), ...(recording ? { recording } : {}) });
+        const from = opts.anchorsFrom ?? startRoot;
+        const gone = recordable ? goneAnchors(from, observed.root, hide) : [];
+        const recording: ActRecording | undefined = recordable ? { actions: recorded, end: { anchors: endAnchors(from, observed.root, hide), ...(gone.length ? { gone } : {}) }, ...(gap ? { gap } : {}) } : undefined;
+        return result({ ok: true, ...(checked.call.input.summary ? { summary: checked.call.input.summary } : {}), ...(recording ? { recording } : {}), ...(!recording && notRecorded ? { notRecorded } : {}) });
       }
       if (recordable) {
         const name = checked.call.name as CacheAction['tool'];
         // 기술자는 모델이 본 화면의 그 노드에서(이름 없으면 자식 글자). 그 화면에서 정확히 하나로 정해지지 않으면 재생할 수 없으니 이 act 는 녹화하지 않는다
         const node = checked.call.input.ref !== undefined ? findRef(observed.root, checked.call.input.ref) : undefined;
         const t = node ? cacheTargetOf(node) : undefined;
-        if (t && (targetLeaks(t, hide) || exactMatches(t, observed.root).length !== 1)) recordable = false;
+        if (t && (targetLeaks(t, hide) || exactMatches(t, observed.root).length !== 1)) { recordable = false; notRecorded = targetLeaks(t, hide) ? 'leak' : 'ambiguous-target'; }
         else {
           // 글자는 모델이 쓴 그대로(비밀값은 자리표시) — 값 일치로 다시 가려 혹시 값이 그대로 온 경우도 남기지 않는다
           // enter_secret 은 자리표시만 남긴다(값은 실행 문맥으로만 쓰였다)
@@ -433,6 +444,21 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
           const a = { tool: name, ...(t ? { target: t } : {}), ...(text !== undefined ? { text } : {}), ...(direction ? { direction } : {}) };
           recorded.push({ ...a, summary: actionSummary(a) });
           lastRecorded = { turn: history.length - 1, index: recorded.length - 1 };
+          // 이번 실행의 값이면 그 액션부터 gap(첫 gap 만). 이어 친 여러 칸은 조각마다 본 뒤 이어 붙여 다시 본다 — 한 자리씩 나눠 친 코드
+          if (name === 'type') {
+            const at = recorded.length - 1;
+            const typed = text ?? '';
+            if (typed.includes('{{secret:')) typedRun = undefined; // 자리표시: 재생 때 그 실행의 값으로 채운다
+            else {
+              typedRun = { start: typedRun?.start ?? at, pieces: (typedRun?.pieces ?? 0) + 1, joined: (typedRun?.joined ?? '') + typed };
+              if (!gap) {
+                const own = derivedReason(typed, goal, { shown: seenText, pixels });
+                const joined = typedRun.pieces >= 2 ? derivedJoinReason(typedRun.joined, goal, seenText) : undefined;
+                if (own) gap = { at, reason: own };
+                else if (joined) gap = { at: typedRun.start, reason: joined };
+              }
+            }
+          } else if (name !== 'tap') typedRun = undefined;
         }
       }
     }

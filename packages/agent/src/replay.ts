@@ -1,7 +1,7 @@
 // 녹화 재생(recording-cache 02): 녹화한 액션을 모델 없이 다시 한다. 대상은 녹화한 정체 필드(역할·이름 또는 글자·testId·placeholder)가
 // 모두 같은 노드가 현재 화면에 정확히 하나일 때만 실행한다(가중치 점수 없음 — 비슷한 노드를 잘못 누르지 않게). 없으면 잠시 기다리고, 둘 이상이면 곧바로 멈춘다.
 // 끝에는 녹화한 끝 anchor 가 모두 보이고 재생 전과 화면이 달라졌는지 본다. 어긋나면 이유와 이미 한 액션을 돌려준다 — 이어받기는 호출자(러너) 몫.
-import { EngineError, type CacheEntry, type CacheTarget, type Engine, type SemanticNode } from '@sinclair/protocol';
+import { EngineError, type CacheEntry, type CacheGapReason, type CacheTarget, type Engine, type SemanticNode } from '@sinclair/protocol';
 import { ACTIONS, type ActionContext } from './action-spec.ts';
 import { appPackageOf } from './incidents.ts';
 import { SecretBox } from './secrets.ts';
@@ -24,7 +24,8 @@ export type ReplayResult =
   /** 첫 액션 전에 멈춤: 아무것도 하지 않았다 — 호출자는 처음부터 라이브로 */
   | { outcome: 'missed'; executed: 0; total: number; done: []; reason: string }
   /** 액션을 하나 이상 한 뒤 멈춤: 그 화면부터 이어받아야 한다 */
-  | { outcome: 'diverged'; executed: number; total: number; done: string[]; reason: string; startRoot?: SemanticNode };
+  /** gap: 어긋난 것이 아니라 항목이 이번 실행의 값 앞에서 끊긴 것(recording-cache 08) — strict 도 이 자리는 live 로 이어받는다 */
+  | { outcome: 'diverged'; executed: number; total: number; done: string[]; reason: string; startRoot?: SemanticNode; gap?: CacheGapReason };
 
 const BACKOFF_MS = [100, 300, 600, 1000];
 const END_POLL_MS = 200;
@@ -127,20 +128,28 @@ export async function replayRecording(engine: Engine, entry: CacheEntry, opts: R
     done.push(a.summary);
   }
 
+  // gap 항목(recording-cache 08): 다음 액션이 이번 실행의 값을 입력해야 해서 녹화가 여기서 끊겼다. 끝까지 가지 않으니 끝 확인은 없고,
+  // 앞 액션을 한 이 자리에서 이어받는다 — 에이전트가 지금 화면에서 값을 다시 얻는다
+  if (entry.gap) return { outcome: 'diverged', executed: done.length, total, done: [...done], reason: `이번 실행의 값이 필요함(${entry.gap.reason}) — 여기서부터는 지금 화면에서 값을 얻어야 한다`, ...(startRoot ? { startRoot } : {}), gap: entry.gap.reason };
+
   // 끝 확인: anchor 의 과반이 보이고(각각 하나 이상), 재생 전과 화면이 달라졌다.
   // 과반인 까닭: 끝 화면에는 자동재생 영상 버튼·광고처럼 그때그때 다른 UI 가 섞여 anchor 가 되기도 한다(2026-11-14 실기기 YouTube)
   const endDeadline = Date.now() + (opts.endTimeoutMs ?? 5_000);
   const anchors = entry.end.anchors;
   const need = Math.ceil(anchors.length / 2);
+  // 사라져야 할 노드(recording-cache 09): 재생 시작 화면에 있던 것만 증거다(이미 없던 것이 '사라졌다' 는 아무것도 증명하지 않는다). 그 과반이 다시 사라져야 한다
+  const gone = (entry.end.gone ?? []).filter((t) => exactMatches(t, first.root).length > 0);
+  const needGone = Math.ceil(gone.length / 2);
   for (;;) {
     const root = (await engine.observe()).root;
     const missing = anchors.filter((t) => exactMatches(t, root).length === 0);
+    const stillThere = gone.filter((t) => exactMatches(t, root).length > 0);
     const changed = signature(root) !== startSig;
-    if (anchors.length - missing.length >= need && changed) {
+    if (anchors.length - missing.length >= need && gone.length - stillThere.length >= needGone && changed) {
       await settleQuiet(engine, signature(root), opts.quietMs ?? 1_500, opts.settleCapMs ?? DEFAULT_SETTLE_CAP_MS);
       return { outcome: 'replayed', executed: total, total, done };
     }
-    if (Date.now() >= endDeadline) return stop(anchors.length - missing.length < need ? `끝 화면에 ${missing.slice(0, 3).map(describe).join(', ')} 이 없음(${anchors.length - missing.length}/${anchors.length} 보임)` : '재생 뒤 화면이 바뀌지 않음');
+    if (Date.now() >= endDeadline) return stop(gone.length - stillThere.length < needGone ? `${stillThere.slice(0, 3).map(describe).join(', ')} 이 사라지지 않음(${stillThere.length}/${gone.length} 남음)` : anchors.length - missing.length < need ? `끝 화면에 ${missing.slice(0, 3).map(describe).join(', ')} 이 없음(${anchors.length - missing.length}/${anchors.length} 보임)` : '재생 뒤 화면이 바뀌지 않음');
     await sleep(END_POLL_MS);
   }
 }

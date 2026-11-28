@@ -9,7 +9,7 @@ const P = secretPlaceholder('QA_PASSWORD');
 const login = () => new FakeEngine({ root: LOGIN_SCREEN, onTap: (n) => (n.name === '로그인' ? HOME_SCREEN : undefined) });
 
 describe('runAct · 녹화', () => {
-  it('성공하면 실행한 툴 호출만(거부·안전망·done 빼고) 대상 기술자로, 비밀값은 자리표시로, 결과 화면에 새로 나타난 이름 있는 노드를 끝 anchor 로 남긴다', async () => {
+  it('성공하면 실행한 툴 호출만(거부·안전망·done 빼고) 대상 기술자로, 비밀값은 자리표시로, 결과 화면에 새로 나타난 이름 있는 노드를 끝 anchor 로, 사라진 노드를 gone 으로 남긴다', async () => {
     const script: ToolCall[] = [
       { name: 'tap', input: { ref: '@e4', force: 'x' } }, // 스키마 위반: 거부(기록 안 함)
       { name: 'type', input: { ref: '@e2', text: 'qa' } },
@@ -26,7 +26,11 @@ describe('runAct · 녹화', () => {
         { tool: 'type', target: { role: 'textbox', testId: 'com.app:id/password', placeholder: '비밀번호' }, text: P, summary: expect.any(String) },
         { tool: 'tap', target: { role: 'button', label: '로그인' }, summary: expect.any(String) },
       ],
-      end: { anchors: [{ role: 'text', label: '환영합니다' }, { role: 'button', label: '로그아웃' }] },
+      end: {
+        anchors: [{ role: 'text', label: '환영합니다' }, { role: 'button', label: '로그아웃' }],
+        // recording-cache 09: 로그인 화면에 있다가 사라진 이름 있는 노드(입력칸은 이름이 없어 빠진다)
+        gone: [{ role: 'text', label: 'Sinclair 로그인' }, { role: 'button', label: '로그인' }, { role: 'button', label: '회원가입' }, { role: 'checkbox', label: '자동 로그인' }, { role: 'combobox', label: '언어' }],
+      },
     });
     expect(JSON.stringify(r.recording)).not.toContain(VALUE);
     // 러너가 그대로 저장소 항목으로 감쌀 수 있는 모양이다

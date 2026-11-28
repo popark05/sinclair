@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runAct, actProgressOf, replayRecording, appPackageOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
+import { runAct, actProgressOf, replayRecording, cacheableRecording, appPackageOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
 import { EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
@@ -79,8 +79,19 @@ export interface TestResult {
   /** 결과에 영향 없는 경고(아티팩트 저장 실패 등) */
   warnings?: string[];
   /** 녹화 캐시 기록(쓰기 모드일 때만): 커밋한 act 수, 뒤에 검증이 없어 버린 act 수, 실패와 함께라 지운 녹화 수 */
-  cache?: { saved: number; unconfirmed: number; evicted: number };
+  /** gapped: 저장한 것 가운데 이번 실행의 값 앞까지만인 항목 수. notRecorded: 성공한 act 인데 녹화를 남기지 못한 것과 이유(키는 있을 때만) */
+  cache?: { saved: number; unconfirmed: number; evicted: number; gapped?: number; notRecorded?: Array<{ stepIndex: number; reason: NotRecordedReason }> };
 }
+
+/** 녹화를 남기지 못한 이유(recording-cache 11) */
+export type NotRecordedReason = 'ambiguous-target' | 'leak' | 'first-gap' | 'too-many-actions' | 'no-action';
+export const NOT_RECORDED_TEXT: Record<NotRecordedReason, string> = {
+  'ambiguous-target': '대상이 화면에서 하나로 정해지지 않음',
+  'leak': '대상 글자가 비밀값·개인정보로 가려짐',
+  'first-gap': '첫 입력부터 이번 실행의 값',
+  'too-many-actions': `액션이 ${CACHE_LIMITS.actions}개를 넘음`,
+  'no-action': '녹화할 액션이 없음',
+};
 
 export interface RunReport {
   runId: string;
@@ -266,6 +277,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const cacheMode: CacheMode = options.cache ? options.cache.mode ?? 'read-write' : 'off';
     const cacheOn = cacheMode !== 'off';
     const staged: Array<{ stepIndex: number; key: string; entry: CacheEntry }> = [];
+    /** 성공한 act 인데 녹화를 남기지 못한 것과 이유(recording-cache 11) */
+    const notRecorded: Array<{ stepIndex: number; reason: NotRecordedReason }> = [];
     /** 이 시도가 재생에 쓴 녹화(완전히 재생했거나 이어받음): 시도가 실패했는데 뒤 검증으로 확인되지 않았으면 지운다 */
     const consumed: Array<{ stepIndex: number; key: string }> = [];
     let lastVerified = -1;
@@ -284,11 +297,11 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     /** Attempt 끝: 검증된 녹화만 쓰고 나머지는 버린다. 실패한 시도가 재생에 쓴 확인되지 않은 녹화는 지운다(모델·비밀값·기기 같은 인프라 실패는 녹화 탓이 아니라 지우지 않는다). 저장소 실패는 결과를 바꾸지 않는다(경고) */
     const settleCache = async (error?: Error): Promise<TestResult['cache']> => {
       if (cacheMode !== 'read-write') return undefined;
-      let saved = 0, evicted = 0;
+      let saved = 0, evicted = 0, gapped = 0;
       const savedKeys = new Set<string>();
       for (const s of staged) {
         if (s.stepIndex >= lastVerified) continue;
-        try { await options.cache!.store.write(s.key, s.entry); saved++; savedKeys.add(s.key); } catch (err) { attemptWarnings.push(`녹화 캐시 저장 실패: ${errorMessage(err)}`); }
+        try { await options.cache!.store.write(s.key, s.entry); saved++; if (s.entry.gap) gapped++; savedKeys.add(s.key); } catch (err) { attemptWarnings.push(`녹화 캐시 저장 실패: ${errorMessage(err)}`); }
       }
       const infra = error instanceof ModelConfigError || error instanceof SecretMissingError || error instanceof AgentBlockedError || (error instanceof EngineError && (error.code === 'device-unavailable' || error.code === 'engine-closed'));
       if (error && !infra) {
@@ -297,7 +310,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           try { await options.cache!.store.delete(c.key); evicted++; savedKeys.add(c.key); } catch (err) { attemptWarnings.push(`녹화 캐시 지우기 실패: ${errorMessage(err)}`); }
         }
       }
-      return { saved, unconfirmed: staged.filter((s) => s.stepIndex >= lastVerified).length, evicted };
+      return { saved, unconfirmed: staged.filter((s) => s.stepIndex >= lastVerified).length, evicted, ...(gapped ? { gapped } : {}), ...(notRecorded.length ? { notRecorded: [...notRecorded] } : {}) };
     };
     /** screen 의 type 에 온 자리표시를 실제 값으로(에이전트와 같은 규칙: 등록된 이름만) */
     // 이 시도가 secret() 으로 등록한 이름만 치환한다(앞 테스트가 등록한 값을 자리표시만으로 꺼내지 못하게)
@@ -375,7 +388,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
                 consumed.push({ stepIndex: steps.length - 1, key });
                 return;
               }
-              if (cacheMode === 'strict') {
+              // gap 항목(recording-cache 08)은 어긋남이 아니다: 앞 액션까지 재생했고 값은 이번 화면에서 live 로 얻는다 — strict 도 막지 않는다
+              if (cacheMode === 'strict' && !(rp.outcome === 'diverged' && rp.gap)) {
                 const why = `재생 ${rp.executed}/${rp.total} 에서 어긋남(${brief(rp.reason)})`;
                 onStep({ kind: 'act', instruction: `act ${JSON.stringify(goal)}`, durationMs: Date.now() - started, error: `${why} — strict 라 이어받지 않음` });
                 throw new CacheReplayError('cache-stale', `act ${JSON.stringify(goal)}: ${why}`);
@@ -409,18 +423,31 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           }).join(', ');
           // 자동 복구한 Incident: 종류→복구 동작 ×횟수(버튼 문구는 시스템 창의 것이라 비밀값이 아니지만 길이를 묶는다)
           const incidents = r.incidents?.length ? ` [Incident: ${r.incidents.map((i) => `${i.kind}→${i.action.slice(0, 40)} ×${i.count}`).join(', ')}]` : '';
-          const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}`;
+          // 녹화 계획: 저장할 항목, 못 하면 그 이유(recording-cache 11). 스텝 줄에 이유를 싣기 위해 스텝을 내기 전에 정한다
+          // 이번 실행의 값(gap)을 입력한 act 는 그 앞까지만 항목이 된다(cacheableRecording). 이어받았으면 재생이 한 앞 액션이 앞에 붙는다.
+          // 이어받은 부분이 첫 액션부터 gap 이면 에이전트 쪽은 비고, 항목은 재생한 앞 액션 + gap 표시다(재생이 그 자리에서 다시 이어받는다)
+          let plannedEntry: CacheEntry | undefined;
+          let notRecordedReason: NotRecordedReason | undefined;
+          if (r.ok && cacheMode === 'read-write' && key) {
+            if (!r.recording) notRecordedReason = r.notRecorded ?? 'no-action';
+            else {
+              const own = cacheableRecording(r.recording);
+              const head = prefix ? prefix.entry.actions.slice(0, prefix.done.length) : [];
+              const actions = own ? [...head, ...own.actions] : head;
+              const gap = own ? own.gap : r.recording.gap ? { reason: r.recording.gap.reason } : undefined;
+              const end = own ? own.end : { anchors: [] };
+              const start = prefix ? prefix.entry.start : { ...(r.startApp ? { app: r.startApp } : {}) };
+              if (actions.length === 0) notRecordedReason = r.recording.gap ? 'first-gap' : 'no-action';
+              else if (actions.length > CACHE_LIMITS.actions) notRecordedReason = 'too-many-actions';
+              else plannedEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { ...(options.agentId ? { agentId: options.agentId } : {}) }, start, actions, end, ...(gap ? { gap } : {}) };
+            }
+          }
+          const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
           onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live' });
           if (prefix && key) consumed.push({ stepIndex: steps.length - 1, key });
           // 이어받은 act 의 녹화 = 재생이 한 앞 액션 + 에이전트가 이어서 한 액션(시작 전제는 원래 녹화의 것). 검증 뒤 커밋되면 옛 녹화를 덮어 고친다
-          if (r.ok && r.recording && cacheMode === 'read-write' && key) {
-            const actions = prefix ? [...prefix.entry.actions.slice(0, prefix.done.length), ...r.recording.actions] : r.recording.actions;
-            const start = prefix ? prefix.entry.start : { ...(r.startApp ? { app: r.startApp } : {}) };
-            if (actions.length <= CACHE_LIMITS.actions) {
-              const entry: CacheEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { ...(options.agentId ? { agentId: options.agentId } : {}) }, start, actions, end: r.recording.end };
-              staged.push({ stepIndex: steps.length - 1, key, entry });
-            }
-          }
+          if (plannedEntry && key) staged.push({ stepIndex: steps.length - 1, key, entry: plannedEntry });
+          else if (notRecordedReason) notRecorded.push({ stepIndex: steps.length - 1, reason: notRecordedReason });
           if (!r.ok && r.blocked) {
             // 목표에 없는 비밀값이 필요하다: 값을 넣는 방법을 알려 준다(지어낸 값으로 진행하지 않았다)
             if (r.blocked.secret) throw new SecretMissingError(`agent.act ${JSON.stringify(goal)}: 비밀값 ${r.blocked.secret} 이 필요함(${r.blocked.reason}) — 목표에 \${secret('${r.blocked.secret}')} 로 주고 ${SECRET_ENV_PREFIX}${r.blocked.secret} 에 값을 넣는다`);

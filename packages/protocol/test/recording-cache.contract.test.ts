@@ -52,3 +52,47 @@ describe('parseCacheEntry', () => {
 });
 
 cacheStoreContractSuite('memory', () => createMemoryCacheStore(), SAMPLE_ENTRY);
+
+describe('parseCacheEntry · gap(recording-cache 08)', () => {
+  const withGap = (patch: Record<string, unknown>) => parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), end: { anchors: [] }, gap: { reason: 'minted-token' }, ...patch });
+
+  it('gap 항목: 앞 액션이 있고 끝 anchor 가 비어 있으면 통과한다(재생은 앞 액션 뒤에 이어받는다)', () => {
+    expect(withGap({})).toMatchObject({ ok: true });
+    for (const reason of ['whole-node', 'minted-token', 'date', 'pixels']) expect(withGap({ gap: { reason } })).toMatchObject({ ok: true });
+  });
+
+  it('닫힌 검사: 모르는 이유·모르는 필드·이유 없는 gap 을 거부한다', () => {
+    expect(withGap({ gap: { reason: 'whatever' } })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap\.reason/)] });
+    expect(withGap({ gap: {} })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap\.reason/)] });
+    expect(withGap({ gap: { reason: 'date', at: 2 } })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap\.at/)] });
+    expect(withGap({ gap: 'date' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap/)] });
+  });
+
+  it('gap 항목에 끝 anchor 가 있거나 앞 액션이 없으면 거부한다(끝까지 가지 않으므로 anchor 는 뜻이 없고, 앞 액션 없는 gap 은 재생할 것이 없다)', () => {
+    expect(withGap({ end: structuredClone(SAMPLE_ENTRY).end })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap.*anchors/)] });
+    expect(withGap({ actions: [] })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap.*actions/)] });
+  });
+});
+
+describe('parseCacheEntry · end.gone(recording-cache 09)', () => {
+  const withEnd = (end: unknown) => parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), end });
+  const anchors = structuredClone(SAMPLE_ENTRY).end.anchors;
+
+  it('end.gone: 사라져야 할 노드의 기술자 목록은 통과하고, 없어도(옛 항목) 통과한다', () => {
+    expect(withEnd({ anchors, gone: [{ role: 'button', label: '삭제' }, { role: 'textbox', placeholder: '검색' }] })).toMatchObject({ ok: true });
+    expect(withEnd({ anchors })).toMatchObject({ ok: true });
+    expect(withEnd({ anchors: [], gone: [{ role: 'dialog', label: '확인' }] })).toMatchObject({ ok: true }); // 삭제·닫기 스텝: 새로 나타난 것이 없다
+  });
+
+  it('닫힌 검사: 배열이 아니거나 기술자가 틀리거나 상한을 넘으면 거부하고, 모르는 end 필드는 여전히 거부한다', () => {
+    expect(withEnd({ anchors, gone: 'x' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/end\.gone/)] });
+    expect(withEnd({ anchors, gone: [{ role: '' }] })).toMatchObject({ ok: false, errors: [expect.stringMatching(/end\.gone\[0\]\.role/)] });
+    expect(withEnd({ anchors, gone: [{ role: 'button', ref: '@e1' }] })).toMatchObject({ ok: false, errors: [expect.stringMatching(/end\.gone\[0\]\.ref/)] });
+    expect(withEnd({ anchors, gone: Array.from({ length: CACHE_LIMITS.anchors + 1 }, () => ({ role: 'button', label: 'x' })) })).toMatchObject({ ok: false, errors: [expect.stringMatching(/end\.gone/)] });
+    expect(withEnd({ anchors, extra: 1 })).toMatchObject({ ok: false, errors: [expect.stringMatching(/end\.extra/)] });
+  });
+
+  it('gap 항목에는 gone 도 없어야 한다(끝까지 가지 않는다)', () => {
+    expect(parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), end: { anchors: [], gone: [{ role: 'button', label: '삭제' }] }, gap: { reason: 'date' } })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap.*gone/)] });
+  });
+});

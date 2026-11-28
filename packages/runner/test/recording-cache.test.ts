@@ -22,7 +22,7 @@ describe('cacheKey', () => {
     const base = { testId: 't', engine: 'mobile', app: 'com.a', instruction: '로그인', callIndex: 0 };
     const k = cacheKey(base);
     vexpect(CACHE_KEY.test(k)).toBe(true);
-    vexpect(CACHE_POLICY).toBe('exact/3'); // exact/3: 입력창은 이름만 라벨(담긴 글자는 정체가 아니다, 2026-11-14 실기기)
+    vexpect(CACHE_POLICY).toBe('exact/8'); // exact/3: 입력창은 이름만 라벨(담긴 글자는 정체가 아니다, 2026-11-14 실기기). exact/4: 이번 실행의 값을 입력한 옛 녹화는 모두 버린다(gap, recording-cache 08)
     vexpect(cacheKey({ ...base, instruction: ' 로그인\r\n' })).toBe(k);
     vexpect(cacheKey({ ...base, instruction: '로그인'.normalize('NFD') })).toBe(k);
     for (const diff of [{ testId: 'u' }, { app: 'com.b' }, { callIndex: 1 }, { engine: 'fake' }, { instruction: '로그인 해' }]) vexpect(cacheKey({ ...base, ...diff })).not.toBe(k);
@@ -220,5 +220,112 @@ describe('createFileCacheStore', () => {
     vexpect(fs.existsSync(path.join(dir, `${key}.json`))).toBe(true);
     fs.writeFileSync(path.join(dir, `${key}.json`), '{"schema":"rc-0"}');
     vexpect(await store.read(key)).toBeUndefined();
+  });
+});
+
+describe('runTests · 이번 실행의 값(gap, recording-cache 08)', () => {
+  /** 인증 화면: 화면에 코드가 떠 있고, 메모 칸·코드 칸·확인 버튼 */
+  const codeScreen = (code: string): SemanticNode => ({ ref: '@e0', role: 'root', children: [
+    { ref: '@e1', role: 'text', text: `인증 코드 ${code}` },
+    { ref: '@e2', role: 'textbox', testId: 'memo', placeholder: '메모' },
+    { ref: '@e3', role: 'textbox', testId: 'otp', placeholder: '코드' },
+    { ref: '@e4', role: 'button', name: '확인' },
+  ] });
+  const verified: SemanticNode = { ref: '@f0', role: 'root', children: [{ ref: '@f1', role: 'text', text: '인증되었습니다' }] };
+  const codeApp = (code: string) => new FakeEngine({ root: codeScreen(code), onTap: (n) => (n.name === '확인' ? verified : undefined) });
+  const codeScript = (code: string) => scriptedExecutor([
+    { name: 'type', input: { ref: '@e2', text: '점검' } },
+    { name: 'type', input: { ref: '@e3', text: code } },
+    { name: 'tap', input: { ref: '@e4' } },
+    { name: 'done', input: { summary: '인증되었습니다' } },
+  ]);
+  const KEY = cacheKey({ testId: '에이전트가 인증한다', engine: 'fake', app: '', instruction: '화면의 인증 코드를 입력하고 확인', callIndex: 0 });
+  const recordedCode = async () => {
+    const store = createMemoryCacheStore();
+    const r = await runTests([fixture('agent-code.sinclair.ts')], { engine: codeApp('482913'), timeoutMs: 500, agent: { executor: codeScript('482913') }, cache: { store } });
+    return { store, r };
+  };
+
+  it('화면에서 읽은 코드를 입력한 act 는 그 앞까지만 gap 항목으로 저장한다 — 옛 코드가 저장소에 남지 않는다', async () => {
+    const { store, r } = await recordedCode();
+    vexpect(r.tests[0]).toMatchObject({ result: 'passed', cache: { saved: 1 } });
+    const entry = (await store.read(KEY))!;
+    vexpect(entry.actions.map((a) => a.summary)).toEqual(['type textbox [메모]']);
+    vexpect(entry.gap).toEqual({ reason: 'minted-token' });
+    vexpect(entry.end.anchors).toEqual([]);
+    vexpect(JSON.stringify(entry)).not.toContain('482913');
+  });
+
+  it('첫 액션부터 gap 이면 재생할 앞부분이 없어 저장하지 않는다', async () => {
+    const store = createMemoryCacheStore();
+    const exec = scriptedExecutor([{ name: 'type', input: { ref: '@e3', text: '482913' } }, { name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '인증되었습니다' } }]);
+    const r = await runTests([fixture('agent-code.sinclair.ts')], { engine: codeApp('482913'), timeoutMs: 500, agent: { executor: exec }, cache: { store } });
+    vexpect(r.tests[0]).toMatchObject({ result: 'passed' });
+    vexpect(store.size()).toBe(0);
+  });
+
+  it('다시 돌리면 앞 액션만 재생하고 이어받는다: 이번 화면의 새 코드를 에이전트가 읽어 입력하고, 항목은 그대로 유지된다(옛 코드를 치지 않는다)', async () => {
+    const { store } = await recordedCode();
+    const app2 = codeApp('771204');
+    const exec = scriptedExecutor([{ name: 'type', input: { ref: '@e3', text: '771204' } }, { name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '인증되었습니다' } }]);
+    const r = await runTests([fixture('agent-code.sinclair.ts')], { engine: app2, timeoutMs: 500, agent: { executor: exec }, cache: { store } });
+    vexpect(r.tests[0]).toMatchObject({ result: 'passed' });
+    vexpect(acts(r.events)[0]).toMatchObject({ cache: 'handed-off', instruction: vexpect.stringMatching(/재생 1\/1 뒤 이어받음\(이번 실행의 값이 필요함\(minted-token\)/) });
+    vexpect(app2.performed.filter((p) => p.action === 'type').map((p) => p.arg)).toEqual(['점검', '771204']); // 옛 코드 482913 은 입력되지 않았다
+    const entry = (await store.read(KEY))!;
+    vexpect(entry.actions.map((a) => a.summary)).toEqual(['type textbox [메모]']);
+    vexpect(entry.gap).toEqual({ reason: 'minted-token' });
+    vexpect(JSON.stringify(entry)).not.toContain('771204');
+  });
+
+  it('strict: gap 항목은 어긋남이 아니다 — 재생은 앞 액션까지, 값은 live 로 얻는다(cache-stale 로 실패하지 않는다)', async () => {
+    const { store } = await recordedCode();
+    const r = await runTests([fixture('agent-code.sinclair.ts')], { engine: codeApp('771204'), timeoutMs: 500, agent: { executor: scriptedExecutor([{ name: 'type', input: { ref: '@e3', text: '771204' } }, { name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '인증되었습니다' } }]) }, cache: { store, mode: 'strict' } });
+    vexpect(r.tests[0]).toMatchObject({ result: 'passed' });
+    vexpect(acts(r.events)[0]).toMatchObject({ cache: 'handed-off' });
+  });
+});
+
+describe('runTests · 녹화 안 한 이유(recording-cache 11)', () => {
+  const twin = (): FakeEngine => new FakeEngine({
+    root: { ref: '@e0', role: 'root', children: [{ ref: '@e1', role: 'button', name: '확인' }, { ref: '@e2', role: 'button', name: '확인' }] },
+    onTap: () => HOME_SCREEN,
+  });
+
+  it('대상이 화면에서 하나로 정해지지 않으면(같은 모양 둘) 저장하지 않고, 이유를 결과와 스텝 줄에 남긴다', async () => {
+    const store = createMemoryCacheStore();
+    const exec = scriptedExecutor([{ name: 'tap', input: { ref: '@e1' } }, { name: 'done', input: { summary: '환영합니다' } }]);
+    const r = await runTests([fixture('agent-login.sinclair.ts')], { engine: twin(), timeoutMs: 500, agent: { executor: exec }, cache: { store } });
+    vexpect(r.tests[0]).toMatchObject({ result: 'passed' });
+    vexpect(store.size()).toBe(0);
+    vexpect(r.tests[0]!.cache).toMatchObject({ saved: 0, notRecorded: [{ stepIndex: 0, reason: 'ambiguous-target' }] });
+    vexpect(acts(r.events)[0]!.instruction).toMatch(/\[녹화 안 함: 대상이 화면에서 하나로 정해지지 않음\]/);
+  });
+
+  it('첫 입력부터 이번 실행의 값이면 그 이유(first-gap)를 남긴다', async () => {
+    const store = createMemoryCacheStore();
+    const code: SemanticNode = { ref: '@e0', role: 'root', children: [{ ref: '@e1', role: 'text', text: '인증 코드 482913' }, { ref: '@e2', role: 'textbox', testId: 'otp', placeholder: '코드' }, { ref: '@e3', role: 'button', name: '확인' }] };
+    const app = new FakeEngine({ root: code, onTap: (n) => (n.name === '확인' ? { ref: '@f0', role: 'root', children: [{ ref: '@f1', role: 'text', text: '인증되었습니다' }] } : undefined) });
+    const exec = scriptedExecutor([{ name: 'type', input: { ref: '@e2', text: '482913' } }, { name: 'tap', input: { ref: '@e3' } }, { name: 'done', input: { summary: '인증되었습니다' } }]);
+    const r = await runTests([fixture('agent-code.sinclair.ts')], { engine: app, timeoutMs: 500, agent: { executor: exec }, cache: { store } });
+    vexpect(r.tests[0]!.cache).toMatchObject({ notRecorded: [{ stepIndex: 0, reason: 'first-gap' }] });
+    vexpect(acts(r.events)[0]!.instruction).toMatch(/\[녹화 안 함: 첫 입력부터 이번 실행의 값\]/);
+  });
+
+  it('gap 으로 앞부분만 저장했으면 gapped 로 센다(저장은 saved 에도 들어간다)', async () => {
+    const store = createMemoryCacheStore();
+    const code: SemanticNode = { ref: '@e0', role: 'root', children: [{ ref: '@e1', role: 'text', text: '인증 코드 482913' }, { ref: '@e2', role: 'textbox', testId: 'memo', placeholder: '메모' }, { ref: '@e3', role: 'textbox', testId: 'otp', placeholder: '코드' }, { ref: '@e4', role: 'button', name: '확인' }] };
+    const app = new FakeEngine({ root: code, onTap: (n) => (n.name === '확인' ? { ref: '@f0', role: 'root', children: [{ ref: '@f1', role: 'text', text: '인증되었습니다' }] } : undefined) });
+    const exec = scriptedExecutor([{ name: 'type', input: { ref: '@e2', text: '점검' } }, { name: 'type', input: { ref: '@e3', text: '482913' } }, { name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '인증되었습니다' } }]);
+    const r = await runTests([fixture('agent-code.sinclair.ts')], { engine: app, timeoutMs: 500, agent: { executor: exec }, cache: { store } });
+    vexpect(r.tests[0]!.cache).toMatchObject({ saved: 1, gapped: 1 });
+    vexpect(r.tests[0]!.cache).not.toHaveProperty('notRecorded');
+  });
+
+  it('녹화가 잘 저장되면 새 키는 없다 — 기존 요약 모양 그대로', async () => {
+    const store = createMemoryCacheStore();
+    const r = await runTests([fixture('agent-login.sinclair.ts')], { engine: engine(), timeoutMs: 500, agent: { executor: loginScript() }, cache: { store } });
+    vexpect(r.tests[0]!.cache).toEqual({ saved: 1, unconfirmed: 0, evicted: 0 });
+    vexpect(acts(r.events)[0]!.instruction).not.toMatch(/녹화 안 함/);
   });
 });

@@ -4,8 +4,8 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { assertCacheKey, parseCacheEntry, CACHE_SCHEMA, type CacheStore } from '@sinclair/protocol';
 
-/** 재생 정책 버전: 재탐색·확인 규칙을 바꾸면 올려서 모든 녹화를 새로 만든다 */
-export const CACHE_POLICY = 'exact/3';
+/** 재생 정책 버전: 재탐색·확인 규칙을 바꾸면 올려서 모든 녹화를 새로 만든다. exact/4: 이번 실행의 값(화면에서 읽은 코드·날짜)을 입력한 옛 녹화는 그 값을 담고 있을 수 있어 모두 버린다(recording-cache 08). exact/5: 끝 확인에 '사라져야 할 노드'(end.gone)가 들어가 삭제·닫기 스텝의 옛 녹화(anchor 가 빈)는 다시 만든다(recording-cache 09). exact/6: 끝 anchor·gone 에서 한국어·영어 상대 시간·날짜·개수 글자를 거르므로 옛 녹화의 anchor 를 다시 만든다(recording-cache 10). exact/7: 알림 배지 개수(`알림, 9+`)도 바뀌는 글자로 거른다(실기기 YouTube, recording-cache 12). exact/8: 숫자만 있는 배지 라벨(`2`)도 거른다(실기기 iPhone) */
+export const CACHE_POLICY = 'exact/8';
 export const CACHE_MODES = ['off', 'read-only', 'read-write', 'strict'] as const;
 export type CacheMode = (typeof CACHE_MODES)[number];
 

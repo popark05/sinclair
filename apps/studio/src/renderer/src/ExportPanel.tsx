@@ -73,7 +73,8 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api
               const cp = controlPlane || (await api.getSettings()).controlPlane; // 설정을 아직 못 읽었으면 지금
               if (!cp) throw new Error('control-plane 주소가 없음 — 툴바의 설정에서 넣으세요');
               await api.saveRecording({ controlPlane: cp, testId: name.trim() || 'Studio 세션', goal: record.goal, app: recordingApp, recording });
-              return '녹화 캐시에 저장함 — 이 테스트의 첫 실행부터 모델 없이 재생된다';
+              // 이번 실행의 값(화면에서 읽은 코드·날짜)을 입력한 세션은 그 앞까지만 저장된다 — 그 뒤는 실행 때 모델이 지금 화면에서 값을 얻는다(recording-cache 08)
+              return recording.gap ? `녹화 캐시에 앞 ${recording.gap.at}개 액션만 저장함 — 다음 입력이 이번 실행의 값(${recording.gap.reason})이라 거기서부터는 실행 때 모델이 이어받는다` : '녹화 캐시에 저장함 — 이 테스트의 첫 실행부터 모델 없이 재생된다';
             })} />
           </>
         ) : null}

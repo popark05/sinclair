@@ -23,6 +23,23 @@ export interface CacheAction {
   /** 사람이 읽는 한 줄(재생 보고·이어받기 안내) */
   summary: string;
 }
+/**
+ * 이번 실행의 값이라 재생하지 못하는 입력의 이유(recording-cache 08):
+ * - whole-node: 화면의 어떤 노드가 말한 글자 전체와 같다(읽어서 옮긴 값)
+ * - minted-token: 코드·참조번호처럼 숫자가 든 한 덩어리가 화면에 한 단어로 보였다
+ * - date: 날짜·시각(모델이 오늘을 기준으로 셈한 값)
+ * - pixels: 모델이 스크린샷을 받았고, 값이 목표에 적힌 것이 아니다(그림에서 읽었을 수 있다)
+ */
+export const CACHE_GAP_REASONS = ['whole-node', 'minted-token', 'date', 'pixels'] as const;
+export type CacheGapReason = (typeof CACHE_GAP_REASONS)[number];
+
+/**
+ * 재생 끝 확인의 근거(결과 화면 기준).
+ * - anchors: 새로 나타난 이름 있는 노드(재생 뒤 과반이 보여야 한다)
+ * - gone: 시작 화면에 있었다가 사라진 이름 있는 노드(recording-cache 09 — 삭제·닫기 스텝은 새로 나타난 것이 없다). 재생 뒤 과반이 다시 사라져야 한다
+ */
+export interface CacheEnd { anchors: CacheTarget[]; gone?: CacheTarget[] }
+
 export interface CacheEntry {
   schema: typeof CACHE_SCHEMA;
   createdAt: string;
@@ -31,8 +48,13 @@ export interface CacheEntry {
   /** 재생 전제: 시작 화면의 foreground 앱 */
   start: { app?: string };
   actions: CacheAction[];
-  /** 결과 화면에 새로 나타난 이름 있는 노드: 재생 뒤 모두 있어야 한다 */
-  end: { anchors: CacheTarget[] };
+  /** 결과 화면에 새로 나타난 이름 있는 노드: 재생 뒤 모두 있어야 한다. gap 항목은 끝까지 가지 않으므로 비어 있다 */
+  end: CacheEnd;
+  /**
+   * 있으면 이 항목은 act 의 앞부분뿐이다: 다음 액션이 이번 실행의 값(gap)을 입력해야 해서 거기서 끊었다.
+   * 재생은 actions 를 하고 이어받는다(끝 확인 없음). 앞 액션 ≥1, end.anchors 비어 있음.
+   */
+  gap?: { reason: CacheGapReason };
 }
 
 /** 교체 가능한 저장소. read 는 계약을 통과한 항목만(못 읽거나 깨졌으면 undefined — 미스). 키 모양이 틀리면 던진다 */
@@ -61,7 +83,7 @@ function checkTarget(t: unknown, at: string, errors: string[]): void {
 export function parseCacheEntry(input: unknown): CacheEntryParse {
   if (!isRecord(input)) return { ok: false, errors: ['항목은 객체여야 함'] };
   const errors: string[] = [];
-  for (const k of Object.keys(input)) if (!['schema', 'createdAt', 'recordedBy', 'start', 'actions', 'end'].includes(k)) errors.push(`${k}: 모르는 필드`);
+  for (const k of Object.keys(input)) if (!['schema', 'createdAt', 'recordedBy', 'start', 'actions', 'end', 'gap'].includes(k)) errors.push(`${k}: 모르는 필드`);
   if (input.schema !== CACHE_SCHEMA) errors.push(`schema: ${CACHE_SCHEMA} 이어야 함`);
   if (typeof input.createdAt !== 'string') errors.push('createdAt: 문자열이어야 함');
   if (!isRecord(input.recordedBy)) errors.push('recordedBy: 객체여야 함');
@@ -87,9 +109,23 @@ export function parseCacheEntry(input: unknown): CacheEntryParse {
   });
   if (!isRecord(input.end) || !Array.isArray(input.end.anchors)) errors.push('end: { anchors: [...] } 이어야 함');
   else {
-    for (const k of Object.keys(input.end)) if (k !== 'anchors') errors.push(`end.${k}: 모르는 필드`);
+    for (const k of Object.keys(input.end)) if (k !== 'anchors' && k !== 'gone') errors.push(`end.${k}: 모르는 필드`);
     if (input.end.anchors.length > CACHE_LIMITS.anchors) errors.push(`end.anchors: ${CACHE_LIMITS.anchors}개 이하여야 함`);
     else input.end.anchors.forEach((t: unknown, i: number) => checkTarget(t, `end.anchors[${i}]`, errors));
+    if (input.end.gone !== undefined) {
+      if (!Array.isArray(input.end.gone)) errors.push('end.gone: 배열이어야 함');
+      else if (input.end.gone.length > CACHE_LIMITS.anchors) errors.push(`end.gone: ${CACHE_LIMITS.anchors}개 이하여야 함`);
+      else input.end.gone.forEach((t: unknown, i: number) => checkTarget(t, `end.gone[${i}]`, errors));
+    }
+  }
+  if (input.gap !== undefined) {
+    if (!isRecord(input.gap)) errors.push('gap: { reason } 객체여야 함');
+    else {
+      for (const k of Object.keys(input.gap)) if (k !== 'reason') errors.push(`gap.${k}: 모르는 필드`);
+      if (!(CACHE_GAP_REASONS as readonly unknown[]).includes(input.gap.reason)) errors.push(`gap.reason: ${CACHE_GAP_REASONS.join('|')} 중 하나여야 함`);
+      if (Array.isArray(input.actions) && input.actions.length === 0) errors.push('gap: 앞 액션(actions)이 하나 이상 있어야 함 — 재생할 것이 없다');
+      if (isRecord(input.end) && ((Array.isArray(input.end.anchors) && input.end.anchors.length > 0) || (Array.isArray(input.end.gone) && input.end.gone.length > 0))) errors.push('gap: end.anchors·end.gone 은 비어 있어야 함 — 끝까지 가지 않는다');
+    }
   }
   if (!errors.length && JSON.stringify(input).length > CACHE_LIMITS.bytes) errors.push(`항목이 ${CACHE_LIMITS.bytes} 바이트를 넘음`);
   return errors.length ? { ok: false, errors } : { ok: true, value: input as unknown as CacheEntry };

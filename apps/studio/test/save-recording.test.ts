@@ -21,6 +21,19 @@ describe('saveRecording', () => {
     expect(got).toMatchObject({ start: { app: 'com.google.android.youtube' }, actions: recording.actions, recordedBy: { agentId: 'studio' } });
   });
 
+  it('이번 실행의 값(gap)을 입력한 세션은 그 앞 액션만 gap 항목으로 저장한다 — 내보낸 테스트가 옛 코드를 다시 치지 않는다(recording-cache 08)', async () => {
+    const withGap = { actions: [...recording.actions, { tool: 'type' as const, target: { role: 'textbox', placeholder: '코드' }, text: '482913', summary: 'type textbox [코드]' }, { tool: 'tap' as const, target: { role: 'button', label: '확인' }, summary: 'tap button "확인"' }], end: { anchors: [{ role: 'text', label: '인증되었습니다' }] }, gap: { at: 1, reason: 'minted-token' as const } };
+    const { key } = await saveRecording({ controlPlane: url, testId: '인증', goal: '코드를 입력', app: 'com.app', recording: withGap });
+    const got = await (await fetch(`${url}/cache/${key}`)).json() as { actions: unknown[]; end: { anchors: unknown[] }; gap: unknown };
+    expect(got).toMatchObject({ actions: recording.actions, end: { anchors: [] }, gap: { reason: 'minted-token' } });
+    expect(JSON.stringify(got)).not.toContain('482913');
+  });
+
+  it('첫 입력부터 이번 실행의 값이면 재생할 앞부분이 없어 저장하지 않고 사유로 던진다', async () => {
+    const first = { actions: [{ tool: 'type' as const, target: { role: 'textbox', placeholder: '코드' }, text: '482913', summary: 'type textbox [코드]' }], end: { anchors: [] }, gap: { at: 0, reason: 'minted-token' as const } };
+    await expect(saveRecording({ controlPlane: url, testId: '인증', goal: '코드를 입력', app: 'com.app', recording: first })).rejects.toThrow(/앞부분/);
+  });
+
   it('control-plane 이 없거나 거부하면 사유로 던진다', async () => {
     await expect(saveRecording({ controlPlane: 'http://127.0.0.1:1', testId: 't', goal: 'g', app: '', recording })).rejects.toThrow(/control-plane/);
     await expect(saveRecording({ controlPlane: 'ftp://x', testId: 't', goal: 'g', app: '', recording })).rejects.toThrow(/http/);

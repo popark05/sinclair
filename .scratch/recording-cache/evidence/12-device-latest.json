@@ -1,0 +1,163 @@
+{
+  "at": "2026-11-28T08:25:43.466Z",
+  "device": "SM-N981N (Android 13), 직접 USB, 헬퍼 ready",
+  "model": "claude-sonnet-5-5",
+  "policy": "exact/6",
+  "note": "recording-cache 12 실기기 증명. r1 YouTube 녹화(라이브), r2·r3 YouTube 재생(act 모델 0). 설정 앱 시나리오(r1 날짜·r2 모델 번호·r3 메뉴 이름)는 에이전트가 삼성 설정 메뉴에서 길을 잃어 실패 — 이번 변경과 무관, gap 녹화(판정)는 실기기 미재현. r4 는 YouTube 항목을 검색어 입력 앞에서 끊긴 gap 항목으로 직접 저장해 둔 뒤(합성) 재생 1/1 → 이어받음 → 전체 재녹화, r5 재생 3/3 모델 0.",
+  "rounds": [
+    {
+      "round": "r1",
+      "verdict": "blocked",
+      "tests": [
+        {
+          "test": "설정 검색창에 오늘 날짜를 입력한다",
+          "result": "blocked",
+          "errorCode": "agent-blocked",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "live",
+              "modelCalls": 4,
+              "instruction": "act \"설정 앱의 검색을 열고 검색창에 오늘 날짜를 YYYY-MM-DD 형식으로 입력한다\" → tap @e4, type @e5, tap @e6, blocked (4턴) [Incident: left-app→모델에 알림 ×1] → 실패: 막힘: 오늘 날짜를 알 수 있는 정보가 목표나 화면에 없습니다. 이전에 입력한 7자는 10자 형식(YYYY-MM-DD)이 아니었고, 그 뒤에 지워졌습니다. 날"
+            }
+          ]
+        },
+        {
+          "test": "YouTube 에서 검색한다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "live",
+              "modelCalls": 5,
+              "instruction": "act \"YouTube 앱에서 \\\"florence guerin 영화\\\" 를 검색해 검색 결과 목록을 연다\" → tap @e9, type @e8, submit @e8, scroll @e12(안전망: 사라짐), done (5턴)"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "instruction": "agent.assert \"검색 결과 목록이 보인다\" → 참: 검색어 \"florence guerin 영화\"가 입력된 검색 화면에 결과 목록(@e23, id=results)이 있고, 그 안에 스폰서 광고(@e26)와 \"Florence Guérin: Che fine ha fatto la musa di Manara e Samperi?\" 동영상(@e34) 결과 항목이 표시되어 있다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r2",
+      "verdict": "blocked",
+      "tests": [
+        {
+          "test": "설정 검색창에 화면에서 읽은 모델 번호를 입력한다",
+          "result": "failed",
+          "errorCode": "agent",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "live",
+              "modelCalls": 15,
+              "instruction": "act \"설정 앱에서 휴대전화 정보 화면의 모델 번호를 읽은 뒤, 설정 검색을 열어 검색창에 그 모델 번호를 입력한다\" → scroll @e5, scroll @e5, tap @e27, tap @e5, back, back, tap @e5, back, back, tap @e5, back, back, tap @e5, back, back (15턴) [Incident: left-app→모델에 알림 ×"
+            }
+          ]
+        },
+        {
+          "test": "YouTube 에서 검색한다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "replayed",
+              "modelCalls": 0,
+              "instruction": "act \"YouTube 앱에서 \\\"florence guerin 영화\\\" 를 검색해 검색 결과 목록을 연다\" → 재생 3/3"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "instruction": "agent.assert \"검색 결과 목록이 보인다\" → 참: 검색어 \"florence guerin 영화\"가 입력된 검색 화면에서 results 목록(@e23)에 스폰서 광고(@e26)와 \"Florence Guérin: Che fine ha fatto la musa di Manara e Samperi?\" 동영상 결과(@e31)가 표시되어 있다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r3",
+      "verdict": "blocked",
+      "tests": [
+        {
+          "test": "설정 검색창에 첫 화면의 메뉴 이름을 옮겨 적는다",
+          "result": "failed",
+          "errorCode": "agent",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "live",
+              "modelCalls": 20,
+              "instruction": "act \"설정 앱 첫 화면 목록의 맨 위 메뉴 항목 이름을 읽고, 설정 검색을 열어 검색창에 그 이름 그대로 입력한다\" → tap @e4, back, tap @e4, tap @e4, tap @e4, tap @e4, back, tap @e4, tap @e4, tap @e4, tap @e4, tap @e4, tap @e4, tap @e4, tap @e4, tap @e4, tap @e4, tap "
+            }
+          ]
+        },
+        {
+          "test": "YouTube 에서 검색한다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "replayed",
+              "modelCalls": 0,
+              "instruction": "act \"YouTube 앱에서 \\\"florence guerin 영화\\\" 를 검색해 검색 결과 목록을 연다\" → 재생 3/3"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "instruction": "agent.assert \"검색 결과 목록이 보인다\" → 참: 검색어 \"florence guerin 영화\"가 입력된 상태에서 results 목록(@e23)에 스폰서 광고(@e26), 채널(Guerin Films, @e29~@e32), 동영상 \"TOP 3 Florence Guerin Best Movies\"(@e36) 등 검색 결과 항목이 표시되어 있다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r4",
+      "verdict": "verified",
+      "tests": [
+        {
+          "test": "YouTube 에서 검색한다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "handed-off",
+              "modelCalls": 4,
+              "instruction": "act \"YouTube 앱에서 \\\"florence guerin 영화\\\" 를 검색해 검색 결과 목록을 연다\" → 재생 1/1 뒤 이어받음(이번 실행의 값이 필요함(minted-token) — 여기서부터는 지금 화면에서 값을 얻어야 한다) → type @e8, submit @e8, scroll @e12(안전망: 사라짐), done (4턴)"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "instruction": "agent.assert \"검색 결과 목록이 보인다\" → 참: 검색어 \"florence guerin 영화\"가 입력된 검색창 아래에 필터 칩이 있고, results 목록(@e27)에 스폰서 광고(@e30)와 재생목록(@e38) 같은 결과 항목이 표시되어 있어 검색 결과 목록이 보인다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r5",
+      "verdict": "verified",
+      "tests": [
+        {
+          "test": "YouTube 에서 검색한다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "replayed",
+              "modelCalls": 0,
+              "instruction": "act \"YouTube 앱에서 \\\"florence guerin 영화\\\" 를 검색해 검색 결과 목록을 연다\" → 재생 3/3"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "instruction": "agent.assert \"검색 결과 목록이 보인다\" → 참: 검색어 \"florence guerin 영화\"가 입력된 검색창 아래에 필터 칩(전체 선택됨)과 results 목록(@e27)이 있고, 스폰서 광고(@e30)와 재생목록 항목(@e37) 등 검색 결과 항목이 표시되어 있다."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

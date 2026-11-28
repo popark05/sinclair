@@ -1,0 +1,22 @@
+{
+  "at": "2026-11-28",
+  "device": "SM-N981N (Android 13), 직접 USB, 헬퍼 ready",
+  "model": "claude-sonnet-5-5",
+  "policy": "exact/8",
+  "note": "gap 을 실기기에서 녹화·재생한 증거(수동 정리: 라운드 출력에서 확인한 값). 시나리오 = YouTube 검색 기록 맨 위 항목(화면에만 보이는 값)을 검색창에 옮겨 적기. 에이전트 턴별 진단(diag-handoff.ts)은 별도.",
+  "rounds": [
+    { "round": "r1", "result": "passed", "act": { "cache": "live", "modelCalls": 3, "tools": "tap @e9, type @e8, done" },
+      "entry": { "actions": ["tap button \"검색\""], "gap": { "reason": "whole-node" }, "endAnchors": 0, "gone": 0, "typedTextStored": [] },
+      "note": "에이전트가 검색 기록에서 읽은 값을 입력 → 입력 앞까지만 gap 항목으로 저장, 입력값은 저장소에 없다" },
+    { "round": "r2b", "result": "failed", "act": { "cache": "handed-off", "modelCalls": 8, "instruction": "재생 1/1 뒤 이어받음(이번 실행의 값이 필요함(whole-node) …) → type, tap, type, tap …" },
+      "note": "기록 맨 위를 '다큐멘터리' 로 바꾼 뒤: 재생은 tap 검색 1개만 했고 옛 값(florence guerin 영화)을 치지 않았다. 이어받은 에이전트가 새 값을 입력했으나 지우기(@e9)를 눌러 반복 고리로 실패 → 재생에 쓴 항목은 설계대로 삭제(저장소 404)" },
+    { "round": "r3", "result": "passed", "act": { "cache": "live", "modelCalls": 3 }, "note": "삭제된 gap 항목을 라이브로 다시 녹화(입력값 '다큐멘터리')" },
+    { "round": "r4", "result": "failed", "act": { "cache": "handed-off", "modelCalls": 8 }, "note": "r2b 와 같은 반복 고리" }
+  ],
+  "diagnosis": {
+    "tool": "device-proof/diag-handoff.ts",
+    "withReplayPrefix": "턴0 type '다큐멘터리'(기록에서 읽은 새 값, 정상) → 턴1 tap @e9 → 값이 지워짐 → 반복",
+    "withoutReplayPrefix": "같은 반복 — 접두부 안내·gap 로직이 원인이 아니다",
+    "refMeaning": "@e9 는 입력 전 '음성 검색', 입력 뒤 '지우기'. 에이전트가 입력이 반영된 것을 보고도 done 대신 이 버튼을 누른다(모델 행동)"
+  }
+}

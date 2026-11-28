@@ -1,6 +1,7 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { CacheAction, CacheTarget, SemanticNode } from '@sinclair/protocol';
+import type { SemanticNode } from '@sinclair/protocol';
+import type { ActRecording } from '@sinclair/agent';
 import type { StudioSettings } from './settings.ts';
 import type { UpdateStatus } from './update.ts';
 
@@ -59,7 +60,7 @@ export type StudioRequest =
   /** Console → Studio 열기 요청(studio-console 06): 연결된 기기들의 요청, 처리 표시 */
   | { kind: 'open-requests'; devices: string[]; controlPlane?: string }
   | { kind: 'open-ack'; id: string; controlPlane?: string }
-  | { kind: 'save-recording'; controlPlane: string; testId: string; goal: string; app: string; recording: { actions: CacheAction[]; end: { anchors: CacheTarget[] } } };
+  | { kind: 'save-recording'; controlPlane: string; testId: string; goal: string; app: string; recording: ActRecording };
 
 /** 에이전트를 쓸 수 있는가(자격 증명·API 연결 — 과금 없는 점검). 못 쓰면 사유 */
 export interface AgentStatus { ready: boolean; model?: string; reason?: string }
@@ -68,7 +69,7 @@ export interface TurnView { tool?: string; target?: string; result: 'ok' | 'reje
   /** 그 턴에 모델이 본 화면에서 대상이 정확히 하나로 정해지는 locator 코드(결정적 내보내기) */
   locator?: string }
 /** 세션이 끝났을 때 */
-export interface SessionResult { ok: boolean; summary?: string; reason?: string; turns: number; modelCalls: number; inputTokens?: number; outputTokens?: number; recording?: { actions: CacheAction[]; end: { anchors: CacheTarget[] } };
+export interface SessionResult { ok: boolean; summary?: string; reason?: string; turns: number; modelCalls: number; inputTokens?: number; outputTokens?: number; recording?: ActRecording;
   /** act 시작 화면의 앱(녹화 캐시 키·전제) */
   startApp?: string;
   /** 앱을 처음 상태로 다시 띄운 뒤 시작했다(내보낸 테스트의 app.restart 와 같은 시작 화면) */

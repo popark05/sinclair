@@ -1,0 +1,143 @@
+{
+  "at": "2026-11-28T08:57:37.702Z",
+  "device": "iPhone XS Max (iPhone11,6), iOS 17.6.1, USB, XCUITest 러너(서명 갱신 2026-11-28)",
+  "model": "claude-sonnet-5-5",
+  "policy": "exact/7",
+  "note": "recording-cache 12 iPhone 증명. r1 설정 검색창 입력·정보 화면 모델 이름 입력 시나리오는 실패 — iOS 설정 첫 화면에 검색창이 보이지 않아(당겨야 나타남) 에이전트가 입력을 반복하다 act 시간 한도 120초/반복 고리로 끝남(시나리오 문제). r2 설정 > 일반 > 정보 열기 녹화(라이브, 모델 3회), r3·r5 재생(act 모델 0회, 11.5초), r4 는 항목을 첫 탭(일반) 뒤 gap 항목으로 직접 저장(합성)한 뒤 재생 1/1 → 이어받음 → 전체 재녹화.",
+  "rounds": [
+    {
+      "round": "r1",
+      "verdict": "blocked",
+      "tests": [
+        {
+          "test": "iPhone 정보 화면의 모델 이름을 검색창에 옮겨 적는다",
+          "result": "failed",
+          "errorCode": "agent",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "live",
+              "modelCalls": 11,
+              "durationMs": 57465,
+              "instruction": "act \"설정 앱의 일반 > 정보 화면에서 모델 이름 값을 읽고, 설정 첫 화면으로 돌아가 검색창에 그 값을 그대로 입력한다\" → tap @e79, tap @e17, back, tap @e7, tap @e17, tap @e7, tap @e17, tap @e7, tap @e17, tap @e7, tap @e17 (11턴) [Incident: action-failed→반복 고리 알림 ×2] → "
+            }
+          ]
+        },
+        {
+          "test": "iPhone 설정 검색창에 배터리를 입력한다",
+          "result": "failed",
+          "errorCode": "agent",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "live",
+              "modelCalls": 17,
+              "durationMs": 121278,
+              "instruction": "act \"설정 앱 첫 화면의 검색창에 \\\"배터리\\\" 를 입력한다\" → scroll @e11, scroll @e11, tap @e483, back, tap @e7, scroll @e11, scroll @e11, tap @e12, scroll @e11, type @e12(error), type @e11(error), tap @e12, scroll @e11, type @e483(error), sc"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r2",
+      "verdict": "verified",
+      "tests": [
+        {
+          "test": "iPhone 설정에서 일반 > 정보 화면을 연다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "live",
+              "modelCalls": 3,
+              "durationMs": 15237,
+              "instruction": "act \"설정 앱에서 일반 > 정보 화면을 연다\" → tap @e79, tap @e17, done (3턴)"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "durationMs": 2490,
+              "instruction": "agent.assert \"정보 화면이 열려 있다\" → 참: 헤더 영역(@e6, id=정보)에 \"정보\" 제목 텍스트(@e8)와 뒤로 가기 버튼 \"일반\"(@e7)이 있고, 본문에 이름, iOS 버전, 모델명, 일련 번호 등 정보 화면의 항목 목록이 표시되어 있어 정보 화면이 열려 있다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r3",
+      "verdict": "verified",
+      "tests": [
+        {
+          "test": "iPhone 설정에서 일반 > 정보 화면을 연다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "replayed",
+              "modelCalls": 0,
+              "durationMs": 11450,
+              "instruction": "act \"설정 앱에서 일반 > 정보 화면을 연다\" → 재생 2/2"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "durationMs": 2479,
+              "instruction": "agent.assert \"정보 화면이 열려 있다\" → 참: 설정 앱 화면에 id=정보인 그룹이 있고 제목 텍스트 \"정보\"(@e8)와 뒤로가기 버튼 \"일반\"(@e7)이 보인다. 목록에는 이름, iOS 버전, 모델명, 일련 번호 등 기기 정보 항목이 나열되어 있어 정보 화면이 열려 있다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r4",
+      "verdict": "verified",
+      "tests": [
+        {
+          "test": "iPhone 설정에서 일반 > 정보 화면을 연다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "handed-off",
+              "modelCalls": 2,
+              "durationMs": 12528,
+              "instruction": "act \"설정 앱에서 일반 > 정보 화면을 연다\" → 재생 1/1 뒤 이어받음(이번 실행의 값이 필요함(minted-token) — 여기서부터는 지금 화면에서 값을 얻어야 한다) → tap @e17, done (2턴)"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "durationMs": 2573,
+              "instruction": "agent.assert \"정보 화면이 열려 있다\" → 참: 설정 앱에서 @e6 group id=정보 안에 제목 텍스트 \"정보\"(@e8)와 뒤로 가기 버튼 \"일반\"(@e7)이 보이고, 아래 목록에 이름, iOS 버전, 모델명, 일련 번호 등 정보 화면의 항목들이 표시되어 있다."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "round": "r5",
+      "verdict": "verified",
+      "tests": [
+        {
+          "test": "iPhone 설정에서 일반 > 정보 화면을 연다",
+          "result": "passed",
+          "steps": [
+            {
+              "kind": "act",
+              "cache": "replayed",
+              "modelCalls": 0,
+              "durationMs": 11703,
+              "instruction": "act \"설정 앱에서 일반 > 정보 화면을 연다\" → 재생 2/2"
+            },
+            {
+              "kind": "assert",
+              "modelCalls": 1,
+              "durationMs": 2362,
+              "instruction": "agent.assert \"정보 화면이 열려 있다\" → 참: 화면 상단에 id=정보 그룹이 있고 그 안에 뒤로 가기 버튼 \"일반\"과 제목 텍스트 \"정보\"(@e8)가 있다. 목록에는 이름, iOS 버전, 모델명, 일련 번호 등 기기 정보 항목이 표시되어 정보 화면이 열려 있다."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
