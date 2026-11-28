@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-08T06:17:58.300Z",
+  "at": "2026-11-28T12:50:33.729Z",
   "exitCode": 0,
   "device": "…XLZW",
   "retries": 1,
@@ -10,7 +10,7 @@
       "설정 앱 — 첫 시도만 실패, 재시도에 \"설정\" 제목": {
         "android": {
           "verdict": "passed-flaky",
-          "attemptId": "7b3169f5-29d1-4e59-92ee-2919160a079d"
+          "attemptId": "a8d39c45-9568-4ec5-a583-b06fef380f6b"
         }
       }
     }
@@ -28,13 +28,16 @@
     }
   ],
   "log": [
-    "run c290afed-ffa6-481e-80e9-d022015e79ef 등록 (cycle device-retry, target android, 테스트 파일 1개)",
+    "run 200157c5-70c6-470f-b459-2aa8e51caee0 등록 (cycle device-retry, target android, 테스트 파일 1개)",
     "헬퍼 APK: <repo>/packages/device-layer/android-helper/app/build/outputs/apk/debug/app-debug.apk (repo-build)",
-    "기기  (…XLZW) Android , 헬퍼 pending",
-    "화면: 켜짐, 잠금 없음",
+    "iOS 러너 빌드: <repo>/packages/device-layer/ios-runner/build/Build/Products/SinclairRunner_iphoneos26.2-arm64.xctestrun (서명 만료 2026-12-05 08:34Z, 6.8일 남음)",
     "헬퍼 온보딩(…XLZW): 헬퍼 이미 설치됨",
     "헬퍼 온보딩(…XLZW): 접근성 서비스 활성화됨",
     "헬퍼 온보딩(…XLZW): 헬퍼 준비됨 v0.1.0",
-    "결과: passed 1, failed 0, blocked 0, skipped 0 / 전송 8건(accepted 8, duplicate 0, rejected 0, retries 0)"
+    "기기 SM-N981N (…XLZW) Android 13, 헬퍼 ready",
+    "화면: 켜짐, 잠금 없음",
+    "헬퍼를 방금 켰으므로 대상 앱을 한 번 열어 트리를 예열함",
+    "결과: passed 1, failed 0, blocked 0, skipped 0 / 전송 8건(accepted 8, duplicate 0, rejected 0, retries 0)",
+    "아티팩트 2개 업로드"
   ]
 }

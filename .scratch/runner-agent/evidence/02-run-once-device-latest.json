@@ -1,16 +1,16 @@
 {
-  "at": "2026-11-28T07:00:01.582Z",
-  "exitCode": 2,
+  "at": "2026-11-28T12:50:16.712Z",
+  "exitCode": 0,
   "device": "…XLZW",
   "agentId": "(호스트명, 생략)",
   "cycle": {
     "state": "finished",
-    "verdict": "blocked",
+    "verdict": "verified",
     "matrix": {
       "설정 앱 > 열면 \"설정\" 제목이 보인다": {
         "android": {
-          "verdict": "blocked",
-          "attemptId": "d38f28b5-620d-42ad-95ee-47bd941c77d7"
+          "verdict": "passed",
+          "attemptId": "5761b6ba-8585-4949-ad96-6a01f9510a46"
         }
       }
     }
@@ -18,20 +18,20 @@
   "attempts": [
     {
       "testId": "설정 앱 > 열면 \"설정\" 제목이 보인다",
-      "result": "blocked",
-      "steps": 0
+      "result": "passed",
+      "steps": 1
     }
   ],
   "log": [
-    "run 44832d80-6acb-48b4-ac1e-438cd0209a07 등록 (cycle device, target android, 테스트 파일 1개)",
+    "run 2088e12c-7ffa-4168-836e-b0d1ca946d17 등록 (cycle device, target android, 테스트 파일 1개)",
     "헬퍼 APK: <repo>/packages/device-layer/android-helper/app/build/outputs/apk/debug/app-debug.apk (repo-build)",
-    "iOS 러너 빌드: <repo>/packages/device-layer/ios-runner/build/Build/Products/SinclairRunner_iphoneos26.2-arm64.xctestrun (서명 만료 2026-11-22 00:47Z, 만료됨)",
-    "경고: iOS 러너 서명이 만료됨 — packages/device-layer/ios-runner/build.sh --team <TEAM_ID> --device <UDID> 로 다시 빌드(무료 팀 서명은 7일)",
+    "iOS 러너 빌드: <repo>/packages/device-layer/ios-runner/build/Build/Products/SinclairRunner_iphoneos26.2-arm64.xctestrun (서명 만료 2026-12-05 08:34Z, 6.8일 남음)",
     "헬퍼 온보딩(…XLZW): 헬퍼 이미 설치됨",
     "헬퍼 온보딩(…XLZW): 접근성 서비스 활성화됨",
-    "기기 SM-N981N (…XLZW) Android 13, 헬퍼 disabled",
+    "헬퍼 온보딩(…XLZW): 헬퍼 준비됨 v0.1.0",
+    "기기 SM-N981N (…XLZW) Android 13, 헬퍼 ready",
     "화면: 켜짐, 잠금 없음",
-    "결과: passed 0, failed 0, blocked 1, skipped 0 / 전송 4건(accepted 4, duplicate 0, rejected 0, retries 0)",
-    "  blocked: 설정 앱 > 열면 \"설정\" 제목이 보인다 — 기기 …XLZW: 헬퍼 사용 불가(disabled): 접근성 서비스가 켜졌지만 헬퍼 서버가 뜨지 않음: socket hang up"
+    "헬퍼를 방금 켰으므로 대상 앱을 한 번 열어 트리를 예열함",
+    "결과: passed 1, failed 0, blocked 0, skipped 0 / 전송 5건(accepted 5, duplicate 0, rejected 0, retries 0)"
   ]
 }
