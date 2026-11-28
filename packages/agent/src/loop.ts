@@ -1,7 +1,7 @@
 // agent.act 툴 루프: 매 턴 화면을 관찰해 실행기(모델)에 다음 툴을 묻고, 닫힌 검사를 통과한 호출만 엔진에 실행한다.
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
-import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheTarget, type CacheGapReason } from '@sinclair/protocol';
+import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason } from '@sinclair/protocol';
 import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';

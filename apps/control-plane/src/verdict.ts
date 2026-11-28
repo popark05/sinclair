@@ -42,7 +42,7 @@ export interface CycleView {
   /** testId → targetId → 셀. testId 는 처음 본 순서, targetId 는 Cycle 의 targets 순 */
   matrix: Record<string, Record<string, CaseCell>>;
   /** 탐색 Run 요약(spec 0003, 등록 순서, 대체된 Run 은 뺀다). 탐색이 없으면 없다 */
-  explores?: Array<{ runId: string; targetId: string; goal: string; state: RunState; deviceId?: string; endedBy?: ExploreFinished['endedBy']; issues: number; warnings: number }>;
+  explores?: Array<{ runId: string; targetId: string; goal: string; state: RunState; deviceId?: string; endedBy?: ExploreFinished['endedBy']; /** 끝 평가(Console 탐색 칸) */ assessment?: string; issues: number; warnings: number }>;
 }
 
 /** 테스트 이름의 `@token` 들이 태그다(e2e/Playwright 관례). TestCase 레지스트리가 생기면 그쪽으로 옮긴다 */
@@ -85,7 +85,7 @@ export function computeCycle(cycle: CycleRecord, registrations: RunRegistration[
   const all = every.filter(({ reg }) => reg.kind !== 'explore');
   const explores: NonNullable<CycleView['explores']> = every.filter(({ reg }) => reg.kind === 'explore' && !reg.replacedBy).map(({ reg, view }) => ({
     runId: reg.runId, targetId: reg.targetId, goal: reg.explore?.goal ?? '', state: view?.state ?? 'queued',
-    ...(view?.deviceId ? { deviceId: view.deviceId } : {}), ...(view?.explore ? { endedBy: view.explore.endedBy } : {}),
+    ...(view?.deviceId ? { deviceId: view.deviceId } : {}), ...(view?.explore ? { endedBy: view.explore.endedBy, assessment: view.explore.assessment } : {}),
     issues: (view?.findings ?? []).filter((f) => f.kind === 'issue').length, warnings: (view?.findings ?? []).filter((f) => f.kind === 'warning').length,
   }));
   const runRows = every.map(({ reg, view }) => ({

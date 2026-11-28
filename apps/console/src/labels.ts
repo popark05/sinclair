@@ -15,3 +15,9 @@ export const CELL_LABEL: Record<CellKind, string> = { passed: '통과', 'passed-
 export const CELL_ORDER: CellKind[] = ['passed', 'passed-flaky', 'failed', 'blocked', 'skipped', 'waived', 'pending'];
 /** 기기 id 는 시리얼이라 화면에서도 끝 4자리만(증거 마스킹 규칙과 같게) */
 export const maskDevice = (id: string | undefined): string => (id ? `…${id.slice(-4)}` : '—');
+
+import type { ExploreFinished, Finding } from '@sinclair/protocol';
+/** 탐색의 끝(spec 0003) */
+export const EXPLORE_END_LABEL: Record<ExploreFinished['endedBy'], string> = { covered: '덮음', 'budget-turns': '턴 예산 다 씀', 'budget-time': '시간 예산 다 씀', 'budget-cost': '토큰 예산 다 씀', blocked: '막힘', cancelled: '취소됨' };
+export const SEVERITY_ORDER: Finding['severity'][] = ['critical', 'high', 'medium', 'low'];
+export const SEVERITY_TONE: Record<Finding['severity'], Tone> = { critical: 'bad', high: 'bad', medium: 'warn', low: 'neutral' };

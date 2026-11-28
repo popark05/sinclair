@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-14T10:56:09.051Z",
+  "at": "2026-11-28T14:57:19.696Z",
   "ok": true,
   "chrome": "Google Chrome",
   "pages": [
@@ -10,6 +10,25 @@
       "checks": [
         {
           "text": "screenshot 업로드·서빙",
+          "found": true
+        }
+      ]
+    },
+    {
+      "page": "explore-ingest",
+      "path": "POST /ingest + PUT /artifacts/<explore>/<key>",
+      "ok": true,
+      "checks": [
+        {
+          "text": "탐색 이벤트 Ingest 200",
+          "found": true
+        },
+        {
+          "text": "발견 근거 업로드(스크린샷·트리)",
+          "found": true
+        },
+        {
+          "text": "신고 안 된 키 거부",
           "found": true
         }
       ]
@@ -29,7 +48,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/cycles.png",
-      "screenshotBytes": 24258
+      "screenshotBytes": 24597
     },
     {
       "page": "cycle",
@@ -51,10 +70,95 @@
         {
           "text": "…fake",
           "found": true
+        },
+        {
+          "text": "aria-label=\"탐색\"",
+          "found": true
+        },
+        {
+          "text": "href=\"/console/cycles/verify-1795877811979/explores/verify-1795877811979-explore\"",
+          "found": true
+        },
+        {
+          "text": "처음 쓰는 사용자처럼 설정을 둘러본다. 결제 전에 멈춘다",
+          "found": true
+        },
+        {
+          "text": "턴 예산 다 씀",
+          "found": true
+        },
+        {
+          "text": "explore-issues has-issues",
+          "found": true
+        },
+        {
+          "text": "계정은 못 봄",
+          "found": true
+        },
+        {
+          "text": "…5678",
+          "found": true
+        },
+        {
+          "text": "없음: EXPLORE0005678",
+          "found": true
         }
       ],
       "screenshot": ".e2e/verify-console/cycle.png",
-      "screenshotBytes": 46474
+      "screenshotBytes": 73113
+    },
+    {
+      "page": "explore",
+      "path": "/console/cycles/<cycle>/explores/<cycle>-explore",
+      "ok": true,
+      "checks": [
+        {
+          "text": "처음 쓰는 사용자처럼 설정을 둘러본다. 결제 전에 멈춘다",
+          "found": true
+        },
+        {
+          "text": "aria-label=\"발견 f1\"",
+          "found": true
+        },
+        {
+          "text": "밝기 값이 155189248 로 보인다",
+          "found": true
+        },
+        {
+          "text": "0~100 사이 값",
+          "found": true
+        },
+        {
+          "text": "<code>scroll list down</code>",
+          "found": true
+        },
+        {
+          "text": "alt=\"발견 f1 의 화면\"",
+          "found": true
+        },
+        {
+          "text": "f1.screen-tree.json</a>",
+          "found": true
+        },
+        {
+          "text": "계정은 못 봄",
+          "found": true
+        },
+        {
+          "text": "12,345",
+          "found": true
+        },
+        {
+          "text": "…5678",
+          "found": true
+        },
+        {
+          "text": "없음: EXPLORE0005678",
+          "found": true
+        }
+      ],
+      "screenshot": ".e2e/verify-console/explore.png",
+      "screenshotBytes": 83304
     },
     {
       "page": "case",
@@ -103,7 +207,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/case.png",
-      "screenshotBytes": 79523
+      "screenshotBytes": 80237
     },
     {
       "page": "fleet",
@@ -144,7 +248,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/fleet.png",
-      "screenshotBytes": 41111
+      "screenshotBytes": 41462
     },
     {
       "page": "issues",

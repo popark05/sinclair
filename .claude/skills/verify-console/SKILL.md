@@ -1,6 +1,6 @@
 ---
 name: verify-console
-description: "Sinclair Console(apps/console 웹 대시보드)이 실제 control-plane 이 서빙하는 상태에서 Cycle 목록·매트릭스·케이스 상세·플릿·안정성 이력 화면을 끝까지 그리는지 헤드리스 Chrome 으로 증명한다. Console 화면·API 클라이언트·control-plane 의 Console 표면(/cycles/summary, /cycles/:id/usage, /tests/history, /console 정적 서빙)을 바꿨을 때, 또는 'Console 이 실제로 열리는지 보여 달라'는 요청에 쓴다."
+description: "Sinclair Console(apps/console 웹 대시보드)이 실제 control-plane 이 서빙하는 상태에서 Cycle 목록·매트릭스·탐색·케이스 상세·플릿·안정성 이력 화면을 끝까지 그리는지 헤드리스 Chrome 으로 증명한다. Console 화면·API 클라이언트·control-plane 의 Console 표면(/cycles/summary, /cycles/:id/usage, /tests/history, /console 정적 서빙)을 바꿨을 때, 또는 'Console 이 실제로 열리는지 보여 달라'는 요청에 쓴다."
 ---
 
 # verify-console
@@ -12,7 +12,7 @@ Console 은 React + Vite 정적 앱이고 control-plane 이 `--console-dir`(설�
 전제: Google Chrome(macOS 기본 경로, 아니면 `CHROME` 환경변수), Node 22.18+.
 
 ```bash
-node .claude/skills/verify-console/scripts/verify.mjs          # Console 빌드 → control-plane(메모리, TTL 8초) → 가짜 에이전트 run → 노드 보고 → 화면 6개 + 아티팩트·노드 삭제 API (약 30초)
+node .claude/skills/verify-console/scripts/verify.mjs          # Console 빌드 → control-plane(메모리, TTL 8초) → 가짜 에이전트 run → 노드 보고 → 화면 7개 + 아티팩트·탐색 Ingest·노드 삭제 API (약 30초)
 node .claude/skills/verify-console/scripts/verify.mjs --no-build
 ```
 
@@ -21,7 +21,7 @@ node .claude/skills/verify-console/scripts/verify.mjs --no-build
 ## Drive
 
 - 데이터: Cycle `verify-<시각>`(빌드 `verify-1.0`, 타깃 android)에 `sinclair-agent run --engine fake --tests apps/runner-agent/test/fixtures`(통과 1·실패 1), 노드 `verify-node` 의 가짜 기기 보고(`PUT /fleet/nodes/verify-node`), 노드 TTL(8초)이 지나 끊긴 노드 `verify-gone`.
-- 화면: `/console/`(목록), `/console/cycles/<id>`(매트릭스·Run), 실패 케이스 상세, `/console/fleet`, `/console/tests`. Chrome `--headless=new --dump-dom --virtual-time-budget=8000` 로 렌더된 DOM 을, `--screenshot` 으로 그림을.
+- 화면: `/console/`(목록), `/console/cycles/<id>`(매트릭스·탐색·Run), `/console/cycles/<id>/explores/<run>`(탐색 상세), 실패 케이스 상세, `/console/fleet`, `/console/tests`. Chrome `--headless=new --dump-dom --virtual-time-budget=8000` 로 렌더된 DOM 을, `--screenshot` 으로 그림을.
 - 판정: 화면마다 기대 문구가 DOM 에 있고 `role="alert"`(불러오기 실패)가 없을 것.
 
 ## Evidence
@@ -42,6 +42,8 @@ node .claude/skills/verify-console/scripts/verify.mjs --no-build
 | `apps/control-plane/test/console-http.test.ts`, `usage-history-http.test.ts` | control-plane 의 Console 표면 |
 
 ## 검증 이력
+
+- 2026-11-28: 탐색(spec 0003 티켓 07) — 탐색 Run 을 테스트 Run 보다 먼저 등록(끝난 Cycle 에는 등록되지 않음)하고 탐색 이벤트(issue·warning·끝 평가)를 직접 Ingest, 발견 근거 업로드(신고 안 된 키 거부)까지. Cycle 화면 탐색 칸(목표 링크·끝·issue 강조·평가·기기 끝 4자리)과 탐색 상세(issue 먼저·재현 단계·기대·근거·사용량, 원시 시리얼 없음) 확인(검사 10개). 모델 없이 Console 표면만 본다 — 탐색 실행은 runner-agent 테스트와 버그 배시 실기 종단(09)이.
 
 - 2026-11-10: 케이스 상세 → Issue 링크(followups 07) — 케이스 상세에 `같은 원인의 Issue` 링크, `/console/issues#<id>` 로 열면 그 행이 `issue-target` 으로 강조되는지 확인.
 - 2026-11-10: 노드 정리(followups 06) — 서버를 `--lease-ttl-ms 8000` 으로 띄워 끊긴 노드 `verify-gone` 을 만들고, 플릿에 끊김·지우기 버튼이 보이는지, `DELETE /fleet/nodes/:agentId` 가 끊긴 노드 204·온라인 노드 409 인지 확인(검사 8개). Chrome 을 동기로 부르는 동안 유휴 keep-alive 소켓이 닫혀 다음 요청이 ECONNRESET 나는 스크립트 문제를 한 번 재시도로 막음.

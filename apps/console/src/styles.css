@@ -49,3 +49,11 @@ h2 { font-size: 16px; margin: 20px 0 8px; }
 
 .mark-replayed { color: var(--good); border-color: var(--good); }
 .mark-handed-off { color: var(--warn); border-color: var(--warn); }
+
+/* 탐색(spec 0003) */
+.explore-issues.has-issues { color: var(--bad); font-weight: 600; }
+.assessment { max-width: 40rem; white-space: pre-wrap; }
+.finding { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 1rem; margin: 0.75rem 0; }
+.finding-issue { border-left: 4px solid var(--bad); }
+.finding-warning { border-left: 4px solid var(--warn); }
+.steps-list code { font-size: 0.9em; }

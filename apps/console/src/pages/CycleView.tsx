@@ -1,8 +1,8 @@
 // Cycle 화면: 머리(빌드·상태·Verdict·경고), 테스트 × 타깃 매트릭스, Run 행. 끝나지 않은 Cycle 은 주기적으로 새로 고친다.
 import type { Api, CycleViewWithWarnings } from '../api.ts';
 import { Badge, Failure, Link, Stale, usePolling } from '../components.tsx';
-import { CELL_LABEL, CELL_ORDER, RUN_STATE_LABEL, CYCLE_STATE_LABEL, CYCLE_VERDICT_LABEL, STATE_TONE, VERDICT_TONE, maskDevice, type CellKind } from '../labels.ts';
-import { caseHref } from '../route.ts';
+import { CELL_LABEL, CELL_ORDER, RUN_STATE_LABEL, EXPLORE_END_LABEL, CYCLE_STATE_LABEL, CYCLE_VERDICT_LABEL, STATE_TONE, VERDICT_TONE, maskDevice, type CellKind } from '../labels.ts';
+import { caseHref, exploreHref } from '../route.ts';
 import { UsageSection } from './UsageSection.tsx';
 
 /** 새로 고침 간격: 테스트 하나가 보통 수 초~수십 초라 5초면 진행이 바로 보이고, Cycle 조회(이벤트 투영)를 서버에 과하게 걸지 않는다 */
@@ -25,6 +25,7 @@ export function CycleView({ api, cycleId }: { api: Api; cycleId: string }) {
       </header>
       {v.warnings?.length ? <ul aria-label="경고" className="warnings">{v.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
       <Matrix v={v} />
+      <Explores v={v} />
       <UsageSection api={api} cycleId={v.cycleId} live={!DONE.has(v.state)} />
       <Runs v={v} />
     </>
@@ -63,6 +64,33 @@ function Matrix({ v }: { v: CycleViewWithWarnings }) {
   );
 }
 
+/** 탐색 칸(spec 0003): 탐색 Run 은 매트릭스·Verdict 밖이라 따로. 발견 수는 issue 를 눈에 띄게 */
+function Explores({ v }: { v: CycleViewWithWarnings }) {
+  if (!v.explores?.length) return null;
+  return (
+    <section>
+      <h2>탐색</h2>
+      <table className="table" aria-label="탐색">
+        <thead><tr><th>목표</th><th>타깃</th><th>기기</th><th>상태</th><th>끝</th><th>issue</th><th>warning</th><th>평가</th></tr></thead>
+        <tbody>
+          {v.explores.map((x) => (
+            <tr key={x.runId}>
+              <td><Link to={exploreHref(v.cycleId, x.runId)}>{x.goal || x.runId}</Link></td>
+              <td>{x.targetId}</td>
+              <td>{maskDevice(x.deviceId)}</td>
+              <td>{RUN_STATE_LABEL[x.state]}</td>
+              <td>{x.endedBy ? EXPLORE_END_LABEL[x.endedBy] : '—'}</td>
+              <td className={`explore-issues${x.issues ? ' has-issues' : ''}`}>{x.issues}</td>
+              <td>{x.warnings}</td>
+              <td className="assessment">{x.assessment ?? ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function Runs({ v }: { v: CycleViewWithWarnings }) {
   const used = Object.entries(v.retriesUsed).filter(([, n]) => n > 0);
   return (
@@ -75,7 +103,7 @@ function Runs({ v }: { v: CycleViewWithWarnings }) {
         <tbody>
           {v.runs.map((r) => (
             <tr key={r.runId} className={r.replacedBy ? 'replaced' : ''}>
-              <td>{r.targetId}</td>
+              <td>{r.targetId}{r.kind === 'explore' ? <span className="muted"> (탐색)</span> : null}</td>
               <td>{RUN_STATE_LABEL[r.state]}</td>
               <td>{maskDevice(r.lease?.deviceId ?? r.deviceId)}</td>
               <td>{r.lease?.agentId ?? r.agentId ?? '—'}</td>

@@ -89,7 +89,7 @@ describe('Cycle 집계', () => {
     expect(v).toMatchObject({ state: 'finished', verdict: 'verified' }); // issue 발견이 있어도 Verdict 는 테스트로만
     expect(Object.keys(v.matrix)).toEqual(['로그인']);
     expect(v.runs.find((r) => r.runId === `${c}-x`)).toMatchObject({ kind: 'explore' });
-    expect(v.explores).toEqual([{ runId: `${c}-x`, targetId: 'android', goal: explore.goal, state: 'finished', deviceId: 'D1', endedBy: 'covered', issues: 1, warnings: 1 }]);
+    expect(v.explores).toEqual([{ runId: `${c}-x`, targetId: 'android', goal: explore.goal, state: 'finished', deviceId: 'D1', endedBy: 'covered', assessment: '장바구니를 덮음', issues: 1, warnings: 1 }]);
   });
 
   it('같은 타깃의 탐색 Run 이 먼저 끝나도 테스트 칸을 skipped 로 채우지 않는다', async () => {

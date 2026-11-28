@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// verify-console: 실제 control-plane(리포 bin, --console-dir) + 가짜 엔진 에이전트로 Cycle 을 채우고, 헤드리스 Chrome 으로 Console 화면 다섯 개를 연다.
+// verify-console: 실제 control-plane(리포 bin, --console-dir) + 가짜 엔진 에이전트로 Cycle 을 채우고, 헤드리스 Chrome 으로 Console 화면(목록·Cycle·케이스·탐색·플릿·Issue·안정성)을 연다.
 // 화면마다 렌더된 DOM 에 기대 문구가 있는지 보고, 스크린샷을 .e2e/verify-console/ 에, 판정을 .scratch/console/evidence/verify-console-latest.json 에 남긴다.
 //   node .claude/skills/verify-console/scripts/verify.mjs [--no-build]
 // Chrome: CHROME 환경변수, 없으면 macOS 기본 경로. 없으면 건너뛴다(종료 코드 3).
@@ -47,6 +47,11 @@ try {
   const goneAt = Date.now();
   await fetch(`${base}/fleet/nodes/verify-gone`, { method: 'PUT', body: JSON.stringify({ devices: [] }) }); // 곧 끊길 노드
   await fetch(`${base}/cycles`, { method: 'POST', body: JSON.stringify({ cycleId, build: 'verify-1.0', targets: ['android'] }) });
+  // 탐색 Run 은 끝난 Cycle 에 등록되지 않으므로 테스트 Run 보다 먼저(탐색 Run 은 Cycle 상태에 들지 않아 에이전트 run 이 끝나면 Cycle 도 끝난다)
+  const exploreRunId = `${cycleId}-explore`;
+  const exploreGoal = '처음 쓰는 사용자처럼 설정을 둘러본다. 결제 전에 멈춘다';
+  const exploreReg = await http(`${base}/cycles/${cycleId}/runs`, { method: 'POST', body: JSON.stringify({ targetId: 'android', runId: exploreRunId, kind: 'explore', explore: { goal: exploreGoal, budget: { maxTurns: 10, timeoutMs: 60_000 } } }) });
+  if (!exploreReg.ok) throw new Error(`탐색 Run 등록 ${exploreReg.status}: ${await exploreReg.text()}`);
   const agent = spawnSync(process.execPath, [path.join(repo, 'apps/runner-agent/bin/sinclair-agent.mjs'), 'run', '--control-plane', base, '--cycle', cycleId, '--target', 'android', '--tests', path.join(repo, 'apps/runner-agent/test/fixtures'), '--engine', 'fake', '--timeout', '300', '--spool', path.join(tmp, 'spool'), '--agent', 'verify-node'], { encoding: 'utf8' });
   if (agent.status !== 1) throw new Error(`에이전트 종료 코드 ${agent.status}(실패 1개라 1 이어야 함): ${agent.stdout}${agent.stderr}`);
   await new Promise((r) => setTimeout(r, Math.max(0, goneAt + NODE_TTL_MS + 200 - Date.now()))); // verify-gone 이 끊길 때까지
@@ -55,11 +60,30 @@ try {
   const view = await (await fetch(`${base}/cycles/${cycleId}`)).json();
   const failing = Object.keys(view.matrix).find((t) => view.matrix[t].android?.verdict === 'failed');
   if (!failing) throw new Error(`실패 케이스가 매트릭스에 없음: ${JSON.stringify(view.matrix)}`);
+  const testRunId = view.runs.find((r) => r.kind !== 'explore').runId;
   // 에이전트가 실패 스냅샷을 올렸다(기본 켜짐): 스크린샷 바이트를 서버가 준다
-  const runView = await (await fetch(`${base}/runs/${view.runs[0].runId}`)).json();
+  const runView = await (await fetch(`${base}/runs/${testRunId}`)).json();
   const shotKey = runView.attempts.flatMap((a) => a.artifacts).find((a) => a.kind === 'screenshot')?.key;
-  const shotRes = shotKey ? await fetch(`${base}/artifacts/${view.runs[0].runId}/${shotKey}`) : undefined;
+  const shotRes = shotKey ? await fetch(`${base}/artifacts/${testRunId}/${shotKey}`) : undefined;
   results.push({ page: 'artifact', path: '/artifacts/<run>/<key>', ok: shotRes?.status === 200 && shotRes.headers.get('content-type') === 'image/png', checks: [{ text: 'screenshot 업로드·서빙', found: shotRes?.status === 200 }] });
+
+  // 탐색 Run(spec 0003 티켓 07): 등록 → 탐색 이벤트(발견 issue·warning, 끝 평가) → 발견의 근거 업로드. 모델 없이 Console 표면만 보므로 이벤트를 직접 보낸다
+  // (탐색 실행 경로는 runner-agent 테스트와 버그 배시 실기 종단이 본다). 기기 id 는 원시 시리얼 모양으로 두고 화면에 없는지 본다
+  const ev = (i, e) => ({ schema: 1, eventId: `${exploreRunId}-${i}`, runId: exploreRunId, at: new Date(Date.now() + i).toISOString(), ...e });
+  const issueFinding = { findingId: 'f1', kind: 'issue', severity: 'high', summary: '밝기 값이 155189248 로 보인다', expected: '0~100 사이 값', steps: ['scroll list down', 'tap button "디스플레이"'], screen: 'com.android.settings', artifacts: [{ kind: 'screenshot', key: 'f1.screenshot.png' }, { kind: 'screen-tree', key: 'f1.screen-tree.json' }] };
+  const ingest = await http(`${base}/ingest`, { method: 'POST', body: JSON.stringify([
+    ev(0, { type: 'run.started', cycleId, targetId: 'android', kind: 'explore', deviceId: 'EXPLORE0005678', agentId: 'verify-node' }),
+    ev(1, { type: 'finding.recorded', finding: issueFinding }),
+    ev(2, { type: 'finding.recorded', finding: { findingId: 'f2', kind: 'warning', severity: 'low', summary: '버튼 문구가 잘림', expected: '"저장" 이 다 보인다', steps: ['tap button "디스플레이"'] } }),
+    ev(3, { type: 'explore.finished', endedBy: 'budget-turns', assessment: '디스플레이·소리를 덮음, 계정은 못 봄', usage: { inputTokens: 12345, outputTokens: 678 } }),
+    ev(4, { type: 'run.finished', state: 'finished' }),
+  ]) });
+  const png = shotKey ? new Uint8Array(await (await http(`${base}/artifacts/${testRunId}/${shotKey}`)).arrayBuffer()) : new Uint8Array();
+  const upShot = await http(`${base}/artifacts/${exploreRunId}/f1.screenshot.png`, { method: 'PUT', body: png });
+  const upTree = await http(`${base}/artifacts/${exploreRunId}/f1.screen-tree.json`, { method: 'PUT', body: JSON.stringify({ role: 'root' }) });
+  const upUndeclared = await http(`${base}/artifacts/${exploreRunId}/other.png`, { method: 'PUT', body: png });
+  const exploreChecks = [{ text: '탐색 이벤트 Ingest 200', found: ingest.status === 200 }, { text: '발견 근거 업로드(스크린샷·트리)', found: upShot.ok && upTree.ok }, { text: '신고 안 된 키 거부', found: !upUndeclared.ok }];
+  results.push({ page: 'explore-ingest', path: 'POST /ingest + PUT /artifacts/<explore>/<key>', ok: exploreChecks.every((c) => c.found), checks: exploreChecks });
 
   const issueId = (await (await http(`${base}/issues`)).json())[0]?.id;
   if (!issueId) throw new Error('Issue 가 없음(실패 1개가 묶여야 함)');
@@ -67,7 +91,9 @@ try {
   const pages = [
     { name: 'cycles', path: '/console/', expect: ['verify-1.0', '끝남'] },
     // 셀 클래스로 판정한다(머리말·범례의 '실패'·'통과' 글자는 매트릭스가 비어도 늘 있다)
-    { name: 'cycle', path: `/console/cycles/${cycleId}`, expect: ['class="cell cell-failed"><a', 'class="cell cell-passed"><a', 'verify-node', '…fake'] },
+    { name: 'cycle', path: `/console/cycles/${cycleId}`, expect: ['class="cell cell-failed"><a', 'class="cell cell-passed"><a', 'verify-node', '…fake', 'aria-label="탐색"', `href="/console/cycles/${cycleId}/explores/${encodeURIComponent(exploreRunId)}"`, exploreGoal, '턴 예산 다 씀', 'explore-issues has-issues', '계정은 못 봄', '…5678'], absent: ['EXPLORE0005678'] },
+    // 탐색 상세: issue 먼저, 재현 단계·기대·근거(그림·트리 링크)·평가·사용량
+    { name: 'explore', path: `/console/cycles/${cycleId}/explores/${encodeURIComponent(exploreRunId)}`, expect: [exploreGoal, 'aria-label="발견 f1"', '밝기 값이 155189248 로 보인다', '0~100 사이 값', '<code>scroll list down</code>', 'alt="발견 f1 의 화면"', 'f1.screen-tree.json</a>', '계정은 못 봄', '12,345', '…5678'], absent: ['EXPLORE0005678'] },
     { name: 'case', path: `/console/cycles/${cycleId}/cases/${encodeURIComponent(failing)}/android`, expect: ['시도 1', 'not-found', 'locator', '→ 실패', '이 테스트의 이력', 'alt="시도 1 의 마지막 화면"', '.screen-tree.json</a>', 'href="/console/issues#', '같은 원인의 Issue', '>Studio 에서 열기</button>'] },
     // 원시 시리얼은 화면에 없다. 끊긴 노드에만 지우기 버튼(온라인 노드는 바로 앞에 다시 보고해 TTL 안에 둔다)
     { name: 'fleet', path: '/console/fleet', before: reportNode, expect: ['verify-node', '온라인', '…1234', '쓸 수 있음', 'verify-gone', '끊김', '>지우기</button>'], absent: ['FAKE00001234'] },
@@ -84,7 +110,7 @@ try {
     execFileSync(chrome, [...common, `--screenshot=${shot}`, url], { timeout: 60_000, stdio: 'ignore' });
     const checks = [...p.expect.map((text) => ({ text, found: dom.includes(text) })), ...(p.absent ?? []).map((text) => ({ text: `없음: ${text}`, found: !dom.includes(text) }))];
     const error = /role="alert"[^>]*>([^<]*)/.exec(dom)?.[1];
-    results.push({ page: p.name, path: p.path.replace(cycleId, '<cycle>').replace(issueId, '<issue>'), ok: checks.every((c) => c.found) && !error, checks, ...(error ? { error } : {}), screenshot: path.relative(repo, shot), screenshotBytes: fs.statSync(shot).size });
+    results.push({ page: p.name, path: p.path.replaceAll(cycleId, '<cycle>').replace(issueId, '<issue>'), ok: checks.every((c) => c.found) && !error, checks, ...(error ? { error } : {}), screenshot: path.relative(repo, shot), screenshotBytes: fs.statSync(shot).size });
   }
   // 4) 지우기 버튼이 부르는 API: 끊긴 노드는 204 로 지워져 플릿에서 빠지고, 온라인 노드는 409
   await reportNode();
@@ -97,7 +123,7 @@ try {
   cp.kill('SIGTERM');
   fs.rmSync(tmp, { recursive: true, force: true });
 }
-const ok = results.length === 8 && results.every((r) => r.ok);
+const ok = results.length === 10 && results.every((r) => r.ok);
 fs.writeFileSync(evidence, JSON.stringify({ at: new Date().toISOString(), ok, chrome: path.basename(chrome), pages: results }, null, 2) + '\n');
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.page} ${r.checks.map((c) => `${c.found ? '✓' : '✗'}${c.text}`).join(' ')}${r.error ? ` 오류: ${r.error}` : ''}`);
 console.log(ok ? 'verify-console: PASS' : 'verify-console: FAIL', `→ ${path.relative(repo, evidence)}`);
