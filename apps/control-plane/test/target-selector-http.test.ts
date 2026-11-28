@@ -113,3 +113,35 @@ describe('조건 타깃 (HTTP)', () => {
     expect(v.runs.map((r) => [r.runId, r.state, r.lease?.deviceId, r.replaces ?? r.replacedBy])).toEqual([['r1', 'infra-failed', 'D1', 'retry:r1'], ['retry:r1', 'queued', 'D2', 'r1']]);
   });
 });
+
+describe('이름 타깃의 기기 플랫폼(namedDevices)', () => {
+  // 실기기: --app(Android 앱)만 준 노드가 이름 타깃 android 의 Run 을 함께 꽂힌 iPhone 으로 받아 "설치되지 않은 앱" 으로 막혔다(2026-11-28)
+  const ios = (id: string) => ({ id, platform: 'ios', model: 'iPhone11,6', osVersion: '17.6.1', connection: 'device', helper: 'ready' });
+
+  it('클레임이 namedDevices 를 주면 이름 타깃은 그 기기에만 임대한다(맞는 기기가 없으면 대기)', async () => {
+    await post('/cycles', { cycleId: 'c', build: 'b', targets: ['android'] });
+    await post('/cycles/c/runs', { targetId: 'android', runId: 'r1' });
+    await put('n', [ios('IPHONE'), dev('PIXEL', '13')]);
+    expect(await claim({ agentId: 'n', devices: ['IPHONE'], targets: ['android'], namedDevices: [] })).toBeUndefined();
+    expect(await claim({ agentId: 'n', devices: ['IPHONE', 'PIXEL'], targets: ['android'], namedDevices: ['PIXEL'] })).toMatchObject({ run: { runId: 'r1', lease: { deviceId: 'PIXEL' } } });
+  });
+
+  it('namedDevices 가 없으면(옛 에이전트) 지금처럼 내놓은 기기 중 아무것이나', async () => {
+    await post('/cycles', { cycleId: 'c', build: 'b', targets: ['android'] });
+    await post('/cycles/c/runs', { targetId: 'android', runId: 'r1' });
+    await put('n', [ios('IPHONE')]);
+    expect(await claim({ agentId: 'n', devices: ['IPHONE'], targets: ['android'] })).toMatchObject({ run: { runId: 'r1', lease: { deviceId: 'IPHONE' } } });
+  });
+
+  it('조건 타깃은 namedDevices 와 무관하게 조건으로만 고른다', async () => {
+    await post('/cycles', { cycleId: 'c', build: 'b', targets: [{ id: 'iphone', platform: 'ios' }] });
+    await post('/cycles/c/runs', { targetId: 'iphone', runId: 'r1' });
+    await put('n', [ios('IPHONE'), dev('PIXEL', '13')]);
+    expect(await claim({ agentId: 'n', devices: ['IPHONE', 'PIXEL'], namedDevices: ['PIXEL'] })).toMatchObject({ run: { runId: 'r1', lease: { deviceId: 'IPHONE' } } });
+  });
+
+  it('namedDevices 는 devices 의 부분집합인 문자열 배열이어야 한다(400)', async () => {
+    expect((await post('/runs/claim', { agentId: 'n', devices: ['A'], namedDevices: 'A' })).status).toBe(400);
+    expect((await post('/runs/claim', { agentId: 'n', devices: ['A'], namedDevices: ['B'] })).status).toBe(400);
+  });
+});

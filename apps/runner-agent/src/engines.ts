@@ -123,7 +123,7 @@ export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperC
         await new Promise((r) => setTimeout(r, LIST_RETRY_MS));
         devices = await backend.listDevices();
       }
-      const deviceId = args.device ?? devices[0]?.id;
+      const deviceId = chooseDevice(devices, args);
       if (!deviceId) throw new Error('꽂힌 기기가 없음');
       if (!devices.some((d) => d.id === deviceId)) throw new Error(`기기 ${deviceId} 가 목록에 없음(${devices.map((d) => d.id).join(', ') || '없음'})`);
       let info = await backend.info(deviceId);
@@ -221,6 +221,23 @@ function openIos(log: (line: string) => void): DeviceBackend & { close(): Promis
   }
   const apps = devicectlApps();
   return createIosBackend({ launcher, appInstalled: apps.installed, installedApps: apps.list, onStep: (udid, text) => log(`iOS 러너(…${udid.slice(-4)}): ${text}`) });
+}
+
+/**
+ * 이름 타깃(플랫폼 조건 없음)을 받을 기기의 플랫폼: --app(Android 앱)만 있으면 android, --ios-app 만 있으면 ios, 둘 다·둘 다 없으면 정하지 않는다.
+ * 실기기에서 --app 만 준 노드가 이름 타깃 Run 을 함께 꽂힌 iPhone 으로 받아 "설치되지 않은 앱" 으로 막혔다(2026-11-28)
+ */
+export function namedPlatform(args: Pick<RunArgs, 'app' | 'iosApp'>): 'android' | 'ios' | undefined {
+  if (args.app && !args.iosApp) return 'android';
+  if (args.iosApp && !args.app) return 'ios';
+  return undefined;
+}
+
+/** run(run-once) 의 기기: --device, 없으면 앱 설정이 말하는 플랫폼의 첫 기기, 그것도 없으면 첫 기기(그 기기에서 앱 실행이 사유와 함께 실패한다) */
+export function chooseDevice(devices: ReadonlyArray<{ id: string; platform: string }>, args: Pick<RunArgs, 'device' | 'app' | 'iosApp'>): string | undefined {
+  if (args.device) return args.device;
+  const plat = namedPlatform(args);
+  return (plat ? devices.find((d) => d.platform === plat)?.id : undefined) ?? devices[0]?.id;
 }
 
 /** 그 기기 플랫폼의 세션 앱으로: iOS 기기는 iosApp(없으면 앱 없음), Android 기기는 app */

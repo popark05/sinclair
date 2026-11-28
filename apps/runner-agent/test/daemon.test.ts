@@ -464,6 +464,25 @@ describe('runDaemon · --fake-devices', () => {
     expect(touched).toBe(0);
   });
 
+  // 실기기: --app(Android 앱)만 준 노드가 이름 타깃 android 의 Run 을 함께 꽂힌 iPhone 으로 받아 "설치되지 않은 앱" 으로 막혔다(2026-11-28)
+  it.each([
+    { name: '--app 만 있으면 이름 타깃은 Android 기기로', app: { app: 'com.android.settings' }, want: 'F-A13' },
+    { name: '--ios-app 만 있으면 iOS 기기로', app: { iosApp: 'com.apple.Preferences' }, want: 'F-IOS' },
+  ])('$name 받는다(앞에 다른 플랫폼 기기가 있어도)', async ({ app, want }) => {
+    const order = want === 'F-A13' ? ['F-IOS', 'F-A13'] : ['F-A13', 'F-IOS'];
+    const all: Record<string, unknown> = {
+      'F-A13': { id: 'F-A13', platform: 'android', model: 'FakePhone', osVersion: '13', connection: 'device', helper: 'ready', locked: false },
+      'F-IOS': { id: 'F-IOS', platform: 'ios', model: 'FakePad', osVersion: '17', connection: 'device' },
+    };
+    fs.writeFileSync(file(), JSON.stringify(order.map((id) => all[id])));
+    const cycleId = `named-${want}`;
+    await fetch(`${url}/cycles`, { method: 'POST', body: JSON.stringify({ cycleId, build: 'b', targets: ['phone'], suite: { tests: path.join(fixtures, 'only-login') } }) });
+    await fetch(`${url}/cycles/${cycleId}/runs`, { method: 'POST', body: JSON.stringify({ targetId: 'phone' }) });
+    await runDaemon({ controlPlane: url, targets: ['phone'], tests: fixtures, engine: 'fake', fakeDevices: file(), spool, helperCache: path.join(spool, 'hc'), agent: `node-${want}`, pollMs: 50, ...app } as Parameters<typeof runDaemon>[0], deps({ maxRuns: 1, signal: AbortSignal.timeout(10_000) }));
+    const v = (await (await fetch(`${url}/cycles/${cycleId}`)).json()) as { runs: Array<{ deviceId?: string }> };
+    expect(v.runs[0]!.deviceId).toBe(want);
+  });
+
   it('mobile 엔진에는 쓸 수 없다(CLI 와 라이브러리 모두)', async () => {
     expect(() => parseDaemonArgs(['--control-plane', 'http://x', '--tests', 'd', '--engine', 'mobile', '--fake-devices', file()], {})).toThrow(/--engine fake/);
     await expect(run('node-fx', { engine: 'mobile' })).rejects.toThrow(/--engine fake/);

@@ -9,7 +9,7 @@ import { collectTestFiles, executeRun, EXIT, type ExitCode, type RunOnceDeps } f
 import { resumeSpool } from './spool.ts';
 import { nodeDeviceProblem, parseNodeReport, type NodeDevice } from '@sinclair/protocol';
 import * as fs from 'node:fs/promises';
-import { fakeDevice, openAndroidNode, withPlatformApp, type AndroidNode } from './engines.ts';
+import { fakeDevice, namedPlatform, openAndroidNode, withPlatformApp, type AndroidNode } from './engines.ts';
 import { defaultDiscoveryFile, publishDeviceRpc, unpublishDeviceRpc } from '@sinclair/device-layer';
 import { runInWorker, type WorkerDevice } from './worker.ts';
 
@@ -55,9 +55,9 @@ const DEFAULT_POLL_MS = 5_000;
 
 /** devices: 이 노드가 내놓는 후보 기기. 있으면 control-plane 이 그중 빈 기기를 lease 해 준다(없으면 구버전처럼 기기 없는 lease) */
 /** targetId 가 없으면 서버가 이 노드의 기기와 선언한 이름 타깃(targets)으로 Run 을 고른다(device-fleet 03). 있으면 그 타깃만(기존 방식) */
-export async function claimRun(controlPlane: string, targetId: string | undefined, agentId: string, doFetch: typeof fetch = fetch, devices?: readonly string[], targets?: readonly string[]): Promise<ClaimedRun | undefined> {
+export async function claimRun(controlPlane: string, targetId: string | undefined, agentId: string, doFetch: typeof fetch = fetch, devices?: readonly string[], targets?: readonly string[], namedDevices?: readonly string[]): Promise<ClaimedRun | undefined> {
   const base = controlPlane.replace(/\/$/, '');
-  const res = await doFetch(`${base}/runs/claim`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, ...(targetId ? { targetId } : {}), ...(devices ? { devices } : {}), ...(targets?.length ? { targets } : {}) }) });
+  const res = await doFetch(`${base}/runs/claim`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, ...(targetId ? { targetId } : {}), ...(devices ? { devices } : {}), ...(namedDevices ? { namedDevices } : {}), ...(targets?.length ? { targets } : {}) }) });
   if (res.status === 204) return undefined;
   if (res.status !== 200) throw new ControlPlaneError(`클레임 실패 ${res.status}`, res.status);
   return (await res.json()) as ClaimedRun;
@@ -172,6 +172,8 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
   // 후보: 운영자가 --device 로 고정했으면 그 기기만, 그리고 지금 쓸 수 있는 기기만(잠김·헬퍼 미준비·미승인은 Run 을 받아도 blocked 로 끝난다 — 받지 않고 기다린다).
   // 뺀 기기는 사유가 바뀔 때만 한 줄, 다시 쓸 수 있게 되거나 빠지면 한 줄
   const excludedReason = new Map<string, string>();
+  const namedPlat = namedPlatform(args);
+  if (namedPlat && args.targets.length) log(`이름 타깃(${args.targets.join(', ')})은 ${namedPlat === 'android' ? 'Android' : 'iOS'} 기기로만 받음(${namedPlat === 'android' ? '--app' : '--ios-app'} 만 있음). 다른 플랫폼은 조건 타깃({id, platform})으로`);
   let candidateIds: string[] = [];
   const updateCandidates = (): void => {
     const out: string[] = [];
@@ -330,8 +332,10 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
         const inUse = new Set([...active.values()].map((a) => a.deviceId));
         const devices = candidateIds.filter((d) => !inUse.has(d));
         if (devices.length === 0) break claim; // 전부 쓰는 중: run 하나가 끝나기를 기다린다
+        // 이름 타깃은 앱 설정이 말하는 플랫폼의 기기로만 받는다(조건 타깃은 서버가 조건으로 고른다)
+        const named = namedPlat ? devices.filter((id) => lastDevices.find((d) => d.id === id)?.platform === namedPlat) : undefined;
         try {
-          if (!legacyClaims) claimed = await claimRun(args.controlPlane, undefined, agentId, deps.fetch, devices, args.targets);
+          if (!legacyClaims) claimed = await claimRun(args.controlPlane, undefined, agentId, deps.fetch, devices, args.targets, named);
         } catch (err) {
           // 구버전 control-plane 은 targetId 없는 클레임을 400 으로 거절한다: 이름 타깃이 있으면 예전처럼 타깃마다 청하는 방식으로 바꾼다(조건 타깃은 그 서버에 없다)
           if (err instanceof ControlPlaneError && err.status === 400 && args.targets.length > 0) {
@@ -341,7 +345,9 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
         }
         if (legacyClaims) {
           for (const t of args.targets) {
-            try { claimed = await claimRun(args.controlPlane, t, agentId, deps.fetch, devices); }
+            // 구버전 서버는 namedDevices 를 모른다: 내놓는 기기 자체를 그 플랫폼으로 줄인다(타깃마다 청하는 방식은 이름 타깃뿐)
+            if (named && named.length === 0) break;
+            try { claimed = await claimRun(args.controlPlane, t, agentId, deps.fetch, named ?? devices); }
             catch (err) { log(`클레임 오류(${t}): ${err instanceof Error ? err.message : String(err)}`); }
             if (claimed) break;
           }

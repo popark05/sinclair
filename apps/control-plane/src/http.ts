@@ -14,7 +14,7 @@
 //   PUT  /artifacts/:runId/:key  신고된 아티팩트 바이트(201) | 400 키 | 404 run | 409 신고 안 됨 | 413
 //   GET  /artifacts/:runId/:key  그 바이트(content-type 은 확장자)
 //   POST /cycles/:id/runs    { targetId, runId? } → RunRegistration (201)
-//   POST /runs/claim         { agentId, targetId?, devices?, targets? } → { run(lease.deviceId), leaseTtlMs, warning? } (200) | 없음 (204)
+//   POST /runs/claim         { agentId, targetId?, devices?, targets?, namedDevices? } → { run(lease.deviceId), leaseTtlMs, warning? } (200) | 없음 (204)
 //                            targetId 없으면 서버가 고른다: 이름 타깃은 targets 에 선언됐을 때, 조건 타깃은 맞는 빈 기기가 있을 때
 //   POST /runs/:id/heartbeat { agentId } → { expiresAt } (200) | 409 not-owner·replaced | 404
 //   PUT  /fleet/nodes/:agentId { devices[] } → { ttlMs } (200) | 400 — 노드의 기기 보고(통째 교체)
@@ -354,6 +354,9 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         if (b.targetId !== undefined && (typeof b.targetId !== 'string' || !b.targetId)) return json(res, 400, { error: 'targetId 는 비어 있지 않은 문자열이어야 함' });
         if (b.devices !== undefined && !isStringArray(b.devices)) return json(res, 400, { error: 'devices 는 기기 id 문자열 배열이어야 함' });
         if (b.targets !== undefined && !isStringArray(b.targets)) return json(res, 400, { error: 'targets 는 이 노드가 맡는 이름 타깃의 문자열 배열이어야 함' });
+        // namedDevices: 이름 타깃에 쓸 기기(노드가 앱 설정으로 아는 플랫폼의 기기만). 없으면 내놓은 기기 아무것이나(옛 에이전트)
+        if (b.namedDevices !== undefined && (!isStringArray(b.namedDevices) || !isStringArray(b.devices) || b.namedDevices.some((d) => !(b.devices as string[]).includes(d)))) return json(res, 400, { error: 'namedDevices 는 devices 의 부분집합인 기기 id 문자열 배열이어야 함' });
+        const namedDevices = b.namedDevices as string[] | undefined;
         const devices = b.devices as string[] | undefined;
         const targetId = b.targetId as string | undefined;
         // targetId 없이 클레임하면 서버가 타깃을 고른다: 그러려면 내놓을 기기가 있어야 한다
@@ -379,8 +382,11 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
             const fit = devices.filter((id) => { const d = known.get(id); return !!d && matchesTarget(d, selector); });
             return fit.length ? fit : false;
           }
-          // 이름 타깃: targetId 로 직접 청했거나(기존 방식) 노드가 그 이름을 맡겠다고 선언했을 때
-          return targetId !== undefined || declared.has(reg.targetId);
+          // 이름 타깃: targetId 로 직접 청했거나(기존 방식) 노드가 그 이름을 맡겠다고 선언했을 때. namedDevices 가 있으면 그 기기에만(다른 플랫폼 기기로 받지 않게)
+          if (!(targetId !== undefined || declared.has(reg.targetId))) return false;
+          if (namedDevices === undefined) return true;
+          const fit = (devices ?? []).filter((id) => namedDevices.includes(id));
+          return fit.length ? fit : false;
         };
         const run = await cycles.claimRun(targetId, b.agentId, nowMs, ttl, async (runId) => (store.hasEvents ? store.hasEvents(runId) : (await store.eventsForRun(runId)).length > 0), { ...(devices ? { devices, finishedRuns: finished } : {}), eligible });
         if (!run) { res.writeHead(204).end(); return; }
