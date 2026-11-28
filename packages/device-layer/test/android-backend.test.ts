@@ -17,7 +17,7 @@ afterEach(async () => {
 /** 헬퍼 온보딩을 다루지 않는 테스트용: APK 가 없어 not-installed 로 끝난다. */
 const MISSING_HELPER_APK = path.join(os.tmpdir(), 'sinclair-missing-helper.apk');
 
-function setup(serial = 'PHONE1') {
+function setup(serial = 'PHONE1', extra: Partial<AndroidBackendOptions> = {}) {
   const phone = new FakeAndroid();
   const usbDevice = new FakeUsbDevice(phone.services, serial);
   const usb = new FakeUsbBackend([usbDevice]);
@@ -26,6 +26,7 @@ function setup(serial = 'PHONE1') {
     helperApkPath: MISSING_HELPER_APK,
     // adb server 대체 경로는 꺼져 있다(기본값). 실제 5037에 닿지 않도록 에뮬레이터 탐색도 끈다.
     dadb: { keyPair: null, includeEmulators: false, usb: { idlePollMs: 20, claimRetries: 0 } },
+    ...extra,
   });
   cleanups.push(() => backend.close());
   return { phone, usbDevice, usb, backend };
@@ -38,6 +39,28 @@ describe('AndroidBackend.listDevices', () => {
     expect(rest).toEqual([]);
     expect(device).toMatchObject({ id: 'PHONE1', platform: 'android', model: 'Fake Pixel', osVersion: '14', state: 'device' });
     expect(['pending', 'not-installed']).toContain(device?.helper?.state);
+  });
+});
+
+describe('AndroidBackend 종료 (실기기 데몬이 "데몬 종료" 뒤에도 30초 넘게 살아 있던 결함)', () => {
+  const timers = (): number => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+
+  it('목록 갱신이 끝나면 대기용 타이머가 남지 않는다 — 지우지 않은 60초 타이머가 이벤트 루프를 붙잡아 프로세스가 안 끝났다', async () => {
+    const { backend } = setup('PHONE1', { probeWaitMs: 60_000 }); // 데몬(engines.ts)이 쓰는 값: 승인 대기를 오래 기다린다
+    const before = timers();
+    await backend.listDevices();
+    await new Promise((r) => setImmediate(r));
+    expect(timers()).toBeLessThanOrEqual(before);
+  });
+
+  it('프로브가 실패로 끝나는 기기(USB 점유)와 close 뒤에도 타이머가 남지 않는다', async () => {
+    const { backend, usbDevice } = setup('PHONE1', { probeWaitMs: 60_000 });
+    usbDevice.claimError = new Error('claimInterface error: Busy');
+    const before = timers();
+    await backend.listDevices();
+    await backend.close();
+    await new Promise((r) => setImmediate(r));
+    expect(timers()).toBeLessThanOrEqual(before);
   });
 });
 

@@ -4,7 +4,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { xcodebuildLauncher, xcodebuildArgs, exitReason } from '../../src/ios/xcodebuild-launcher.ts';
+import { execFile } from 'node:child_process';
+import { xcodebuildLauncher, xcodebuildArgs, exitReason, killLiveRunners } from '../../src/ios/xcodebuild-launcher.ts';
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -82,5 +83,43 @@ describe('러너 서명 만료(무료 팀 7일)', () => {
   it('xcodebuild 출력의 만료·서명 오류도 다시 빌드 안내로', () => {
     expect(exitReason(['The provisioning profile has expired.'])).toMatch(/서명.*만료.*build\.sh/);
     expect(exitReason(["Unable to launch dev.sinclair.runner because it has an invalid code signature, inadequate entitlements or its profile has not been explicitly trusted by the user."])).toMatch(/서명.*build\.sh|신뢰/);
+  });
+});
+
+// 러너(xcodebuild)가 데몬보다 오래 살아 아이폰을 붙잡던 결함(실기기, 2026-11-28): 데몬이 신호·예외로 정리 없이 끝나면 xcodebuild 가 고아로 남았다
+describe('xcodebuildLauncher · 러너 정리', () => {
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const waitDead = async (pid: number, ms = 3000): Promise<boolean> => { const end = Date.now() + ms; while (Date.now() < end) { if (!alive(pid)) return true; await new Promise((r) => setTimeout(r, 50)); } return !alive(pid); };
+  /** 자기 pid 를 파일에 쓰고 오래 사는 가짜 xcodebuild */
+  const sleeper = (): { bin: string; pidFile: string } => {
+    const bin = fakeXcodebuild('echo $$ > "$(dirname "$0")/pid"; exec sleep 60');
+    return { bin, pidFile: path.join(path.dirname(bin), 'pid') };
+  };
+  const readPid = async (pidFile: string): Promise<number> => { for (let i = 0; i < 100; i++) { try { const t = readFileSync(pidFile, 'utf8').trim(); if (t) return Number(t); } catch { /* 아직 */ } await new Promise((r) => setTimeout(r, 30)); } throw new Error('가짜 xcodebuild 가 pid 를 쓰지 않음'); };
+
+  it('killLiveRunners: 살아 있는 러너를 모두 SIGTERM 으로 닫는다', async () => {
+    const { bin, pidFile } = sleeper();
+    await xcodebuildLauncher({ xctestrun: '/x.xctestrun', xcodebuild: bin }).start('U1', 'tok', { onExit: () => {} });
+    const pid = await readPid(pidFile);
+    expect(alive(pid)).toBe(true);
+    expect(killLiveRunners()).toBe(1);
+    expect(await waitDead(pid)).toBe(true);
+  });
+
+  it('이미 끝난(stop 한) 러너는 세지도 건드리지도 않는다', async () => {
+    const { bin, pidFile } = sleeper();
+    const runner = await xcodebuildLauncher({ xctestrun: '/x.xctestrun', xcodebuild: bin }).start('U1', 'tok', { onExit: () => {} });
+    const pid = await readPid(pidFile);
+    await runner.stop();
+    expect(await waitDead(pid)).toBe(true);
+    expect(killLiveRunners()).toBe(0);
+  });
+
+  it.each(['exit', 'uncaught'])('부모가 stop 없이 끝나도(%s) 러너가 고아로 남지 않는다', async (mode) => {
+    const { bin, pidFile } = sleeper();
+    const script = path.resolve(import.meta.dirname, 'fixtures', 'exit-with-runner.ts');
+    await new Promise<void>((resolve) => { execFile(process.execPath, ['--experimental-transform-types', '--no-warnings=ExperimentalWarning', script, bin, pidFile, mode], () => resolve()); });
+    const pid = await readPid(pidFile);
+    expect(await waitDead(pid)).toBe(true);
   });
 });

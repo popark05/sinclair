@@ -1,7 +1,7 @@
 // iOS 러너 실행기(ios-backend 03·05): build-for-testing 으로 만든 .xctestrun 을 `xcodebuild test-without-building` 으로 그 기기에서 돌린다(Xcode 필요).
 // 토큰·포트는 TEST_RUNNER_ 접두 환경변수로 테스트 러너 프로세스에 전해진다(xcodebuild 가 접두를 떼고 넘긴다).
 // xcodebuild 가 끝나면(러너가 죽었거나 설치·실행 실패) onExit 으로 사람이 읽을 사유를 알린다 — 백엔드는 그 기기를 unreachable 로 두고 다음 호출에서 다시 띄운다.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import type { IosRunnerLauncher } from './ios-backend.ts';
 import { IOS_RUNNER_PORT } from './runner-client.ts';
 
@@ -25,6 +25,22 @@ export function exitReason(lines: readonly string[]): string | undefined {
 /** 노이즈가 많은 xcodebuild 출력 중 진행·오류 줄만(사유 판정용으로 최근 40줄을 보관) */
 const INTERESTING = /error|failed|Testing|Test Suite|started|Unlock|trusted|listening|destination/i;
 
+/**
+ * 살아 있는 러너(xcodebuild) 목록. 데몬이 stop() 없이 끝나면(신호·잡히지 않은 예외·process.exit) xcodebuild 가 고아로 남아 아이폰의 러너 포트를 붙잡는다(실기기, 2026-11-28).
+ * 'exit' 훅이 마지막 안전망이고, 신호로 즉사하는 경로(둘째 SIGTERM)는 호출자가 killLiveRunners() 를 부른다.
+ */
+const liveRunners = new Set<ChildProcess>();
+let exitHookInstalled = false;
+
+/** 살아 있는 러너를 모두 SIGTERM 으로 닫는다(동기 — 'exit' 훅에서도 쓴다). 닫으려 한 러너 수를 돌려준다 */
+export function killLiveRunners(): number {
+  let n = 0;
+  for (const child of liveRunners) {
+    if (child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); n++; }
+  }
+  return n;
+}
+
 export function xcodebuildLauncher(opts: XcodebuildLauncherOptions): IosRunnerLauncher {
   return {
     async start(udid, token, hooks) {
@@ -32,6 +48,9 @@ export function xcodebuildLauncher(opts: XcodebuildLauncherOptions): IosRunnerLa
         env: { ...process.env, TEST_RUNNER_SINCLAIR_TOKEN: token, TEST_RUNNER_SINCLAIR_PORT: String(IOS_RUNNER_PORT) },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
+      liveRunners.add(child);
+      child.once('exit', () => { liveRunners.delete(child); });
+      if (!exitHookInstalled) { exitHookInstalled = true; process.once('exit', () => { killLiveRunners(); }); }
       const recent: string[] = [];
       let partial = '';
       const onData = (d: Buffer): void => {

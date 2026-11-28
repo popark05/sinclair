@@ -5,6 +5,8 @@ import { runOnce, EXIT } from './run-once.ts';
 import { resumeSpool } from './spool.ts';
 import { runDaemon } from './daemon.ts';
 import { workerMain } from './worker.ts';
+import { createSignalPolicy } from './signals.ts';
+import { killLiveRunners } from '@sinclair/device-layer';
 
 const HELP = `사용법: sinclair-agent <명령> [옵션]
 
@@ -32,9 +34,17 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
       if ('help' in args) { process.stdout.write(DAEMON_HELP); return EXIT.ok; }
       agentFromEnv(env); // 잘못된 SINCLAIR_AGENT_* 는 클레임 전에(워커는 같은 환경변수를 물려받는다)
       const aborter = new AbortController();
-      const stop = (sig: string) => { console.log(`${sig} 수신, 멈춤(진행 중 run 이 있으면 현재 테스트까지 마치고 나머지는 skipped, run 은 cancelled)`); aborter.abort(); };
-      process.once('SIGTERM', () => stop('SIGTERM'));
-      process.once('SIGINT', () => stop('SIGINT'));
+      // 첫 신호는 우아한 종료, 같은 순간의 중복 전달은 무시, 그 뒤의 신호는 강제 종료(러너만 정리하고 끝낸다). once 로 받으면 둘째 SIGTERM 에 즉사해 iOS 러너가 남았다
+      const onSignal = createSignalPolicy({
+        graceful: (sig) => { console.log(`${sig} 수신, 멈춤(진행 중 run 이 있으면 현재 테스트까지 마치고 나머지는 skipped, run 은 cancelled)`); aborter.abort(); },
+        force: (sig) => {
+          console.log(`${sig} 를 다시 받음: 정리가 끝나지 않아 강제로 끝냄(iOS 러너만 닫음)`);
+          killLiveRunners();
+          process.exit(143);
+        },
+      });
+      process.on('SIGTERM', () => onSignal('SIGTERM'));
+      process.on('SIGINT', () => onSignal('SIGINT'));
       // bin 으로 띄운 데몬은 run 을 워커 프로세스로 돌린다: 같은 node·같은 플래그·같은 bin(리포 체크아웃이든 설치본이든 bin 이 알아서 고른다)
       // 디버거 플래그는 넘기지 않는다: 워커마다 같은 포트를 잡으려다 실패하거나(--inspect) 중단점에서 멈춰 start 를 못 받는다(--inspect-brk)
       const execArgv = process.execArgv.filter((a) => !/^--(inspect|debug)/.test(a));

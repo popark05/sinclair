@@ -67,4 +67,30 @@ describe('sinclair-agent bin', { timeout: 60_000 }, () => {
       await cp.exited;
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
+
+  it('데몬은 같은 순간 중복으로 온 SIGTERM(런처 전달 + 직접 전송)에도 우아하게 끝난다 — 둘째 신호에 정리 없이 즉사하지 않는다', async () => {
+    const cp = spawnBin(CP_BIN, ['--port', '0', '--store', 'memory']);
+    const port = await new Promise<number>((resolve, reject) => {
+      const check = () => { const m = /READY .*port=(\d+)/.exec(cp.output()); if (m) resolve(Number(m[1])); };
+      cp.child.stdout!.on('data', check);
+      setTimeout(() => reject(new Error(`control-plane READY 시간 초과: ${cp.output()}`)), 15_000).unref();
+    });
+    const spool = fs.mkdtempSync(path.join(os.tmpdir(), 'sig-spool-'));
+    const agent = spawnBin(AGENT_BIN, ['daemon', '--control-plane', `http://127.0.0.1:${port}`, '--tests', path.resolve(import.meta.dirname, 'fixtures/only-login'), '--engine', 'fake', '--agent', 'sig-test', '--spool', spool, '--poll', '200']);
+    await new Promise<void>((resolve, reject) => {
+      const t0 = Date.now();
+      const tick = setInterval(() => { if (/fleet 보고|후보|데몬 시작/.test(agent.output())) { clearInterval(tick); resolve(); } else if (Date.now() - t0 > 20_000) { clearInterval(tick); reject(new Error(`데몬 기동 시간 초과: ${agent.output()}`)); } }, 100);
+    });
+    await new Promise((r) => setTimeout(r, 500)); // 클레임 루프가 돌기 시작한 뒤
+    const daemonPid = (await new Promise<string>((resolve) => { const ps = spawn('pgrep', ['-P', String(agent.child.pid)]); let o = ''; ps.stdout.on('data', (d) => { o += d; }); ps.on('close', () => resolve(o.trim().split('\n')[0] ?? '')); }));
+    // 런처에도, 그 자식(데몬)에도 직접 보낸다(런처는 하나를 더 전달해 데몬은 거의 동시에 SIGTERM 을 둘 받는다)
+    agent.child.kill('SIGTERM');
+    if (daemonPid) process.kill(Number(daemonPid), 'SIGTERM');
+    expect(await agent.exited).toBe(0);
+    const out = agent.output();
+    expect(out.match(/SIGTERM 수신/g)).toHaveLength(1);
+    expect(out).toMatch(/데몬 종료/);
+    expect(out).toMatch(/데몬 요약/);
+    expect(out).not.toMatch(/다시 받음/);
+  });
 });

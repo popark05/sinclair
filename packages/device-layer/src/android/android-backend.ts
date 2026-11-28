@@ -233,7 +233,10 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
       }
     }
     // 빠르게 끝나는 연결(이미 승인된 기기)은 이번 응답에 반영하고, 승인 대기는 기다리지 않는다.
-    await Promise.race([Promise.allSettled(pending), new Promise((r) => setTimeout(r, probeWaitMs))]);
+    // 대기 타이머는 경쟁이 끝나면 지운다: 데몬은 승인 대기를 60초로 주는데, 프로브가 먼저 끝나도 타이머가 남아 프로세스가 '데몬 종료' 뒤에도 최대 60초 살아 있었다
+    let waitTimer: NodeJS.Timeout | undefined;
+    try { await Promise.race([Promise.allSettled(pending), new Promise((r) => { waitTimer = setTimeout(r, probeWaitMs); })]); }
+    finally { clearTimeout(waitTimer); }
 
     // 준비 안 된 헬퍼(잠긴 채 연결돼 서버가 못 떴다 등)는 목록만 읽혀도 다시 온보딩한다(백오프 안이면 건너뜀).
     // Fleet 은 준비 안 된 기기를 후보에서 빼 기기 호출이 오지 않으므로, 여기서 안 하면 잠금을 풀어도 영영 돌아오지 않는다. 기다리지 않는다
