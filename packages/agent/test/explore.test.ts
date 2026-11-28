@@ -50,6 +50,15 @@ describe('runExplore · 발견', () => {
     }]);
   });
 
+  // 실기기 설정 앱: 이름 없는 목록의 라벨이 첫 자식 글자(계정 이름)로 만들어져 단계에 `scroll list "박평오" down` 이 남았다 — 발견은 Console 까지 간다
+  it('스크롤 단계에는 대상의 글자를 넣지 않는다(역할·방향만) — 목록 맨 위의 우연한 글자(계정 이름 등)가 남지 않게', async () => {
+    const screen = { ref: '@e0', role: 'root', children: [{ ref: '@e1', role: 'list', children: [{ ref: '@e2', role: 'text', text: '박평오' }, { ref: '@e3', role: 'button', name: '디스플레이' }] }] };
+    const engine = new FakeEngine({ root: screen });
+    const r = await runExplore(engine, '둘러본다', { executor: scriptedExecutor([{ name: 'scroll', input: { ref: '@e1', direction: 'down' } }, { name: 'tap', input: { ref: '@e3' } }, finding('문구 오류'), end()]), budget });
+    expect(r.findings[0]!.steps).toEqual(['scroll list down', 'tap button "디스플레이"']);
+    expect(JSON.stringify(r.findings)).not.toContain('박평오');
+  });
+
   it('onFinding 이 돌려준 아티팩트(스크린샷·트리)를 발견에 붙인다', async () => {
     const seen: string[] = [];
     const { result } = run([finding('문구 오류'), end()], {
