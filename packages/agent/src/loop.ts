@@ -1,7 +1,7 @@
 // agent.act 툴 루프: 매 턴 화면을 관찰해 실행기(모델)에 다음 툴을 묻고, 닫힌 검사를 통과한 호출만 엔진에 실행한다.
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
-import { EngineError, type Engine, type EngineErrorCode, type SemanticNode, type StepUsage, type CacheAction, type CacheTarget } from '@sinclair/protocol';
+import { EngineError, type Engine, type EngineErrorCode, type SemanticNode, type StepUsage, type CacheAction, type CacheTarget, type CacheGapReason } from '@sinclair/protocol';
 import { ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
@@ -73,7 +73,8 @@ export interface ActOptions {
   /** 이 테스트가 등록한 비밀값. type 의 text 에 온 자리표시만 실제 값으로 바뀌고, 모델에 가는 관찰·오류 문구에서 값은 가려진다. 있으면 픽셀은 보내지 않는다 */
   secrets?: SecretBox;
   /** 녹화 재생을 이어받는다(recording-cache 03): 재생이 이미 한 액션 요약·전체 수·멈춘 이유. 매 턴 요청에 안내로 실린다 */
-  replayedPrefix?: { done: string[]; total: number; reason: string };
+  /** gap: 재생이 이번 실행의 값 앞에서 멈췄다(recording-cache 08) — 안내가 남은 일(값을 읽어 입력, 목표가 입력까지면 done)을 말한다 */
+  replayedPrefix?: { done: string[]; total: number; reason: string; gap?: CacheGapReason };
   /** 끝 anchor 를 계산할 시작 화면(이어받은 act 는 재생 시작 화면 — 없으면 이 act 의 첫 관찰) */
   anchorsFrom?: SemanticNode;
   /** 바깥 중지 신호: abort 되면 진행 중인 모델 호출·엔진 액션을 끊고 ok false, 사유 '중지됨' */
@@ -199,7 +200,7 @@ export async function runAct(engine: Engine, goal: string, opts: ActOptions): Pr
   const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(appPackage ? { startApp: appPackage } : {}) });
   const goalSecrets = new Set(SecretBox.mentioned(goal));
   const rp = opts.replayedPrefix;
-  const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.`) : undefined;
+  const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.${rp.gap ? ' 재생은 이번 실행의 값을 입력하기 직전에 멈췄다: 그 값을 지금 화면에서 읽어 입력하고, 그 뒤로는 목표에 남은 단계만 한다 — 목표가 입력까지면 칸에 값이 보일 때 done.' : ''}`) : undefined;
     const fail = (reason: string): ActResult => result({ ok: false, reason: opts.signal?.aborted ? '중지됨' : hide(reason) });
   // 픽셀은 가릴 수 없다: 비밀값이 있는 테스트에서는 이미지를 보내지 않는다
   const pixels = opts.executor.pixels === true && !(secrets && secrets.size > 0);

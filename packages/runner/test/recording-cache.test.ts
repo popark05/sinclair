@@ -272,6 +272,7 @@ describe('runTests · 이번 실행의 값(gap, recording-cache 08)', () => {
     vexpect(r.tests[0]).toMatchObject({ result: 'passed' });
     vexpect(acts(r.events)[0]).toMatchObject({ cache: 'handed-off', instruction: vexpect.stringMatching(/재생 1\/1 뒤 이어받음\(이번 실행의 값이 필요함\(minted-token\)/) });
     vexpect(app2.performed.filter((p) => p.action === 'type').map((p) => p.arg)).toEqual(['점검', '771204']); // 옛 코드 482913 은 입력되지 않았다
+    vexpect(exec.requests[0]!.handOff).toMatch(/입력하기 직전에 멈췄다/); // gap 이어받기 안내가 에이전트에 간다
     const entry = (await store.read(KEY))!;
     vexpect(entry.actions.map((a) => a.summary)).toEqual(['type textbox [메모]']);
     vexpect(entry.gap).toEqual({ reason: 'minted-token' });

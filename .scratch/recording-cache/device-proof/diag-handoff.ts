@@ -27,7 +27,7 @@ try {
   const agent = agentFromEnv(env);
   const r = await runAct(engine, 'YouTube 앱에서 검색을 열고, 검색 기록 맨 위 항목의 글자를 읽어 그대로 검색창에 입력한다', {
     executor: agent.executor, maxTurns: 8,
-    ...(process.env.NOPREFIX ? {} : { replayedPrefix: { done: ['tap button "검색"'], total: 1, reason: process.env.REASON ?? '이번 실행의 값이 필요함(whole-node) — 여기서부터는 지금 화면에서 값을 얻어야 한다' } }),
+    ...(process.env.NOPREFIX ? {} : { replayedPrefix: { done: ['tap button "검색"'], total: 1, reason: process.env.REASON ?? '이번 실행의 값이 필요함(whole-node) — 여기서부터는 지금 화면에서 값을 얻어야 한다', gap: 'whole-node' as const } }),
     onTurn: (t, i, observed) => console.log(`턴 ${i}: ${t.call?.name ?? '(툴 없음)'} ${JSON.stringify(t.call?.input ?? {})} → ${t.result}${t.detail ? ' ' + t.detail : ''}${t.change ? ' | 변화: ' + t.change : ''} | 관찰 전 ${observed ? box(observed) : ''}`),
   });
   console.log('결과:', r.ok, r.reason ?? '', '| gap:', JSON.stringify(r.recording?.gap), '| 모델 호출', r.modelCalls);

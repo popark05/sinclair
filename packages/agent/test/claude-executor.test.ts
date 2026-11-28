@@ -70,6 +70,18 @@ describe('createClaudeExecutor', () => {
     expect(b.messages).toHaveLength(1);
   });
 
+  it('입력이 목표의 끝이면 값이 칸에 보일 때 done — 지우기·음성 버튼을 누르지 않는다(실기 YouTube: 입력이 반영된 걸 보고도 지우기를 눌러 입력·지우기를 반복하다 실패, recording-cache 12)', async () => {
+    const api = await fakeApi(LOGIN);
+    await runAct(loginScenario(), '로그인', { executor: createClaudeExecutor(opts(api.baseURL)) });
+    const b = api.captured[0]!.body;
+    const system = (b.system as Array<{ text: string }>).map((x) => x.text).join('\n');
+    expect(system).toMatch(/입력이 목표의 마지막 단계/);
+    expect(system).toMatch(/지우기.*음성/);
+    const tools = b.tools as Array<{ name: string; description: string }>;
+    expect(tools.find((t) => t.name === 'type')!.description).toMatch(/done/);
+    expect(tools.find((t) => t.name === 'done')!.description).toMatch(/입력/);
+  });
+
   it('개인정보·비밀: secure 값·API 키·지난 턴에 입력한 글자는 요청 본문에 없고, 키는 헤더로만 간다. 기본은 이미지 없음', async () => {
     const api = await fakeApi(LOGIN);
     await runAct(loginScenario(), '로그인해줘', { executor: createClaudeExecutor(opts(api.baseURL)) });

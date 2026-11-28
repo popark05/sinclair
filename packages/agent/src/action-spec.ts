@@ -29,7 +29,7 @@ export const ACTIONS = {
     run: (engine, { ref: r }) => engine.perform(r!, 'tap'),
   },
   type: {
-    description: '입력란 노드에 글자를 입력한다. 기존 내용 뒤에 덧붙는다(비우지 않는다) — 새로 쓰려면 비어 있는 칸에 쓴다.',
+    description: '입력란 노드에 글자를 입력한다. 기존 내용 뒤에 덧붙는다(비우지 않는다) — 새로 쓰려면 비어 있는 칸에 쓴다. 다음 화면에서 칸에 값이 보이면 입력된 것이다: 목표가 입력까지면 done 을 부른다.',
     params: { ref, text: { type: 'string', description: '입력할 글자' } },
     run: (engine, { ref: r, text }) => engine.perform(r!, 'type', text),
   },
@@ -71,7 +71,7 @@ export const ACTIONS = {
     blocks: true,
   },
   done: {
-    description: '목표를 이루었을 때 부른다. 무엇을 확인했는지 summary 에 짧게 쓴다. 목표를 이루지 못했으면("결과를 알려 줘" 같은 목표라도 실패를 알리려고) done 을 부르지 않는다 — 진행할 수 없으면 blocked 를 부른다.',
+    description: '목표를 이루었을 때 부른다(입력이 목표의 끝이면 칸에 값이 보이는 지금). 무엇을 확인했는지 summary 에 짧게 쓴다. 목표를 이루지 못했으면("결과를 알려 줘" 같은 목표라도 실패를 알리려고) done 을 부르지 않는다 — 진행할 수 없으면 blocked 를 부른다.',
     params: { summary: { type: 'string', description: '목표를 이룬 근거(화면에서 본 것)' } },
     run: async () => {},
     terminal: true,

@@ -135,3 +135,19 @@ describe('cacheableRecording — 항목이 될 앞부분', () => {
     expect(cacheableRecording(rec({ at: 0, reason: 'date' }))).toBeUndefined();
   });
 });
+
+describe('runAct · gap 에서 이어받을 때의 안내(recording-cache 12)', () => {
+  // 실기 YouTube: 재생이 gap 앞(tap 검색)에서 멈춘 뒤 이어받은 에이전트가 값을 바로 입력하고도 지우기를 눌러 입력·지우기를 반복했다 — 남은 일이 무엇인지 안내가 말하지 않았다
+  it('gap 으로 멈췄으면 "이번 실행의 값을 입력하기 직전에 멈췄다 — 값을 지금 화면에서 읽어 입력하고, 목표가 입력까지면 done" 을 매 턴 싣는다', async () => {
+    const exec = scriptedExecutor([{ name: 'type', input: { ref: '@e3', text: '482913' } }, { name: 'done', input: { summary: '입력됨' } }]);
+    const r = await runAct(engine(), '화면의 인증 코드를 입력', { executor: exec, replayedPrefix: { done: ['tap button "검색"'], total: 1, reason: '이번 실행의 값이 필요함(minted-token)', gap: 'minted-token' } });
+    expect(r.ok).toBe(true);
+    for (const req of exec.requests) expect(req.handOff).toMatch(/입력하기 직전에 멈췄다.*지금 화면에서 읽어.*done/);
+  });
+
+  it('gap 이 아닌 이어받기(대상 없음 등)는 지금처럼 — 그 문장을 싣지 않는다', async () => {
+    const exec = scriptedExecutor([{ name: 'done', input: { summary: 'x' } }]);
+    await runAct(engine(), '확인', { executor: exec, replayedPrefix: { done: ['tap button "검색"'], total: 2, reason: '대상을 찾지 못함' } });
+    expect(exec.requests[0]!.handOff).not.toMatch(/입력하기 직전/);
+  });
+});
