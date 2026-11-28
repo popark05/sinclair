@@ -1,8 +1,8 @@
 # 0002. 탐색(explore)과 버그 배시(bug bash)
 
-- 상태: 초안
+- 상태: Design 진행(spec 0003)
 - 작성: 2026-11-28
-- 관련 spec: (미정) specs/0002-*.md 로 이어질 예정
+- 관련 spec: specs/0003-explore-and-bug-bash.md (spec 번호 0002 는 엔진 계약이 이미 쓰고 있다)
 
 ## 문제
 
@@ -59,6 +59,8 @@ Sinclair 는 "이미 아는 흐름이 여전히 되는가"(회귀)만 검증한�
 - 발견의 근거와 Console 기록에 비밀값이 남지 않는다(비밀값 입력이 있는 흐름으로 확인).
 
 ## 열린 질문
+
+> 2026-11-28 결정: spec 0003 의 "결정" 표 참고(act 루프 변형, Run 의 한 종류, 코딩 에이전트 스킬 먼저, 사람이 영역 목록 제공, 제목 `@태그`, 확정 버그만 Issue, EverMock 은 범위 밖). 아래는 원래 질문.
 
 - 탐색은 새 동사(`agent.explore`)인가, `agent.act` 루프에 발견 기록 툴(`report_finding`)과 다른 끝 조건을 얹은 변형인가. 테스트 파일 안에서도 쓸 수 있어야 하는가(e2e 는 CLI 전용).
 - 탐색 실행은 control-plane 에서 Run 의 한 종류(Cycle 안)인가, 별도 개념(Exploration)인가. Verdict 집계에 들어가면 안 되는 것은 분명하다.

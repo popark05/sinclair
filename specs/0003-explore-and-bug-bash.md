@@ -1,0 +1,117 @@
+# 0003. 탐색(explore)과 버그 배시(bug bash)
+
+- 상태: 초안
+- intent: intent/0002-explore-and-bug-bash.md
+- 참고: `reference/e2e` 의 `e2e explore`·bug bash 스킬(`docs/explore.mdx`, `docs/bug-bash.mdx`) — 설계만 참고, 코드 복사 없음
+
+목표 하나만 받아 앱을 조작하며 이상한 점을 기록하는 **탐색**과, 탐색 여럿을 기기마다 동시에 돌리고 **실패하는 재현 테스트가 있어야만 버그로 확정**하는 **버그 배시**를 더한다. 회귀 검증(Cycle·Verdict)과 섞이지 않는다.
+
+## 결정 (2026-11-28, 사용자)
+
+| 열린 질문 | 결정 | 까닭 |
+| --- | --- | --- |
+| 탐색은 새 동사인가 | **`agent.act` 루프의 변형**(`runExplore`). 같은 툴 루프·안전망·Incident·Ledger·비밀값·PII 가림을 쓰고, 발견 기록 툴과 끝 조건만 다르다. 처음엔 CLI·데몬 전용(테스트 파일 안 사용은 나중) | e2e 도 act 와 같은 모델·툴·규칙. 실기기에서 다듬은 루프 품질을 그대로 얻는다 |
+| control-plane 모델링 | **Run 의 한 종류** `kind: 'explore'` | 클레임·기기 lease·heartbeat·Ingest·아티팩트 업로드·대체 Run 을 그대로 쓴다. Verdict·매트릭스에서는 뺀다 |
+| 버그 배시 실행 주체 | **코딩 에이전트 스킬 먼저**(`.claude/skills/bug-bash`). 서버(Console 에서 시작)는 나중 | 재현 테스트 작성·판단은 코딩 에이전트의 일. 서버에 실행 환경을 처음부터 두지 않는다 |
+| 모바일의 "라우트 목록" | **사람이 앱 id 와 영역 목록을 준다** → 스킬이 charter 를 쓴다. 화면 지도 자동 생성은 다음 단계 | 단순하고 예측 가능. 지도 품질에 결과가 좌우되지 않는다 |
+| 러너 태그 | 기존 규칙 그대로: **테스트 제목의 `@태그`**(control-plane `tagsOf`). 재현 테스트 제목에 `@bugbash`. Cycle `suite.excludeTags` 를 더해 러너가 그 태그의 테스트를 건너뛴다(attempt 를 만들지 않음 — `skipTests` 와 같은 길) | 새 태그 문법을 만들지 않는다. Cycle 의 기본 실행에서 재현 테스트가 빠진다 |
+| 심각도·Issue | 발견 = `kind: issue \| warning` + `severity: critical \| high \| medium \| low`. 발견 자체에는 Issue 서명을 만들지 않는다 — **확정된 버그는 재현 테스트의 실패로 기존 Issue(서명 묶음 + 사람 분류)에 들어간다** | 같은 결함을 여러 탐색이 찾아도 재현 테스트 실패 서명으로 한 Issue 에 묶인다. 새 서명 규칙이 필요 없다 |
+| EverMock 오류 경로 | 이번 범위 밖. charter 관점 "오류 경로" 는 앱이 스스로 내는 오류(잘못된 입력·빈 상태·권한 거부)만 | 탐색 중 mock 전환은 기기·프록시 상태를 바꿔 다른 탐색과 간섭한다 |
+
+## 계약
+
+### protocol (계약 테스트 먼저)
+
+```ts
+// 발견 하나. 요약·기대·근거에는 비밀값·PII 가 들어가지 않는다(가림 규칙 그대로)
+export interface Finding {
+  findingId: string;                 // runId 안에서 유일
+  kind: 'issue' | 'warning';         // issue = 결함으로 보임, warning = 개선·의심
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  summary: string;                   // 한 줄(≤200자)
+  expected: string;                  // 기대 동작(≤300자)
+  steps: string[];                   // 재현 단계 = 그때까지 실행한 액션 요약(녹화 캐시의 actionSummary 와 같은 형식), ≤30
+  screen?: string;                   // 그 순간의 화면 식별(앱 패키지·제목)
+  artifacts?: AttemptArtifact[];     // 그 순간의 스크린샷·화면 트리(기존 아티팩트 업로드 경로)
+}
+
+// 새 이벤트 두 개(RunEvent 합집합에 추가, parseRunEvent 닫힌 검증)
+interface FindingRecorded extends Base { type: 'finding.recorded'; finding: Finding }
+interface ExploreFinished extends Base {
+  type: 'explore.finished';
+  endedBy: 'covered' | 'budget-turns' | 'budget-time' | 'budget-cost' | 'blocked' | 'cancelled';
+  assessment: string;                // 끝 평가(≤1000자): 무엇을 덮었고 무엇을 못 봤는지
+  usage?: StepUsage;                 // 모델별 사용량
+}
+```
+
+`run.started` 에 `kind?: 'tests' | 'explore'`(없으면 tests). 탐색 Run 의 이벤트 순서는 `run.started(kind explore)` → `finding.recorded`* → `explore.finished` → `run.finished`. attempt 이벤트는 없다.
+
+### agent
+
+```ts
+export interface ExploreOptions extends Omit<ActOptions, 'replayedPrefix' | 'anchorsFrom'> {
+  budget: { maxTurns: number; timeoutMs: number; maxCostUsd?: number };
+  onFinding?: (f: Omit<Finding, 'findingId' | 'artifacts'>) => Promise<void> | void; // 러너가 아티팩트를 찍어 붙인다
+}
+export interface ExploreResult { findings: Finding[]; endedBy: ExploreFinished['endedBy']; assessment: string; turns: number; modelCalls: number; usage?: StepUsage }
+export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): Promise<ExploreResult>;
+```
+
+- 닫힌 툴 = act 의 툴에서 `done` 을 빼고 `report_finding { kind, severity, summary, expected }` 와 `end_exploration { assessment }`(terminal) 를 더한다. `blocked` 는 탐색을 끝내지 않고(그 영역을 건너뜀) 평가에 남긴다. 단일 action spec 에서 툴 스키마를 만들고 계약 테스트가 지킨다.
+- 실패한 스텝(error·rejected·안전망)은 탐색을 끝내지 않는다. 반복 고리 Incident 는 알림 뒤에도 계속되면 `endedBy: blocked`.
+- `steps` 는 루프가 실행한 액션의 요약(녹화 캐시 `actionSummary`)에서 만든다 — 모델이 쓴 재현 단계를 믿지 않는다.
+- 탐색은 녹화 캐시에 쓰지 않는다.
+
+### runner / runner-agent
+
+- `runExploreRun(engine, { goal, budget, app })`: `app.restart(앱)` 으로 시작해 `runExplore` → 발견마다 스크린샷·트리 아티팩트 → 이벤트.
+- CLI `sinclair-agent explore --control-plane --cycle --target --goal "..." [--app|--ios-app] [--max-turns 40] [--max-minutes 15] [--max-cost-usd]`. 종료 코드: 0 = issue 없음, 1 = issue 있음, 2 = blocked/기기 불가.
+- 데몬: 클레임한 Run 이 `kind: 'explore'` 면 테스트 대신 탐색을 돈다(기기 하나에 탐색 하나 — 기기 lease 그대로).
+- 러너 `excludeTags`: 제목의 `@태그` 가 겹치는 테스트는 attempt 없이 건너뛴다. Cycle `suite.excludeTags` → 데몬이 전달.
+
+### control-plane / Console
+
+- `POST /cycles/:id/runs { targetId, kind: 'explore', explore: { goal, budget } }`. 탐색 Run 은 Verdict·매트릭스·재시도 한도에 들지 않는다(대체 Run 은 그대로 — 버려지면 같은 목표로 다시).
+- `GET /runs/:id` 에 `findings`, `explore`(endedBy·assessment·usage).
+- Console: Cycle 화면에 "탐색" 칸(목표·기기·발견 수(issue/warning)·평가), 발견 상세(단계·기대·스크린샷).
+
+### 버그 배시 스킬 (`.claude/skills/bug-bash`)
+
+입력: 앱 id(플랫폼별), 영역 목록, (선택) 브랜치 diff.
+1. 영역마다 charter 5~10개(한 문장 목표 + 관점 하나: 첫 사용자 / 숫자·문구 / 엣지 입력 / 재시작 뒤 상태 / 오류 경로).
+2. Cycle 하나에 charter 마다 탐색 Run 을 등록 → Fleet 의 쓸 수 있는 기기 수만큼 동시에 돈다.
+3. 발견을 모아 알려진 원인(탐색기 한계·기기/네트워크·의도된 설계·시드 데이터)을 이유와 함께 버린다.
+4. 남은 발견마다 재현 테스트 `@bugbash`: `app.restart` + `agent.act` 단계 + 마지막 `agent.assert`(기대 동작).
+5. 재현 테스트를 돌려 **그 결함으로 실패한 것만** 버그로 확정(다른 이유의 실패는 버림 — 오탐 금지).
+6. 보고: 확정 버그(재현 테스트·단계·근거) → 로컬에서 확인할 수 없는 위험 → 버린 발견(이유별) → 경고.
+
+재현 테스트의 수명: `@bugbash` 는 기본 Cycle(`excludeTags: ['bugbash']`)에서 빠진다. 고친 빌드에서 통과하면 태그를 떼 회귀 테스트가 되고, 처음 통과한 실행부터 녹화 캐시가 재생한다.
+
+## 안전
+
+- 기본 금지: 결제·탈퇴·삭제처럼 되돌릴 수 없는 동작. charter 목표 문장에 "결제 전에 멈춘다" 같은 금지를 스킬이 늘 붙인다. 운영 계정·운영 서버는 쓰지 않는다(스킬이 확인을 요구).
+- 비밀값·PII: 발견의 요약·기대·단계와 Console 기록에 남지 않는다(가림 그대로, 비밀값 흐름으로 확인). 스크린샷은 가림 규칙을 따른다.
+- 비용: 탐색마다 예산. 끝날 때 모델별 사용량.
+
+## 티켓 (순서)
+
+1. protocol: `Finding`·`finding.recorded`·`explore.finished`·`run.started.kind` + 계약 테스트
+2. agent: `runExplore`(툴 `report_finding`·`end_exploration`, 예산, 실패 스텝 계속, steps 는 액션 요약) — FakeEngine 대본으로
+3. runner-agent: `explore` CLI(+ 아티팩트) → control-plane Ingest 까지
+4. control-plane: 탐색 Run 등록·Verdict 제외·`GET /runs/:id` 의 findings
+5. 데몬: `kind: explore` Run 실행
+6. 러너 `excludeTags` + Cycle `suite.excludeTags`
+7. Console: 탐색 칸·발견 상세
+8. 결함 심은 샘플 앱(Android, 5개 이상: 문구 오류·잘못된 합계·재시작 뒤 상태 유실·오류 화면 없음·음수 수량) — 성공 기준 측정용
+9. 버그 배시 스킬 + 실기기 종단(Android 2 + iPhone 1, 성공 기준)
+
+## 성공 기준
+
+intent 0002 그대로: 샘플 앱에서 심은 결함의 과반을 재현 테스트 실패로 확정, 확정 버그 중 오탐 없음, 재현 테스트는 기본 Cycle 에서 빠지고 고친 뒤 녹화 재생으로 돈다, 탐색은 예산을 넘지 않고 실패 스텝이 있어도 평가까지 끝난다, 근거·Console 에 비밀값 없음.
+
+## 아직 정하지 않은 것
+
+- 탐색을 테스트 파일 안에서도 쓸지(`agent.explore`) — 1~7 뒤에 쓰임새를 보고.
+- 화면 지도 자동 생성(영역 목록 없이) — 다음 단계.
+- iOS 샘플 앱 — Android 샘플로 먼저 기준을 재고, iPhone 은 공개 앱(설정)으로 탐색만 확인할지 정한다.
