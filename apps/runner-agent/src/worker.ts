@@ -7,6 +7,8 @@ import { createMobileEngine, rpcOverHttp } from '@sinclair/engine-mobile';
 import type { RunArgs } from './args.ts';
 import type { RegisteredRun } from './control-plane-client.ts';
 import { EXIT, executeRun, type ExitCode } from './run-once.ts';
+import { executeExplore } from './explore.ts';
+import type { ExploreRunSpec } from '@sinclair/protocol';
 
 /** 워커가 start 를 기다리는 최대 시간(테스트용으로 SINCLAIR_AGENT_WORKER_START_TIMEOUT_MS 로 줄일 수 있다) */
 const START_TIMEOUT_MS = Number(process.env.SINCLAIR_AGENT_WORKER_START_TIMEOUT_MS) || 30_000;
@@ -14,7 +16,7 @@ const START_TIMEOUT_MS = Number(process.env.SINCLAIR_AGENT_WORKER_START_TIMEOUT_
 /** 데몬이 연 디바이스 RPC 와 그 위에서 쓸 기기(mobile 만) */
 export interface WorkerDevice { rpcPort: number; rpcToken: string; deviceId: string; label: string }
 export type ToWorker =
-  | { type: 'start'; args: RunArgs; run: RegisteredRun; files: string[]; device?: WorkerDevice }
+  | { type: 'start'; args: RunArgs; run: RegisteredRun; files: string[]; device?: WorkerDevice; /** 탐색 Run(spec 0003): 있으면 테스트 대신 이 목표·예산으로 탐색 */ explore?: ExploreRunSpec }
   | { type: 'cancel'; reason: string };
 export type FromWorker = { type: 'log'; line: string } | { type: 'done'; code: ExitCode };
 
@@ -40,11 +42,11 @@ export async function workerMain(): Promise<never | ExitCode> {
     });
   });
   if (!start) { console.error(`__worker: ${START_TIMEOUT_MS / 1000}초 안에 start 를 받지 못해 끝냄`); process.exit(EXIT.config); }
-  const { args, run, files, device } = start;
+  const { args, run, files, device, explore } = start;
   let code: ExitCode;
   try {
-    code = await executeRun(args, run, files, {
-      log: (line) => send({ type: 'log', line }),
+    const runDeps = {
+      log: (line: string) => send({ type: 'log', line }),
       signal: canceller.signal,
       ...(device ? {
         createEngine: async () => {
@@ -53,7 +55,8 @@ export async function workerMain(): Promise<never | ExitCode> {
           return { engine, deviceId: device.deviceId, deviceLabel: device.label, dispose: async () => { await engine.session?.restart().catch(() => undefined); } };
         },
       } : {}),
-    });
+    };
+    code = explore ? await executeExplore({ ...args, goal: explore.goal, budget: explore.budget }, run, runDeps) : await executeRun(args, run, files, runDeps);
   } catch (err) {
     // 예상 밖 오류도 이유를 데몬에 남기고 결과를 보낸다("결과 없이 끝남" 으로 뭉개지 않게)
     send({ type: 'log', line: `워커 내부 오류: ${err instanceof Error ? err.message : String(err)}` });

@@ -107,7 +107,8 @@ describe('runExplore · 끝', () => {
     const r = await result;
     expect(r.endedBy).toBe('budget-turns');
     expect(r.findings.length).toBeGreaterThan(0);
-    expect(r.assessment).toMatch(/턴/);
+    expect(r.assessment).toMatch(/턴 예산 3 을 다 씀/);
+    expect(r.assessment).not.toMatch(/목표를 이루지 못함/); // act 의 실패 문구가 아니다(실기기 데몬 탐색에서 보임)
   });
 
   it('토큰 예산(maxTokens)이 끝나면 budget-cost', async () => {

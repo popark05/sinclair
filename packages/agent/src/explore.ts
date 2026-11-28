@@ -36,7 +36,12 @@ export async function runExplore(engine: Engine, goal: string, opts: ExploreOpti
       : r.reason?.startsWith('시간 한도') ? 'budget-time'
         : r.reason?.startsWith('턴 한도') ? 'budget-turns'
           : 'blocked');
-  const head = endedBy === 'covered' ? ex.assessment ?? '' : `끝남(${endedBy}): ${r.reason ?? ''}`;
+  const why: Record<ExploreFinished['endedBy'], string> = {
+    covered: '', cancelled: '중지됨', 'budget-turns': `턴 예산 ${budget.maxTurns} 을 다 씀`, 'budget-time': `시간 예산 ${Math.round(budget.timeoutMs / 1000)}초를 다 씀`,
+    'budget-cost': `토큰 예산 ${budget.maxTokens ?? ''} 을 다 씀`, blocked: `더 진행할 수 없음 — ${r.reason ?? ''}`,
+  };
+  // 예산으로 끝났으면 act 의 실패 문구("목표를 이루지 못함")가 아니라 무엇을 다 썼는지. 덮고 끝냈으면 모델의 평가
+  const head = endedBy === 'covered' ? ex.assessment ?? '' : `끝남(${endedBy}): ${why[endedBy]}`;
   const skipped = ex.blockedNotes.length ? `\n건너뛴 영역: ${ex.blockedNotes.join(' / ')}` : '';
   return {
     findings: ex.findings, endedBy, assessment: `${head}${skipped}`.trim().slice(0, EXPLORE_ASSESSMENT_MAX),

@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import { startControlPlane, serveControlPlane, createMemoryEventStore, type RunningControlPlane, type CycleView, type FleetView } from '@sinclair/control-plane';
 import { EngineError } from '@sinclair/protocol';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing';
+import { scriptedExecutor, type ToolCall } from '@sinclair/agent';
 import { runDaemon, parseDaemonArgs, reportNode, AgentConfigError, EXIT, type DaemonDeps } from '../src/index.ts';
 
 const MEMORY = { host: '127.0.0.1', port: 0, store: 'memory', db: 'unused-in-memory-mode' } as const;
@@ -486,5 +487,37 @@ describe('runDaemon · --fake-devices', () => {
   it('mobile 엔진에는 쓸 수 없다(CLI 와 라이브러리 모두)', async () => {
     expect(() => parseDaemonArgs(['--control-plane', 'http://x', '--tests', 'd', '--engine', 'mobile', '--fake-devices', file()], {})).toThrow(/--engine fake/);
     await expect(run('node-fx', { engine: 'mobile' })).rejects.toThrow(/--engine fake/);
+  });
+});
+
+// 탐색 Run(spec 0003 티켓 05): 데몬은 클레임에 탐색을 받을 수 있다고 밝히고, 받은 Run 이 탐색이면 테스트 파일 대신 등록된 목표·예산으로 탐색한다
+describe('runDaemon · 탐색 Run', () => {
+  const explore = { goal: '로그인 화면을 둘러본다', budget: { maxTurns: 10, timeoutMs: 30_000 } };
+  const script: ToolCall[] = [
+    { name: 'tap', input: { ref: '@e4' } },
+    { name: 'report_finding', input: { kind: 'issue', severity: 'high', summary: '환영 문구에 이름이 없다', expected: '이름이 보인다' } },
+    { name: 'end_exploration', input: { assessment: '로그인·홈을 덮음' } },
+  ];
+
+  it('탐색 Run 을 클레임해 목표·예산으로 돌리고, 발견·평가가 Cycle 의 explores 에 보인다(issue 가 있으면 종료 코드 1)', async () => {
+    await post('/cycles', { cycleId: 'cx', build: 'b', targets: ['android'] });
+    await post('/cycles/cx/runs', { targetId: 'android', kind: 'explore', explore, runId: 'cx-x' });
+    const r = await runDaemon({ controlPlane: url, targets: ['android'], tests: fixtures, engine: 'fake', spool, helperCache: path.join(spool, 'hc'), agent: 'node-x', pollMs: 10 }, deps({ maxRuns: 1, agent: { executor: scriptedExecutor(script) } }));
+    expect(r.runs).toEqual([{ runId: 'cx-x', targetId: 'android', exitCode: EXIT.testsFailed }]);
+    expect(logs.join('\n')).toMatch(/탐색: 로그인 화면을 둘러본다/);
+    const v = await view('cx');
+    expect(v.explores).toEqual([expect.objectContaining({ runId: 'cx-x', state: 'finished', endedBy: 'covered', issues: 1 })]);
+    expect(v.state).toBe('draft'); // 탐색 Run 은 Cycle 상태에 들지 않는다
+  });
+
+  it('같은 Cycle 의 테스트 Run 과 탐색 Run 을 둘 다 처리한다(테스트 Run 은 테스트 파일로)', async () => {
+    await post('/cycles', { cycleId: 'cy', build: 'b', targets: ['android'], suite: { tests: path.join(fixtures, 'only-login') } });
+    await post('/cycles/cy/runs', { targetId: 'android', runId: 'cy-t' });
+    await post('/cycles/cy/runs', { targetId: 'android', kind: 'explore', explore, runId: 'cy-x' });
+    const r = await runDaemon({ controlPlane: url, targets: ['android'], tests: fixtures, engine: 'fake', spool, helperCache: path.join(spool, 'hc'), agent: 'node-y', pollMs: 10 }, deps({ maxRuns: 2, agent: { executor: scriptedExecutor(script) } }));
+    expect(r.runs.map((x) => [x.runId, x.exitCode])).toEqual([['cy-t', EXIT.ok], ['cy-x', EXIT.testsFailed]]);
+    const v = await view('cy');
+    expect(v).toMatchObject({ state: 'finished', verdict: 'verified' });
+    expect(v.explores![0]).toMatchObject({ runId: 'cy-x', issues: 1 });
   });
 });

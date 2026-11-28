@@ -3,7 +3,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { agentFromEnv, ModelConfigError, type AgentSetup } from '@sinclair/agent';
+import { agentFromEnv, ModelConfigError, type AgentSetup, type ExploreBudget } from '@sinclair/agent';
 import { runExploreRun, type Reporter } from '@sinclair/runner';
 import type { ExploreArgs, RunArgs } from './args.ts';
 import { ControlPlaneError, registerRun, type RegisteredRun } from './control-plane-client.ts';
@@ -11,16 +11,19 @@ import { createEngine, type EngineHandle } from './engines.ts';
 import { EXIT, uploadArtifacts, type ExitCode } from './run-once.ts';
 import { createSpoolReporter } from './spool.ts';
 
+/** 탐색 Run 하나의 실행 인자: CLI 인자에서 예산 플래그를 예산으로 바꾼 것. 데몬은 클레임한 Run 의 목표·예산으로 만든다 */
+export type ExploreRunArgs = Omit<ExploreArgs, 'maxTurns' | 'maxMinutes' | 'maxTokens'> & { budget: ExploreBudget };
+
 export interface ExploreDeps {
   log?: (line: string) => void;
   createEngine?: (args: RunArgs, log: (line: string) => void) => Promise<EngineHandle>;
-  createReporter?: (args: ExploreArgs, run: RegisteredRun) => Reporter;
+  createReporter?: (args: Pick<ExploreArgs, 'spool' | 'controlPlane'>, run: RegisteredRun) => Reporter;
   agent?: AgentSetup;
   env?: Record<string, string | undefined>;
   signal?: AbortSignal;
 }
 
-const defaultReporter = (args: ExploreArgs, run: RegisteredRun): Reporter => createSpoolReporter({ dir: args.spool, runId: run.runId, controlPlane: args.controlPlane, cycleId: run.cycleId, targetId: run.targetId });
+const defaultReporter = (args: Pick<ExploreArgs, 'spool' | 'controlPlane'>, run: RegisteredRun): Reporter => createSpoolReporter({ dir: args.spool, runId: run.runId, controlPlane: args.controlPlane, cycleId: run.cycleId, targetId: run.targetId });
 
 /** CLI 인자 → 탐색 예산(등록 레코드와 실행이 같은 값을 쓴다) */
 const budgetOf = (args: ExploreArgs) => ({ maxTurns: args.maxTurns, timeoutMs: args.maxMinutes * 60_000, ...(args.maxTokens !== undefined ? { maxTokens: args.maxTokens } : {}) });
@@ -43,7 +46,15 @@ export async function exploreOnce(args: ExploreArgs, deps: ExploreDeps = {}): Pr
     log(`설정·등록 오류: ${err instanceof Error ? err.message : String(err)}`);
     return EXIT.config;
   }
+  const { maxTurns: _t, maxMinutes: _m, maxTokens: _k, ...rest } = args;
+  return executeExplore({ ...rest, budget: budgetOf(args) }, run, { ...deps, agent });
+}
 
+/** 등록된 탐색 Run 하나를 실행하고 보고한다. 데몬(05)은 클레임한 Run 으로 이것을 직접 부른다 */
+export async function executeExplore(args: ExploreRunArgs, run: RegisteredRun, deps: ExploreDeps = {}): Promise<ExitCode> {
+  const log = deps.log ?? ((line: string) => console.log(line));
+  let agent: AgentSetup;
+  try { agent = deps.agent ?? agentFromEnv(deps.env ?? process.env); } catch (err) { log(`모델 실행기 설정 오류: ${err instanceof Error ? err.message : String(err)}`); return EXIT.config; }
   const agentId = args.agent ?? os.hostname();
   const reporter = (deps.createReporter ?? defaultReporter)(args, run);
   let handle: EngineHandle;
@@ -64,7 +75,7 @@ export async function exploreOnce(args: ExploreArgs, deps: ExploreDeps = {}): Pr
   try {
     const report = await runExploreRun({
       engine: handle.engine, goal: args.goal, agent, reporter, runId: run.runId, cycleId: run.cycleId, targetId: run.targetId, agentId,
-      budget: budgetOf(args),
+      budget: args.budget,
       ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir,
       // 앱을 줬으면 처음 화면에서: 엔진이 기기 플랫폼에 맞게 고른 세션 앱(--app 또는 --ios-app)
       ...(args.app || args.iosApp ? { app: true as const } : {}), ...(deps.signal ? { signal: deps.signal } : {}),

@@ -7,7 +7,8 @@ import { AgentConfigError } from './args.ts';
 import { ControlPlaneError, type RegisteredRun } from './control-plane-client.ts';
 import { collectTestFiles, executeRun, EXIT, type ExitCode, type RunOnceDeps } from './run-once.ts';
 import { resumeSpool } from './spool.ts';
-import { nodeDeviceProblem, parseNodeReport, type NodeDevice } from '@sinclair/protocol';
+import { nodeDeviceProblem, parseExploreRunSpec, parseNodeReport, type ExploreRunSpec, type NodeDevice } from '@sinclair/protocol';
+import { executeExplore, type ExploreDeps } from './explore.ts';
 import * as fs from 'node:fs/promises';
 import { fakeDevice, namedPlatform, openAndroidNode, withPlatformApp, type AndroidNode } from './engines.ts';
 import { defaultDiscoveryFile, publishDeviceRpc, unpublishDeviceRpc } from '@sinclair/device-layer';
@@ -24,7 +25,7 @@ export interface DaemonArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> {
   fakeDevices?: string;
 }
 
-export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string } }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; warning?: string }
+export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; warning?: string }
 
 export interface DaemonDeps extends RunOnceDeps {
   /** 중단 신호. abort 되면 진행 중 run 에 취소를 전파해 진행 중 테스트 하나만 마치고(나머지 skipped, run cancelled) 루프를 나온다 */
@@ -55,9 +56,20 @@ const DEFAULT_POLL_MS = 5_000;
 
 /** devices: 이 노드가 내놓는 후보 기기. 있으면 control-plane 이 그중 빈 기기를 lease 해 준다(없으면 구버전처럼 기기 없는 lease) */
 /** targetId 가 없으면 서버가 이 노드의 기기와 선언한 이름 타깃(targets)으로 Run 을 고른다(device-fleet 03). 있으면 그 타깃만(기존 방식) */
+/** 테스트 Run 의존성 → 탐색 Run 의존성(같은 엔진·실행기·Reporter 를 쓴다) */
+function toExploreDeps(d: RunOnceDeps): ExploreDeps {
+  return {
+    ...(d.log ? { log: d.log } : {}), ...(d.createEngine ? { createEngine: d.createEngine } : {}), ...(d.agent ? { agent: d.agent } : {}), ...(d.env ? { env: d.env } : {}),
+    ...(d.createReporter ? { createReporter: (a, r) => d.createReporter!(a as RunArgs, r) } : {}),
+  };
+}
+
+/** 이 데몬이 돌릴 수 있는 Run 종류(spec 0003): 테스트와 탐색 */
+export const DAEMON_RUN_KINDS = ['tests', 'explore'] as const;
+
 export async function claimRun(controlPlane: string, targetId: string | undefined, agentId: string, doFetch: typeof fetch = fetch, devices?: readonly string[], targets?: readonly string[], namedDevices?: readonly string[]): Promise<ClaimedRun | undefined> {
   const base = controlPlane.replace(/\/$/, '');
-  const res = await doFetch(`${base}/runs/claim`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, ...(targetId ? { targetId } : {}), ...(devices ? { devices } : {}), ...(namedDevices ? { namedDevices } : {}), ...(targets?.length ? { targets } : {}) }) });
+  const res = await doFetch(`${base}/runs/claim`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, ...(targetId ? { targetId } : {}), ...(devices ? { devices } : {}), ...(namedDevices ? { namedDevices } : {}), kinds: DAEMON_RUN_KINDS, ...(targets?.length ? { targets } : {}) }) });
   if (res.status === 204) return undefined;
   if (res.status !== 200) throw new ControlPlaneError(`클레임 실패 ${res.status}`, res.status);
   return (await res.json()) as ClaimedRun;
@@ -252,7 +264,7 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
       // Cycle 이 정한 재시도 횟수가 노드 설정보다 우선한다(QA 담당자가 Cycle 단위로 정책을 고른다)
       const retries = claimed.suite?.retries ?? args.retries;
       const skipTests = Array.isArray(claimed.skipTests) ? claimed.skipTests.filter((t): t is string => typeof t === 'string') : [];
-      log(`run ${run.runId} 클레임 (cycle ${run.cycleId}, target ${targetId}${leasedDevice ? `, 기기 …${leasedDevice.slice(-4)}` : ''}, tests ${testsDir}${retries !== undefined ? `, retries ${retries}` : ''}${skipTests.length ? `, 앞 Run 에서 확정 케이스 ${skipTests.length}개 건너뜀` : ''})`);
+      log(`run ${run.runId} 클레임 (cycle ${run.cycleId}, target ${targetId}${leasedDevice ? `, 기기 …${leasedDevice.slice(-4)}` : ''}${run.kind === 'explore' ? ', 탐색' : `, tests ${testsDir}${retries !== undefined ? `, retries ${retries}` : ''}`}${skipTests.length ? `, 앞 Run 에서 확정 케이스 ${skipTests.length}개 건너뜀` : ''})`);
       // 동시에 여러 run 이 돌면 로그가 섞이므로 워커 모드에서는 run 을 앞에 붙인다
       const runLog = workerMode ? (l: string): void => log(`[run …${run.runId.slice(-8)}] ${l}`) : log;
 
@@ -273,11 +285,21 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
       }, Math.max(MIN_HEARTBEAT_MS, Math.floor(leaseTtlMs / 3)));
       heartbeatTimer.unref?.();
       let code: ExitCode;
+      // 탐색 Run(spec 0003): 테스트 파일 대신 등록된 목표·예산으로 돈다. 목표·예산은 서버가 검증했지만 받는 쪽에서도 닫힌 검증을 한다
+      const exploreSpec = run.kind === 'explore' ? parseExploreRunSpec(run.explore) : undefined;
       try {
-        const files = await collectTestFiles(testsDir);
+        if (exploreSpec && !exploreSpec.ok) throw new Error(`탐색 Run 의 explore 가 올바르지 않음: ${exploreSpec.errors.join('; ')}`);
+        const exploreRun = exploreSpec?.ok ? exploreSpec.value : undefined;
+        if (exploreRun) runLog(`run ${run.runId} 탐색: ${exploreRun.goal.slice(0, 120)} (턴 ${exploreRun.budget.maxTurns}, ${Math.round(exploreRun.budget.timeoutMs / 60_000)}분${exploreRun.budget.maxTokens ? `, 토큰 ${exploreRun.budget.maxTokens}` : ''})`);
+        const files = exploreRun ? [] : await collectTestFiles(testsDir);
         const { targets: _targets, pollMs: _poll, concurrency: _c, fakeDevices: _f, ...runArgs } = args; // RunArgs 에 데몬 전용 필드가 섞이지 않게
         const fullArgs: RunArgs = { ...runArgs, cycle: run.cycleId, target: targetId, run: run.runId, tests: testsDir, ...(retries !== undefined ? { retries } : {}), ...(skipTests.length ? { skipTests } : {}), ...(leasedDevice ? { device: leasedDevice } : {}) };
-        if (!workerMode) code = await executeRun(fullArgs, run, files, { ...runDeps, signal: canceller.signal, log: runLog });
+        const exploreArgs = (a: RunArgs) => ({ ...a, goal: exploreRun!.goal, budget: exploreRun!.budget });
+        if (!workerMode) {
+          code = exploreRun
+            ? await executeExplore(exploreArgs(fullArgs), run, { ...toExploreDeps(runDeps), signal: canceller.signal, log: runLog })
+            : await executeRun(fullArgs, run, files, { ...runDeps, signal: canceller.signal, log: runLog });
+        }
         else {
           // mobile: 데몬이 기기를 준비하고(USB 는 데몬만) 워커에는 디바이스 RPC 주소만 준다. 준비가 실패하면 같은 프로세스에서 blocked 로 보고한다(테스트는 돌지 않는다)
           let device: WorkerDevice | undefined;
@@ -293,8 +315,10 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
           }
           try {
             code = prepError !== undefined
-              ? await executeRun(fullArgs, run, files, { ...deps, log: runLog, signal: canceller.signal, createEngine: async () => { throw prepError; } })
-              : await runInWorker(deps.workerCommand!, { type: 'start', args: platformArgs, run, files, ...(device ? { device } : {}) }, { log: runLog, signal: canceller.signal, ...(deps.onWorkerSpawn ? { onSpawn: (pid: number) => deps.onWorkerSpawn!(run.runId, pid) } : {}) });
+              ? (exploreRun
+                ? await executeExplore(exploreArgs(fullArgs), run, { ...toExploreDeps(deps), log: runLog, signal: canceller.signal, createEngine: async () => { throw prepError; } })
+                : await executeRun(fullArgs, run, files, { ...deps, log: runLog, signal: canceller.signal, createEngine: async () => { throw prepError; } }))
+              : await runInWorker(deps.workerCommand!, { type: 'start', args: platformArgs, run, files, ...(device ? { device } : {}), ...(exploreRun ? { explore: exploreRun } : {}) }, { log: runLog, signal: canceller.signal, ...(deps.onWorkerSpawn ? { onSpawn: (pid: number) => deps.onWorkerSpawn!(run.runId, pid) } : {}) });
           } finally {
             if (node && leasedDevice) await node.cleanup(leasedDevice, platformArgs.app);
           }

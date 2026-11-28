@@ -27,7 +27,7 @@ const args = (extra: Partial<ExploreArgs> = {}): ExploreArgs => ({ controlPlane:
 const deps = (script: ToolCall[], extra: Record<string, unknown> = {}) => ({
   log: (l: string) => logs.push(l), agent: { executor: scriptedExecutor(script) },
   createEngine: async () => ({ engine: engine(), dispose: async () => {}, deviceId: 'D1', deviceLabel: 'fake' }),
-  createReporter: (a: ExploreArgs, r: { runId: string; cycleId: string; targetId: string }) => {
+  createReporter: (a: Pick<ExploreArgs, 'spool' | 'controlPlane'>, r: { runId: string; cycleId: string; targetId: string }) => {
     const spoolReporter = createSpoolReporter({ dir: a.spool, runId: r.runId, controlPlane: a.controlPlane, cycleId: r.cycleId, targetId: r.targetId, backoffMs: 5, maxBackoffMs: 20, maxRetryMs: 500, flushIntervalMs: 20 });
     return { ...spoolReporter, onEvent: (e: RunEvent) => { sent.push(e); return spoolReporter.onEvent(e); }, flush: () => spoolReporter.flush(), close: () => spoolReporter.close() };
   },
