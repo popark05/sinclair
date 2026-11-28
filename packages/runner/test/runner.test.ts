@@ -599,3 +599,20 @@ describe('화면 개인정보 가림(러너 기록)', () => {
     vexpect(viaAgent.tests[0]!.error).toContain('example.com');
   });
 });
+
+// 태그 제외(spec 0003 티켓 06): 버그 배시 재현 테스트(@bugbash)는 기본 Cycle 에서 빠진다 — attempt 를 만들지 않고 보고하지도 않는다(skipTests 와 같은 길)
+describe('runTests · excludeTags', () => {
+  it('제목(describe 경로 포함)의 태그가 겹치는 테스트는 돌지도 보고하지도 않고, 건너뛴 이름을 리포트에 남긴다', async () => {
+    const r = await runTests([fixture('tagged.sinclair.ts')], { engine: engineWithApps(), timeoutMs: 300, excludeTags: ['bugbash'] });
+    vexpect(r.tests.map((t) => [t.name, t.result])).toEqual([['로그인 버튼이 보인다 @smoke', 'passed'], ['태그 없는 테스트', 'passed']]);
+    vexpect(r.excludedByTag).toEqual(['장바구니 합계가 수량을 따른다 @bugbash', '결제 @bugbash > 쿠폰이 적용된다']);
+    const started = r.events.filter((e) => e.type === 'attempt.started').map((e) => (e as { testId: string }).testId);
+    vexpect(started).not.toContain('결제 @bugbash > 쿠폰이 적용된다');
+  });
+
+  it('없거나 비면 모두 돈다', async () => {
+    const r = await runTests([fixture('tagged.sinclair.ts')], { engine: engineWithApps(), timeoutMs: 300 });
+    vexpect(r.tests).toHaveLength(4);
+    vexpect(r.excludedByTag ?? []).toEqual([]);
+  });
+});

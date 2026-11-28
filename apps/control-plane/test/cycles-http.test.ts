@@ -311,3 +311,16 @@ describe('Ingest · 탐색 이벤트', () => {
     expect(run.status).toBe(200);
   });
 });
+
+describe('Cycle suite.excludeTags(spec 0003 티켓 06)', () => {
+  it('문자열 배열로 받아 저장하고 클레임 응답의 suite 로 준다; 배열이 아니면 400', async () => {
+    const res = await post('/cycles', { cycleId: 'cx6', build: 'b', targets: ['android'], suite: { tests: 'd', excludeTags: ['bugbash'] } });
+    expect(res.status).toBe(201);
+    expect((await res.json()) as CycleRecord).toMatchObject({ suite: { tests: 'd', excludeTags: ['bugbash'] } });
+    await post('/cycles/cx6/runs', { targetId: 'android' });
+    const claimed = await (await post('/runs/claim', { agentId: 'n', targetId: 'android' })).json();
+    expect(claimed).toMatchObject({ suite: { excludeTags: ['bugbash'] } });
+    expect((await post('/cycles', { build: 'b', targets: ['android'], suite: { tests: 'd', excludeTags: 'bugbash' } })).status).toBe(400);
+    expect((await post('/cycles', { build: 'b', targets: ['android'], suite: { tests: 'd', excludeTags: [''] } })).status).toBe(400);
+  });
+});

@@ -6,7 +6,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runAct, actProgressOf, replayRecording, cacheableRecording, appPackageOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
-import { EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
+import { hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
 import { expect as makeExpect, AssertionError } from './expect.ts';
@@ -39,6 +39,8 @@ export interface RunOptions {
   reporter?: Reporter;
   /** 돌지도 보고하지도 않을 테스트 이름(testId). 대체 Run 이 원래 Run 에서 이미 결과가 확정된 케이스를 건너뛸 때 — skipped 로 보고하면 확정된 결과를 덮는다 */
   skipTests?: readonly string[];
+  /** 이 태그(테스트 이름의 @태그, describe 경로 포함)가 있는 테스트는 돌지도 보고하지도 않는다 — 버그 배시 재현 테스트(@bugbash)를 기본 Cycle 에서 뺄 때(spec 0003) */
+  excludeTags?: readonly string[];
   /** reporter.flush 와 보류 중인 onEvent 를 기다리는 기한(ms, 기본 10초). 넘기면 경고를 남기고 리포트를 돌려준다 */
   reporterFlushTimeoutMs?: number;
   /** 실패 시 스냅샷(PNG + 트리 JSON)을 쓰는 디렉터리. 없으면 아티팩트를 남기지 않는다 */
@@ -105,6 +107,8 @@ export interface RunReport {
   cancelled?: { reason: string };
   /** skipTests 로 건너뛴 테스트(발견 순서) */
   skippedSettled?: string[];
+  /** excludeTags 로 건너뛴 테스트(발견 순서) */
+  excludedByTag?: string[];
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -196,6 +200,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   const tests: TestResult[] = [];
   const settled = new Set(options.skipTests ?? []);
   const skippedSettled: string[] = [];
+  const excludedByTag: string[] = [];
 
   for (const file of files) {
     drainRegistry();
@@ -204,6 +209,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     await import(`${pathToFileURL(path.resolve(file)).href}?sinclair-load=${randomUUID()}`);
     for (const tc of drainRegistry()) {
       if (settled.has(tc.name)) { skippedSettled.push(tc.name); continue; }
+      if (hasAnyTag(tc.name, options.excludeTags ?? [])) { excludedByTag.push(tc.name); continue; }
       tests.push(await runOne(tc, file));
     }
   }
@@ -216,7 +222,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   emit({ ...base(), type: 'run.finished', state: cancelled ? 'cancelled' : summary.blocked > 0 ? 'infra-failed' : 'finished' });
   await flushReporter();
   // flush 기한을 넘긴 Reporter 가 나중에 경고를 더해도 리포트는 바뀌지 않도록 복사한다
-  return { runId, tests, summary, events, ...(warnings.length ? { warnings: warnings.map(hide) } : {}), ...(cancelled ? { cancelled } : {}), ...(skippedSettled.length ? { skippedSettled } : {}) };
+  return { runId, tests, summary, events, ...(warnings.length ? { warnings: warnings.map(hide) } : {}), ...(cancelled ? { cancelled } : {}), ...(skippedSettled.length ? { skippedSettled } : {}), ...(excludedByTag.length ? { excludedByTag } : {}) };
 
   async function flushReporter(): Promise<void> {
     if (!options.reporter) return;

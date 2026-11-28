@@ -27,6 +27,8 @@ export interface RunArgs {
   timeoutMs?: number;
   /** failed 테스트 재시도 횟수(0~5). 데몬은 Cycle 의 suite.retries 가 있으면 그것을 우선한다 */
   retries?: number;
+  /** 돌지 않을 테스트 태그(spec 0003). 데몬은 Cycle 의 suite.excludeTags 를 쓴다 */
+  excludeTags?: string[];
   /** 데몬 전용(CLI 옵션 아님): 대체 Run 이 건너뛸, 앞 Run 에서 결과가 확정된 testId(클레임의 skipTests) */
   skipTests?: string[];
   /** 이 노드의 식별자(run.started.agentId). 기본 호스트명 */
@@ -110,6 +112,7 @@ const OPTIONS = [
   { name: 'upload-artifacts', key: 'uploadArtifacts', env: 'SINCLAIR_AGENT_UPLOAD_ARTIFACTS', required: false, help: 'on(기본)|off — 실패 스냅샷(스크린샷·화면 트리)을 control-plane 에 올린다. 스크린샷은 화면 그대로라 개인정보가 보일 수 있다' },
   { name: 'timeout', key: 'timeoutMs', env: 'SINCLAIR_AGENT_TIMEOUT', required: false, help: 'locator 액션 기한 ms (기본 10000)' },
   { name: 'retries', key: 'retries', env: 'SINCLAIR_AGENT_RETRIES', required: false, help: 'failed 테스트 재시도 횟수 0~5 (기본 0). daemon 은 Cycle 의 suite.retries 가 있으면 그것을 우선' },
+  { name: 'exclude-tags', key: 'excludeTags', env: 'SINCLAIR_AGENT_EXCLUDE_TAGS', required: false, help: '돌지 않을 테스트 태그(제목의 @태그), 쉼표 구분 — 예: bugbash. daemon 은 Cycle 의 suite.excludeTags 를 쓴다' },
   { name: 'cache', key: 'cache', env: 'SINCLAIR_AGENT_CACHE', required: false, help: '녹화 캐시 off|read-only|read-write|strict (기본 read-write). agent.act 를 control-plane 에 녹화해 두고 다음부터 모델 없이 재생, 어긋나면 에이전트가 이어받음. strict 는 녹화와 다르면 실패' },
   { name: 'agent', key: 'agent', env: 'SINCLAIR_AGENT_ID', required: false, help: '이 노드의 id (기본 호스트명; 한 머신에 에이전트를 여럿 띄우면 서로 다르게 줘야 lease 가 구분된다). run.started.agentId' },
   { name: 'spool', key: 'spool', env: 'SINCLAIR_AGENT_SPOOL', required: false, help: '스풀 디렉터리 (기본 OS 데이터 디렉터리/sinclair/spool). 서버가 없어도 이벤트가 여기 남는다' },
@@ -188,12 +191,13 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: N
   try { new URL(out.controlPlane!); } catch { throw new AgentConfigError(`--control-plane 은 URL 이어야 함: ${out.controlPlane}`); }
   const engine = out.engine ?? 'mobile';
   if (!(ENGINES as readonly string[]).includes(engine)) throw new AgentConfigError(`--engine 은 ${ENGINES.join('|')} 중 하나여야 함: ${engine}`);
-  const { timeoutMs: timeoutText, retries: retriesText, ...rest } = out;
+  const { timeoutMs: timeoutText, retries: retriesText, excludeTags: excludeText, ...rest } = out;
+  const excludeTags = excludeText?.split(',').map((t) => t.trim().replace(/^@/, '')).filter(Boolean);
   const timeoutMs = positiveInt('timeout', timeoutText);
   const retries = positiveInt('retries', retriesText, 0, MAX_RETRIES);
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
   const cache = cacheMode(out.cache);
-  return { ...rest, cache, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}) } as unknown as RunArgs;
+  return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}) } as unknown as RunArgs;
 }
 
 /** daemon 옵션: run 의 표에서 cycle/target/run 을 빼고 targets/poll 을 더한다 */
@@ -262,7 +266,7 @@ ${helpTable(EXPLORE_OPTIONS)}
 
 ${AGENT_ENV_HELP}`;
 
-export interface ExploreArgs extends Omit<RunArgs, 'tests' | 'timeoutMs' | 'retries' | 'cache' | 'skipTests'> {
+export interface ExploreArgs extends Omit<RunArgs, 'tests' | 'timeoutMs' | 'retries' | 'cache' | 'skipTests' | 'excludeTags'> {
   goal: string;
   maxTurns: number;
   maxMinutes: number;

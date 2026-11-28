@@ -9,6 +9,8 @@ export interface SuiteFilter {
   tags?: string[];
   /** failed 테스트를 다시 돌리는 횟수(0~5). 에이전트의 --retries 보다 우선한다 */
   retries?: number;
+  /** 이 태그(제목의 @태그)가 있는 테스트는 러너가 돌지 않는다 — 버그 배시 재현 테스트(@bugbash)를 회귀 판정에서 뺀다(spec 0003) */
+  excludeTags?: string[];
 }
 
 export interface CycleRecord {

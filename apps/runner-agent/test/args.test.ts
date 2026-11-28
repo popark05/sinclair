@@ -66,3 +66,11 @@ describe('플랫폼별 앱(ios-backend 05)', () => {
     expect('app' in noIos).toBe(false);
   });
 });
+
+describe('run --exclude-tags(spec 0003 티켓 06)', () => {
+  const base = ['--control-plane', 'http://x', '--cycle', 'c', '--target', 't', '--tests', 'd'];
+  it('쉼표로 여럿, 앞 @ 와 공백은 정리한다', () => {
+    expect(parseRunArgs([...base, '--exclude-tags', 'bugbash, @flaky'], {})).toMatchObject({ excludeTags: ['bugbash', 'flaky'] });
+    expect(parseRunArgs(base, {})).not.toHaveProperty('excludeTags');
+  });
+});

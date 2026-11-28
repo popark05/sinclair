@@ -521,3 +521,17 @@ describe('runDaemon · 탐색 Run', () => {
     expect(v.explores![0]).toMatchObject({ runId: 'cy-x', issues: 1 });
   });
 });
+
+// 태그 제외(spec 0003 티켓 06): Cycle 의 suite.excludeTags 를 데몬이 러너에 넘겨 재현 테스트(@bugbash)가 기본 Cycle 에서 빠진다
+describe('runDaemon · suite.excludeTags', () => {
+  it('제외 태그의 테스트는 돌지 않아 매트릭스에 없고, Cycle 은 나머지로 verified', async () => {
+    await post('/cycles', { cycleId: 'ct', build: 'b', targets: ['android'], suite: { tests: path.join(fixtures, 'tagged'), excludeTags: ['bugbash'] } });
+    await post('/cycles/ct/runs', { targetId: 'android' });
+    const r = await runDaemon({ controlPlane: url, targets: ['android'], tests: fixtures, engine: 'fake', timeoutMs: 200, spool, helperCache: path.join(spool, 'hc'), agent: 'node-t', pollMs: 10 }, deps({ maxRuns: 1 }));
+    expect(r.runs[0]!.exitCode).toBe(EXIT.ok);
+    const v = await view('ct');
+    expect(v).toMatchObject({ state: 'finished', verdict: 'verified' });
+    expect(Object.keys(v.matrix)).toEqual(['로그인 버튼을 누르면 환영 문구가 보인다']);
+    expect(logs.join('\n')).toMatch(/태그로 건너뜀 1/);
+  });
+});

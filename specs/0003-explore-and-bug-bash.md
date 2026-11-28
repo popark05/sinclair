@@ -69,7 +69,7 @@ export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): 
 - `runExploreRun(engine, { goal, budget, app })`: `app.restart(앱)` 으로 시작해 `runExplore` → 발견마다 스크린샷·트리 아티팩트 → 이벤트.
 - CLI `sinclair-agent explore --control-plane --cycle --target --goal "..." [--app|--ios-app] [--max-turns 40] [--max-minutes 15] [--max-tokens]`. 종료 코드: 0 = issue 없음, 1 = issue 있음, 2 = blocked/기기 불가.
 - 데몬: 클레임한 Run 이 `kind: 'explore'` 면 테스트 대신 탐색을 돈다(기기 하나에 탐색 하나 — 기기 lease 그대로).
-- 러너 `excludeTags`: 제목의 `@태그` 가 겹치는 테스트는 attempt 없이 건너뛴다. Cycle `suite.excludeTags` → 데몬이 전달.
+- 러너 `excludeTags`: 제목의 `@태그` 가 겹치는 테스트는 attempt 없이 건너뛴다(리포트 `excludedByTag`). Cycle `suite.excludeTags` → 클레임 응답 → 데몬이 전달, `run --exclude-tags`. 태그 규칙은 protocol `testTags`·`hasAnyTag` 한 곳(필수 태그와 같다).
 
 ### control-plane / Console
 

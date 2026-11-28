@@ -100,7 +100,7 @@ export async function executeRun(args: RunArgs, run: RegisteredRun, files: strin
     const report = await runTests(files, {
       engine: handle.engine, reporter, runId: run.runId, cycleId: run.cycleId, targetId: run.targetId, agentId, agent, ...(agent.pii ? { pii: agent.pii } : {}),
       ...(flushBudgetMs !== undefined ? { reporterFlushTimeoutMs: flushBudgetMs } : {}),
-      ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir,
+      ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir, ...(args.excludeTags?.length ? { excludeTags: args.excludeTags } : {}),
       // 녹화 캐시: control-plane 공유 저장. 기본 read-write
       ...((args.cache ?? 'read-write') !== 'off' ? { cache: { store: createHttpCacheStore(args.controlPlane), mode: args.cache ?? 'read-write' } } : {}), ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}), ...(args.retries !== undefined ? { retries: args.retries } : {}), ...(args.skipTests?.length ? { skipTests: args.skipTests } : {}), ...(deps.signal ? { signal: deps.signal } : {}),
     });
@@ -108,6 +108,7 @@ export async function executeRun(args: RunArgs, run: RegisteredRun, files: strin
     const stats = (reporter as { stats?: { sent: number; accepted: number; duplicate: number; rejected: number; retries: number } }).stats;
     log(`결과: passed ${s.passed}, failed ${s.failed}, blocked ${s.blocked}, skipped ${s.skipped}${stats ? ` / 전송 ${stats.sent}건(accepted ${stats.accepted}, duplicate ${stats.duplicate}, rejected ${stats.rejected}, retries ${stats.retries})` : ''}`);
     for (const t of report.tests) if (t.result !== 'passed') log(`  ${t.result}: ${t.name}${t.error ? ` — ${t.error}` : ''}`);
+    if (report.excludedByTag?.length) log(`  태그로 건너뜀 ${report.excludedByTag.length}(${args.excludeTags!.join(', ')}): ${report.excludedByTag.join(' / ')}`);
     for (const w of report.warnings ?? []) log(`  경고: ${w}`);
     if (args.uploadArtifacts !== 'off') await uploadArtifacts(args.controlPlane, run.runId, artifactsDir, report.events, { removeAfter: args.artifacts === undefined, log });
     if (report.cancelled) { log(`run ${run.runId} 중단(cancelled): ${report.cancelled.reason}`); return EXIT.cancelled; }

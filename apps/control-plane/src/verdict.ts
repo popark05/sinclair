@@ -3,7 +3,7 @@
 // 필수 케이스(requiredTags 가 비면 전부, 아니면 그 태그를 가진 테스트)가 전부 passed/passed-flaky 면 verified, 아니면 blocked.
 // 끝나지 않은 run 이 있으면 incomplete. `waived` 는 Issue/waive 티켓이 만들기 전까지 생성 경로가 없고(통과로 집계), Cycle 상태(CYCLE_STATES)의 expired/cancelled 는
 // Scheduler 가 생기기 전까지 도달하지 않는다(Run 상태 cancelled 는 러너 취소 신호가 만든다). 판정은 저장하지 않고 조회마다 다시 계산한다(늦게 온 이벤트가 반영된다).
-import type { CaseVerdict, CycleState, CycleVerdict, ExploreFinished, RunState, TargetSelector } from '@sinclair/protocol';
+import { testTags, type CaseVerdict, type CycleState, type CycleVerdict, type ExploreFinished, type RunState, type TargetSelector } from '@sinclair/protocol';
 import type { CycleRecord, RunLease, RunRegistration, SuiteFilter } from './cycle-store.ts';
 import type { AttemptView, RunView } from './projection.ts';
 
@@ -47,7 +47,7 @@ export interface CycleView {
 
 /** 테스트 이름의 `@token` 들이 태그다(e2e/Playwright 관례). TestCase 레지스트리가 생기면 그쪽으로 옮긴다 */
 export function tagsOf(testId: string): string[] {
-  return [...testId.matchAll(/(?:^|\s)@([^\s@]+)/g)].map((m) => m[1]!);
+  return testTags(testId); // 규칙은 protocol 한 곳(러너의 태그 제외와 같다)
 }
 
 const TERMINAL: ReadonlySet<RunState> = new Set(['finished', 'cancelled', 'infra-failed']);

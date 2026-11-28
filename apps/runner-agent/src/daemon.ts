@@ -25,7 +25,7 @@ export interface DaemonArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> {
   fakeDevices?: string;
 }
 
-export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; warning?: string }
+export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number; excludeTags?: string[] }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; warning?: string }
 
 export interface DaemonDeps extends RunOnceDeps {
   /** 중단 신호. abort 되면 진행 중 run 에 취소를 전파해 진행 중 테스트 하나만 마치고(나머지 skipped, run cancelled) 루프를 나온다 */
@@ -264,6 +264,8 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
       // Cycle 이 정한 재시도 횟수가 노드 설정보다 우선한다(QA 담당자가 Cycle 단위로 정책을 고른다)
       const retries = claimed.suite?.retries ?? args.retries;
       const skipTests = Array.isArray(claimed.skipTests) ? claimed.skipTests.filter((t): t is string => typeof t === 'string') : [];
+      // Cycle 의 제외 태그(spec 0003): 버그 배시 재현 테스트(@bugbash)를 회귀 판정에서 뺀다
+      const excludeTags = Array.isArray(claimed.suite?.excludeTags) ? claimed.suite.excludeTags.filter((t): t is string => typeof t === 'string' && t.length > 0) : [];
       log(`run ${run.runId} 클레임 (cycle ${run.cycleId}, target ${targetId}${leasedDevice ? `, 기기 …${leasedDevice.slice(-4)}` : ''}${run.kind === 'explore' ? ', 탐색' : `, tests ${testsDir}${retries !== undefined ? `, retries ${retries}` : ''}`}${skipTests.length ? `, 앞 Run 에서 확정 케이스 ${skipTests.length}개 건너뜀` : ''})`);
       // 동시에 여러 run 이 돌면 로그가 섞이므로 워커 모드에서는 run 을 앞에 붙인다
       const runLog = workerMode ? (l: string): void => log(`[run …${run.runId.slice(-8)}] ${l}`) : log;
@@ -293,7 +295,7 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
         if (exploreRun) runLog(`run ${run.runId} 탐색: ${exploreRun.goal.slice(0, 120)} (턴 ${exploreRun.budget.maxTurns}, ${Math.round(exploreRun.budget.timeoutMs / 60_000)}분${exploreRun.budget.maxTokens ? `, 토큰 ${exploreRun.budget.maxTokens}` : ''})`);
         const files = exploreRun ? [] : await collectTestFiles(testsDir);
         const { targets: _targets, pollMs: _poll, concurrency: _c, fakeDevices: _f, ...runArgs } = args; // RunArgs 에 데몬 전용 필드가 섞이지 않게
-        const fullArgs: RunArgs = { ...runArgs, cycle: run.cycleId, target: targetId, run: run.runId, tests: testsDir, ...(retries !== undefined ? { retries } : {}), ...(skipTests.length ? { skipTests } : {}), ...(leasedDevice ? { device: leasedDevice } : {}) };
+        const fullArgs: RunArgs = { ...runArgs, cycle: run.cycleId, target: targetId, run: run.runId, tests: testsDir, ...(retries !== undefined ? { retries } : {}), ...(skipTests.length ? { skipTests } : {}), ...(excludeTags.length ? { excludeTags } : {}), ...(leasedDevice ? { device: leasedDevice } : {}) };
         const exploreArgs = (a: RunArgs) => ({ ...a, goal: exploreRun!.goal, budget: exploreRun!.budget });
         if (!workerMode) {
           code = exploreRun
