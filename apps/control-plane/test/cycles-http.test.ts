@@ -291,3 +291,23 @@ describe('대체 Run 클레임의 skipTests', () => {
     expect(Object.hasOwn(await (await post('/runs/claim', { targetId: 'android', agentId: 'b' })).json() as object, 'skipTests')).toBe(false);
   });
 });
+
+// 탐색 이벤트(spec 0003 티켓 01): 계약에 들어온 뒤 Ingest 가 받아 저장한다. Run 뷰·Cycle 은 모르는 이벤트를 무시해 깨지지 않는다(투영은 티켓 04)
+describe('Ingest · 탐색 이벤트', () => {
+  it('finding.recorded·explore.finished 를 받아 저장하고, Cycle 뷰는 그대로 그린다', async () => {
+    await post('/cycles', { cycleId: 'ce', build: 'b', targets: ['android'] });
+    const events: RunEvent[] = [
+      { ...base('x0', 0, 'rx'), type: 'run.started', cycleId: 'ce', targetId: 'android', kind: 'explore' },
+      { ...base('x1', 1, 'rx'), type: 'finding.recorded', finding: { findingId: 'f1', kind: 'issue', severity: 'high', summary: '합계가 안 바뀐다', expected: '수량만큼 합계', steps: ['tap button "수량 늘리기"'] } },
+      { ...base('x2', 2, 'rx'), type: 'explore.finished', endedBy: 'covered', assessment: '장바구니를 덮음' },
+      { ...base('x3', 3, 'rx'), type: 'run.finished', state: 'finished' },
+    ];
+    const res = await post('/ingest', events);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 4, rejected: [] });
+    const view = await fetch(url('/cycles/ce'));
+    expect(view.status).toBe(200);
+    const run = await fetch(url('/runs/rx'));
+    expect(run.status).toBe(200);
+  });
+});

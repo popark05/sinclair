@@ -1,6 +1,6 @@
 // RunEvent 런타임 검증기. 러너 Reporter 와 control-plane Ingest 가 같은 검증을 쓴다.
 // 닫힌 스키마: 모르는 type·키, 빠진 필수 필드, 상수 밖의 값은 모두 거부한다. 오류는 모아서 한 번에 돌려준다.
-import { ARTIFACT_KINDS, EVENT_SCHEMA_VERSION, RUN_FINISHED_STATES, STEP_KINDS, type AttemptFinished, type AttemptStarted, type RunEvent, type RunEventType, type RunFinished, type RunStarted, type StepRecorded, type StepUsage, type TokenUsage } from './events.ts';
+import { ARTIFACT_KINDS, EVENT_SCHEMA_VERSION, EXPLORE_ASSESSMENT_MAX, EXPLORE_END_REASONS, FINDING_KINDS, FINDING_LIMITS, FINDING_SEVERITIES, RUN_FINISHED_STATES, RUN_KINDS, STEP_KINDS, type ExploreFinished, type Finding, type FindingRecorded, type AttemptFinished, type AttemptStarted, type RunEvent, type RunEventType, type RunFinished, type RunStarted, type StepRecorded, type StepUsage, type TokenUsage } from './events.ts';
 import { ATTEMPT_RESULTS, CACHE_DECISIONS } from './status.ts';
 
 export type ParseResult = { ok: true; event: RunEvent } | { ok: false; errors: string[] };
@@ -25,6 +25,24 @@ const artifacts = (v: unknown) => {
     if (str(a.key)) return `[${i}].key 는 비어 있지 않은 문자열이어야 함`;
   }
   return undefined;
+};
+
+/** 비어 있지 않고 max 자 이하 */
+const strMax = (max: number) => (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length <= max ? undefined : `비어 있지 않은 ${max}자 이하 문자열이어야 함`);
+const FINDING: Record<keyof Finding, FieldRule> = {
+  findingId: { required: true, check: str },
+  kind: { required: true, check: oneOf(FINDING_KINDS) },
+  severity: { required: true, check: oneOf(FINDING_SEVERITIES) },
+  summary: { required: true, check: strMax(FINDING_LIMITS.summary) },
+  expected: { required: true, check: strMax(FINDING_LIMITS.expected) },
+  steps: { required: true, check: (v) => {
+    if (!Array.isArray(v)) return '배열이어야 함';
+    if (v.length > FINDING_LIMITS.steps) return `${FINDING_LIMITS.steps}개 이하여야 함`;
+    for (const [i, x] of v.entries()) { const p = strMax(FINDING_LIMITS.step)(x); if (p) return `[${i}] ${p}`; }
+    return undefined;
+  } },
+  screen: { required: false, check: strMax(FINDING_LIMITS.screen) },
+  artifacts: { required: false, check: (v) => artifacts(v) },
 };
 
 const TOKENS: Record<keyof TokenUsage, FieldRule> = {
@@ -61,7 +79,7 @@ const BASE: Record<string, FieldRule> = {
 };
 
 const BY_TYPE: Record<RunEventType, Record<string, FieldRule>> = {
-  'run.started': { cycleId: { required: false, check: str }, targetId: { required: true, check: str }, deviceId: { required: false, check: str }, agentId: { required: false, check: str } } satisfies Rules<RunStarted>,
+  'run.started': { cycleId: { required: false, check: str }, targetId: { required: true, check: str }, deviceId: { required: false, check: str }, agentId: { required: false, check: str }, kind: { required: false, check: oneOf(RUN_KINDS) } } satisfies Rules<RunStarted>,
   'attempt.started': { attemptId: { required: true, check: str }, testId: { required: true, check: str }, attemptNo: { required: true, check: (v) => (Number.isInteger(v) && (v as number) >= 1 ? undefined : '1 이상의 정수여야 함') } } satisfies Rules<AttemptStarted>,
   'step.recorded': {
     attemptId: { required: true, check: str }, stepIndex: { required: true, check: int }, kind: { required: true, check: oneOf(STEP_KINDS) },
@@ -71,6 +89,12 @@ const BY_TYPE: Record<RunEventType, Record<string, FieldRule>> = {
   } satisfies Rules<StepRecorded>,
   'attempt.finished': { attemptId: { required: true, check: str }, result: { required: true, check: oneOf(ATTEMPT_RESULTS) }, errorCode: { required: false, check: str }, artifacts: { required: true, check: artifacts } } satisfies Rules<AttemptFinished>,
   'run.finished': { state: { required: true, check: oneOf(RUN_FINISHED_STATES) } } satisfies Rules<RunFinished>,
+  'finding.recorded': { finding: { required: true, check: (v) => closed(v, FINDING) } } satisfies Rules<FindingRecorded>,
+  'explore.finished': {
+    endedBy: { required: true, check: oneOf(EXPLORE_END_REASONS) },
+    assessment: { required: true, check: (v) => (typeof v === 'string' && v.length <= EXPLORE_ASSESSMENT_MAX ? undefined : `${EXPLORE_ASSESSMENT_MAX}자 이하 문자열이어야 함`) },
+    usage: { required: false, check: usage },
+  } satisfies Rules<ExploreFinished>,
 };
 
 function isRecord(v: unknown): v is Record<string, unknown> {

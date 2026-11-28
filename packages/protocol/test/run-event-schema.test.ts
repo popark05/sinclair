@@ -18,6 +18,16 @@ const VALID: RunEvent[] = [
   // 모델별 분해(요약 모델 Haiku 와 본 모델이 한 스텝에 섞일 때). 합계는 위 필드, byModel 은 그 내역
   { ...base, type: 'step.recorded', attemptId: 'a1', stepIndex: 5, kind: 'act', modelCalls: 2, durationMs: 4000, usage: { inputTokens: 1200, outputTokens: 70, byModel: { 'claude-sonnet-5-5': { inputTokens: 1000, outputTokens: 50 }, 'claude-haiku-5-5': { inputTokens: 200, outputTokens: 20, cacheReadTokens: 0 } } } },
   { ...base, at: '2026-11-07T09:00:00+09:00', type: 'step.recorded', attemptId: 'a1', stepIndex: 2, kind: 'locator', instruction: '', modelCalls: 0, durationMs: 0 }, // 오프셋 타임존, 빈 instruction 허용
+  // 탐색(spec 0003): Run 종류, 발견, 끝 평가
+  { ...base, type: 'run.started', cycleId: 'c1', targetId: 'android', kind: 'explore' },
+  { ...base, type: 'run.started', targetId: 't', kind: 'tests' },
+  { ...base, type: 'finding.recorded', finding: {
+    findingId: 'f1', kind: 'issue', severity: 'high', summary: '장바구니 합계가 수량을 늘려도 바뀌지 않는다', expected: '수량 2 면 합계가 두 배',
+    steps: ['tap button "장바구니"', 'tap button "수량 늘리기"'], screen: 'com.shop/장바구니', artifacts: [{ kind: 'screenshot', key: 'f1.screenshot.png' }, { kind: 'screen-tree', key: 'f1.screen-tree.json' }],
+  } },
+  { ...base, type: 'finding.recorded', finding: { findingId: 'f2', kind: 'warning', severity: 'low', summary: '안내 문구 맞춤법', expected: '"받기"', steps: [] } },
+  { ...base, type: 'explore.finished', endedBy: 'covered', assessment: '장바구니·결제 직전까지 덮음. 결제는 금지라 보지 않음', usage: { inputTokens: 9000, outputTokens: 700 } },
+  { ...base, type: 'explore.finished', endedBy: 'budget-turns', assessment: '' },
 ];
 
 describe('parseRunEvent', () => {
@@ -55,6 +65,20 @@ describe('parseRunEvent', () => {
     ['byModel 내역에 모르는 키', { ...base, type: 'step.recorded', attemptId: 'a1', stepIndex: 0, kind: 'act', modelCalls: 1, durationMs: 1, usage: { inputTokens: 1, outputTokens: 1, byModel: { m: { inputTokens: 1, outputTokens: 1, cost: 1 } } } }, /byModel.*cost/],
     ['byModel 이 객체가 아님', { ...base, type: 'step.recorded', attemptId: 'a1', stepIndex: 0, kind: 'act', modelCalls: 1, durationMs: 1, usage: { inputTokens: 1, outputTokens: 1, byModel: [] } }, /byModel/],
     ['attemptNo 가 0', { ...base, type: 'attempt.started', attemptId: 'a1', testId: 't', attemptNo: 0 }, /attemptNo/],
+    // 탐색(spec 0003)
+    ['run.started 의 kind 가 상수 밖', { ...base, type: 'run.started', targetId: 't', kind: 'bugbash' }, /kind/],
+    ['finding 이 없음', { ...base, type: 'finding.recorded' }, /finding/],
+    ['finding.kind 가 상수 밖', { ...base, type: 'finding.recorded', finding: { ...{ findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [] }, kind: 'bug' } }, /finding.*kind/],
+    ['finding.severity 가 상수 밖', { ...base, type: 'finding.recorded', finding: { ...{ findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [] }, severity: 'blocker' } }, /finding.*severity/],
+    ['finding.summary 가 200자 초과', { ...base, type: 'finding.recorded', finding: { ...{ findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [] }, summary: 'x'.repeat(201) } }, /finding.*summary/],
+    ['finding.expected 누락', { ...base, type: 'finding.recorded', finding: { findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', steps: [] } }, /finding.*expected/],
+    ['finding.steps 가 30개 초과', { ...base, type: 'finding.recorded', finding: { ...{ findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [] }, steps: Array.from({ length: 31 }, () => 'tap') } }, /finding.*steps/],
+    ['finding.steps 에 빈 문자열', { ...base, type: 'finding.recorded', finding: { ...{ findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [] }, steps: [''] } }, /finding.*steps/],
+    ['finding 에 모르는 키', { ...base, type: 'finding.recorded', finding: { ...{ findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [] }, screenshotBase64: 'x' } }, /finding.*screenshotBase64/],
+    ['finding.artifacts 의 kind 가 상수 밖', { ...base, type: 'finding.recorded', finding: { ...{ findingId: 'f1', kind: 'issue', severity: 'high', summary: 's', expected: 'e', steps: [] }, artifacts: [{ kind: 'har', key: 'x' }] } }, /finding.*artifacts/],
+    ['explore.finished 의 endedBy 가 상수 밖', { ...base, type: 'explore.finished', endedBy: 'done', assessment: '' }, /endedBy/],
+    ['explore.finished 의 assessment 가 1000자 초과', { ...base, type: 'explore.finished', endedBy: 'covered', assessment: 'x'.repeat(1001) }, /assessment/],
+    ['explore.finished 의 assessment 누락', { ...base, type: 'explore.finished', endedBy: 'covered' }, /assessment/],
   ])('거부: %s', (_, input, pattern) => {
     const r = parseRunEvent(input);
     expect(r.ok).toBe(false);

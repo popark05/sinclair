@@ -9,7 +9,7 @@ import {
 describe('protocol 계약', () => {
   it('이벤트 타입 목록은 중복이 없고 "<entity>.<verb>" 형식이다', () => {
     expect(new Set(RUN_EVENT_TYPES).size).toBe(RUN_EVENT_TYPES.length);
-    for (const t of RUN_EVENT_TYPES) expect(t).toMatch(/^(run|attempt|step)\.[a-z]+$/);
+    for (const t of RUN_EVENT_TYPES) expect(t).toMatch(/^(run|attempt|step|finding|explore)\.[a-z]+$/); // finding·explore: 탐색(spec 0003)
   });
 
   it('디바이스 RPC 메서드는 중복이 없고 device.* 또는 devices.list, server.* 이다', () => {
