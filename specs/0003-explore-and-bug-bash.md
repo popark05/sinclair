@@ -74,7 +74,11 @@ export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): 
 ### control-plane / Console
 
 - `POST /cycles/:id/runs { targetId, kind: 'explore', explore: { goal, budget } }`. 탐색 Run 은 Verdict·매트릭스·재시도 한도에 들지 않는다(대체 Run 은 그대로 — 버려지면 같은 목표로 다시).
-- `GET /runs/:id` 에 `findings`, `explore`(endedBy·assessment·usage).
+- `GET /runs/:id` 에 `kind`, `findings`(같은 findingId 는 하나), `explore`(endedBy·assessment·usage).
+- 목표·예산은 protocol `parseExploreRunSpec` 로 닫힌 검증(목표 1000자, 턴 1~200, 시간 1초~2시간, 토큰 선택).
+- 클레임 본문 `kinds?: ('tests' | 'explore')[]`(기본 `['tests']`): 탐색 Run 은 `explore` 를 밝힌 에이전트만 받는다 — 탐색을 모르는 옛 에이전트가 탐색 Run 을 테스트 Run 으로 돌리지 않게. 응답의 `run` 에 `kind`·`explore`.
+- Cycle 뷰: `runs` 행에 `kind`, 별도 `explores[]`(runId·targetId·goal·state·deviceId·endedBy·issues·warnings, 대체된 Run 제외). 탐색 Run 만 있는 Cycle 은 `draft` 라 Run 을 계속 등록할 수 있다(버그 배시용 Cycle).
+- 버려진 탐색 Run 의 대체는 같은 kind·explore 를 잇고, 테스트 재시도 수(`retriesUsed`)를 쓰지 않는다(따로 세고 같은 `retryLimit` 상한).
 - Console: Cycle 화면에 "탐색" 칸(목표·기기·발견 수(issue/warning)·평가), 발견 상세(단계·기대·스크린샷).
 
 ### 버그 배시 스킬 (`.claude/skills/bug-bash`)

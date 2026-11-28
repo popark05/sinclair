@@ -22,6 +22,9 @@ export interface ExploreDeps {
 
 const defaultReporter = (args: ExploreArgs, run: RegisteredRun): Reporter => createSpoolReporter({ dir: args.spool, runId: run.runId, controlPlane: args.controlPlane, cycleId: run.cycleId, targetId: run.targetId });
 
+/** CLI 인자 → 탐색 예산(등록 레코드와 실행이 같은 값을 쓴다) */
+const budgetOf = (args: ExploreArgs) => ({ maxTurns: args.maxTurns, timeoutMs: args.maxMinutes * 60_000, ...(args.maxTokens !== undefined ? { maxTokens: args.maxTokens } : {}) });
+
 export async function exploreOnce(args: ExploreArgs, deps: ExploreDeps = {}): Promise<ExitCode> {
   const log = deps.log ?? ((line: string) => console.log(line));
   let agent: AgentSetup;
@@ -29,7 +32,7 @@ export async function exploreOnce(args: ExploreArgs, deps: ExploreDeps = {}): Pr
   try {
     agent = deps.agent ?? agentFromEnv(deps.env ?? process.env); // 탐색은 모델이 필수: 키·설정 오류는 Run 을 등록하기 전에
     try {
-      run = await registerRun(args.controlPlane, args.cycle, args.target, args.run);
+      run = await registerRun(args.controlPlane, args.cycle, args.target, args.run, fetch, { goal: args.goal, budget: budgetOf(args) });
       log(`run ${run.runId} 등록 (cycle ${args.cycle}, target ${args.target}, 탐색)`);
     } catch (err) {
       if (!(args.run && err instanceof ControlPlaneError && err.status === undefined)) throw err;
@@ -61,7 +64,7 @@ export async function exploreOnce(args: ExploreArgs, deps: ExploreDeps = {}): Pr
   try {
     const report = await runExploreRun({
       engine: handle.engine, goal: args.goal, agent, reporter, runId: run.runId, cycleId: run.cycleId, targetId: run.targetId, agentId,
-      budget: { maxTurns: args.maxTurns, timeoutMs: args.maxMinutes * 60_000, ...(args.maxTokens !== undefined ? { maxTokens: args.maxTokens } : {}) },
+      budget: budgetOf(args),
       ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir,
       // 앱을 줬으면 처음 화면에서: 엔진이 기기 플랫폼에 맞게 고른 세션 앱(--app 또는 --ios-app)
       ...(args.app || args.iosApp ? { app: true as const } : {}), ...(deps.signal ? { signal: deps.signal } : {}),

@@ -47,6 +47,10 @@ describe('exploreOnce', () => {
     expect(f.artifacts!.length).toBe(2);
     // 업로드는 저장된 finding.recorded 에 신고된 키만 받는다 — 근거가 GET 되면 발견 이벤트도 control-plane 에 있다
     for (const a of f.artifacts!) expect((await fetch(`${url}/artifacts/${runId}/${a.key}`)).status).toBe(200);
+    // 탐색 Run 으로 등록됐다(티켓 04): Cycle 의 explores 에 보이고 상태·매트릭스·Verdict 에는 들지 않는다
+    const view = (await (await fetch(`${url}/cycles/c1`)).json()) as { state: string; matrix: object; explores?: Array<Record<string, unknown>> };
+    expect(view.explores).toEqual([expect.objectContaining({ runId, goal: '로그인 화면을 둘러본다', state: 'finished', endedBy: 'covered', issues: 1, warnings: 0 })]);
+    expect(view).toMatchObject({ state: 'draft', matrix: {} });
     expect(logs.join('\n')).toMatch(/⚑ issue high 환영 문구에 이름이 없다/);
     expect(logs.join('\n')).toMatch(/끝: covered/);
   });

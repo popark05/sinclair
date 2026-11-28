@@ -1,15 +1,17 @@
 // control-plane 과의 얇은 HTTP 클라이언트(Run 등록). 전송 자체는 러너의 HTTP Reporter 가 한다.
+import type { ExploreRunSpec } from '@sinclair/protocol';
 export class ControlPlaneError extends Error {
   constructor(message: string, readonly status?: number) { super(message); }
 }
 
 export interface RegisteredRun { runId: string; cycleId: string; targetId: string }
 
-export async function registerRun(controlPlane: string, cycleId: string, targetId: string, runId?: string, doFetch: typeof fetch = fetch): Promise<RegisteredRun> {
+/** explore 를 주면 탐색 Run(spec 0003)으로 등록한다: Cycle 의 Verdict 에 들지 않고 explore 를 밝힌 에이전트만 클레임한다 */
+export async function registerRun(controlPlane: string, cycleId: string, targetId: string, runId?: string, doFetch: typeof fetch = fetch, explore?: ExploreRunSpec): Promise<RegisteredRun> {
   const base = controlPlane.replace(/\/$/, '');
   let res: Response;
   try {
-    res = await doFetch(`${base}/cycles/${encodeURIComponent(cycleId)}/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targetId, ...(runId ? { runId } : {}) }) });
+    res = await doFetch(`${base}/cycles/${encodeURIComponent(cycleId)}/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targetId, ...(explore ? { kind: 'explore', explore } : {}), ...(runId ? { runId } : {}) }) });
   } catch (err) {
     throw new ControlPlaneError(`control-plane 에 연결할 수 없음(${base}): ${err instanceof Error ? err.message : String(err)}`);
   }

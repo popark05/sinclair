@@ -6,3 +6,4 @@ export * from './event-schema.ts';
 export * from './fleet.ts';
 export * from './targets.ts';
 export * from './recording-cache.ts';
+export * from './explore.ts';

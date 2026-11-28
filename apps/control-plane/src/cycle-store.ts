@@ -1,5 +1,6 @@
 // CycleStore: Cycle 과 그 아래 Run 등록 레코드. 이벤트가 아니라 별도 저장소다(EventStore 는 RunEvent 전용).
 // 구현체는 test/cycle-store-suite.ts 를 통과해야 한다.
+import type { ExploreRunSpec } from '@sinclair/protocol';
 import type { TargetSelector } from '@sinclair/protocol';
 
 /** 도메인 모델의 Suite 필터: 에이전트가 돌릴 테스트 디렉터리(또는 glob)와 선택 태그 */
@@ -89,6 +90,10 @@ export interface RunRegistration {
   cycleId: string;
   targetId: string;
   createdAt: string;
+  /** 탐색 Run(spec 0003). 없으면 테스트 Run. 탐색은 Cycle 의 상태·매트릭스·Verdict·재시도 집계에 들지 않는다 */
+  kind?: 'explore';
+  /** 탐색의 목표·예산(kind explore 일 때만) */
+  explore?: ExploreRunSpec;
   lease?: RunLease;
   /** 이 Run 이 대체하는 Run(버려졌거나 취소됨) */
   replaces?: string;

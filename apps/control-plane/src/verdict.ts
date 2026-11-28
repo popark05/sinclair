@@ -3,7 +3,7 @@
 // 필수 케이스(requiredTags 가 비면 전부, 아니면 그 태그를 가진 테스트)가 전부 passed/passed-flaky 면 verified, 아니면 blocked.
 // 끝나지 않은 run 이 있으면 incomplete. `waived` 는 Issue/waive 티켓이 만들기 전까지 생성 경로가 없고(통과로 집계), Cycle 상태(CYCLE_STATES)의 expired/cancelled 는
 // Scheduler 가 생기기 전까지 도달하지 않는다(Run 상태 cancelled 는 러너 취소 신호가 만든다). 판정은 저장하지 않고 조회마다 다시 계산한다(늦게 온 이벤트가 반영된다).
-import type { CaseVerdict, CycleState, CycleVerdict, RunState, TargetSelector } from '@sinclair/protocol';
+import type { CaseVerdict, CycleState, CycleVerdict, ExploreFinished, RunState, TargetSelector } from '@sinclair/protocol';
 import type { CycleRecord, RunLease, RunRegistration, SuiteFilter } from './cycle-store.ts';
 import type { AttemptView, RunView } from './projection.ts';
 
@@ -30,7 +30,9 @@ export interface CycleView {
   /** 등록 순서. 이벤트가 아직 없는 run 은 queued. lease 는 에이전트가 잡은 표시. replacedBy 가 있는 run 은 버려져 대체된 것으로, 행에는 남지만 판정에서는 빠진다 */
   runs: Array<{ runId: string; targetId: string; state: RunState; lease?: RunLease; replaces?: string; replaceReason?: 'cancelled'; replacedBy?: string; abandonedAt?: string;
     /** 러너가 보고한 노드·기기(run.started). lease 없이 보고된 Run(`sinclair-agent run`)도 누가 돌렸는지 보이게 */
-    agentId?: string; deviceId?: string }>;
+    agentId?: string; deviceId?: string;
+    /** 탐색 Run(spec 0003): 상태·매트릭스·Verdict 에 들지 않는다 */
+    kind?: 'explore' }>;
   /** 버려진 Run 을 대체할 수 있는 횟수(타깃별). 생성 시 정한다 */
   retryLimit: number;
   /** 지금까지 만든 대체 Run 수(타깃별) */
@@ -39,6 +41,8 @@ export interface CycleView {
   required: string[];
   /** testId → targetId → 셀. testId 는 처음 본 순서, targetId 는 Cycle 의 targets 순 */
   matrix: Record<string, Record<string, CaseCell>>;
+  /** 탐색 Run 요약(spec 0003, 등록 순서, 대체된 Run 은 뺀다). 탐색이 없으면 없다 */
+  explores?: Array<{ runId: string; targetId: string; goal: string; state: RunState; deviceId?: string; endedBy?: ExploreFinished['endedBy']; issues: number; warnings: number }>;
 }
 
 /** 테스트 이름의 `@token` 들이 태그다(e2e/Playwright 관례). TestCase 레지스트리가 생기면 그쪽으로 옮긴다 */
@@ -76,10 +80,17 @@ function caseVerdict(attempts: AttemptView[]): CaseCell | undefined {
 
 export function computeCycle(cycle: CycleRecord, registrations: RunRegistration[], views: RunView[]): CycleView {
   const byId = new Map(views.map((v) => [v.runId, v]));
-  const all = registrations.filter((r) => r.cycleId === cycle.cycleId).map((r) => ({ reg: r, view: byId.get(r.runId) }));
-  const runRows = all.map(({ reg, view }) => ({
+  const every = registrations.filter((r) => r.cycleId === cycle.cycleId).map((r) => ({ reg: r, view: byId.get(r.runId) }));
+  // 탐색 Run 은 상태·매트릭스·Verdict·재시도 집계에서 뺀다(spec 0003): 같은 타깃의 탐색이 먼저 끝나도 테스트 칸을 skipped 로 채우지 않게
+  const all = every.filter(({ reg }) => reg.kind !== 'explore');
+  const explores: NonNullable<CycleView['explores']> = every.filter(({ reg }) => reg.kind === 'explore' && !reg.replacedBy).map(({ reg, view }) => ({
+    runId: reg.runId, targetId: reg.targetId, goal: reg.explore?.goal ?? '', state: view?.state ?? 'queued',
+    ...(view?.deviceId ? { deviceId: view.deviceId } : {}), ...(view?.explore ? { endedBy: view.explore.endedBy } : {}),
+    issues: (view?.findings ?? []).filter((f) => f.kind === 'issue').length, warnings: (view?.findings ?? []).filter((f) => f.kind === 'warning').length,
+  }));
+  const runRows = every.map(({ reg, view }) => ({
     runId: reg.runId, targetId: reg.targetId, state: view?.state ?? ('queued' as RunState), ...(reg.lease ? { lease: reg.lease } : {}),
-    ...(view?.agentId ? { agentId: view.agentId } : {}), ...(view?.deviceId ? { deviceId: view.deviceId } : {}),
+    ...(view?.agentId ? { agentId: view.agentId } : {}), ...(view?.deviceId ? { deviceId: view.deviceId } : {}), ...(reg.kind ? { kind: reg.kind } : {}),
     ...(reg.replaces ? { replaces: reg.replaces } : {}), ...(reg.replaceReason ? { replaceReason: reg.replaceReason } : {}), ...(reg.replacedBy ? { replacedBy: reg.replacedBy } : {}), ...(reg.abandonedAt ? { abandonedAt: reg.abandonedAt } : {}),
   }));
   // 대체된(버려지거나 취소된) run 은 상태 판정에서 뺀다: 그 몫은 대체 Run 이 한다. 행에는 이력으로 남긴다.
@@ -88,7 +99,7 @@ export function computeCycle(cycle: CycleRecord, registrations: RunRegistration[
   const byRun = new Map(all.map((x) => [x.reg.runId, x.reg]));
   /** reg 가 대체한 Run 들(사슬을 거슬러) */
   const ancestors = (reg: RunRegistration): Set<string> => { const s = new Set<string>(); for (let r = reg.replaces; r && !s.has(r); r = byRun.get(r)?.replaces) s.add(r); return s; };
-  const live = runRows.filter((r) => !r.replacedBy);
+  const live = runRows.filter((r) => !r.replacedBy && r.kind !== 'explore');
   const retriesUsed: Record<string, number> = Object.fromEntries(cycle.targets.map((t) => [t, all.filter(({ reg }) => reg.targetId === t && reg.replaces && reg.replaceReason !== 'cancelled').length]));
 
   const state: CycleState = runs.length === 0 ? 'draft' : live.every((r) => TERMINAL.has(r.state)) ? 'finished' : 'running';
@@ -138,5 +149,5 @@ export function computeCycle(cycle: CycleRecord, registrations: RunRegistration[
     verdict = ok ? 'verified' : 'blocked';
   }
 
-  return { cycleId: cycle.cycleId, build: cycle.build, targets: cycle.targets, requiredTags: cycle.requiredTags, ...(cycle.targetSelectors ? { targetSelectors: cycle.targetSelectors } : {}), ...(cycle.suite ? { suite: cycle.suite } : {}), createdAt: cycle.createdAt, state, verdict, runs: runRows, retryLimit: cycle.retryLimit ?? DEFAULT_RETRY_LIMIT, retriesUsed, required, matrix };
+  return { cycleId: cycle.cycleId, build: cycle.build, targets: cycle.targets, requiredTags: cycle.requiredTags, ...(cycle.targetSelectors ? { targetSelectors: cycle.targetSelectors } : {}), ...(cycle.suite ? { suite: cycle.suite } : {}), createdAt: cycle.createdAt, state, verdict, runs: runRows, retryLimit: cycle.retryLimit ?? DEFAULT_RETRY_LIMIT, retriesUsed, required, matrix, ...(explores.length ? { explores } : {}) };
 }

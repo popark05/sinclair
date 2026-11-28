@@ -2,7 +2,7 @@
 // 정렬·선택은 이벤트의 내용(at, eventId, stepIndex)으로만 한다. 배열 순서(도착 순서)는 쓰지 않는다.
 // 같은 자리(run.started, attempt.started, attempt.finished, 같은 stepIndex)에 eventId 가 다른 이벤트가 둘 오면
 // at 이 빠른 것, 같으면 eventId 가 작은 것을 택한다. Reporter 는 재시도에 같은 eventId 를 쓰므로 정상 경로에서는 생기지 않는다.
-import type { ArtifactKind, AttemptResult, RunEvent, RunState, StepKind, CacheDecision, StepUsage } from '@sinclair/protocol';
+import type { ArtifactKind, AttemptResult, ExploreFinished, Finding, RunEvent, RunState, StepKind, CacheDecision, StepUsage } from '@sinclair/protocol';
 
 export interface StepView {
   stepIndex: number;
@@ -41,6 +41,12 @@ export interface RunView {
   finishedAt?: string;
   /** startedAt(없으면 finishedAt) 시각 순, 같으면 attemptId 순 */
   attempts: AttemptView[];
+  /** 탐색 Run(spec 0003): run.started.kind 가 explore */
+  kind?: 'explore';
+  /** 탐색의 발견(보고된 순서, 같은 findingId 는 처음 것 하나) */
+  findings?: Finding[];
+  /** 탐색의 끝: 끝난 사유·평가·사용량 */
+  explore?: { endedBy: ExploreFinished['endedBy']; assessment: string; usage?: StepUsage };
 }
 
 /** 이벤트 시각 비교. ISO 문자열 비교는 타임존 오프셋이 섞이면 틀리므로 파싱해서 비교한다 */
@@ -94,5 +100,13 @@ export function projectRun(events: RunEvent[]): RunView {
     state: finished ? finished.state : started ? 'running' : 'queued',
     cycleId: started?.cycleId, targetId: started?.targetId, deviceId: started?.deviceId, agentId: started?.agentId,
     startedAt: started?.at, finishedAt: finished?.at, attempts,
+    ...(started?.kind === 'explore' ? exploreView() : {}),
   });
+
+  function exploreView(): Pick<RunView, 'kind' | 'findings' | 'explore'> {
+    const findings: Finding[] = [];
+    for (const e of [...of('finding.recorded')].sort(byTime)) if (!findings.some((f) => f.findingId === e.finding.findingId)) findings.push(e.finding);
+    const ended = pick(of('explore.finished'));
+    return { kind: 'explore', findings, ...(ended ? { explore: defined({ endedBy: ended.endedBy, assessment: ended.assessment, usage: ended.usage }) as NonNullable<RunView['explore']> } : {}) };
+  }
 }

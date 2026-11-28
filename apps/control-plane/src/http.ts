@@ -13,7 +13,7 @@
 //   PUT  /issues/:id         { category: product|test|infra|flaky|null, note?, ticketUrl? } 사람의 분류
 //   PUT  /artifacts/:runId/:key  신고된 아티팩트 바이트(201) | 400 키 | 404 run | 409 신고 안 됨 | 413
 //   GET  /artifacts/:runId/:key  그 바이트(content-type 은 확장자)
-//   POST /cycles/:id/runs    { targetId, runId? } → RunRegistration (201)
+//   POST /cycles/:id/runs    { targetId, runId?, kind?: tests|explore, explore?: { goal, budget } } → RunRegistration (201)
 //   POST /runs/claim         { agentId, targetId?, devices?, targets?, namedDevices? } → { run(lease.deviceId), leaseTtlMs, warning? } (200) | 없음 (204)
 //                            targetId 없으면 서버가 고른다: 이름 타깃은 targets 에 선언됐을 때, 조건 타깃은 맞는 빈 기기가 있을 때
 //   POST /runs/:id/heartbeat { agentId } → { expiresAt } (200) | 409 not-owner·replaced | 404
@@ -36,7 +36,7 @@ import { projectRun, type RunView } from './projection.ts';
 import type { EventStore } from './store.ts';
 import { createMemoryCycleStore, type CycleStore, type RunRegistration } from './cycle-store.ts';
 import { MAX_RETRY_LIMIT, type CycleView } from './verdict.ts';
-import { matchesTarget, parseCycleTargets, parseNodeReport, parseCacheEntry, createMemoryCacheStore, CACHE_KEY, type CacheStore, type NodeDevice } from '@sinclair/protocol';
+import { matchesTarget, parseCycleTargets, parseNodeReport, parseCacheEntry, parseExploreRunSpec, createMemoryCacheStore, CACHE_KEY, type CacheStore, type ExploreRunSpec, type NodeDevice } from '@sinclair/protocol';
 import { buildFleetView, createMemoryFleetStore, type FleetStore } from './fleet.ts';
 import { buildCycleView, sweepAbandoned, sweepAllAbandoned } from './cycle-view.ts';
 import { cycleUsage, testHistory } from './insights.ts';
@@ -337,11 +337,19 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         const b = read.body;
         if (!isRecord(b) || typeof b.targetId !== 'string' || !cycle.targets.includes(b.targetId)) return json(res, 400, { error: `targetId 는 Cycle 의 targets(${cycle.targets.join(', ')}) 중 하나여야 함` });
         if (!optionalId(b.runId)) return json(res, 400, { error: 'runId 는 비어 있지 않은 문자열이어야 함' });
+        // Run 종류(spec 0003): tests(기본) 또는 explore(목표·예산이 필요)
+        if (b.kind !== undefined && b.kind !== 'tests' && b.kind !== 'explore') return json(res, 400, { error: 'kind 는 tests|explore 여야 함' });
+        let exploreSpec: ExploreRunSpec | undefined;
+        if (b.kind === 'explore') {
+          const parsed = parseExploreRunSpec(b.explore);
+          if (!parsed.ok) return json(res, 400, { error: '탐색 Run 의 explore 가 올바르지 않음', errors: parsed.errors });
+          exploreSpec = parsed.value;
+        } else if (b.explore !== undefined) return json(res, 400, { error: 'explore 는 kind explore 에만 쓴다' });
         // 끝난 Cycle 의 Verdict 는 바뀌지 않아야 하므로 Run 을 더 받지 않는다
         const current = await buildCycleView(store, cycles, cycle.cycleId);
         // 클라이언트가 상태 코드만으로 "끝난 Cycle" 과 "이미 있는 Run" 을 가를 수 없으므로 code 를 함께 준다
         if (current && TERMINAL_CYCLE.has(current.state)) return json(res, 409, { error: `Cycle ${cycle.cycleId} 은 이미 ${current.state} 라 Run 을 등록할 수 없음`, code: 'cycle-finished' });
-        const run = { runId: b.runId ?? randomUUID(), cycleId: cycle.cycleId, targetId: b.targetId, createdAt: new Date().toISOString() };
+        const run: RunRegistration = { runId: b.runId ?? randomUUID(), cycleId: cycle.cycleId, targetId: b.targetId, createdAt: new Date().toISOString(), ...(exploreSpec ? { kind: 'explore' as const, explore: exploreSpec } : {}) };
         const outcome = await cycles.registerRun(run);
         if (outcome === 'duplicate') return json(res, 409, { error: `Run ${run.runId} 이 이미 등록됨`, code: 'run-exists' });
         if (outcome === 'no-cycle') return json(res, 404, { error: '모르는 Cycle', code: 'cycle-not-found' });
@@ -358,6 +366,9 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         // namedDevices: 이름 타깃에 쓸 기기(노드가 앱 설정으로 아는 플랫폼의 기기만). 없으면 내놓은 기기 아무것이나(옛 에이전트)
         if (b.namedDevices !== undefined && (!isStringArray(b.namedDevices) || !isStringArray(b.devices) || b.namedDevices.some((d) => !(b.devices as string[]).includes(d)))) return json(res, 400, { error: 'namedDevices 는 devices 의 부분집합인 기기 id 문자열 배열이어야 함' });
         const namedDevices = b.namedDevices as string[] | undefined;
+        // kinds: 이 에이전트가 돌릴 수 있는 Run 종류(spec 0003). 없으면 tests 만 — 탐색을 모르는 옛 에이전트가 탐색 Run 을 테스트로 돌리지 않게
+        if (b.kinds !== undefined && (!isStringArray(b.kinds) || b.kinds.length === 0 || b.kinds.some((k) => k !== 'tests' && k !== 'explore'))) return json(res, 400, { error: 'kinds 는 tests|explore 의 비어 있지 않은 배열이어야 함' });
+        const kinds = new Set((b.kinds as string[] | undefined) ?? ['tests']);
         const devices = b.devices as string[] | undefined;
         const targetId = b.targetId as string | undefined;
         // targetId 없이 클레임하면 서버가 타깃을 고른다: 그러려면 내놓을 기기가 있어야 한다
@@ -376,6 +387,7 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         }
         const cycleCache = new Map<string, Awaited<ReturnType<typeof cycles.getCycle>>>();
         const eligible = async (reg: RunRegistration): Promise<boolean | readonly string[]> => {
+          if (!kinds.has(reg.kind ?? 'tests')) return false;
           if (!cycleCache.has(reg.cycleId)) cycleCache.set(reg.cycleId, await cycles.getCycle(reg.cycleId));
           const selector = cycleCache.get(reg.cycleId)?.targetSelectors?.[reg.targetId];
           if (selector) {

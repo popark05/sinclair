@@ -48,7 +48,10 @@ export async function sweepAbandoned(events: EventStore, cycles: CycleStore, cyc
   const used = new Map<string, number>();
   const cancelUsed = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
-  for (const r of regs) if (r.replaces) bump(r.replaceReason === 'cancelled' ? cancelUsed : used, r.targetId);
+  // 탐색 Run 의 대체는 테스트 재시도 한도를 쓰지 않는다(spec 0003): 따로 세되 같은 상한을 둔다
+  const exploreUsed = new Map<string, number>();
+  const counterOf = (r: RunRegistration): Map<string, number> => (r.kind === 'explore' ? exploreUsed : r.replaceReason === 'cancelled' ? cancelUsed : used);
+  for (const r of regs) if (r.replaces) bump(counterOf(r), r.targetId);
 
   for (const reg of regs) {
     if (reg.replacedBy || !reg.lease) continue;
@@ -69,7 +72,8 @@ export async function sweepAbandoned(events: EventStore, cycles: CycleStore, cyc
     const abandonedAt = new Date(opts.nowMs).toISOString();
     await events.append({ schema: 1, eventId: abandonedEventId(reg.runId), runId: reg.runId, at: abandonedAt, type: 'run.finished', state: 'infra-failed' });
     result.abandoned.push(reg.runId);
-    if (await replace(reg, undefined, used, limit, settledTests(view, reg.settled))) bump(used, reg.targetId); // 한도 소진이면 infra-failed 로 남아 Cycle 은 blocked
+    const counter = reg.kind === 'explore' ? exploreUsed : used;
+    if (await replace(reg, undefined, counter, limit, settledTests(view, reg.settled))) bump(counter, reg.targetId); // 한도 소진이면 infra-failed 로 남아 Cycle 은 blocked
   }
   return result;
 
@@ -82,7 +86,7 @@ export async function sweepAbandoned(events: EventStore, cycles: CycleStore, cyc
     if (existing) { await cycles.markReplaced(reg.runId, existing.runId, abandonedAt); return false; }
     if ((counter.get(reg.targetId) ?? 0) >= max) return false;
     // 등록을 먼저, 표시를 나중에: 둘 사이에 죽어도 다음 정리가 같은 id 로 다시 와서 표시만 마친다(반대 순서면 존재하지 않는 Run 을 가리킨 채 영영 건너뛴다)
-    const replacement: RunRegistration = { runId: replacementRunId(reg.runId), cycleId, targetId: reg.targetId, createdAt: at, replaces: reg.runId, ...(reason ? { replaceReason: reason } : {}), ...(settled.length ? { settled } : {}) };
+    const replacement: RunRegistration = { runId: replacementRunId(reg.runId), cycleId, targetId: reg.targetId, createdAt: at, replaces: reg.runId, ...(reg.kind === 'explore' ? { kind: 'explore' as const, ...(reg.explore ? { explore: reg.explore } : {}) } : {}), ...(reason ? { replaceReason: reason } : {}), ...(settled.length ? { settled } : {}) };
     const registered = await cycles.registerRun(replacement);
     await cycles.markReplaced(reg.runId, replacement.runId, abandonedAt);
     if (registered !== 'registered') return false; // 다른 서버가 먼저 만들었다
