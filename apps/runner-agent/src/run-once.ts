@@ -53,7 +53,7 @@ export async function runOnce(args: RunArgs, deps: RunOnceDeps = {}): Promise<Ex
     if (!deps.agent) agentFromEnv(deps.env ?? process.env);
     files = await collectTestFiles(path.resolve(args.tests));
     try {
-      run = await registerRun(args.controlPlane, args.cycle, args.target, args.run);
+      run = await registerRun(args.controlPlane, args.cycle, args.target, args.run, fetch, undefined, args.agent ?? os.hostname()); // 이 에이전트가 직접 돈다: 데몬이 가져가지 않게
       log(`run ${run.runId} 등록 (cycle ${args.cycle}, target ${args.target}, 테스트 파일 ${files.length}개)`);
     } catch (err) {
       // --run 으로 이미 등록된 Run 을 받았는데 서버에 닿지 않으면(status 없음) 그대로 진행한다: 이벤트는 스풀에 남고 resume 이 보낸다.

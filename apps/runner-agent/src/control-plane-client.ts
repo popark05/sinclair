@@ -6,12 +6,13 @@ export class ControlPlaneError extends Error {
 
 export interface RegisteredRun { runId: string; cycleId: string; targetId: string }
 
-/** explore 를 주면 탐색 Run(spec 0003)으로 등록한다: Cycle 의 Verdict 에 들지 않고 explore 를 밝힌 에이전트만 클레임한다 */
-export async function registerRun(controlPlane: string, cycleId: string, targetId: string, runId?: string, doFetch: typeof fetch = fetch, explore?: ExploreRunSpec): Promise<RegisteredRun> {
+/** explore 를 주면 탐색 Run(spec 0003)으로 등록한다: Cycle 의 Verdict 에 들지 않고 explore 를 밝힌 에이전트만 클레임한다.
+ *  agentId 를 주면 그 에이전트가 직접 도는 Run 이라 데몬이 클레임하지 않는다(run·explore 명령 — 엔진 준비 중 첫 이벤트 전에 데몬이 가져가던 것) */
+export async function registerRun(controlPlane: string, cycleId: string, targetId: string, runId?: string, doFetch: typeof fetch = fetch, explore?: ExploreRunSpec, agentId?: string): Promise<RegisteredRun> {
   const base = controlPlane.replace(/\/$/, '');
   let res: Response;
   try {
-    res = await doFetch(`${base}/cycles/${encodeURIComponent(cycleId)}/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targetId, ...(explore ? { kind: 'explore', explore } : {}), ...(runId ? { runId } : {}) }) });
+    res = await doFetch(`${base}/cycles/${encodeURIComponent(cycleId)}/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targetId, ...(explore ? { kind: 'explore', explore } : {}), ...(runId ? { runId } : {}), ...(agentId ? { agentId } : {}) }) });
   } catch (err) {
     throw new ControlPlaneError(`control-plane 에 연결할 수 없음(${base}): ${err instanceof Error ? err.message : String(err)}`);
   }

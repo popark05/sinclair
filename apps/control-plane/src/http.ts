@@ -353,6 +353,8 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         const b = read.body;
         if (!isRecord(b) || typeof b.targetId !== 'string' || !cycle.targets.includes(b.targetId)) return json(res, 400, { error: `targetId 는 Cycle 의 targets(${cycle.targets.join(', ')}) 중 하나여야 함` });
         if (!optionalId(b.runId)) return json(res, 400, { error: 'runId 는 비어 있지 않은 문자열이어야 함' });
+        // agentId: 등록한 에이전트가 직접 돈다(run·explore 명령) — 데몬이 그 Run 을 클레임하지 않는다
+        if (!optionalId(b.agentId)) return json(res, 400, { error: 'agentId 는 비어 있지 않은 문자열이어야 함' });
         // Run 종류(spec 0003): tests(기본) 또는 explore(목표·예산이 필요)
         if (b.kind !== undefined && b.kind !== 'tests' && b.kind !== 'explore') return json(res, 400, { error: 'kind 는 tests|explore 여야 함' });
         let exploreSpec: ExploreRunSpec | undefined;
@@ -365,7 +367,7 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         const current = await buildCycleView(store, cycles, cycle.cycleId);
         // 클라이언트가 상태 코드만으로 "끝난 Cycle" 과 "이미 있는 Run" 을 가를 수 없으므로 code 를 함께 준다
         if (current && TERMINAL_CYCLE.has(current.state)) return json(res, 409, { error: `Cycle ${cycle.cycleId} 은 이미 ${current.state} 라 Run 을 등록할 수 없음`, code: 'cycle-finished' });
-        const run: RunRegistration = { runId: b.runId ?? randomUUID(), cycleId: cycle.cycleId, targetId: b.targetId, createdAt: new Date().toISOString(), ...(exploreSpec ? { kind: 'explore' as const, explore: exploreSpec } : {}) };
+        const run: RunRegistration = { runId: b.runId ?? randomUUID(), cycleId: cycle.cycleId, targetId: b.targetId, createdAt: new Date().toISOString(), ...(exploreSpec ? { kind: 'explore' as const, explore: exploreSpec } : {}), ...(typeof b.agentId === 'string' ? { ownedBy: b.agentId } : {}) };
         const outcome = await cycles.registerRun(run);
         if (outcome === 'duplicate') return json(res, 409, { error: `Run ${run.runId} 이 이미 등록됨`, code: 'run-exists' });
         if (outcome === 'no-cycle') return json(res, 404, { error: '모르는 Cycle', code: 'cycle-not-found' });

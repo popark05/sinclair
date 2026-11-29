@@ -35,7 +35,7 @@ export async function exploreOnce(args: ExploreArgs, deps: ExploreDeps = {}): Pr
   try {
     agent = deps.agent ?? agentFromEnv(deps.env ?? process.env); // 탐색은 모델이 필수: 키·설정 오류는 Run 을 등록하기 전에
     try {
-      run = await registerRun(args.controlPlane, args.cycle, args.target, args.run, fetch, { goal: args.goal, budget: budgetOf(args) });
+      run = await registerRun(args.controlPlane, args.cycle, args.target, args.run, fetch, { goal: args.goal, budget: budgetOf(args) }, args.agent ?? os.hostname());
       log(`run ${run.runId} 등록 (cycle ${args.cycle}, target ${args.target}, 탐색)`);
     } catch (err) {
       if (!(args.run && err instanceof ControlPlaneError && err.status === undefined)) throw err;

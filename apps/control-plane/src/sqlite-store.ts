@@ -153,7 +153,7 @@ export function createSqliteCycleStore(source: string | DatabaseSync): CycleStor
       let lastClaimed: Map<string, string> | undefined;
       for (const row of selectAllRuns.all() as Array<{ record: string }>) {
         const r = JSON.parse(row.record) as RunRegistration;
-        if ((targetId !== undefined && r.targetId !== targetId) || !leaseExpired(r.lease, nowMs)) continue;
+        if ((targetId !== undefined && r.targetId !== targetId) || r.ownedBy !== undefined || !leaseExpired(r.lease, nowMs)) continue; // 직접 도는 Run(ownedBy)은 클레임 대상이 아니다
         if (await hasEvents(r.runId)) continue; // 비동기는 트랜잭션 밖에서
         const ok = opts?.eligible ? await opts.eligible(r) : true;
         if (ok === false) continue;

@@ -97,6 +97,8 @@ export interface RunRegistration {
   /** 탐색의 목표·예산(kind explore 일 때만) */
   explore?: ExploreRunSpec;
   lease?: RunLease;
+  /** 등록한 에이전트가 직접 도는 Run(`sinclair-agent run|explore`). 데몬 클레임 대상이 아니다 — 첫 이벤트 전(엔진 준비 중)에도 */
+  ownedBy?: string;
   /** 이 Run 이 대체하는 Run(버려졌거나 취소됨) */
   replaces?: string;
   /** 대체한 까닭. 없으면 버려진 Run 의 대체(retryLimit 을 쓴다). cancelled = 취소로 끝난 Run 을 다시 등록한 것(retryLimit 을 쓰지 않는다, followups 05) */
@@ -165,7 +167,7 @@ export function createMemoryCycleStore(): CycleStore {
     async claimRun(targetId, agentId, nowMs, ttlMs, hasEvents, opts) {
       if (pickDevice(runs.values(), nowMs, opts) === undefined) return undefined; // 빈 기기가 없으면 후보를 볼 필요도 없다
       for (const r of runs.values()) {
-        if ((targetId !== undefined && r.targetId !== targetId) || !leaseExpired(r.lease, nowMs)) continue; // 사전 필터
+        if ((targetId !== undefined && r.targetId !== targetId) || r.ownedBy !== undefined || !leaseExpired(r.lease, nowMs)) continue; // 사전 필터
         if (await hasEvents(r.runId)) continue;
         const ok = opts?.eligible ? await opts.eligible(structuredClone(r)) : true;
         if (ok === false) continue;
