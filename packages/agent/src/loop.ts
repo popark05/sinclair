@@ -12,7 +12,7 @@ import { addUsage } from './usage.ts';
 import { SecretBox, SECRET_NAME, secretPlaceholder } from './secrets.ts';
 import { describeTarget, relocate } from './relocate.ts';
 import { regionDiff, COVER_DIFF_THRESHOLD } from './pixels.ts';
-import { screenChange } from './ledger.ts';
+import { screenChange, screenMoved } from './ledger.ts';
 import { DEFAULT_PII, type PiiFilter } from './pii.ts';
 import { appPackageOf, detectIncident, type IncidentKind, type IncidentPolicy, type IncidentRecovery } from './incidents.ts';
 
@@ -298,17 +298,18 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       if (prevShown && prevTurn?.call && prevTurn.result !== 'rejected' && !prevTurn.change) {
         // 실행한 턴에는 늘 붙인다('없음' 도 — 계산하지 않은 것과 구별). 그 사이 Incident 복구가 있었으면 복구 뒤 화면이라고 밝힌다(모델이 자기 탭의 결과로 오해하지 않게)
         const change = screenChange(prevShown, shown) ?? '없음';
+        const moved = change !== '없음' || screenMoved(prevShown, shown); // 숫자만 바뀐 것도 효과(요약에는 안 보임)
         prevTurn.change = recoveredThisTurn ? `Incident 복구 뒤: ${change}` : change;
         // 진척 없음: 성공한 같은 호출이 연달아 화면을 바꾸지 않으면(복구가 끼지 않은 턴만) 모델에게 알리고, 계속되면 멈춘다
         const ref = (prevTurn.call.input as { ref?: unknown } | null)?.ref;
         const key = `${prevTurn.call.name}${typeof ref === 'string' ? ` ${ref}` : ''}`;
         // 녹화에서 헛동작 빼기: 앞 턴이 녹화에 넣은 탭·길게 누르기·스크롤이 화면을 바꾸지 못했으면 재생할 이유가 없다(재생 땐 그 대상을 못 찾아 이어받게 된다)
-        if (lastRecorded && lastRecorded.turn === history.length - 1 && change === '없음' && !recoveredThisTurn && NO_EFFECT_DROPPABLE.has(recorded[lastRecorded.index]?.tool ?? '')) recorded.splice(lastRecorded.index, 1);
+        if (lastRecorded && lastRecorded.turn === history.length - 1 && !moved && !recoveredThisTurn && NO_EFFECT_DROPPABLE.has(recorded[lastRecorded.index]?.tool ?? '')) recorded.splice(lastRecorded.index, 1);
         lastRecorded = undefined;
-        if (prevTurn.result === 'ok' && change === '없음' && !recoveredThisTurn) { noChangeInRow = key === lastNoChangeCall ? noChangeInRow + 1 : 1; lastNoChangeCall = key; }
+        if (prevTurn.result === 'ok' && !moved && !recoveredThisTurn) { noChangeInRow = key === lastNoChangeCall ? noChangeInRow + 1 : 1; lastNoChangeCall = key; }
         else { noChangeInRow = 0; lastNoChangeCall = undefined; }
         if (noChangeInRow >= NO_CHANGE_STOP) return fail(`Incident: 같은 호출(${hide(key)})이 네 번 연달아 화면을 바꾸지 않음 — 진척 없음`);
-        if (noChangeInRow === NO_CHANGE_NOTE) { addNote(`Incident: 같은 호출(${hide(key)})이 두 번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
+        if (noChangeInRow === NO_CHANGE_NOTE) { addNote(`Incident: 같은 호출(${hide(key)})이 두 번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
       }
       prevShown = shown;
       const observation = renderObservation(shown);

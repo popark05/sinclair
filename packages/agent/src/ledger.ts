@@ -175,27 +175,52 @@ export function renderLedger(req: StepRequest, opts: LedgerOptions = {}): Ledger
 
 /** 화면 변화 한 줄: 나타난·사라진 이름·글자(각 5개까지)와 스위치·체크 상태 변화. 같으면 undefined.
  *  숫자만 바뀌는 글자(시계·배터리·카운트다운)는 변화로 치지 않고, 입력 칸의 글자(입력한 값)는 내보내지 않는다 */
-export function screenChange(before: SemanticNode, after: SemanticNode): string | undefined {
-  const norm = (l: string) => l.replace(/\d+/g, '#');
-  const collect = (root: SemanticNode) => {
-    const labels = new Map<string, string>();
-    const states = new Map<string, { label: string; checked: boolean }>();
-    const walk = (x: SemanticNode) => {
-      const l = EDITABLE.has(x.role) ? x.name : x.name ?? x.text;
-      if (l) {
-        labels.set(norm(l), l);
-        if (x.states && 'checked' in x.states) states.set(`${x.role}|${norm(l)}`, { label: l, checked: x.states.checked === true });
-      }
-      for (const c of x.children ?? []) walk(c);
-    };
-    walk(root);
-    return { labels, states };
+/** 화면의 라벨(이름, 없으면 글자 — 입력 칸은 이름만: 값은 입력이 바꾼다)과 체크 상태 */
+function collectLabels(root: SemanticNode): { labels: string[]; states: Map<string, { label: string; checked: boolean }> } {
+  const labels: string[] = [];
+  const states = new Map<string, { label: string; checked: boolean }>();
+  const walk = (x: SemanticNode) => {
+    const l = EDITABLE.has(x.role) ? x.name : x.name ?? x.text;
+    if (l) {
+      labels.push(l);
+      if (x.states && 'checked' in x.states) states.set(`${x.role}|${normDigits(l)}`, { label: l, checked: x.states.checked === true });
+    }
+    for (const c of x.children ?? []) walk(c);
   };
-  const a = collect(before), b = collect(after);
-  const added = [...b.labels].filter(([k]) => !a.labels.has(k)).map(([, l]) => l);
-  const removed = [...a.labels].filter(([k]) => !b.labels.has(k)).map(([, l]) => l);
+  walk(root);
+  return { labels, states };
+}
+const normDigits = (l: string) => l.replace(/\d+/g, '#');
+/** 다중집합 차: a 에 있고 b 에 없는 것(개수까지) */
+function minus(a: string[], b: string[]): string[] {
+  const left = new Map<string, number>();
+  for (const x of b) left.set(x, (left.get(x) ?? 0) + 1);
+  return a.filter((x) => { const n = left.get(x) ?? 0; if (n > 0) { left.set(x, n - 1); return false; } return true; });
+}
+
+/**
+ * 모델에게 보일 화면 변화 요약. 숫자만 바뀐 글자(시계·배터리)는 잡음이라 넣지 않는다 — 같은 모양(숫자를 #로)의 라벨 개수가 바뀐 것만 나타남·사라짐이다.
+ * 나타난 쪽은 실제로 새로 생긴 글자를 보고한다: 같은 모양의 라벨을 한 칸으로 합치면 다른 줄의 값이 붙는다(실기 버그 배시 "목록의 사과 3,000원" 거짓 발견)
+ */
+export function screenChange(before: SemanticNode, after: SemanticNode): string | undefined {
+  const a = collectLabels(before), b = collectLabels(after);
+  const byShape = (xs: string[]) => { const m = new Map<string, string[]>(); for (const x of xs) { const k = normDigits(x); m.set(k, [...(m.get(k) ?? []), x]); } return m; };
+  const sa = byShape(a.labels), sb = byShape(b.labels);
+  const added: string[] = [], removed: string[] = [];
+  for (const [k, xs] of sb) { const ys = sa.get(k) ?? []; const n = xs.length - ys.length; if (n > 0) { const fresh = minus(xs, ys); added.push(...[...fresh, ...xs].slice(0, n)); } }
+  for (const [k, ys] of sa) { const xs = sb.get(k) ?? []; const n = ys.length - xs.length; if (n > 0) { const gone = minus(ys, xs); removed.push(...[...gone, ...ys].slice(0, n)); } }
   const toggled = [...b.states].filter(([k, v]) => a.states.has(k) && a.states.get(k)!.checked !== v.checked).map(([, v]) => `~ ${JSON.stringify(cut(v.label, 30))} ${v.checked ? '선택됨' : '선택 해제'}`);
   if (!added.length && !removed.length && !toggled.length) return undefined;
   const list = (xs: string[]) => `${xs.slice(0, 5).map((x) => JSON.stringify(cut(x, 30))).join(' ')}${xs.length > 5 ? ` 외 ${xs.length - 5}개` : ''}`;
   return [added.length ? `+ ${list(added)}` : '', removed.length ? `− ${list(removed)}` : '', ...toggled.slice(0, 5)].filter(Boolean).join(' / ');
+}
+
+/**
+ * 동작이 화면을 바꿨는가(진척 없음·녹화 헛동작 판단). 요약과 달리 숫자만 바뀐 것도 바뀐 것이다 — 개수·수량·합계를 바꾸는 탭(실기 샘플 상점 '장바구니 (0)' → '(1)')을
+ * 헛탭으로 보면 녹화에서 빠지고 진척 없음이 쌓인다. 시계가 우연히 바뀌어 헛탭을 효과로 보는 쪽은 무해하다(녹화에 하나 남고 알림이 늦을 뿐)
+ */
+export function screenMoved(before: SemanticNode, after: SemanticNode): boolean {
+  if (screenChange(before, after) !== undefined) return true;
+  const a = collectLabels(before).labels, b = collectLabels(after).labels;
+  return a.length !== b.length || minus(a, b).length > 0;
 }

@@ -121,6 +121,12 @@ describe('Ledger · 리뷰 반영(예산 보장·변화 잡음·상태)', () => 
 
 describe('screenChange · 리뷰 반영', () => {
   const s = (nodes: SemanticNode[]): SemanticNode => ({ ref: '@r', role: 'root', children: nodes });
+  // 실기 버그 배시: 같은 모양의 숫자 라벨이 한 칸으로 합쳐져 나타난 줄 대신 다른 줄의 값이 요약에 붙었다("목록의 사과 3,000원" 거짓 발견)
+  it('같은 모양의 숫자 라벨은 개수로 비교하고, 실제로 나타난·사라진 글자를 보고한다', () => {
+    const t = (...xs: string[]) => s(xs.map((x, i) => ({ ref: `@p${i}`, role: 'text', text: x })));
+    expect(screenChange(t('1,200원', '3,000원'), t('1,200원', '1,200원', '3,000원'))).toBe('+ "1,200원"');
+    expect(screenChange(t('1,200원', '3,000원', '2,500원'), t('1,200원', '3,000원'))).toBe('− "2,500원"');
+  });
   it('숫자만 바뀌는 글자(시계·배터리)는 변화가 아니다', () => {
     expect(screenChange(s([{ ref: '@c', role: 'text', text: '10:30' }, { ref: '@b', role: 'text', text: '배터리 81%' }]), s([{ ref: '@c', role: 'text', text: '10:31' }, { ref: '@b', role: 'text', text: '배터리 80%' }]))).toBeUndefined();
   });

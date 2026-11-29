@@ -94,6 +94,26 @@ describe('Incident · 같은 호출이 화면을 바꾸지 않음', () => {
     expect(exec.requests).toHaveLength(4);
   });
 
+  // 실기 버그 배시: 고친 빌드에서 수량 1 의 '−' 를 두 번 누르라는 act 가 이 안내를 '다른 방법을 찾아라' 로만 읽고 막혔다(누르는 것 자체가 목표였다)
+  it('안내는 목표가 그 동작 자체였으면 done 으로 끝내라고도 말한다', async () => {
+    const exec = scriptedExecutor([scroll, scroll, done]);
+    await runAct(new FakeEngine({ root: APP }), '목록을 두 번 내린다', { executor: exec });
+    expect(exec.requests[2]!.incident).toMatch(/목표가 그 동작 자체.*done/);
+  });
+
+  // 실기 샘플 상점: 담기 탭은 '장바구니 (0)' → '(1)' 처럼 숫자만 바꾼다 — 숫자를 무시한 비교가 이를 헛탭으로 봐 진척 없음을 세고 녹화에서 뺐다
+  it('숫자만 바뀌어도(개수·수량) 화면을 바꾼 것이다: 진척 없음을 세지 않고 녹화에 남긴다', async () => {
+    let n = 0;
+    const cart = (): SemanticNode => ({ ref: '@r', role: 'root', children: [{ ref: '@b1', role: 'button', name: '사과 담기' }, { ref: '@b2', role: 'button', name: `장바구니 (${n})` }] });
+    const engine = new FakeEngine({ root: cart(), onTap: (x) => (x.name === '사과 담기' ? (n++, cart()) : undefined) });
+    const add: ToolCall = { name: 'tap', input: { ref: '@b1' } };
+    const exec = scriptedExecutor([add, add, add, done]);
+    const r = await runAct(engine, '사과를 세 번 담는다', { executor: exec });
+    expect(r.ok).toBe(true);
+    for (const req of exec.requests) expect(req.incident ?? '').not.toMatch(/화면을 바꾸지/);
+    expect(r.recording!.actions.map((a) => a.tool)).toEqual(['tap', 'tap', 'tap']);
+  });
+
   it('대상이 다르거나 화면이 바뀌면 세지 않는다', async () => {
     let n = 0;
     const engine = new FakeEngine({ root: APP, onTap: () => (++n % 2 === 0 ? { ...APP, children: [...(APP.children ?? []), { ref: `@x${n}`, role: 'text', text: `새 글 ${'가나다라'[n % 4]}` }] } : undefined) });
