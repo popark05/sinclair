@@ -17,3 +17,19 @@ describe.skipIf(!findBrowser(process.env))('engine-web wheel', () => {
     expect(await y()).toBeLessThan(before - 1000);
   }, 30_000);
 });
+
+// 시작 URL 없는 엔진(Studio 웹 기기, studio-web 04): 러너가 테스트마다 session.open() 을 부른다 — 모바일이 앱 없이 홈으로 가듯 실패하지 않고 지금 페이지에 머문다.
+// restart() 는 지금 페이지를 새 탭으로
+describe.skipIf(!findBrowser(process.env))('engine-web 시작 URL 없음', () => {
+  it('open() 은 지금 페이지 그대로, restart() 는 지금 페이지를 새 탭으로', async () => {
+    const e = await createWebEngine({});
+    try {
+      await e.session.open(); // 빈 탭: 할 일 없음
+      await e.session.open(page);
+      await e.session.open();
+      expect((await e.observe()).location).toBe(page);
+      await e.session.restart();
+      expect((await e.observe()).location).toBe(page);
+    } finally { await e.dispose(); }
+  }, 30_000);
+});

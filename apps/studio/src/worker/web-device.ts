@@ -46,7 +46,13 @@ export function createWebDevice(opts: { env: NodeJS.ProcessEnv }): WebDevice {
       return { available: true, device: { id: WEB_DEVICE_ID, platform: 'web', model: 'Chromium', osVersion: version, state: 'device', stateDetail: choice.label } };
     },
     async snapshot() {
-      const o = await (await live()).observe({ pixels: true });
+      const e = await live();
+      // 세션·테스트의 restart 가 탭을 닫고 새로 여는 순간 패널 폴링이 겹치면 닫힌 탭을 읽는다: 한 번 기다렸다 다시(새 탭)
+      const o = await e.observe({ pixels: true }).catch(async (err: unknown) => {
+        if (!/has been closed/.test(err instanceof Error ? err.message : String(err))) throw err;
+        await new Promise((r) => setTimeout(r, 300));
+        return e.observe({ pixels: true });
+      });
       return { png: Buffer.from(o.pixels!).toString('base64'), root: o.root as SemanticNode, capturedAt: new Date().toISOString(), ...(o.location ? { location: o.location } : {}) };
     },
     async tap(x, y) { await (await live()).performAt(x, y, 'tap'); },

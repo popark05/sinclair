@@ -150,7 +150,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       <TextArea label="목표" value={goal} onChange={(v) => setGoal(v)} rows={2} placeholder='예: YouTube 앱에서 "florence guerin 영화" 를 검색해 결과 목록을 연다' />
       <CheckboxInput
         label="앱 처음부터 시작"
-        description={canRestart ? `${appId} 를 종료하고 다시 띄운 뒤 시작 — 내보낸 테스트와 같은 시작 화면` : '툴바에 앱 id 를 넣으면 쓸 수 있음 — 지금 화면에서 시작'}
+        description={canRestart ? `${appId} 를 종료하고 다시 띄운 뒤 시작 — 내보낸 테스트와 같은 시작 화면` : '툴바에 앱 id(웹 기기는 시작 URL)를 넣으면 쓸 수 있음 — 지금 화면에서 시작'}
         value={canRestart && fresh}
         onChange={(v) => setFresh(v)}
         isDisabled={!canRestart || running}

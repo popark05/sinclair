@@ -84,7 +84,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
       try {
         const ax = (await cdp.send('Accessibility.getFullAXTree')) as { nodes: AxNode[] };
         const snap = (await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [], includeDOMRects: true })) as unknown as { documents: DomDoc[]; strings: string[] };
-        const built = buildTree(ax.nodes, snap.documents[0]!, snap.strings, await page.title().catch(() => ''));
+        const built = buildTree(ax.nodes, snap.documents[0]!, snap.strings, await page.title().catch(() => ''), viewport);
         refs = built.refs;
         nodes = new Map();
         const index = (n: SemanticNode): void => { nodes.set(n.ref, n); for (const c of n.children ?? []) index(c); };
@@ -222,10 +222,20 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
     },
 
     session: {
-      async open(target?: string) { assertOpen(); await goto(targetUrl(target)); await dump(); },
+      /** 대상도 시작 URL 도 없으면(Studio 웹 기기 — 패널의 주소 칸이 연 페이지) 지금 페이지 그대로: 모바일이 앱 없이 홈으로 가듯 실패하지 않는다 */
+      async open(target?: string) { assertOpen(); if (target ?? opts.startUrl) await goto(targetUrl(target)); await dump(); },
       async back() { assertOpen(); const before = lastRoot ?? (await dump()); await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {}); await settleAfter(before); },
       /** 페이지를 닫고 새 탭으로 처음 URL(쿠키·저장소는 유지 — 모바일 '앱 다시 띄우기' 와 같은 뜻) */
-      async restart(target?: string) { assertOpen(); const url = targetUrl(target); await page.close().catch(() => {}); await openPage(); await goto(url); await dump(); },
+      async restart(target?: string) {
+        assertOpen();
+        // 대상·시작 URL 이 없으면 지금 페이지를 새 탭으로(빈 탭이면 빈 새 탭)
+        const current = page.url();
+        const url = target ?? opts.startUrl ?? (current && current !== 'about:blank' ? current : undefined);
+        const next = url ? targetUrl(url) : undefined;
+        await page.close().catch(() => {}); await openPage();
+        if (next) await goto(next);
+        await dump();
+      },
       /** 새 브라우저 컨텍스트(쿠키·저장소를 지움) */
       async reset() { assertOpen(); await context.close().catch(() => {}); await newContext(); if (opts.startUrl) { await goto(opts.startUrl); await dump(); } },
     },

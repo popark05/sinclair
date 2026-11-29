@@ -20,7 +20,7 @@ describe.skipIf(!findBrowser(process.env))('engine-web 화면 트리', () => {
   it('역할·이름·testId·placeholder·상태·위치, 숨은 화면은 없다', async () => {
     const { root, location } = await engine.observe();
     expect(location).toBe(url);
-    expect(root).toMatchObject({ role: 'root', name: 'Sinclair 로그인' });
+    expect(root).toMatchObject({ role: 'root', name: 'Sinclair 로그인', rect: { x: 0, y: 0, width: 1280, height: 800 } }); // 루트는 뷰포트(모바일 루트 = 화면 크기와 같이 — Studio 의 화면 클릭 hit-test 가 루트부터 본다)
     const nodes = flat(root);
     const by = (q: Partial<SemanticNode>) => nodes.find((n) => Object.entries(q).every(([k, v]) => (n as unknown as Record<string, unknown>)[k] === v));
     expect(by({ role: 'heading', name: 'Sinclair 로그인' })).toBeTruthy();

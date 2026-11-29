@@ -32,7 +32,8 @@ const EDITABLE = new Set(['textbox', 'searchbox', 'combobox']);
 
 export interface BuiltTree { root: SemanticNode; refs: Map<string, number> }
 
-export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: string): BuiltTree {
+/** viewport: 루트의 rect(모바일 루트 = 화면 크기와 같은 뜻 — 화면 좌표 hit-test 가 루트부터 본다) */
+export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: string, viewport?: { width: number; height: number }): BuiltTree {
   const byId = new Map(ax.map((n) => [n.nodeId, n]));
   const attrs = new Map<number, Record<string, string>>();
   doc.nodes.backendNodeId.forEach((b, i) => {
@@ -115,7 +116,7 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
   }
 
   const top = ax.find((n) => !n.parentId);
-  const root: SemanticNode = { ref: '', role: 'root', ...(title ? { name: title } : {}), children: top ? visit(top, false) : [] };
+  const root: SemanticNode = { ref: '', role: 'root', ...(title ? { name: title } : {}), ...(viewport ? { rect: { x: 0, y: 0, width: viewport.width, height: viewport.height } } : {}), children: top ? visit(top, false) : [] };
   if (!root.children!.length) delete root.children;
   // ref: 문서(DFS) 순서 번호. 웹은 DOM 노드가 관찰 사이에도 살아 있어 ref → backendNodeId 로 바로 다시 찾는다(사라졌으면 not-found)
   const refs = new Map<string, number>();

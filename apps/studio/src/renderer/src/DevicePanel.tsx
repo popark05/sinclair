@@ -24,7 +24,8 @@ const KEY_MAP: Record<string, StudioKey> = { Enter: 'enter', Backspace: 'backspa
 
 const styles: Record<string, CSSProperties> = {
   panel: { padding: 'var(--spacing-4)', height: '100%' },
-  frame: { position: 'relative', flex: 1, minHeight: 0 },
+  // 너비도 채운다: 가로 화면(웹 1280×800)은 너비가 한계라, 줄어든 틀이면 그림이 패널의 일부로만 그려졌다(세로 폰은 높이가 한계라 안 보였다)
+  frame: { position: 'relative', flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch' },
   screen: { width: '100%', height: '100%', objectFit: 'contain', touchAction: 'none', cursor: 'pointer', outlineOffset: 2, borderRadius: 'var(--radius-2)', display: 'block' },
   highlight: HIGHLIGHT_BOX,
 };

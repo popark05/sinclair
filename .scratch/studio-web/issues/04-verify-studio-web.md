@@ -6,6 +6,8 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** done (2026-11-29)
+
+**결과:** `.claude/skills/verify-studio/scripts/verify-web.ts`(+ 공용 `lib.ts`) fake 19/19·실제 모델(Sonnet 5.5) 19/19 — 세션 3턴 성공, 내보낸 자연어 테스트 replayed 모델 0회. 고친 것: 웹 트리 루트 rect = 뷰포트(화면 클릭 hit-test), 시작 URL 없는 open()/restart() 는 지금 페이지, DevicePanel 틀 너비, 웹 기기 스냅샷의 탭 교체 경합 재시도, 세션 패널 안내(웹은 시작 URL). 증거 `.scratch/studio-web/evidence/`.
 
 스펙: .scratch/studio-web/spec.md
