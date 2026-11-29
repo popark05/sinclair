@@ -98,3 +98,16 @@ describe('resolveHelperApk', () => {
     } finally { await srv.close(); }
   });
 });
+
+// 헬퍼 버전은 한 곳(live-stream 01): 앱 빌드의 versionName = device-layer HELPER_VERSION(온보딩이 다르면 다시 깐다) = runner-agent 의 내려받기 파일 이름
+describe('헬퍼 버전 맞춤', () => {
+  it('android-helper build.gradle.kts versionName = HELPER_VERSION = HELPER_APK_VERSION', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { HELPER_VERSION } = await import('@sinclair/device-layer');
+    const { HELPER_APK_VERSION } = await import('../src/index.ts');
+    const gradle = fs.readFileSync(path.resolve(import.meta.dirname, '../../../packages/device-layer/android-helper/app/build.gradle.kts'), 'utf8');
+    const versionName = /versionName = "([^"]+)"/.exec(gradle)?.[1];
+    expect([versionName, HELPER_APK_VERSION]).toEqual([HELPER_VERSION, HELPER_VERSION]);
+  });
+});

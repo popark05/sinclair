@@ -3,8 +3,10 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { DeviceButton, HelperInfo, SemanticNode, SnapshotResult } from '@sinclair/protocol';
-import type { DeviceBackend, ScreenState, DeviceInfo } from '../backend.ts';
-import { HELPER_PACKAGE, HELPER_SERVICE, HelperHttpError, HelperSession, type HelperAction } from './helper-client.ts';
+import type { DeviceBackend, ScreenState, DeviceInfo, DeviceStream, DeviceStreamOptions } from '../backend.ts';
+import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
+import { randomBytes } from 'node:crypto';
+import { HELPER_PACKAGE, HELPER_SERVICE, HELPER_VERSION, HelperHttpError, HelperSession, type HelperAction } from './helper-client.ts';
 import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
 import { AdbAuthException, AdbUsbAccessException } from '../adb/errors.ts';
@@ -123,6 +125,9 @@ export interface AndroidBackend extends DeviceBackend {
   invalidate(): void;
   /** 캐시한 연결을 모두 닫는다. */
   close(): Promise<void>;
+  /** 진단용 shell(출력 문자열) */
+  shell(deviceId: string, command: string): Promise<string>;
+  stream(deviceId: string, opts?: DeviceStreamOptions): Promise<DeviceStream>;
 }
 
 export function createAndroidBackend(options: AndroidBackendOptions = {}): AndroidBackend {
@@ -295,7 +300,15 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
         if (!installed.success) return fail('not-installed', `헬퍼 설치 실패: ${installed.reason}`);
         step('헬퍼 설치됨');
       } else {
-        step('헬퍼 이미 설치됨');
+        // 다른 버전이면 이 빌드의 APK 로 바꿔 깐다(live-stream 01 — 옛 헬퍼에는 StreamServer 가 없다). 버전을 모르면(줄이 없음) 그대로
+        const installedVersion = /versionName=(\S+)/.exec(await sh(`dumpsys package ${shellQuote(HELPER_PACKAGE)} | grep -m1 versionName`).catch(() => ''))?.[1];
+        const apk = options.helperApkPath ?? devHelperApk();
+        if (installedVersion && installedVersion !== HELPER_VERSION && apk && existsSync(apk)) {
+          step(`헬퍼 갱신 중: ${installedVersion} → ${HELPER_VERSION}`);
+          const installed = await entry.dadb.install(apk, '-r');
+          if (!installed.success) return fail('not-installed', `헬퍼 갱신 실패: ${installed.reason}`);
+          step('헬퍼 설치됨');
+        } else step('헬퍼 이미 설치됨');
       }
 
       // Secure Folder 가 있는 Samsung 은 --user 0 이 없으면 다른 사용자에 쓰여 서비스가 켜지지 않는다.
@@ -561,6 +574,8 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     invalidate(): void {
       lastList = undefined;
     },
+    shell: async (id, command) => (await dadbFor(id).shell(command)).output,
+    stream: (id, opts) => openStream(dadbFor(id), opts ?? {}),
     async close(): Promise<void> {
       const all = [...entries.values()];
       entries.clear();
@@ -569,4 +584,61 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
       await Promise.allSettled(all.map((e) => e.dadb.close()));
     },
   };
+}
+
+export { HELPER_VERSION };
+
+/** 실시간 화면 서버가 소켓을 열 때까지 기다리는 상한·간격 */
+const STREAM_CONNECT_MS = 5_000;
+const STREAM_CONNECT_POLL_MS = 150;
+/** 한 번 읽기의 기한: 화면이 멈춰도 서버가 200ms 마다 프레임을 반복하므로 이만큼 조용하면 끊긴 것 */
+const STREAM_READ_TIMEOUT_MS = 10_000;
+
+/**
+ * 실시간 화면(live-stream 01): 헬퍼 APK 의 StreamServer 를 app_process 로 띄우고(shell 권한) 그 abstract 소켓에 붙어 프레임을 읽는다.
+ * 기기 쪽 서버는 연결이 끊기면 스스로 끝나고, close 는 그래도 남았으면 지운다. 헬퍼가 옛 버전이면(StreamServer 없음) 서버 출력으로 사유를 알린다
+ */
+async function openStream(dadb: Dadb, opts: DeviceStreamOptions): Promise<DeviceStream> {
+  const apk = /package:(\S+)/.exec((await dadb.shell(`pm path ${shellQuote(HELPER_PACKAGE)}`)).output)?.[1];
+  if (!apk) throw new Error('헬퍼 APK 가 설치되지 않음 — 기기를 먼저 연결(온보딩)한다');
+  const name = `sinclair-stream-${randomBytes(6).toString('hex')}`;
+  const server = await dadb.open(`shell:CLASSPATH=${shellQuote(apk)} app_process / io.sinclair.helper.StreamServer ${name} ${opts.maxSize ?? 1080} ${opts.bitRate ?? 4_000_000}`);
+  let serverOut = '';
+  void (async () => { try { for (let c = await server.read(60_000); c; c = await server.read(60_000)) serverOut = (serverOut + c.toString('utf8')).slice(-2000); } catch { /* 끝남 */ } })();
+  let socket: Awaited<ReturnType<Dadb['open']>> | undefined;
+  const deadline = Date.now() + STREAM_CONNECT_MS;
+  while (!socket) {
+    try { socket = await dadb.open(`localabstract:${name}`); } catch (err) {
+      if (Date.now() > deadline || /ClassNotFound|Exception/.test(serverOut)) {
+        await server.close().catch(() => undefined);
+        throw new Error(`실시간 화면 서버에 붙지 못함: ${/ClassNotFound/.test(serverOut) ? `헬퍼 APK 가 옛 버전(StreamServer 없음, ${HELPER_VERSION} 이 필요) — 기기를 다시 연결해 갱신` : serverOut.trim().slice(-300) || (err instanceof Error ? err.message : String(err))}`);
+      }
+      await new Promise((r) => setTimeout(r, STREAM_CONNECT_POLL_MS));
+    }
+  }
+  const sock = socket;
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    await sock.close().catch(() => undefined);
+    await server.close().catch(() => undefined);
+    // 서버는 연결이 끊기면 스스로 끝난다 — 그래도 남았으면(쓰기 전에 끊김) 지운다
+    await dadb.shell(`pkill -f ${shellQuote(name)} || true`).catch(() => undefined);
+  };
+  async function* frames(): AsyncGenerator<StreamFrame> {
+    const parser = createStreamFrameParser();
+    try {
+      while (!closed) {
+        const chunk = await sock.read(STREAM_READ_TIMEOUT_MS);
+        if (!chunk) return; // 서버가 끝남
+        for (const f of parser.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))) yield f;
+      }
+    } catch (err) {
+      if (!closed) throw err;
+    } finally {
+      await close();
+    }
+  }
+  return { frames: frames(), close };
 }

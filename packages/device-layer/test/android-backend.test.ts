@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createAndroidBackend, parseScreenState, parseForegroundApp, type AndroidBackendOptions } from '../src/android/android-backend.ts';
+import { createAndroidBackend, parseScreenState, parseForegroundApp, HELPER_VERSION, type AndroidBackendOptions } from '../src/android/android-backend.ts';
 import { helperRequestTimeoutMs } from '../src/android/helper-client.ts';
 import { createDeviceServer, RPC_ERRORS, type InputRouteEvent } from '../src/index.ts';
 import { FakeAndroid } from './adb/fake-android.ts';
@@ -436,6 +436,23 @@ describe('AndroidBackend 헬퍼 온보딩과 device.dump.ui', () => {
     const [device] = await backend.listDevices();
     expect(device?.helper?.state).toBe('ready');
     expect(phone.installs).toEqual([]);
+  });
+
+  it('설치된 헬퍼가 다른 버전이면 이 빌드의 APK 로 바꿔 깐다(live-stream 01 — 옛 헬퍼에는 StreamServer 가 없다), 같은 버전이면 그대로', async () => {
+    const old = helperSetup((p) => {
+      p.packages.add(p.helper.pkg); p.packageVersions.set(p.helper.pkg, '0.1.0'); p.installedApkVersion = HELPER_VERSION;
+      p.secureSettings.set('enabled_accessibility_services', p.helper.service); p.secureSettings.set('accessibility_enabled', '1');
+    });
+    const [d1] = await old.backend.listDevices();
+    expect(old.phone.installs).toHaveLength(1);
+    expect(old.phone.packageVersions.get(old.phone.helper.pkg)).toBe(HELPER_VERSION);
+    expect(d1?.helper?.state).toBe('ready');
+    const same = helperSetup((p) => {
+      p.packages.add(p.helper.pkg); p.packageVersions.set(p.helper.pkg, HELPER_VERSION);
+      p.secureSettings.set('enabled_accessibility_services', p.helper.service); p.secureSettings.set('accessibility_enabled', '1');
+    });
+    await same.backend.listDevices();
+    expect(same.phone.installs).toEqual([]);
   });
 
   it('설치가 실패하면 helper 는 not-installed 이고 원인이 detail 에 있다', async () => {

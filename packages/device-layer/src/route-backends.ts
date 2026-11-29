@@ -43,6 +43,7 @@ export function routeBackends(backends: readonly DeviceBackend[], opts: RouteBac
     async keyboardShown(id) { const b = await owner(id); return b.keyboardShown ? b.keyboardShown(id) : undefined; },
     async foregroundApp(id) { const b = await owner(id); return b.foregroundApp ? b.foregroundApp(id) : undefined; },
     async screenState(id) { const b = await owner(id); return b.screenState ? b.screenState(id) : {}; },
+    async stream(id, opts) { const b = await owner(id); if (!b.stream) throw new Error(`이 기기(${b.platform})는 실시간 화면이 없음`); return b.stream(id, opts); },
     async launchApp(id, a) { return (await owner(id)).launchApp(id, a); },
     async terminateApp(id, a) { return (await owner(id)).terminateApp(id, a); },
     async openUrl(id, u) { return (await owner(id)).openUrl(id, u); },

@@ -6,6 +6,8 @@ import type { Dadb } from '../adb/dadb.ts';
 import type { AdbTunnel } from '../adb/services/forward.ts';
 
 export const HELPER_PACKAGE = 'io.sinclair.helper';
+/** 이 빌드가 기대하는 헬퍼 APK 의 versionName(android-helper build.gradle.kts 와 같아야 한다 — 테스트가 맞춘다). 설치된 것이 다르면 온보딩이 다시 깐다 */
+export const HELPER_VERSION = '0.2.0';
 export const HELPER_SERVICE = `${HELPER_PACKAGE}/${HELPER_PACKAGE}.SinclairAccessibilityService`;
 /** 헬퍼 HelperServer.PORT 와 같아야 한다 */
 export const HELPER_PORT = 38300;

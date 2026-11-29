@@ -7,6 +7,10 @@ import type { FakeDevice, FakeDeviceStream, ServiceHandler } from './fake-device
 export class FakeAndroid {
   readonly files = new Map<string, { data: Buffer; mode: number; mtimeSec: number }>();
   readonly packages = new Set<string>();
+  /** 설치된 패키지의 versionName(dumpsys package). 없으면 그 줄이 없다 */
+  readonly packageVersions = new Map<string, string>();
+  /** install 이 까는 APK 의 versionName(헬퍼 갱신 시험용) */
+  installedApkVersion: string | undefined;
   readonly shellCommands: string[] = [];
   readonly installs: Array<{ size: number; options: string[] }> = [];
   isRoot = false;
@@ -164,6 +168,10 @@ export class FakeAndroid {
     }
     if (command === 'getprop service.adb.root') return { stdout: this.isRoot ? '1\n' : '\n' };
     if ((m = /^getprop (\S+)$/.exec(command))) return { stdout: `${this.props.get(m[1]!) ?? ''}\n` };
+    if ((m = /^dumpsys package '([^']+)' \| grep -m1 versionName$/.exec(command))) {
+      const v = this.packages.has(m[1]!) ? this.packageVersions.get(m[1]!) : undefined;
+      return v ? { stdout: `    versionName=${v}\n` } : { exit: 1 };
+    }
     if ((m = /^pm path '([^']+)'$/.exec(command))) {
       return this.packages.has(m[1]!) ? { stdout: `package:/data/app/${m[1]}/base.apk\n` } : { exit: 1 };
     }
@@ -246,6 +254,7 @@ export class FakeAndroid {
       if (apk.subarray(0, 2).toString() !== 'PK') return reply('Failure [INSTALL_FAILED_INVALID_APK]\n');
       if (this.failInstall) return reply(`Failure [${this.failInstall}]\n`);
       this.packages.add(this.installPackageName);
+      if (this.installedApkVersion) this.packageVersions.set(this.installPackageName, this.installedApkVersion);
       return reply('Success\n');
     }
     if (verb === 'install-create') {

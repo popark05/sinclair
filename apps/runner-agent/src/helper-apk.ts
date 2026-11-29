@@ -6,9 +6,11 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { isBundled, resourcesDir } from './resources.ts';
+import { HELPER_VERSION } from '@sinclair/device-layer';
 
 /** 에이전트가 기대하는 헬퍼 버전. android-helper 의 versionName 과 같이 올린다(README "릴리스"). 같은 버전 문자열로 재릴리스하면 캐시가 갱신되지 않는다 */
-export const HELPER_APK_VERSION = '0.1.0';
+/** 헬퍼 APK 버전 = device-layer 의 HELPER_VERSION(한 곳 — 온보딩 갱신·파일 이름이 같은 값) */
+export const HELPER_APK_VERSION: string = HELPER_VERSION;
 export const helperApkFileName = (version = HELPER_APK_VERSION): string => `sinclair-helper-${version}.apk`;
 
 export class HelperApkError extends Error {}
