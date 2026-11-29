@@ -483,7 +483,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         const direction = checked.call.name === 'scroll' ? (checked.call.input.direction as 'up' | 'down') : undefined;
         // 스크롤 대상은 역할만: 이름 없는 목록의 라벨은 첫 자식 글자(맨 위에 우연히 있던 계정 이름 등)라 식별에 쓸모없고 발견을 따라 Console 까지 새어 나간다(실기기 설정 앱)
         const target = node ? (checked.call.name === 'scroll' ? { role: node.role } : cacheTargetOf(node)) : undefined;
-        ex.executedSteps.push(actionSummary({ tool: checked.call.name as CacheAction['tool'], ...(target ? { target } : {}), ...(direction ? { direction } : {}) }));
+        ex.executedSteps.push(hide(actionSummary({ tool: checked.call.name as CacheAction['tool'], ...(target ? { target } : {}), ...(direction ? { direction } : {}) }))); // 가림은 여기서 한 번: 재현 단계와 감사 기록(actions) 둘 다 쓴다
       }
       if (spec.terminal) {
         const from = opts.anchorsFrom ?? startRoot;

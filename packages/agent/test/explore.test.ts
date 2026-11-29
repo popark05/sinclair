@@ -72,6 +72,12 @@ describe('runExplore · 발견', () => {
     expect(JSON.stringify(r.findings)).not.toContain('박평오');
   });
 
+  // 감사: 실기 버그 배시에서 개인 iPhone 설정 탐색이 아무것도 바꾸지 않았다는 것을 증명할 수 없었다(발견·평가만 남음)
+  it('결과에 실행한 액션 요약 전부(actions)를 남긴다 — 발견 뒤의 액션도, 실패한 액션은 빼고', async () => {
+    const { result } = run([{ name: 'type', input: { ref: '@e2', text: 'qa' } }, finding('문구'), { name: 'tap', input: { ref: '@e99' } }, { name: 'tap', input: { ref: '@e4' } }, end()]);
+    expect((await result).actions).toEqual(['type textbox [아이디]', 'tap button "로그인"']);
+  });
+
   it('onFinding 이 돌려준 아티팩트(스크린샷·트리)를 발견에 붙인다', async () => {
     const seen: string[] = [];
     const { result } = run([finding('문구 오류'), end()], {

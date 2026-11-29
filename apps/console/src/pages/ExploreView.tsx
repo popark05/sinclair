@@ -41,6 +41,13 @@ export function ExploreView({ api, cycleId, runId }: { api: Api; cycleId: string
           <h2>평가</h2>
           <p aria-label="평가" className="assessment">{run.explore.assessment || '(평가 없음 — 예산으로 끝남)'}</p>
           {u ? <p aria-label="사용량" className="muted mono">토큰 입력 {u.inputTokens.toLocaleString('en-US')} / 출력 {u.outputTokens.toLocaleString('en-US')}{u.cacheReadTokens ? ` / 캐시 읽기 ${u.cacheReadTokens.toLocaleString('en-US')}` : ''}</p> : null}
+          {run.explore.actions?.length ? (
+            // 감사: 무엇을 건드렸는지(읽기 전용 탐색이 값을 바꾸지 않았는지). 길어서 접어 둔다
+            <details aria-label="실행한 액션" className="explore-actions">
+              <summary>실행한 액션 {run.explore.actions.length}개</summary>
+              <ol className="steps-list">{run.explore.actions.map((a, i) => <li key={i}><code>{a}</code></li>)}</ol>
+            </details>
+          ) : null}
         </section>
       ) : null}
       <section>

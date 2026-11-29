@@ -46,7 +46,7 @@ export interface RunView {
   /** 탐색의 발견(보고된 순서, 같은 findingId 는 처음 것 하나) */
   findings?: Finding[];
   /** 탐색의 끝: 끝난 사유·평가·사용량 */
-  explore?: { endedBy: ExploreFinished['endedBy']; assessment: string; usage?: StepUsage };
+  explore?: { endedBy: ExploreFinished['endedBy']; assessment: string; usage?: StepUsage; /** 실행한 액션 요약(감사) */ actions?: string[] };
 }
 
 /** 이벤트 시각 비교. ISO 문자열 비교는 타임존 오프셋이 섞이면 틀리므로 파싱해서 비교한다 */
@@ -107,6 +107,6 @@ export function projectRun(events: RunEvent[]): RunView {
     const findings: Finding[] = [];
     for (const e of [...of('finding.recorded')].sort(byTime)) if (!findings.some((f) => f.findingId === e.finding.findingId)) findings.push(e.finding);
     const ended = pick(of('explore.finished'));
-    return { kind: 'explore', findings, ...(ended ? { explore: defined({ endedBy: ended.endedBy, assessment: ended.assessment, usage: ended.usage }) as NonNullable<RunView['explore']> } : {}) };
+    return { kind: 'explore', findings, ...(ended ? { explore: defined({ endedBy: ended.endedBy, assessment: ended.assessment, usage: ended.usage, actions: ended.actions }) as NonNullable<RunView['explore']> } : {}) };
   }
 }

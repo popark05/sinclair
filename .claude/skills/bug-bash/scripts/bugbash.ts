@@ -41,7 +41,7 @@ const post = <T>(cp: string, p: string, body: unknown) => api<T>(cp, p, { method
 interface Charter { area: string; lens: string; goal: string; /** 이 charter 를 돌 플랫폼(없으면 --platform). 앱은 데몬의 --app(Android)·--ios-app(iOS) */ platform?: 'android' | 'ios'; /** 이 charter 만의 예산(없으면 파일의 budget) */ budget?: typeof DEFAULT_BUDGET }
 interface ExploreRow { runId: string; goal: string; state: string; deviceId?: string; endedBy?: string; assessment?: string; issues: number; warnings: number }
 interface Finding { findingId: string; kind: 'issue' | 'warning'; severity: string; summary: string; expected: string; steps: string[]; screen?: string; artifacts?: Array<{ kind: string; key: string }> }
-interface RunView { runId: string; state: string; deviceId?: string; findings?: Finding[]; explore?: { endedBy: string; assessment: string; usage?: { inputTokens: number; outputTokens: number } }; attempts: Attempt[] }
+interface RunView { runId: string; state: string; deviceId?: string; findings?: Finding[]; explore?: { endedBy: string; assessment: string; usage?: { inputTokens: number; outputTokens: number }; actions?: string[] }; attempts: Attempt[] }
 interface Attempt { testId?: string; attemptNo?: number; result?: string; errorCode?: string; steps: Array<{ kind: string; instruction?: string; modelCalls: number; cache?: string }> }
 
 async function start(): Promise<void> {
@@ -89,11 +89,11 @@ async function findings(): Promise<void> {
   fs.mkdirSync(path.join(out, 'shots'), { recursive: true });
   const v = await api<{ explores?: ExploreRow[] }>(cp, `/cycles/${encodeURIComponent(cycleId)}`);
   const all: Array<Finding & { runId: string; charter: string; shot?: string }> = [];
-  const explores: Array<{ runId: string; goal: string; state: string; device: string; endedBy?: string; assessment?: string; usage?: unknown }> = [];
+  const explores: Array<{ runId: string; goal: string; state: string; device: string; endedBy?: string; assessment?: string; usage?: unknown; actions?: string[] }> = [];
   for (const x of v.explores ?? []) {
     // 아직 클레임되지 않은 Run(기기 불가 등)은 /runs/:id 가 404 — Cycle 행으로 대신한다
     const run = await api<RunView>(cp, `/runs/${encodeURIComponent(x.runId)}`).catch((e: Error) => { if (/→ 404/.test(e.message)) return { runId: x.runId, state: x.state, attempts: [] } as RunView; throw e; });
-    explores.push({ runId: x.runId, goal: x.goal, state: run.state, device: mask(run.deviceId), ...(run.explore ? { endedBy: run.explore.endedBy, assessment: run.explore.assessment, usage: run.explore.usage } : {}) });
+    explores.push({ runId: x.runId, goal: x.goal, state: run.state, device: mask(run.deviceId), ...(run.explore ? { endedBy: run.explore.endedBy, assessment: run.explore.assessment, usage: run.explore.usage, actions: run.explore.actions ?? [] } : {}) });
     for (const f of run.findings ?? []) {
       const key = f.artifacts?.find((a) => a.kind === 'screenshot')?.key;
       let shot: string | undefined;
@@ -106,7 +106,7 @@ async function findings(): Promise<void> {
     }
   }
   fs.writeFileSync(path.join(out, 'findings.json'), JSON.stringify({ cycleId, explores, findings: all }, null, 2) + '\n');
-  const md = [`# 발견 — Cycle ${cycleId}`, '', '## 탐색', '', ...explores.map((e) => `- \`${e.runId.slice(0, 8)}\` ${e.state}/${e.endedBy ?? '—'} 기기 ${e.device}: ${e.goal}\n  - 평가: ${e.assessment ?? '—'}`), '', '## 발견', '',
+  const md = [`# 발견 — Cycle ${cycleId}`, '', '## 탐색', '', ...explores.map((e) => `- \`${e.runId.slice(0, 8)}\` ${e.state}/${e.endedBy ?? '—'} 기기 ${e.device}: ${e.goal}\n  - 평가: ${e.assessment ?? '—'}\n  - 실행한 액션 ${e.actions?.length ?? 0}개: ${(e.actions ?? []).map((a) => `\`${a}\``).join(' → ') || '(기록 없음)'}`), '', '## 발견', '',
     ...all.map((f) => `### ${f.runId.slice(0, 8)}/${f.findingId} [${f.kind} ${f.severity}] ${f.summary}\n- 기대: ${f.expected}\n- 단계: ${f.steps.map((s) => `\`${s}\``).join(' → ') || '(첫 화면)'}\n- 화면: ${f.screen ?? '—'}${f.shot ? `\n- 스크린샷: ${f.shot}` : ''}\n`)].join('\n');
   fs.writeFileSync(path.join(out, 'findings.md'), md);
   console.log(`탐색 ${explores.length}개, 발견 ${all.length}개(issue ${all.filter((f) => f.kind === 'issue').length}) → ${path.join(out, 'findings.md')}`);

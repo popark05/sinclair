@@ -45,7 +45,7 @@ curl -s http://127.0.0.1:4780/fleet                             # 기기가 idle
    { "budget": { "maxTurns": 25, "timeoutMs": 480000 }, "charters": [{ "area": "장바구니", "lens": "엣지 입력", "goal": "장바구니에서 수량을 최소·최대로 바꿔 보며 금액이 맞는지 본다." }] }
    ```
 2. **탐색** — `bugbash start --cp <url> --charters $W/charters.json --build <빌드>` → `bugbash wait --cp <url> --cycle <id>`. Console `/console/cycles/<id>` 의 "탐색" 칸에서도 보인다.
-3. **모으기** — `bugbash findings --cp <url> --cycle <id> --out $W`. `$W/findings.md` 와 스크린샷을 읽는다.
+3. **모으기** — `bugbash findings --cp <url> --cycle <id> --out $W`. `$W/findings.md` 와 스크린샷을 읽는다. 탐색마다 **실행한 액션**이 남는다 — 읽기 전용 charter(개인 기기 설정 등)는 값·스위치를 건드린 액션이 없는지 여기서 확인해 보고서에 적는다.
 4. **거르기** — 다음은 이유를 적고 버린다: 탐색기 한계(요소를 못 찾음·툴 실패·반복 고리 자체), 기기·네트워크, 의도된 설계(앱이 화면에서 그렇게 안내함), 시드 데이터, 화면 전환 중 순간 상태. 같은 결함의 여러 발견은 하나로 합친다(한 원인 = 한 후보). 기준이 애매하면 남긴다 — 확정은 5에서 한다.
 5. **재현 테스트** — 남은 후보마다 `$W/repro/<짧은-이름>.sinclair.ts` 하나:
    ```ts

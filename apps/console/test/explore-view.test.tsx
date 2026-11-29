@@ -30,7 +30,7 @@ const run = (over: Over<RunView> = {}): RunView => ({
     { findingId: 'f1', kind: 'warning', severity: 'low', summary: '버튼 문구가 잘림', expected: '"저장" 이 다 보인다', steps: ['tap button "디스플레이"'] },
     { findingId: 'f2', kind: 'issue', severity: 'high', summary: '밝기 값이 155189248 로 보인다', expected: '0~100 사이 값', steps: ['scroll list down', 'tap button "디스플레이"'], screen: 'com.android.settings', artifacts: [{ kind: 'screenshot', key: 'f2.screenshot.png' }, { kind: 'screen-tree', key: 'f2.screen-tree.json' }] },
   ],
-  explore: { endedBy: 'budget-turns', assessment: '디스플레이·소리를 덮음, 계정은 못 봄', usage: { inputTokens: 12_345, outputTokens: 678 } },
+  explore: { endedBy: 'budget-turns', assessment: '디스플레이·소리를 덮음, 계정은 못 봄', usage: { inputTokens: 12_345, outputTokens: 678 }, actions: ['tap cell "배터리"', 'scroll list down', 'back'] },
   ...over,
 }) as RunView;
 const apiOf = (c: () => CycleViewWithWarnings, r: () => RunView = () => run()): Api & { runCalls: number } => {
@@ -83,6 +83,14 @@ describe('ExploreView', () => {
     expect(within(f2).getByRole('link', { name: 'f2.screen-tree.json' }).getAttribute('href')).toBe('/artifacts/x1/f2.screen-tree.json');
     const f1 = screen.getByRole('article', { name: '발견 f1' });
     expect(within(f1).queryByRole('img')).toBeNull();
+  });
+
+  // 감사: 읽기 전용 탐색이 무엇을 건드렸는지(실기 iPhone 설정 탐색)
+  it('실행한 액션: 개수와 순서 목록(접힌 상태로)', async () => {
+    render(<ExploreView api={apiOf(() => cycle())} cycleId="c1" runId="x1" />);
+    const box = await screen.findByRole('group', { name: '실행한 액션' });
+    expect(box.textContent).toMatch(/실행한 액션 3개/);
+    expect(within(within(box).getByRole('list')).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['tap cell "배터리"', 'scroll list down', 'back']);
   });
 
   it('발견이 없으면 안내, 끝나지 않았으면 끝 대신 진행 중이고 새로 고친다', async () => {

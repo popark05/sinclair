@@ -30,7 +30,7 @@ describe('runExploreRun', () => {
     expect(f).toMatchObject({ findingId: 'f1', summary: '환영 문구에 이름이 없다', steps: ['tap button "로그인"'] });
     expect(f.artifacts!.map((a) => a.kind).sort()).toEqual(['screen-tree', 'screenshot']);
     for (const a of f.artifacts!) expect(fs.existsSync(path.join(artifactsDir, a.key))).toBe(true); // 업로드할 파일이 있다
-    expect(events[2]).toMatchObject({ endedBy: 'covered', assessment: '로그인 화면을 덮음' });
+    expect(events[2]).toMatchObject({ endedBy: 'covered', assessment: '로그인 화면을 덮음', actions: ['tap button "로그인"'] }); // 감사용 액션 기록
     expect(events[3]).toMatchObject({ state: 'finished' });
     expect(r).toMatchObject({ runId: 'rx', issues: 1, warnings: 0, result: { endedBy: 'covered' } });
   });

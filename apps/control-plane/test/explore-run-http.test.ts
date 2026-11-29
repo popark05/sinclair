@@ -24,7 +24,7 @@ const exploreEvents = (runId: string, cycleId: string, s = 0): RunEvent[] => [
   { ...base(`${runId}-1`, s + 1, runId), type: 'finding.recorded', finding: finding('f1') },
   { ...base(`${runId}-1b`, s + 1, runId), type: 'finding.recorded', finding: finding('f1') }, // 같은 발견의 중복 전송(재시도)
   { ...base(`${runId}-2`, s + 2, runId), type: 'finding.recorded', finding: finding('f2', 'warning') },
-  { ...base(`${runId}-3`, s + 3, runId), type: 'explore.finished', endedBy: 'covered', assessment: '장바구니를 덮음', usage: { inputTokens: 900, outputTokens: 70 } },
+  { ...base(`${runId}-3`, s + 3, runId), type: 'explore.finished', endedBy: 'covered', assessment: '장바구니를 덮음', usage: { inputTokens: 900, outputTokens: 70 }, actions: ['tap button "장바구니"', 'back'] },
   { ...base(`${runId}-4`, s + 4, runId), type: 'run.finished', state: 'finished' },
 ];
 const testRun = (runId: string, cycleId: string, result: 'passed' | 'failed' = 'passed'): RunEvent[] => [
@@ -68,7 +68,7 @@ describe('Run 뷰', () => {
     await post(`/cycles/${c}/runs`, { targetId: 'android', kind: 'explore', explore, runId: `${c}-x` });
     await post('/ingest', exploreEvents(`${c}-x`, c));
     const v = await (await fetch(url(`/runs/${c}-x`))).json();
-    expect(v).toMatchObject({ state: 'finished', kind: 'explore', explore: { endedBy: 'covered', assessment: '장바구니를 덮음', usage: { inputTokens: 900, outputTokens: 70 } } });
+    expect(v).toMatchObject({ state: 'finished', kind: 'explore', explore: { endedBy: 'covered', assessment: '장바구니를 덮음', usage: { inputTokens: 900, outputTokens: 70 }, actions: ['tap button "장바구니"', 'back'] } });
     expect((v as { findings: Array<{ findingId: string }> }).findings.map((f) => f.findingId)).toEqual(['f1', 'f2']);
     expect((v as { attempts: unknown[] }).attempts).toEqual([]);
   });

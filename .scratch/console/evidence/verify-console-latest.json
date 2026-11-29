@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-28T14:57:19.696Z",
+  "at": "2026-11-29T04:06:46.590Z",
   "ok": true,
   "chrome": "Google Chrome",
   "pages": [
@@ -48,7 +48,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/cycles.png",
-      "screenshotBytes": 24597
+      "screenshotBytes": 24742
     },
     {
       "page": "cycle",
@@ -76,7 +76,7 @@
           "found": true
         },
         {
-          "text": "href=\"/console/cycles/verify-1795877811979/explores/verify-1795877811979-explore\"",
+          "text": "href=\"/console/cycles/verify-1795925178751/explores/verify-1795925178751-explore\"",
           "found": true
         },
         {
@@ -105,7 +105,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/cycle.png",
-      "screenshotBytes": 73113
+      "screenshotBytes": 72111
     },
     {
       "page": "explore",
@@ -153,12 +153,16 @@
           "found": true
         },
         {
+          "text": "실행한 액션 3개",
+          "found": true
+        },
+        {
           "text": "없음: EXPLORE0005678",
           "found": true
         }
       ],
       "screenshot": ".e2e/verify-console/explore.png",
-      "screenshotBytes": 83304
+      "screenshotBytes": 85881
     },
     {
       "page": "case",
@@ -207,7 +211,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/case.png",
-      "screenshotBytes": 80237
+      "screenshotBytes": 81038
     },
     {
       "page": "fleet",
@@ -248,7 +252,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/fleet.png",
-      "screenshotBytes": 41462
+      "screenshotBytes": 42073
     },
     {
       "page": "issues",

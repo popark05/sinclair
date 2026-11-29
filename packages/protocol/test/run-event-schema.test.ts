@@ -1,6 +1,6 @@
 // parseRunEvent: Ingest 와 러너 Reporter 가 같이 쓰는 닫힌 런타임 검증기. 통과 예시는 events.ts 의 타입과 spec 0001 의 이벤트 흐름에서 가져왔다.
 import { describe, it, expect } from 'vitest';
-import { parseRunEvent, type RunEvent } from '../src/index.ts';
+import { parseRunEvent, EXPLORE_ACTIONS_LIMITS, type RunEvent } from '../src/index.ts';
 
 const base = { schema: 1 as const, eventId: 'e1', runId: 'r1', at: '2026-11-07T00:00:00.000Z' };
 
@@ -28,6 +28,8 @@ const VALID: RunEvent[] = [
   { ...base, type: 'finding.recorded', finding: { findingId: 'f2', kind: 'warning', severity: 'low', summary: '안내 문구 맞춤법', expected: '"받기"', steps: [] } },
   { ...base, type: 'explore.finished', endedBy: 'covered', assessment: '장바구니·결제 직전까지 덮음. 결제는 금지라 보지 않음', usage: { inputTokens: 9000, outputTokens: 700 } },
   { ...base, type: 'explore.finished', endedBy: 'budget-turns', assessment: '' },
+  // 실행한 액션 전부(감사: 읽기 전용 지시를 지켰는지 — 실기 버그 배시에서 개인 iPhone 설정을 바꾸지 않았는지 증명할 수 없었다)
+  { ...base, type: 'explore.finished', endedBy: 'covered', assessment: '배터리 화면을 덮음', actions: ['tap cell "배터리"', 'scroll list down', 'back'] },
 ];
 
 describe('parseRunEvent', () => {
@@ -79,6 +81,8 @@ describe('parseRunEvent', () => {
     ['explore.finished 의 endedBy 가 상수 밖', { ...base, type: 'explore.finished', endedBy: 'done', assessment: '' }, /endedBy/],
     ['explore.finished 의 assessment 가 1000자 초과', { ...base, type: 'explore.finished', endedBy: 'covered', assessment: 'x'.repeat(1001) }, /assessment/],
     ['explore.finished 의 assessment 누락', { ...base, type: 'explore.finished', endedBy: 'covered' }, /assessment/],
+    ['explore.finished 의 actions 가 상한 초과', { ...base, type: 'explore.finished', endedBy: 'covered', assessment: '', actions: Array.from({ length: EXPLORE_ACTIONS_LIMITS.count + 1 }, () => 'tap') }, /actions/],
+    ['explore.finished 의 actions 한 줄이 너무 김', { ...base, type: 'explore.finished', endedBy: 'covered', assessment: '', actions: ['x'.repeat(EXPLORE_ACTIONS_LIMITS.action + 1)] }, /actions/],
   ])('거부: %s', (_, input, pattern) => {
     const r = parseRunEvent(input);
     expect(r.ok).toBe(false);

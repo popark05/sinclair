@@ -74,6 +74,8 @@ export const FINDING_LIMITS = { summary: 200, expected: 300, steps: 30, step: 30
 /** 탐색이 끝난 까닭. covered = 목표를 덮음, budget-* = 예산 소진, blocked = 더 진행할 수 없음 */
 export const EXPLORE_END_REASONS = ['covered', 'budget-turns', 'budget-time', 'budget-cost', 'blocked', 'cancelled'] as const;
 export const EXPLORE_ASSESSMENT_MAX = 1000;
+/** 탐색이 실행한 액션 요약(감사용): 개수·한 줄 상한. 턴 한도(200)를 덮고, 한 줄은 재현 단계와 같다 */
+export const EXPLORE_ACTIONS_LIMITS = { count: 200, action: 300 } as const;
 
 export interface AttemptArtifact { kind: ArtifactKind; key: string }
 
@@ -120,6 +122,8 @@ export interface ExploreFinished extends Base {
   assessment: string;
   /** 탐색 전체의 모델 사용량 */
   usage?: StepUsage;
+  /** 실행한 액션 요약 전부(재현 단계와 같은 형식, 입력 글자 없음). 무엇을 건드렸는지 감사 — 읽기 전용 지시를 지켰는지 */
+  actions?: string[];
 }
 
 export type RunEvent = RunStarted | AttemptStarted | StepRecorded | AttemptFinished | RunFinished | FindingRecorded | ExploreFinished;

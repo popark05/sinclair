@@ -89,7 +89,7 @@ export async function runExploreRun(opts: ExploreRunOptions): Promise<ExploreRun
         return artifacts;
       },
     });
-    emit({ ...base(), type: 'explore.finished', endedBy: result.endedBy, assessment: result.assessment, ...(result.usage ? { usage: result.usage } : {}) });
+    emit({ ...base(), type: 'explore.finished', endedBy: result.endedBy, assessment: result.assessment, ...(result.usage ? { usage: result.usage } : {}), ...(result.actions.length ? { actions: result.actions } : {}) });
     emit({ ...base(), type: 'run.finished', state: result.endedBy === 'cancelled' ? 'cancelled' : 'finished' });
   } catch (err) {
     // 기기 없음·엔진 종료·모델 설정 오류: 탐색 탓이 아니므로 결과 없이 infra-failed 로 닫는다

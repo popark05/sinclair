@@ -1,6 +1,6 @@
 // 탐색(spec 0003 티켓 02): act 루프의 변형. 목표 하나와 예산으로 앱을 조작하며 발견을 기록하고 끝 평가를 남긴다.
 // 루프는 runLoop 를 탐색 상태와 함께 돌린다 — 안전망·Incident 복구·Ledger·비밀값·PII 가림을 act 와 그대로 공유한다.
-import { EXPLORE_ASSESSMENT_MAX, type AttemptArtifact, type Engine, type ExploreFinished, type Finding, type StepUsage } from '@sinclair/protocol';
+import { EXPLORE_ACTIONS_LIMITS, EXPLORE_ASSESSMENT_MAX, type AttemptArtifact, type Engine, type ExploreFinished, type Finding, type StepUsage } from '@sinclair/protocol';
 import { runLoop, type ActOptions, type ExploreLoopState } from './loop.ts';
 
 export interface ExploreBudget {
@@ -24,6 +24,8 @@ export interface ExploreResult {
   turns: number;
   modelCalls: number;
   usage?: StepUsage;
+  /** 실행한 액션 요약 전부(성공한 것만, 가림 적용, 상한) — 무엇을 건드렸는지 감사 */
+  actions: string[];
 }
 
 export async function runExplore(engine: Engine, goal: string, opts: ExploreOptions): Promise<ExploreResult> {
@@ -46,5 +48,6 @@ export async function runExplore(engine: Engine, goal: string, opts: ExploreOpti
   return {
     findings: ex.findings, endedBy, assessment: `${head}${skipped}`.trim().slice(0, EXPLORE_ASSESSMENT_MAX),
     turns: r.turns, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}),
+    actions: ex.executedSteps.slice(0, EXPLORE_ACTIONS_LIMITS.count).map((a) => a.slice(0, EXPLORE_ACTIONS_LIMITS.action)),
   };
 }

@@ -1,6 +1,6 @@
 // RunEvent 런타임 검증기. 러너 Reporter 와 control-plane Ingest 가 같은 검증을 쓴다.
 // 닫힌 스키마: 모르는 type·키, 빠진 필수 필드, 상수 밖의 값은 모두 거부한다. 오류는 모아서 한 번에 돌려준다.
-import { ARTIFACT_KINDS, EVENT_SCHEMA_VERSION, EXPLORE_ASSESSMENT_MAX, EXPLORE_END_REASONS, FINDING_KINDS, FINDING_LIMITS, FINDING_SEVERITIES, RUN_FINISHED_STATES, RUN_KINDS, STEP_KINDS, type ExploreFinished, type Finding, type FindingRecorded, type AttemptFinished, type AttemptStarted, type RunEvent, type RunEventType, type RunFinished, type RunStarted, type StepRecorded, type StepUsage, type TokenUsage } from './events.ts';
+import { ARTIFACT_KINDS, EVENT_SCHEMA_VERSION, EXPLORE_ACTIONS_LIMITS, EXPLORE_ASSESSMENT_MAX, EXPLORE_END_REASONS, FINDING_KINDS, FINDING_LIMITS, FINDING_SEVERITIES, RUN_FINISHED_STATES, RUN_KINDS, STEP_KINDS, type ExploreFinished, type Finding, type FindingRecorded, type AttemptFinished, type AttemptStarted, type RunEvent, type RunEventType, type RunFinished, type RunStarted, type StepRecorded, type StepUsage, type TokenUsage } from './events.ts';
 import { ATTEMPT_RESULTS, CACHE_DECISIONS } from './status.ts';
 
 export type ParseResult = { ok: true; event: RunEvent } | { ok: false; errors: string[] };
@@ -94,6 +94,12 @@ const BY_TYPE: Record<RunEventType, Record<string, FieldRule>> = {
     endedBy: { required: true, check: oneOf(EXPLORE_END_REASONS) },
     assessment: { required: true, check: (v) => (typeof v === 'string' && v.length <= EXPLORE_ASSESSMENT_MAX ? undefined : `${EXPLORE_ASSESSMENT_MAX}자 이하 문자열이어야 함`) },
     usage: { required: false, check: usage },
+    actions: { required: false, check: (v) => {
+      if (!Array.isArray(v)) return '배열이어야 함';
+      if (v.length > EXPLORE_ACTIONS_LIMITS.count) return `${EXPLORE_ACTIONS_LIMITS.count}개 이하여야 함`;
+      for (const [i, x] of v.entries()) { const p = strMax(EXPLORE_ACTIONS_LIMITS.action)(x); if (p) return `[${i}] ${p}`; }
+      return undefined;
+    } },
   } satisfies Rules<ExploreFinished>,
 };
 

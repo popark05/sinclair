@@ -75,7 +75,7 @@ try {
     ev(0, { type: 'run.started', cycleId, targetId: 'android', kind: 'explore', deviceId: 'EXPLORE0005678', agentId: 'verify-node' }),
     ev(1, { type: 'finding.recorded', finding: issueFinding }),
     ev(2, { type: 'finding.recorded', finding: { findingId: 'f2', kind: 'warning', severity: 'low', summary: '버튼 문구가 잘림', expected: '"저장" 이 다 보인다', steps: ['tap button "디스플레이"'] } }),
-    ev(3, { type: 'explore.finished', endedBy: 'budget-turns', assessment: '디스플레이·소리를 덮음, 계정은 못 봄', usage: { inputTokens: 12345, outputTokens: 678 } }),
+    ev(3, { type: 'explore.finished', endedBy: 'budget-turns', assessment: '디스플레이·소리를 덮음, 계정은 못 봄', usage: { inputTokens: 12345, outputTokens: 678 }, actions: ['scroll list down', 'tap button "디스플레이"', 'back'] }),
     ev(4, { type: 'run.finished', state: 'finished' }),
   ]) });
   const png = shotKey ? new Uint8Array(await (await http(`${base}/artifacts/${testRunId}/${shotKey}`)).arrayBuffer()) : new Uint8Array();
@@ -93,7 +93,7 @@ try {
     // 셀 클래스로 판정한다(머리말·범례의 '실패'·'통과' 글자는 매트릭스가 비어도 늘 있다)
     { name: 'cycle', path: `/console/cycles/${cycleId}`, expect: ['class="cell cell-failed"><a', 'class="cell cell-passed"><a', 'verify-node', '…fake', 'aria-label="탐색"', `href="/console/cycles/${cycleId}/explores/${encodeURIComponent(exploreRunId)}"`, exploreGoal, '턴 예산 다 씀', 'explore-issues has-issues', '계정은 못 봄', '…5678'], absent: ['EXPLORE0005678'] },
     // 탐색 상세: issue 먼저, 재현 단계·기대·근거(그림·트리 링크)·평가·사용량
-    { name: 'explore', path: `/console/cycles/${cycleId}/explores/${encodeURIComponent(exploreRunId)}`, expect: [exploreGoal, 'aria-label="발견 f1"', '밝기 값이 155189248 로 보인다', '0~100 사이 값', '<code>scroll list down</code>', 'alt="발견 f1 의 화면"', 'f1.screen-tree.json</a>', '계정은 못 봄', '12,345', '…5678'], absent: ['EXPLORE0005678'] },
+    { name: 'explore', path: `/console/cycles/${cycleId}/explores/${encodeURIComponent(exploreRunId)}`, expect: [exploreGoal, 'aria-label="발견 f1"', '밝기 값이 155189248 로 보인다', '0~100 사이 값', '<code>scroll list down</code>', 'alt="발견 f1 의 화면"', 'f1.screen-tree.json</a>', '계정은 못 봄', '12,345', '…5678', '실행한 액션 3개'], absent: ['EXPLORE0005678'] },
     { name: 'case', path: `/console/cycles/${cycleId}/cases/${encodeURIComponent(failing)}/android`, expect: ['시도 1', 'not-found', 'locator', '→ 실패', '이 테스트의 이력', 'alt="시도 1 의 마지막 화면"', '.screen-tree.json</a>', 'href="/console/issues#', '같은 원인의 Issue', '>Studio 에서 열기</button>'] },
     // 원시 시리얼은 화면에 없다. 끊긴 노드에만 지우기 버튼(온라인 노드는 바로 앞에 다시 보고해 TTL 안에 둔다)
     { name: 'fleet', path: '/console/fleet', before: reportNode, expect: ['verify-node', '온라인', '…1234', '쓸 수 있음', 'verify-gone', '끊김', '>지우기</button>'], absent: ['FAKE00001234'] },
