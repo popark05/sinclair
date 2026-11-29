@@ -23,6 +23,8 @@ export class RpcError extends Error {
 export type Handler = (params: Record<string, unknown>) => Promise<unknown>;
 
 export class RpcDispatcher {
+  /** 실시간 화면(live-stream 02): createDeviceServer 가 단다. HTTP GET /stream/:deviceId 가 쓴다(JSON-RPC 가 아니라 바이너리 스트림) */
+  openStream?: (deviceId: string, opts: import('./backend.ts').DeviceStreamOptions) => Promise<import('./backend.ts').DeviceStream>;
   private readonly handlers = new Map<DeviceRpcMethod, Handler>();
   private readonly locks = new Map<string, Promise<unknown>>();
 

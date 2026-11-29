@@ -77,6 +77,12 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
   });
   d.register('device.apps.launch', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).launchApp(id, str(p, 'appId')); return null; });
   d.register('device.apps.terminate', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).terminateApp(id, str(p, 'appId')); return null; });
+  // 실시간 화면(live-stream 02): HTTP 전송이 바이너리로 흘린다. 기기 RPC 줄(직렬화)을 쓰지 않는다 — 별도 adb 스트림
+  d.openStream = async (id, streamOpts) => {
+    const b = await find(id);
+    if (!b.stream) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 실시간 화면이 없음`);
+    return b.stream(id, streamOpts);
+  };
   d.register('device.url', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).openUrl(id, str(p, 'url')); return null; });
 
   return d;
