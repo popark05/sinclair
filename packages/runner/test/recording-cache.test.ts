@@ -42,6 +42,17 @@ describe('runTests · 녹화 캐시 기록', () => {
     vexpect(report.tests[0]!.cache).toEqual({ saved: 1, unconfirmed: 0, evicted: 0 });
   });
 
+  // 웹(spec 0004): 화면 트리에 앱 패키지가 없다 — 앱은 지금 위치의 origin. 같은 사이트에서만 재생되고, 경로·질의가 달라도 같은 녹화
+  it('웹: 녹화 키의 앱은 location 의 origin(경로·질의는 빼고)', async () => {
+    const store = createMemoryCacheStore();
+    const web = engine();
+    const observe = web.observe.bind(web);
+    web.observe = async (o) => ({ ...(await observe(o)), location: 'https://shop.example.com/login?next=%2F' }); // 웹 엔진처럼 늘 지금 URL
+    const report = await runTests([fixture('agent-login.sinclair.ts')], { engine: web, timeoutMs: 500, agent: { executor: loginScript() }, cache: { store } });
+    vexpect(report.tests[0]).toMatchObject({ result: 'passed', cache: { saved: 1 } });
+    vexpect(await store.read(cacheKey({ testId: '에이전트가 로그인한다', engine: 'fake', app: 'https://shop.example.com', instruction: '아이디 qa 로 로그인해줘', callIndex: 0 }))).toBeDefined();
+  });
+
   it('뒤에 검증이 없으면(또는 검증 전에 실패하면) 저장하지 않는다', async () => {
     const store = createMemoryCacheStore();
     const report = await runTests([fixture('agent-login-unverified.sinclair.ts')], { engine: engine(), timeoutMs: 500, agent: { executor: loginScript() }, cache: { store } });

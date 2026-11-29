@@ -95,6 +95,22 @@ export function detectIncident(root: SemanticNode, ctx: IncidentContext): Incide
 /** 홈 화면 런처 패키지인가(앱이 아니다 — iOS 러너가 springboard 를 앱 없음으로 돌려주는 것과 같게) */
 export const isLauncherPackage = (pkg: string): boolean => LAUNCHERS.has(pkg);
 
+/** 웹의 앱(spec 0004): 위치가 http(s) URL 이면 origin(경로·질의 제외), file: 이면 그 파일 경로. 아니면 undefined */
+export function webOriginOf(location: string | undefined): string | undefined {
+  if (!location) return undefined;
+  try {
+    const u = new URL(location);
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+    if (u.protocol === 'file:') return `file://${u.pathname}`;
+  } catch { /* URL 이 아님(모바일 화면 식별자) */ }
+  return undefined;
+}
+
+/** 관찰의 앱: 웹은 location 의 origin, 모바일은 트리의 패키지(appPackageOf). 녹화 키·시작 앱이 이 규칙 하나를 쓴다 */
+export function appOf(observation: { root: SemanticNode; location?: string | undefined }): string | undefined {
+  return webOriginOf(observation.location) ?? appPackageOf(observation.root);
+}
+
 export function appPackageOf(root: SemanticNode): string | undefined {
   const p = packageOf(root);
   return p && !PERMISSION_PACKAGES.has(p) && !LAUNCHERS.has(p) ? p : undefined;

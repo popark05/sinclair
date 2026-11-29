@@ -6,7 +6,7 @@ import { monotonicClock } from './clock.ts';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runAct, actProgressOf, replayRecording, cacheableRecording, appPackageOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
+import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
 import { hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
@@ -463,7 +463,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           let prefix: { entry: CacheEntry; done: string[]; total: number; reason: string; startRoot?: SemanticNode; gap?: CacheGapReason } | undefined;
           const brief = (t: string) => (t.length > 200 ? `${t.slice(0, 200)}…` : t);
           if (cacheOn) {
-            key = cacheKey({ testId: tc.name, engine: engine.name, app: appPackageOf((await engine.observe()).root) ?? '', instruction: goal, callIndex });
+            key = cacheKey({ testId: tc.name, engine: engine.name, app: appOf(await engine.observe()) ?? '', instruction: goal, callIndex }); // 앱: 웹은 origin, 모바일은 트리의 패키지(appOf)
             let entry: CacheEntry | undefined;
             // strict 는 모든 시도에서 재생한다(녹화와 맞는지가 곧 판정)
             if (attemptNo === 1 || cacheMode === 'strict') {
