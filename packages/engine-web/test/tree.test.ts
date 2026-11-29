@@ -29,6 +29,12 @@ describe.skipIf(!findBrowser(process.env))('engine-web 화면 트리', () => {
     expect(by({ role: 'link', name: '도움말' })).toBeTruthy();
     expect(by({ role: 'text', text: '문의는 고객센터로' })).toBeTruthy(); // 이름 없는 문단의 글자
     expect(nodes.some((n) => n.name === '환영합니다')).toBe(false); // hidden 인 홈 화면
+    // data-testid 가 있는 구조 노드(div·span)는 접지 않는다: 글자만 있으면 text 노드(글자 = 그 아래 전부), 컨트롤이 있으면 group
+    expect(by({ testId: 'notice' })).toMatchObject({ role: 'text', text: '점검 02:00 예정' });
+    expect(by({ testId: 'notice' })?.children).toBeUndefined();
+    expect(by({ testId: 'seats' })).toMatchObject({ role: 'text', text: '3' }); // 인라인 span(접근성 트리에서 ignored 로 오는 경우)
+    expect(by({ testId: 'gone' })).toBeUndefined(); // 보이지 않는(display:none) 노드는 testId 가 있어도 없다
+    expect(by({ testId: 'links' })).toMatchObject({ role: 'group', children: [expect.objectContaining({ role: 'link', name: '공지' })] });
     expect(nodes.filter((n) => n.text === '로그인' && n.role === 'text')).toEqual([]); // 버튼 안 글자는 따로 text 노드가 되지 않는다
     // 보이는 글자는 그 노드의 text 로도 싣는다(Android TextView·Button 의 text 와 같은 뜻 — getByText 가 제목·버튼 글자를 찾는다)
     expect(by({ role: 'heading', name: 'Sinclair 로그인' })?.text).toBe('Sinclair 로그인');

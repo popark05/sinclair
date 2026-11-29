@@ -11,7 +11,7 @@ export interface AxNode {
 }
 /** DOMSnapshot.captureSnapshot 의 첫 문서에서 쓰는 것 */
 export interface DomDoc {
-  nodes: { backendNodeId: number[]; attributes: number[][] };
+  nodes: { backendNodeId: number[]; attributes: number[][]; parentIndex?: number[] };
   layout: { nodeIndex: number[]; bounds: number[][] };
   scrollOffsetX?: number; scrollOffsetY?: number;
 }
@@ -45,10 +45,16 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
   const bounds = new Map<number, number[]>();
   doc.layout.nodeIndex.forEach((ni, i) => { const b = doc.nodes.backendNodeId[ni]; if (b !== undefined) bounds.set(b, doc.layout.bounds[i]!); });
   const backendOf = new Map<SemanticNode, number>();
+  // DOM 부모(스냅샷 parentIndex)와 접근성 트리에 있는 DOM 노드 — 트리에서 빠진 span 의 글자를 그 span 으로 잇는다
+  const parentOf = new Map<number, number>();
+  doc.nodes.parentIndex?.forEach((pi, i) => { const c = doc.nodes.backendNodeId[i], p = doc.nodes.backendNodeId[pi]; if (c !== undefined && p !== undefined) parentOf.set(c, p); });
+  const inAx = new Set(ax.flatMap((n) => (n.backendDOMNodeId !== undefined && !n.ignored ? [n.backendDOMNodeId] : [])));
 
   /** 그 노드 아래 보이는 글자(StaticText 이름을 이어 붙인 것) — Android 의 text(TextView·Button 의 글자)와 같은 뜻 */
   const textOf = (n: AxNode): string => (n.childIds ?? []).map((id) => byId.get(id)).filter((c): c is AxNode => !!c).map((c) =>
     c.role?.value === 'StaticText' ? (typeof c.name?.value === 'string' ? c.name.value.trim() : '') : textOf(c)).filter(Boolean).join(' ');
+  /** 아래에 역할 표의 노드(버튼·링크·입력 등)가 있는가 */
+  const hasControl = (n: AxNode): boolean => (n.childIds ?? []).some((id) => { const c = byId.get(id); return !!c && (ROLE[c.role?.value ?? ''] !== undefined || hasControl(c)); });
   const prop = (n: AxNode, name: string): unknown => n.properties?.find((p) => p.name === name)?.value?.value;
   const visit = (n: AxNode, underNamed: boolean): SemanticNode[] => {
     const kids = (named: boolean): SemanticNode[] => (n.childIds ?? []).flatMap((id) => { const c = byId.get(id); return c ? visit(c, named) : []; });
@@ -58,13 +64,23 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
     if (DROP.has(raw)) return [];
     if (raw === 'StaticText') {
       if (underNamed || !name) return [];
+      // 인라인 span 은 접근성 트리에서 통째로 빠지고 글자만 남는다: 글자의 DOM 부모에 data-testid 가 있으면 그 testId·위치로
+      const host = n.backendDOMNodeId !== undefined ? parentOf.get(n.backendDOMNodeId) : undefined;
+      const hostTestId = host !== undefined && !inAx.has(host) ? attrs.get(host)?.['data-testid'] : undefined;
+      if (hostTestId) {
+        const t: SemanticNode = { ref: '', role: 'text', text: name, testId: hostTestId, ...rectOfBackend(host!) };
+        backendOf.set(t, host!);
+        return [t];
+      }
       const t: SemanticNode = { ref: '', role: 'text', text: name, ...rectOf(n) };
       if (n.backendDOMNodeId !== undefined) backendOf.set(t, n.backendDOMNodeId);
       return [t];
     }
-    const role = ROLE[raw] ?? (TRANSPARENT.has(raw) || !name || raw === 'RootWebArea' ? undefined : raw.toLowerCase());
-    if (!role) return kids(underNamed);
     const a = n.backendDOMNodeId !== undefined ? attrs.get(n.backendDOMNodeId) ?? {} : {};
+    // data-testid 가 있는 구조 노드(div·span)는 테스트가 짚은 것이라 접지 않는다: 컨트롤이 없으면 글자 노드, 있으면 group
+    const pinned = a['data-testid'] && raw !== 'RootWebArea' ? (hasControl(n) ? 'group' : 'text') : undefined;
+    const role = ROLE[raw] ?? (TRANSPARENT.has(raw) || !name || raw === 'RootWebArea' ? pinned : raw.toLowerCase());
+    if (!role) return kids(underNamed);
     const value = n.value?.value;
     const checked = prop(n, 'checked');
     const states: NonNullable<SemanticNode['states']> = {
@@ -78,20 +94,23 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
       ref: '', role,
       ...(name ? { name } : {}),
       ...(EDITABLE.has(role) && typeof value === 'string' && value !== '' ? { value } : {}),
-      ...(!EDITABLE.has(role) && !states.secure && name ? (() => { const text = textOf(n); return text ? { text } : {}; })() : {}),
+      ...(!EDITABLE.has(role) && !states.secure && (name || role === 'text') ? (() => { const text = textOf(n); return text ? { text } : {}; })() : {}),
       ...(a['data-testid'] ? { testId: a['data-testid'] } : {}),
       ...(a.placeholder ? { placeholder: a.placeholder } : {}),
       ...rectOf(n),
       ...(Object.keys(states).length ? { states } : {}),
     };
     // 이름이 있는 노드(버튼·링크·제목)의 글자는 이름에 이미 있다. 입력 칸의 글자는 값이다
-    const children = kids(Boolean(name) || EDITABLE.has(role));
+    const children = kids(Boolean(name) || EDITABLE.has(role) || role === 'text');
     if (children.length) node.children = children;
     if (n.backendDOMNodeId !== undefined) backendOf.set(node, n.backendDOMNodeId);
     return [node];
   };
   function rectOf(n: AxNode): Pick<SemanticNode, 'rect'> {
-    const b = n.backendDOMNodeId !== undefined ? bounds.get(n.backendDOMNodeId) : undefined;
+    return n.backendDOMNodeId !== undefined ? rectOfBackend(n.backendDOMNodeId) : {};
+  }
+  function rectOfBackend(backend: number): Pick<SemanticNode, 'rect'> {
+    const b = bounds.get(backend);
     return b ? { rect: { x: Math.round(b[0]! - sx), y: Math.round(b[1]! - sy), width: Math.round(b[2]!), height: Math.round(b[3]!) } } : {};
   }
 

@@ -1,0 +1,51 @@
+{
+  "at": "2026-11-29T08:00:22.982Z",
+  "edition": "fixed",
+  "agentExit": 0,
+  "seconds": 28,
+  "ok": true,
+  "rows": [
+    {
+      "test": "샘플 웹 상점 정답 > W1 결제 버튼 문구는 \"결제하기\" 다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W2 합계는 단가에 수량을 곱한다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W3 장바구니는 창을 다시 열어도 남는다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W4 쓸 수 없는 쿠폰이면 오류 문구가 보인다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W5 수량은 1 아래로 내려가지 않는다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 웹 상점 정답 > 대조: WELCOME10 은 10% 할인한다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 웹 상점 정답 > 대조: 담고 결제하면 주문 완료에 결제 금액이 보인다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    }
+  ]
+}

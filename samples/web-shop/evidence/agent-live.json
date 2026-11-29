@@ -1,0 +1,56 @@
+{
+  "at": "2026-11-29T08:06:13.492Z",
+  "model": "claude-sonnet-5-5(기본)",
+  "ok": true,
+  "replayOk": true,
+  "rounds": [
+    {
+      "round": 1,
+      "exit": 0,
+      "verdict": "verified",
+      "steps": [
+        {
+          "kind": "act",
+          "instruction": "act \"장바구니를 열어 전체 삭제로 비운 뒤 계속 쇼핑으로 돌아가, 사과를 두 번 담고 장바구니를 연다\" → tap @w8, tap @w12,",
+          "cache": "live",
+          "modelCalls": 6
+        },
+        {
+          "kind": "assert",
+          "instruction": "expect { testId=\"total\" } toHaveText(\"합계 2,400원\")",
+          "modelCalls": 0
+        },
+        {
+          "kind": "assert",
+          "instruction": "agent.assert \"장바구니에 사과가 수량 2 로 한 줄 있다\" → 참: 장바구니 화면에 \"사과\" 품목(@w3)이 한 줄만 있고, 수량 텍",
+          "modelCalls": 1
+        }
+      ],
+      "seconds": 19
+    },
+    {
+      "round": 2,
+      "exit": 0,
+      "verdict": "verified",
+      "steps": [
+        {
+          "kind": "act",
+          "instruction": "act \"장바구니를 열어 전체 삭제로 비운 뒤 계속 쇼핑으로 돌아가, 사과를 두 번 담고 장바구니를 연다\" → 재생 5/5",
+          "cache": "replayed",
+          "modelCalls": 0
+        },
+        {
+          "kind": "assert",
+          "instruction": "expect { testId=\"total\" } toHaveText(\"합계 2,400원\")",
+          "modelCalls": 0
+        },
+        {
+          "kind": "assert",
+          "instruction": "agent.assert \"장바구니에 사과가 수량 2 로 한 줄 있다\" → 참: 장바구니 화면에 사과 항목(@w3)이 하나만 있고, 수량 표시(@",
+          "modelCalls": 1
+        }
+      ],
+      "seconds": 10
+    }
+  ]
+}

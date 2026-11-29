@@ -1,0 +1,56 @@
+{
+  "at": "2026-11-29T07:59:54.671Z",
+  "edition": "defects",
+  "agentExit": 1,
+  "seconds": 58,
+  "ok": true,
+  "rows": [
+    {
+      "test": "샘플 웹 상점 정답 > W1 결제 버튼 문구는 \"결제하기\" 다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "{ testId=\"checkout\" } 가 toHaveText(\"결제하기\") 를 5019ms 안에 만족하지 않음. 실제: \"결재하기\". 마지막 관찰: @w15 button name=\"결재하기\" text=\"결재하기\" testId=checkout"
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W2 합계는 단가에 수량을 곱한다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "{ testId=\"total\" } 가 toHaveText(\"합계 2,400원\") 를 5022ms 안에 만족하지 않음. 실제: \"합계 1,200원\". 마지막 관찰: @w14 text text=\"합계 1,200원\" testId=total"
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W3 장바구니는 창을 다시 열어도 남는다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "{ testId=\"line_name\" } 가 toHaveText(\"우유\") 를 5030ms 안에 만족하지 않음. 실제: \"(노드 없음)\". 마지막 관찰: (없음)"
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W4 쓸 수 없는 쿠폰이면 오류 문구가 보인다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "{ testId=\"coupon_message\" } 가 toHaveText(\"사용할 수 없는 쿠폰입니다\") 를 5017ms 안에 만족하지 않음. 실제: undefined. 마지막 관찰: @w11 text testId=coupon_message"
+    },
+    {
+      "test": "샘플 웹 상점 정답 > W5 수량은 1 아래로 내려가지 않는다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "{ testId=\"qty\" } 가 toHaveText(\"1\") 를 5067ms 안에 만족하지 않음. 실제: \"-1\". 마지막 관찰: @w5 text text=\"-1\" testId=qty"
+    },
+    {
+      "test": "샘플 웹 상점 정답 > 대조: WELCOME10 은 10% 할인한다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 웹 상점 정답 > 대조: 담고 결제하면 주문 완료에 결제 금액이 보인다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    }
+  ]
+}

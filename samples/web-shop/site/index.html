@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- 샘플 웹 상점(spec 0004 티켓 05). 한 파일에서 두 판: /defects/ 는 결함판, /fixed/ 는 수정판(FIXED). 화면은 해시 경로(#/·#/cart·#/done) — 브라우저 뒤로가 된다 -->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>샘플 상점</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 24px auto; }
+    .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+    .row > .name { flex: 1; }
+    button { padding: 6px 12px; }
+    .muted { color: #666; font-size: 13px; }
+    .error { color: #c00; }
+  </style>
+</head>
+<body>
+  <main id="list">
+    <h1>상품 목록</h1>
+    <div id="products"></div>
+    <button data-testid="open_cart" id="open_cart">장바구니 (0)</button>
+  </main>
+
+  <main id="cart" hidden>
+    <h1>장바구니</h1>
+    <p class="muted">장바구니는 창을 닫았다 열어도 그대로 남아요</p>
+    <div id="lines"></div>
+    <div class="row">
+      <input placeholder="쿠폰 코드" aria-label="쿠폰 코드" data-testid="coupon" id="coupon">
+      <button data-testid="apply_coupon" id="apply_coupon">쿠폰 적용</button>
+    </div>
+    <div data-testid="coupon_message" id="coupon_message" class="error"></div>
+    <div data-testid="subtotal" id="subtotal"></div>
+    <div data-testid="discount" id="discount"></div>
+    <div data-testid="total" id="total"></div>
+    <div class="row">
+      <button data-testid="checkout" id="checkout"></button>
+      <button data-testid="clear_cart" id="clear_cart">전체 삭제</button>
+      <button data-testid="keep_shopping" id="keep_shopping">계속 쇼핑</button>
+    </div>
+  </main>
+
+  <main id="done" hidden>
+    <h1>주문 완료</h1>
+    <div data-testid="paid" id="paid"></div>
+    <button data-testid="home" id="home">처음으로</button>
+  </main>
+
+  <script>
+    // 결함은 모두 FIXED 분기에 있다. 무엇이 결함인지는 answer-key.md 에 — 버그 배시 에이전트에게는 보여 주지 않는다
+    const FIXED = location.pathname.startsWith('/fixed');
+    const PRODUCTS = [['사과', 1200], ['우유', 2500], ['식빵', 3000]];
+    const COUPONS = { WELCOME10: 0.1 };
+    // 장바구니 저장: 수정판은 localStorage(창을 닫아도 남음), 결함판은 sessionStorage(새 탭이면 빈다)
+    const store = FIXED ? localStorage : sessionStorage;
+    const KEY = `shop-cart-${FIXED ? 'fixed' : 'defects'}`;
+    const won = (n) => `${n.toLocaleString('ko-KR')}원`;
+    let cart = JSON.parse(store.getItem(KEY) || '[]'); // [{ name, price, qty }]
+    let coupon = null;
+    const save = () => store.setItem(KEY, JSON.stringify(cart));
+    const $ = (id) => document.getElementById(id);
+
+    $('products').innerHTML = PRODUCTS.map(([name, price]) =>
+      `<div class="row"><span class="name">${name} ${won(price)}</span><button aria-label="${name} 담기" data-add="${name}">담기</button></div>`).join('');
+    $('products').addEventListener('click', (e) => {
+      const name = e.target.closest('button')?.dataset.add;
+      if (!name) return;
+      const price = PRODUCTS.find((p) => p[0] === name)[1];
+      const line = cart.find((l) => l.name === name);
+      if (line) line.qty++; else cart.push({ name, price, qty: 1 });
+      save(); render();
+    });
+    $('lines').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const line = cart.find((l) => l.name === b.dataset.name);
+      if (b.dataset.op === 'plus') line.qty++;
+      if (b.dataset.op === 'minus') { if (FIXED) line.qty = Math.max(1, line.qty - 1); else line.qty--; }
+      if (b.dataset.op === 'remove') cart = cart.filter((l) => l !== line);
+      save(); render();
+    });
+    $('apply_coupon').onclick = () => {
+      const code = $('coupon').value.trim().toUpperCase();
+      if (COUPONS[code] !== undefined) { coupon = code; $('coupon_message').textContent = ''; }
+      else { coupon = null; $('coupon_message').textContent = FIXED ? '사용할 수 없는 쿠폰입니다' : ''; }
+      render();
+    };
+    $('clear_cart').onclick = () => { cart = []; coupon = null; save(); render(); };
+    $('keep_shopping').onclick = () => { location.hash = '#/'; };
+    $('open_cart').onclick = () => { location.hash = '#/cart'; };
+    $('checkout').onclick = () => { $('paid').textContent = `결제 금액 ${won(totals().total)}`; location.hash = '#/done'; };
+    $('home').onclick = () => { cart = []; coupon = null; save(); location.hash = '#/'; };
+
+    function totals() {
+      // 결함판은 줄 금액에 수량을 곱하지 않는다
+      const subtotal = cart.reduce((s, l) => s + (FIXED ? l.price * l.qty : l.price), 0);
+      const discount = coupon ? Math.round(subtotal * COUPONS[coupon]) : 0;
+      return { subtotal, discount, total: subtotal - discount };
+    }
+    function render() {
+      const count = cart.reduce((s, l) => s + l.qty, 0);
+      $('open_cart').textContent = `장바구니 (${count})`;
+      $('lines').innerHTML = cart.length === 0 ? '<p>장바구니가 비어 있어요</p>' : cart.map((l) =>
+        `<div class="row"><span class="name" data-testid="line_name">${l.name}</span>
+          <button aria-label="${l.name} 빼기" data-op="minus" data-name="${l.name}" data-testid="minus">−</button>
+          <span data-testid="qty">${l.qty}</span>
+          <button aria-label="${l.name} 더하기" data-op="plus" data-name="${l.name}" data-testid="plus">+</button>
+          <span data-testid="line_total">${won(l.price * l.qty)}</span>
+          <button aria-label="${l.name} 삭제" data-op="remove" data-name="${l.name}">삭제</button></div>`).join('');
+      const t = totals();
+      $('subtotal').textContent = `상품 금액 ${won(t.subtotal)}`;
+      $('discount').textContent = `할인 ${won(t.discount)}`;
+      $('total').textContent = `합계 ${won(t.total)}`;
+      $('checkout').textContent = FIXED ? '결제하기' : '결재하기';
+      $('checkout').disabled = cart.length === 0;
+    }
+    function route() {
+      const view = location.hash === '#/cart' ? 'cart' : location.hash === '#/done' ? 'done' : 'list';
+      for (const id of ['list', 'cart', 'done']) $(id).hidden = id !== view;
+      render();
+    }
+    window.addEventListener('hashchange', route);
+    route();
+  </script>
+</body>
+</html>
