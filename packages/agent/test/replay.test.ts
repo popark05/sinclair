@@ -35,6 +35,13 @@ describe('replayRecording', () => {
     expect(engine.performed).toEqual([]);
   });
 
+  it('웹: 시작 앱은 origin(studio-web 03) — 다른 사이트면 missed, 같은 사이트의 다른 경로면 재생', async () => {
+    const other = login(); await other.session.open('https://b.example.com/login');
+    expect(await replayRecording(other, entry({ start: { app: 'https://shop.example.com' } }), { goal, secrets: secrets() })).toMatchObject({ outcome: 'missed', reason: expect.stringMatching(/https:\/\/b\.example\.com/) });
+    const same = login(); await same.session.open('https://shop.example.com/login?next=%2F');
+    expect(await replayRecording(same, entry({ start: { app: 'https://shop.example.com' } }), { goal, secrets: secrets() })).toMatchObject({ outcome: 'replayed' });
+  });
+
   it('첫 대상이 기다려도 없으면 missed, 둘 이상이면 곧바로 missed(애매함)', async () => {
     const gone = await replayRecording(login(), entry({ actions: [{ tool: 'tap', target: { role: 'button', label: '없는 버튼' }, summary: 'tap' }] }), { goal, secrets: secrets(), findTimeoutMs: 200 });
     expect(gone).toMatchObject({ outcome: 'missed', executed: 0, reason: expect.stringMatching(/찾지 못함/) });

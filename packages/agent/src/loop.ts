@@ -14,7 +14,7 @@ import { describeTarget, relocate } from './relocate.ts';
 import { regionDiff, COVER_DIFF_THRESHOLD } from './pixels.ts';
 import { screenChange, screenMoved } from './ledger.ts';
 import { DEFAULT_PII, type PiiFilter } from './pii.ts';
-import { appPackageOf, detectIncident, type IncidentKind, type IncidentPolicy, type IncidentRecovery } from './incidents.ts';
+import { appOf, appPackageOf, detectIncident, type IncidentKind, type IncidentPolicy, type IncidentRecovery } from './incidents.ts';
 
 /** 기본 턴 한도: 로그인·화면 이동 같은 목표는 대개 10턴 안에 끝난다. 20 이면 헤매는 모델을 멈추면서 정상 목표는 넉넉하다 */
 export const DEFAULT_MAX_TURNS = 20;
@@ -176,6 +176,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   const attempts = new Map<IncidentKind, number>();
   const informed = new Set<string>();
   let appPackage: string | undefined;
+  /** 시작 화면의 앱(결과 startApp): 러너 녹화 키와 같은 규칙(appOf — 웹은 origin). appPackage 는 Incident 복구(앱 다시 열기)용이라 따로 */
+  let startApp: string | undefined;
   let note: string | undefined;
   const addNote = (n: string): void => { note = note ? `${note}\n${n}` : n; };
   let lastFailedCall: string | undefined;
@@ -221,7 +223,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
     const r = recovered.get(key);
     if (r) r.count++; else recovered.set(key, { kind, action, count: 1 });
   };
-  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(appPackage ? { startApp: appPackage } : {}) });
+  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(startApp ? { startApp } : {}) });
   const goalSecrets = new Set(SecretBox.mentioned(goal));
   const rp = opts.replayedPrefix;
   const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.${rp.gap ? ' 재생은 이번 실행의 값을 입력하기 직전에 멈췄다: 그 값을 지금 화면에서 읽어 입력하고, 그 뒤로는 목표에 남은 단계만 한다 — 목표가 입력까지면 칸에 값이 보일 때 done.' : ''}`) : undefined;
@@ -255,7 +257,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         throw err;
       }
       // Incident: 모델에 묻기 전에 끼어든 화면을 알아보고 결정적 복구를 먼저 한다(모델 호출·턴 없음)
-      if (turn === 0) appPackage = appPackageOf(observed.root);
+      if (turn === 0) { appPackage = appPackageOf(observed.root); startApp = appOf(observed); }
       const incidentCtx = () => ({ ...(appPackage ? { appPackage } : {}), ...(opts.incidents ? { policy: opts.incidents } : {}) });
       let lastRecovered: string | undefined;
       let sameAfterRecovery = 0;

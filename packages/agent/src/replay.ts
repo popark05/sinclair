@@ -3,7 +3,7 @@
 // 끝에는 녹화한 끝 anchor 가 모두 보이고 재생 전과 화면이 달라졌는지 본다. 어긋나면 이유와 이미 한 액션을 돌려준다 — 이어받기는 호출자(러너) 몫.
 import { EngineError, type CacheEntry, type CacheGapReason, type CacheTarget, type Engine, type SemanticNode } from '@sinclair/protocol';
 import { ACTIONS, type ActionContext } from './action-spec.ts';
-import { appPackageOf } from './incidents.ts';
+import { appOf } from './incidents.ts';
 import { SecretBox } from './secrets.ts';
 import { cacheLabelOf } from './recording.ts';
 
@@ -74,7 +74,7 @@ export async function replayRecording(engine: Engine, entry: CacheEntry, opts: R
   const goalSecrets = new Set(SecretBox.mentioned(opts.goal));
 
   const first = await engine.observe();
-  const app = appPackageOf(first.root);
+  const app = appOf(first); // 녹화 키와 같은 규칙: 웹은 origin, 모바일은 트리의 패키지
   if (entry.start.app && app && entry.start.app !== app) return stop(`시작 앱이 다름(녹화 ${entry.start.app}, 지금 ${app})`);
   startRoot = first.root;
   const startSig = signature(first.root);

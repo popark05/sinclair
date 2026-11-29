@@ -5,7 +5,7 @@ description: "Sinclair 웹 엔진(spec 0004)이 실제 control-plane·데몬(--e
 
 # verify-web
 
-단위·통합 테스트(`packages/engine-web/test` 계약 스위트, `apps/runner-agent/test/web*.test.ts`)는 `pnpm test` 가 한다. 이 스킬은 **실제 bin 셋(control-plane·데몬·run) + 실제 Chrome + 실제 모델** 로 사용자 경로를 끝까지 본다.
+단위·통합 테스트(`packages/engine-web/test` 계약 스위트, `apps/runner-agent/test/web*.browser.test.ts`)는 `pnpm test` 가 한다. 이 스킬은 **실제 bin 셋(control-plane·데몬·run) + 실제 Chrome + 실제 모델** 로 사용자 경로를 끝까지 본다.
 
 ## Launch
 

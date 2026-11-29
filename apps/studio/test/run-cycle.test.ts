@@ -35,6 +35,12 @@ describe('runAsCycle', () => {
     expect(Object.values(view.targetSelectors)).toEqual([{ id: 'iPhone11,6 (…002E)', platform: 'ios', deviceId: '00008020-000B289011E2002E' }]);
   });
 
+  it('웹 기기(studio-web 03): 타깃은 플랫폼 web 만 — Studio 의 웹 기기는 Fleet 에 없어 아무 브라우저 슬롯이 받는다', async () => {
+    const r = await runAsCycle({ controlPlane: url, testsDir, testName: '장바구니', code, deviceId: 'web', deviceLabel: 'Chromium 158.0.8127.37', platform: 'web' });
+    const view = await (await fetch(`${url}/cycles/${r.cycleId}`)).json() as { targetSelectors: Record<string, unknown> };
+    expect(Object.values(view.targetSelectors)).toEqual([{ id: 'Chromium 158.0.8127.37', platform: 'web' }]);
+  });
+
   it('이름은 파일 이름으로 안전하게(경로 구분자·상위 경로 없음), 결과 경로는 늘 테스트 폴더 안', () => {
     expect(testSlug('a/b\\\\c:d')).toBe('a b c d');
     expect(testSlug('../../etc')).toBe('etc');

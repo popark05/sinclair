@@ -21,6 +21,12 @@ describe('saveRecording', () => {
     expect(got).toMatchObject({ start: { app: 'com.google.android.youtube' }, actions: recording.actions, recordedBy: { agentId: 'studio' } });
   });
 
+  it('웹(studio-web 03): 앱이 웹 origin 이면 엔진 web 키 — 러너가 웹 엔진으로 같은 테스트를 돌릴 때의 키', async () => {
+    const r = await saveRecording({ controlPlane: url, testId: '장바구니', goal: '사과를 담는다', app: 'https://shop.example.com', recording });
+    expect(r.key).toBe(cacheKey({ testId: '장바구니', engine: 'web', app: 'https://shop.example.com', instruction: '사과를 담는다', callIndex: 0 }));
+    expect(await (await fetch(`${url}/cache/${r.key}`)).json()).toMatchObject({ start: { app: 'https://shop.example.com' } });
+  });
+
   it('이번 실행의 값(gap)을 입력한 세션은 그 앞 액션만 gap 항목으로 저장한다 — 내보낸 테스트가 옛 코드를 다시 치지 않는다(recording-cache 08)', async () => {
     const withGap = { actions: [...recording.actions, { tool: 'type' as const, target: { role: 'textbox', placeholder: '코드' }, text: '482913', summary: 'type textbox [코드]' }, { tool: 'tap' as const, target: { role: 'button', label: '확인' }, summary: 'tap button "확인"' }], end: { anchors: [{ role: 'text', label: '인증되었습니다' }] }, gap: { at: 1, reason: 'minted-token' as const } };
     const { key } = await saveRecording({ controlPlane: url, testId: '인증', goal: '코드를 입력', app: 'com.app', recording: withGap });

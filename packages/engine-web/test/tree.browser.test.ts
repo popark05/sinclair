@@ -2,9 +2,12 @@
 // 화면 트리(spec 0004): CDP 접근성 트리 + DOM 스냅샷 → SemanticNode. 역할 표·testId·placeholder·secure·disabled·checked·rect, 글자 접기.
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Engine, SemanticNode } from '@sinclair/protocol';
 import { createWebEngine, findBrowser } from '../src/index.ts';
+
+// Chrome 기동·종료가 훅 안이다: 전체 스위트 부하에서는 기본 기한(훅 10초)을 넘었다(계약 스위트와 같은 이유)
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const url = pathToFileURL(path.resolve(import.meta.dirname, 'fixtures/login.html')).href;
 const flat = (n: SemanticNode): SemanticNode[] => [n, ...(n.children ?? []).flatMap(flat)];

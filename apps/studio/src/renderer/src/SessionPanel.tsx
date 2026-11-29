@@ -10,7 +10,7 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import { Selector } from '@astryxdesign/core/Selector';
-import { APP_ID, SECRET_NAME_RE, type AgentStatus, type Judgment, type SessionResult, type StudioApi, type TurnView } from '../../shared/studio-ipc.ts';
+import { isStartApp, SECRET_NAME_RE, type AgentStatus, type Judgment, type SessionResult, type StudioApi, type TurnView } from '../../shared/studio-ipc.ts';
 import { EXPECT_MATCHERS, expectCode, locatorCode, type ExpectMatcher, type JudgeQuery } from '../../shared/expect-judge.ts';
 import { ExportPanel } from './ExportPanel.tsx';
 
@@ -97,7 +97,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
 
   const running = sessionId !== undefined;
   useEffect(() => { onBusyChange?.(running); }, [running, onBusyChange]);
-  const canRestart = !!appId && APP_ID.test(appId);
+  const canRestart = !!appId && isStartApp(appId);
   const restartApp = canRestart && fresh ? appId : undefined;
   const canRun = !!deviceId && !!status?.ready && !!goal.trim() && !running && !deviceInUse;
   const addSecret = (): void => {

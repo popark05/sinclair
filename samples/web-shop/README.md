@@ -19,7 +19,7 @@ node --experimental-transform-types samples/web-shop/scripts/agent-live.ts [--sk
 ```
 
 - 브라우저는 노드의 것(설치된 Chrome → `SINCLAIR_WEB_BROWSER` → Playwright Chromium). 노드에서는 `sinclair-agent run|explore --engine web --app <판 주소>`.
-- 채점: 결함판은 W1~W5 실패·대조 통과, 수정판은 모두 통과일 때 PASS. `apps/runner-agent/test/web-shop.test.ts` 가 같은 채점을 테스트로 돈다.
+- 채점: 결함판은 W1~W5 실패·대조 통과, 수정판은 모두 통과일 때 PASS. `apps/runner-agent/test/web-shop.browser.test.ts` 가 같은 채점을 테스트로 돈다.
 - `agent-live.ts`: 수정판에 자연어 테스트(`tests-agent/`)를 같은 control-plane 에 두 번 — 두 번째 act 가 녹화 재생(모델 0회)인지, 그리고 결함판 탐색 Run 의 발견. 결과 `evidence/agent-live.json`·`explore-live.json`.
 - 장바구니는 브라우저 저장소에 남는다. `app.restart()` 는 새 탭으로 시작 URL 을 연다(저장소 유지 — 모바일 '앱 다시 띄우기' 와 같은 뜻).
 

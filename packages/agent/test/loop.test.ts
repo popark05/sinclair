@@ -50,6 +50,13 @@ describe('runAct', () => {
     expect(exec.requests[2]!.history.map((h) => [h.call?.name, h.result])).toEqual([['type', 'ok'], ['submit', 'ok']]);
   });
 
+  it('startApp 은 러너 녹화 키의 앱과 같은 값(appOf): 웹은 시작 화면 URL 의 origin(studio-web 03 — Studio 녹화 저장이 이 값을 쓴다)', async () => {
+    const engine = login();
+    await engine.session.open('https://shop.example.com/login?next=%2F');
+    const r = await runAct(engine, '로그인한다', { executor: scriptedExecutor(script) });
+    expect(r.startApp).toBe('https://shop.example.com');
+  });
+
   it('onTurn 은 턴이 기록될 때마다 그 턴과 번호로 불린다(거부된 턴 포함, 순서대로) — Studio 세션 타임라인', async () => {
     const seen: Array<[number, string | undefined, string]> = [];
     const r = await runAct(login(), '로그인', { executor: scriptedExecutor([{ name: 'tap', input: { ref: '@e9' } }, ...script]), onTurn: (t, i) => seen.push([i, t.call?.name, t.result]) });

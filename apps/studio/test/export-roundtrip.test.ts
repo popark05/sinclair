@@ -64,3 +64,32 @@ describe('내보낸 코드 왕복', () => {
     expect(report.tests.map((t) => [t.name, t.result])).toEqual([['로그인', 'passed']]);
   });
 });
+
+// 웹(studio-web 03): Studio 가 웹 세션의 녹화를 저장하면(앱 = 세션의 startApp = origin), 내보낸 자연어 테스트가 웹 엔진에서 첫 실행부터 재생된다(act 모델 0회).
+// 엔진 이름 'web' 과 location(URL)만 웹 엔진처럼 — 키는 러너가 엔진 이름·appOf(observe)로 만든다
+describe('내보낸 코드 왕복 · 웹 녹화 키', () => {
+  it('saveRecording(웹 origin) → 내보낸 자연어 테스트(app.restart(URL))가 web 엔진에서 재생', async () => {
+    const { startControlPlane } = await import('@sinclair/control-plane');
+    const { createHttpCacheStore } = await import('@sinclair/runner');
+    const { saveRecording } = await import('../src/worker/save-recording.ts');
+    const { runAct } = await import('@sinclair/agent');
+    const cp = await startControlPlane({ host: '127.0.0.1', port: 0, store: 'memory', db: 'x' });
+    const base = `http://127.0.0.1:${cp.server.port}`;
+    try {
+      const url = 'https://shop.example.com/login?next=%2F';
+      // Studio 세션: 처음부터(restart URL) → act(대본) — 결과의 startApp 이 녹화 키의 앱
+      const live = loginEngine();
+      await live.session.restart(url);
+      const act = await runAct(live, '로그인 버튼을 누른다', { executor: scriptedExecutor([{ name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '로그인함' } }]) });
+      expect(act.startApp).toBe('https://shop.example.com');
+      await saveRecording({ controlPlane: base, testId: '웹 로그인', goal: '로그인 버튼을 누른다', app: act.startApp!, recording: act.recording! });
+      const file = write(exportTest({ ...session, goal: '로그인 버튼을 누른다' }, { style: 'natural', testName: '웹 로그인', appId: url }));
+      expect(fs.readFileSync(file, 'utf8')).toContain(`app.restart('${url}')`);
+      const fake = loginEngine();
+      const engine = new Proxy(fake, { get: (t, p) => (p === 'name' ? 'web' : (Reflect.get(t, p, t) as unknown)) }); // 웹 엔진 이름으로
+      const noAct: StepExecutor = { next: () => Promise.reject(new Error('재생이어야 함: act 모델 호출 금지')), judge: judgeOnly.judge! };
+      const report = await runTests([file], { engine, timeoutMs: 2_000, agent: { executor: noAct }, cache: { store: createHttpCacheStore(base) } });
+      expect(report.tests.map((t) => [t.name, t.result])).toEqual([['웹 로그인', 'passed']]);
+    } finally { await cp.close(); }
+  });
+});

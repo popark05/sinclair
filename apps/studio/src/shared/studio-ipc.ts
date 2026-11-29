@@ -126,6 +126,8 @@ export function isWebUrl(v: unknown): v is string {
   if (typeof v !== 'string' || v.length === 0 || v.length > MAX_URL) return false;
   try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
 }
+/** 세션 '처음부터' 의 앱: 앱 id(패키지·번들 id) 또는 웹 기기의 시작 URL */
+export const isStartApp = (v: unknown): v is string => typeof v === 'string' && (APP_ID.test(v) || isWebUrl(v));
 export const APP_ID = /^(?=.{3,255}$)[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 
 /** 화면 키보드 대신 보내는 키(작업 프로세스가 KEYCODE 로 바꾼다). 닫힌 집합 — 전원 등 기기 상태를 바꾸는 키는 없다 */
@@ -242,7 +244,7 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'navigate') return isWebUrl(v.url) ? { kind: 'navigate', deviceId, url: v.url } : undefined;
   if (v.kind === 'session-start') {
     if (typeof v.goal !== 'string' || !v.goal.trim() || v.goal.length > MAX_GOAL) return undefined;
-    if (v.restartApp !== undefined && !(typeof v.restartApp === 'string' && APP_ID.test(v.restartApp))) return undefined;
+    if (v.restartApp !== undefined && !isStartApp(v.restartApp)) return undefined;
     let secrets: Record<string, string> | undefined;
     if (v.secrets !== undefined) {
       if (typeof v.secrets !== 'object' || v.secrets === null || Array.isArray(v.secrets)) return undefined;

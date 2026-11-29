@@ -39,6 +39,8 @@ describe('studio IPC 계약', () => {
     expect(parseStudioRequest({ kind: 'session-assert', deviceId: 'S', statement: '홈이다' })).toEqual({ kind: 'session-assert', deviceId: 'S', statement: '홈이다' });
     expect(parseStudioRequest({ kind: 'session-start', deviceId: 'S', goal: '로그인', restartApp: 'com.google.android.youtube' })).toEqual({ kind: 'session-start', deviceId: 'S', goal: '로그인', restartApp: 'com.google.android.youtube' });
     // 앱 id 는 패키지 이름 형식만(셸로 가는 값이다)
+    expect(parseStudioRequest({ kind: 'session-start', deviceId: 'web', goal: '로그인', restartApp: 'https://shop.example.com/login' })).toMatchObject({ restartApp: 'https://shop.example.com/login' }); // 웹 기기의 시작 URL(studio-web 03)
+    expect(parseStudioRequest({ kind: 'session-start', deviceId: 'web', goal: '로그인', restartApp: 'javascript:alert(1)' })).toBeUndefined();
     for (const restartApp of ['com app', 'com.app;reboot', '', 'x', 'a'.repeat(256), 3]) expect(parseStudioRequest({ kind: 'session-start', deviceId: 'S', goal: '로그인', restartApp }), String(restartApp)).toBeUndefined();
     for (const bad of [{ kind: 'session-start', deviceId: 'S', goal: '' }, { kind: 'session-start', deviceId: 'S', goal: 'x'.repeat(2001) }, { kind: 'session-stop' }, { kind: 'session-assert', deviceId: 'S' }]) expect(parseStudioRequest(bad), JSON.stringify(bad)).toBeUndefined();
     // 비밀값(agent-secrets 03): 이름 규칙·값 길이(4~200)·10개까지. 값은 작업 프로세스로만 간다

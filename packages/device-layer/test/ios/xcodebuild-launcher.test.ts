@@ -87,15 +87,16 @@ describe('러너 서명 만료(무료 팀 7일)', () => {
 });
 
 // 러너(xcodebuild)가 데몬보다 오래 살아 아이폰을 붙잡던 결함(실기기, 2026-11-28): 데몬이 신호·예외로 정리 없이 끝나면 xcodebuild 가 고아로 남았다
-describe('xcodebuildLauncher · 러너 정리', () => {
+describe('xcodebuildLauncher · 러너 정리', { timeout: 30_000 }, () => {
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const waitDead = async (pid: number, ms = 3000): Promise<boolean> => { const end = Date.now() + ms; while (Date.now() < end) { if (!alive(pid)) return true; await new Promise((r) => setTimeout(r, 50)); } return !alive(pid); };
+  // 프로세스 기동·종료를 기다리는 상한: 한가하면 수십 ms 지만 전체 스위트(브라우저 테스트와 함께) 부하에서는 3초를 넘었다
+  const waitDead = async (pid: number, ms = 10_000): Promise<boolean> => { const end = Date.now() + ms; while (Date.now() < end) { if (!alive(pid)) return true; await new Promise((r) => setTimeout(r, 50)); } return !alive(pid); };
   /** 자기 pid 를 파일에 쓰고 오래 사는 가짜 xcodebuild */
   const sleeper = (): { bin: string; pidFile: string } => {
     const bin = fakeXcodebuild('echo $$ > "$(dirname "$0")/pid"; exec sleep 60');
     return { bin, pidFile: path.join(path.dirname(bin), 'pid') };
   };
-  const readPid = async (pidFile: string): Promise<number> => { for (let i = 0; i < 100; i++) { try { const t = readFileSync(pidFile, 'utf8').trim(); if (t) return Number(t); } catch { /* 아직 */ } await new Promise((r) => setTimeout(r, 30)); } throw new Error('가짜 xcodebuild 가 pid 를 쓰지 않음'); };
+  const readPid = async (pidFile: string): Promise<number> => { for (let i = 0; i < 330; i++) { try { const t = readFileSync(pidFile, 'utf8').trim(); if (t) return Number(t); } catch { /* 아직 */ } await new Promise((r) => setTimeout(r, 30)); } throw new Error('가짜 xcodebuild 가 pid 를 쓰지 않음'); };
 
   it('killLiveRunners: 살아 있는 러너를 모두 SIGTERM 으로 닫는다', async () => {
     const { bin, pidFile } = sleeper();

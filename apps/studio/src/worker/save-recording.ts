@@ -1,7 +1,7 @@
-// 녹화 캐시 저장(studio 06): 세션 녹화를 러너와 같은 키(cacheKey: 테스트 이름·mobile·시작 앱·목표·반복 0)로 control-plane /cache 에 쓴다.
+// 녹화 캐시 저장(studio 06): 세션 녹화를 러너와 같은 키(cacheKey: 테스트 이름·엔진(mobile|web)·시작 앱·목표·반복 0)로 control-plane /cache 에 쓴다.
 // 그러면 내보낸 자연어 테스트(`agent.act(목표)`)가 첫 실행부터 모델 없이 재생된다.
 import { CACHE_SCHEMA, parseCacheEntry, type CacheEntry } from '@sinclair/protocol';
-import { cacheableRecording, type ActRecording } from '@sinclair/agent';
+import { cacheableRecording, webOriginOf, type ActRecording } from '@sinclair/agent';
 import { cacheKey } from '@sinclair/runner';
 
 export interface SaveRecordingInput { controlPlane: string; testId: string; goal: string; app: string; recording: ActRecording }
@@ -16,8 +16,9 @@ export async function saveRecording(input: SaveRecordingInput, doFetch: typeof f
   const entry: CacheEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { agentId: 'studio' }, start: input.app ? { app: input.app } : {}, actions: rec.actions, end: rec.end, ...(rec.gap ? { gap: rec.gap } : {}) };
   const parsed = parseCacheEntry(entry);
   if (!parsed.ok) throw new Error(`녹화가 계약을 통과하지 못함: ${parsed.errors.join('; ')}`);
-  // 엔진 이름 'mobile' — 내보낸 테스트를 도는 runner-agent 의 엔진(createMobileEngine)과 같아야 키가 맞는다
-  const key = cacheKey({ testId: input.testId, engine: 'mobile', app: input.app, instruction: input.goal, callIndex: 0 });
+  // 엔진 이름은 내보낸 테스트를 도는 runner-agent 의 엔진과 같아야 키가 맞는다: 앱이 웹 origin(세션 startApp — studio-web)이면 web, 아니면 mobile
+  const web = webOriginOf(input.app);
+  const key = cacheKey({ testId: input.testId, engine: web ? 'web' : 'mobile', app: web ?? input.app, instruction: input.goal, callIndex: 0 });
   let res: Response;
   try {
     res = await doFetch(`${input.controlPlane.replace(/\/+$/, '')}/cache/${key}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entry) });

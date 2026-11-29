@@ -19,6 +19,7 @@ pnpm test             # vitest (packages/*/test, apps/*/test)
 pnpm lint             # oxlint
 pnpm check            # lint + typecheck + test
 npx vitest run packages/protocol   # 단일 패키지
+# 실제 Chrome 을 띄우는 테스트는 *.browser.test.ts — vitest 프로젝트 'browser' 로 나머지('unit') 뒤에 돈다(같이 돌면 타이밍 테스트가 기한을 넘음)
 pnpm control-plane -- --help   # 서버 CLI (리포 체크아웃에서 .ts 실행)
 pnpm agent run --help          # 에이전트 CLI
 pnpm --filter @sinclair/console dev    # Console 개발 서버(API 는 SINCLAIR_CONSOLE_API, 기본 127.0.0.1:4780 프록시); build → apps/console/dist, control-plane --console-dir 로 서빙
