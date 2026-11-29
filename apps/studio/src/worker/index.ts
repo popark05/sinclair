@@ -14,6 +14,7 @@ import { fetchOpenRequests, ackOpenRequest } from './open-requests.ts';
 import * as runnerModule from '@sinclair/runner';
 import { installRunnerBridge } from './runner-bridge.ts';
 import { createTestRunManager } from './test-runs.ts';
+import { createTraceReader } from './trace-reader.ts';
 
 // 사용자 테스트 파일의 '@sinclair/runner' 를 이 프로세스의 러너 인스턴스로(test() 레지스트리가 하나여야 runTests 가 그 파일의 테스트를 본다)
 installRunnerBridge(runnerModule as unknown as Record<string, unknown>);
@@ -78,6 +79,7 @@ const engineFor = async (deviceId: string) => {
   if (!c.rpc) throw new Error(`기기 연결이 없음: ${c.connection.detail}`);
   return createMobileEngine(c.rpc, { deviceId });
 };
+const traces = createTraceReader();
 const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
 
 async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest['kind']]> {
@@ -109,6 +111,12 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     return testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: req.file, traceDir: req.traceDir, ...(req.only ? { only: req.only } : {}), ...(req.stepMode ? { stepMode: true } : {}), ...(req.pauseOnFailure ? { pauseOnFailure: true } : {}), ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) });
   }
   if (req.kind === 'test-run-stop') { testRuns.stop(req.runId); return null; }
+  if (req.kind === 'trace-load') {
+    const dir = req.dir ?? (req.runId && req.traceRoot ? path.join(req.traceRoot, req.runId) : undefined);
+    if (!dir) throw new Error('트레이스 위치가 없음');
+    return traces.load(dir);
+  }
+  if (req.kind === 'trace-file') return traces.file(req.handle, req.attemptId, req.file);
   if (req.kind === 'test-run-resume') { testRuns.resume(req.runId, req.mode); return null; }
   const c = await devices();
   if (req.kind === 'connection') return c.connection;

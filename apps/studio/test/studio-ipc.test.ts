@@ -90,4 +90,10 @@ describe('studio IPC 계약', () => {
     expect(parseStudioRequest({ kind: 'test-run-resume', runId: 'r1', mode: 'step' })).toEqual({ kind: 'test-run-resume', runId: 'r1', mode: 'step' });
     for (const bad of [{ kind: 'test-run-resume', runId: 'r1', mode: 'jump' }, { kind: 'test-run-start', deviceId: 'D', file: 'a.sinclair.ts', stepMode: 'yes' }]) expect(parseStudioRequest(bad)).toBeUndefined();
   });
+
+  it('트레이스(studio-2 06): trace-load 는 runId 만(렌더러가 보낸 dir·traceRoot 는 버린다), trace-file 은 이름 모양만', () => {
+    expect(parseStudioRequest({ kind: 'trace-load', runId: 'r-1', dir: '/etc', traceRoot: '/' })).toEqual({ kind: 'trace-load', runId: 'r-1' });
+    expect(parseStudioRequest({ kind: 'trace-file', handle: 'h1', attemptId: 'a-1', file: '000.png' })).toEqual({ kind: 'trace-file', handle: 'h1', attemptId: 'a-1', file: '000.png' });
+    for (const bad of [{ kind: 'trace-load', dir: '/etc' }, { kind: 'trace-load', runId: '../x' }, { kind: 'trace-file', handle: 'h', attemptId: 'a', file: '../x.png' }]) expect(parseStudioRequest(bad)).toBeUndefined();
+  });
 });

@@ -64,6 +64,7 @@ ipcMain.handle(STUDIO_CHANNELS.request, async (_e, raw: unknown) => {
   if (!req) throw new Error('알 수 없는 요청');
   // Cycle 로 실행·상태: control-plane 주소·테스트 폴더는 설정에서(렌더러가 경로·주소를 정하지 못한다)
   // Studio 실행(studio-2 04): 테스트 폴더·control-plane(녹화 캐시)·트레이스 폴더는 설정·userData 에서(렌더러가 정하지 못한다)
+  if (req.kind === 'trace-load') return worker.request({ ...req, traceRoot: path.join(app.getPath('userData'), 'traces') } as never);
   if (req.kind === 'test-list' || req.kind === 'test-run-start') {
     const s = await settings.get();
     return worker.request({ ...req, testsDir: s.testsDir, ...(req.kind === 'test-run-start' ? { traceDir: path.join(app.getPath('userData'), 'traces'), ...(s.controlPlane ? { controlPlane: s.controlPlane } : {}) } : {}) } as never);
@@ -88,6 +89,13 @@ ipcMain.handle(STUDIO_CHANNELS.saveTestFile, async (_e, suggested: unknown, cont
   if (r.canceled || !r.filePath) return null;
   await writeFile(r.filePath, content, 'utf8');
   return r.filePath;
+});
+
+// Trace Viewer(studio-2 06): 사람이 고른 폴더만 작업 프로세스가 읽는다(렌더러는 경로를 정하지 못한다)
+ipcMain.handle(STUDIO_CHANNELS.traceOpenDir, async () => {
+  const r = await dialog.showOpenDialog({ title: '트레이스 폴더 열기', defaultPath: path.join(app.getPath('userData'), 'traces'), properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return worker.request({ kind: 'trace-load', dir: r.filePaths[0] } as never);
 });
 
 // 테스트 탭(studio-2 03): 설정의 테스트 폴더 안 *.sinclair.ts 만. 경로 검사는 test-files 가 한다(렌더러 경로를 믿지 않는다)

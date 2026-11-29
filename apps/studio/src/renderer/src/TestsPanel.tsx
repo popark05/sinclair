@@ -31,7 +31,7 @@ export const pausedText = (p: { reason: 'step' | 'failure'; at: { testId: string
   `⏸ ${p.reason === 'step' ? '다음 스텝 앞' : '실패'} · ${p.at.testId}${p.at.attemptNo > 1 ? ` (시도 ${p.at.attemptNo})` : ''}${p.at.instruction ? ` · ${p.at.instruction}` : ''}${p.at.error ? ` — ${p.at.error}` : ''} · 기기 화면·Inspector 로 지금 화면을 볼 수 있음`;
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
-export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioApi; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void }) {
+export function TestsPanel({ api, deviceId = '', onBusyChange, onOpenTrace }: { api: StudioApi; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void; /** 끝난 실행의 트레이스 열기(06) */ onOpenTrace?: (runId: string) => void }) {
   const tests = api.tests!;
   const [dir, setDir] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -140,7 +140,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioAp
               </Suspense>
             </StackItem>
             {/* 실행 패널은 편집기를 밀어내지 않게 높이 상한을 두고 그 안에서 스크롤 */}
-            <StackItem size="static" isScrollable style={styles.runArea}><RunPanel state={run.state} /></StackItem>
+            <StackItem size="static" isScrollable style={styles.runArea}><RunPanel state={run.state} onOpenTrace={onOpenTrace} /></StackItem>
           </Stack>
         ) : <EmptyState title="테스트 파일을 고르세요" description="왼쪽 목록에서 파일을 고르거나 새 파일을 만드세요" />}
         {error ? <Text role="alert">오류: {error}</Text> : null}

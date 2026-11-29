@@ -1,6 +1,6 @@
 // preload(CJS, 샌드박스): 렌더러에 StudioApi 만 노출한다. ipcRenderer 자체는 넘기지 않는다.
 import { contextBridge, ipcRenderer } from 'electron';
-import { STUDIO_CHANNELS, type ConnectionInfo, type StudioApi, type StudioDevice, type StudioSnapshot, type WorkerStatus, type AgentStatus, type JudgeView, type StudioEvent } from '../shared/studio-ipc.ts';
+import { STUDIO_CHANNELS, type ConnectionInfo, type StudioApi, type StudioDevice, type StudioSnapshot, type WorkerStatus, type AgentStatus, type JudgeView, type StudioEvent, type TraceLoad, type TraceFileView } from '../shared/studio-ipc.ts';
 import type { UpdateStatus } from '../shared/update.ts';
 
 const api: StudioApi = {
@@ -52,6 +52,11 @@ const api: StudioApi = {
     write: (file, content) => ipcRenderer.invoke(STUDIO_CHANNELS.testsWrite, file, content) as Promise<void>,
     create: (file, content) => ipcRenderer.invoke(STUDIO_CHANNELS.testsCreate, file, content) as Promise<void>,
     rename: (from, to) => ipcRenderer.invoke(STUDIO_CHANNELS.testsRename, from, to) as Promise<void>,
+  },
+  trace: {
+    load: (runId) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'trace-load', runId }) as Promise<TraceLoad>,
+    openDir: () => ipcRenderer.invoke(STUDIO_CHANNELS.traceOpenDir) as Promise<TraceLoad | null>,
+    file: (handle, attemptId, file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'trace-file', handle, attemptId, file }) as Promise<TraceFileView>,
   },
   testRun: {
     list: (file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'test-list', file }) as Promise<Array<{ name: string; skip: boolean }>>,

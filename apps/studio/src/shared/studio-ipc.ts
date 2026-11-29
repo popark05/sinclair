@@ -2,6 +2,7 @@
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
 import type { RunEvent, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
+import type { Trace } from '@sinclair/runner';
 import type { StudioSettings } from './settings.ts';
 import type { UpdateStatus } from './update.ts';
 
@@ -37,6 +38,8 @@ export const STUDIO_CHANNELS = {
   testsWrite: 'studio:tests-write',
   testsCreate: 'studio:tests-create',
   testsRename: 'studio:tests-rename',
+  /** Trace Viewer(studio-2 06): 트레이스 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽는다) */
+  traceOpenDir: 'studio:trace-open-dir',
 } as const;
 
 /** 내보낸 코드 상한(파일 저장 요청 검사) */
@@ -71,6 +74,9 @@ export type StudioRequest =
   | { kind: 'test-list'; file: string; testsDir?: string }
   | { kind: 'test-run-start'; deviceId: string; file: string; only?: string[]; stepMode?: boolean; pauseOnFailure?: boolean; testsDir?: string; controlPlane?: string; traceDir?: string }
   | { kind: 'test-run-resume'; runId: string; mode: 'continue' | 'step' }
+  // Trace Viewer(studio-2 06): 렌더러는 실행 id 만. traceRoot 는 메인이, 임의 폴더(dir)는 메인의 폴더 선택 대화상자로만 넣는다
+  | { kind: 'trace-load'; runId?: string; traceRoot?: string; dir?: string }
+  | { kind: 'trace-file'; handle: string; attemptId: string; file: string }
   | { kind: 'test-run-stop'; runId: string };
 
 /** 에이전트를 쓸 수 있는가(자격 증명·API 연결 — 과금 없는 점검). 못 쓰면 사유 */
@@ -89,6 +95,9 @@ export interface SessionResult { ok: boolean; summary?: string; reason?: string;
   blocked?: { reason: string; secret?: string } }
 export type SessionEvent = { type: 'turn'; index: number; turn: TurnView } | { type: 'done'; result: SessionResult };
 /** 작업 프로세스 → 메인 → 렌더러 푸시 */
+/** 연 트레이스: 손잡이(파일을 하나씩 받을 때)·시도(시작 순)·건너뛴 깨진 시도 */
+export interface TraceLoad { handle: string; attempts: Array<{ attemptId: string; trace: Trace }>; problems: string[] }
+export type TraceFileView = { kind: 'png'; data: string } | { kind: 'tree'; root: SemanticNode };
 /** Studio 실행의 테스트 하나 결과 */
 export interface TestRunResultView { name: string; result: 'passed' | 'failed' | 'blocked' | 'skipped'; attempts: number; durationMs: number; errorCode?: string; error?: string }
 /** Studio 실행 이벤트: 러너 이벤트 그대로, 끝(결과·트레이스 폴더), 시작 뒤 오류 */
@@ -126,7 +135,7 @@ export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다�
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null;
-  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null }
+  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
 export interface WorkerStatus {
@@ -191,6 +200,11 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   // 파일 경로 자체는 작업 프로세스가 테스트 폴더 안인지 다시 본다(resolveInside). 여기선 모양만
   const testFile = (f: unknown): f is string => typeof f === 'string' && f.length > 0 && f.length <= 300 && f.endsWith('.sinclair.ts');
   if (v.kind === 'test-list') return testFile(v.file) ? { kind: 'test-list', file: v.file } : undefined;
+  if (v.kind === 'trace-load') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) ? { kind: 'trace-load', runId: v.runId } : undefined;
+  if (v.kind === 'trace-file') {
+    const id = (x: unknown): x is string => typeof x === 'string' && /^[\w.-]{1,128}$/.test(x) && !x.startsWith('.');
+    return id(v.handle) && id(v.attemptId) && id(v.file) ? { kind: 'trace-file', handle: v.handle, attemptId: v.attemptId, file: v.file } : undefined;
+  }
   if (v.kind === 'test-run-resume') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) && (v.mode === 'continue' || v.mode === 'step') ? { kind: 'test-run-resume', runId: v.runId, mode: v.mode } : undefined;
   if (v.kind === 'test-run-stop') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) ? { kind: 'test-run-stop', runId: v.runId } : undefined;
   if (v.kind === 'test-run-start') {
@@ -256,6 +270,13 @@ export interface StudioApi {
     stop(runId: string): Promise<void>;
     /** 멈춘 실행을 계속(continue)하거나 한 스텝만(step) */
     resume(runId: string, mode: 'continue' | 'step'): Promise<void>;
+  };
+  /** Trace Viewer(studio-2 06): Studio 실행의 트레이스(runId) 또는 고른 폴더. 선택 — 없으면 트레이스 탭이 없다 */
+  trace?: {
+    load(runId: string): Promise<TraceLoad>;
+    /** 폴더 고르기 대화상자(취소하면 null) */
+    openDir(): Promise<TraceLoad | null>;
+    file(handle: string, attemptId: string, file: string): Promise<TraceFileView>;
   };
   /** 테스트 탭(studio-2 03): 테스트 폴더 기준 상대 경로('/' 구분). 선택 — 없으면 테스트 탭이 없다 */
   tests?: {

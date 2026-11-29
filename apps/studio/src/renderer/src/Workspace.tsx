@@ -16,6 +16,8 @@ import type { SelectRequest } from './Toolbar.tsx';
 import { Inspector } from './Inspector.tsx';
 import { SessionPanel, type JudgeTarget } from './SessionPanel.tsx';
 import { TestsPanel } from './TestsPanel.tsx';
+import { TraceViewer } from './TraceViewer.tsx';
+import type { StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { findNode, locatorCandidates } from '../../shared/locators.ts';
 import { parseLocatorQuery } from '../../shared/expect-judge.ts';
 
@@ -59,6 +61,9 @@ export function Workspace({ api }: { api: StudioApi }) {
   // Studio 실행(studio-2 04)도 같은 기기를 쓰므로 그 동안 폴링을 멈춘다(실기에서 기기 줄을 다투면 수십 배 느려졌다)
   const [runBusy, setRunBusy] = useState(false);
   const deviceBusy = sessionBusy || runBusy;
+  // Trace Viewer(06): 연 실행과 고른 스텝의 화면·트리 — 트레이스 탭에서는 Inspector 가 이 트리를 보인다(기기 화면은 라이브 그대로)
+  const [traceRunId, setTraceRunId] = useState<string | undefined>();
+  const [traceView, setTraceView] = useState<StudioSnapshot | undefined>();
   // 보지 않는 Studio 는 기기를 양보한다: 포커스 0.5초, 보이기만 3초, 가려지면 멈춤(돌아오면 곧바로 한 번)
   const activity = useWindowActivity();
   // 데몬의 Run 이 이 기기를 쓰는 중이면 화면을 10초마다만 받고 세션을 막는다(같은 기기 줄 경합)
@@ -123,11 +128,17 @@ export function Workspace({ api }: { api: StudioApi }) {
                         <TabList value={centerTab} onChange={setCenterTab} size="sm" style={styles.tabListPadding}>
                           <Tab label="세션" value="session" />
                           {api.tests ? <Tab label="테스트" value="tests" /> : null}
+                          {api.trace ? <Tab label="트레이스" value="trace" /> : null}
                         </TabList>
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
                           <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
-                            <TestsPanel api={api} deviceId={deviceId} onBusyChange={setRunBusy} />
+                            <TestsPanel api={api} deviceId={deviceId} onBusyChange={setRunBusy} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
+                          </StackItem>
+                        ) : null}
+                        {api.trace ? (
+                          <StackItem size="fill" style={centerTab === 'trace' ? styles.editorArea : styles.hidden}>
+                            <TraceViewer api={api} runId={traceRunId} onStepView={setTraceView} />
                           </StackItem>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
@@ -159,7 +170,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                       <ResizeHandle direction="horizontal" hasDivider isReversed isAlwaysVisible={false} resizable={endPanel.props} label="Inspector 크기 조절" />
                       {!endPanel.isCollapsed && (
                         <LayoutPanel width={endPanel.size} hasDivider={false} padding={4}>
-                          <Inspector snapshot={screen.snapshot} selectedRef={selectedRef} onSelect={setSelectedRef} />
+                          <Inspector snapshot={centerTab === 'trace' && traceView ? traceView : screen.snapshot} selectedRef={selectedRef} onSelect={setSelectedRef} />
                         </LayoutPanel>
                       )}
                     </>

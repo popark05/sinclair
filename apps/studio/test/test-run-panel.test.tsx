@@ -15,6 +15,7 @@ vi.setConfig({ testTimeout: 20_000 });
 
 function setup(deviceId = 'D1') {
   const calls: unknown[] = [];
+  const traces: string[] = [];
   let push!: (e: StudioEvent) => void;
   const busy: boolean[] = [];
   const api = {
@@ -32,17 +33,17 @@ function setup(deviceId = 'D1') {
     },
     onEvent: (cb: (e: StudioEvent) => void) => { push = cb; return () => {}; },
   } as unknown as StudioApi;
-  render(<TestsPanel api={api} deviceId={deviceId} onBusyChange={(b) => busy.push(b)} />);
+  render(<TestsPanel api={api} deviceId={deviceId} onBusyChange={(b) => busy.push(b)} onOpenTrace={(r) => traces.push(r)} />);
   const ev = (payload: Extract<StudioEvent, { kind: 'test-run' }>['payload'], runId = 'r1') => act(() => { push({ kind: 'test-run', runId, payload }); });
   const base = { schema: 1 as const, runId: 'r1', at: '2026-11-29T00:00:00.000Z' };
-  return { calls, ev, base, busy };
+  return { calls, ev, base, busy, traces };
 }
 
 const openFile = async () => { fireEvent.click(await screen.findByRole('button', { name: 'a.sinclair.ts' })); await screen.findByLabelText('편집기 a.sinclair.ts'); };
 
 describe('TestsPanel · 실행', () => {
   it('파일 실행: 저장 안 된 내용을 먼저 저장하고 지금 기기로 시작, 스텝이 실시간으로, 끝나면 결과', async () => {
-    const { calls, ev, base, busy } = setup();
+    const { calls, ev, base, busy, traces } = setup();
     await openFile();
     fireEvent.change(screen.getByLabelText('편집기 a.sinclair.ts'), { target: { value: '// 고침' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '파일 실행' })); });
@@ -57,6 +58,9 @@ describe('TestsPanel · 실행', () => {
     expect(screen.getByRole('status', { name: '실행 상태' }).textContent).toMatch(/끝.*실패 1/);
     expect(screen.getByRole('list', { name: '실행 결과' }).textContent).toMatch(/로그인.*실패.*assertion/);
     expect(busy.at(-1)).toBe(false);
+    // 06: 끝난 실행의 트레이스를 트레이스 탭에서
+    fireEvent.click(screen.getByRole('button', { name: '트레이스 보기' }));
+    expect(traces).toEqual(['r1']);
   });
 
   it('이 테스트만: 파일의 테스트를 골라 only 로; 실행 중에는 중지 버튼, 다른 runId 이벤트는 무시', async () => {
