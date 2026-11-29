@@ -91,6 +91,19 @@ describe('Toolbar', () => {
     expect(app).toBe('com.example.app');
   });
 
+  it('웹 기기(studio-web 02): 라벨은 Chromium <버전>(시리얼 마스킹 없음), 앱 칸은 시작 URL, 현재 앱 = 지금 페이지 URL', async () => {
+    let app = '';
+    render(<Toolbar api={api({ listDevices: async () => [{ id: 'web', platform: 'web', model: 'Chromium', osVersion: '158.0.8127.37', state: 'device' }], foregroundApp: async () => 'https://shop.example.com/cart' })} onDeviceChange={() => {}} onAppChange={(a) => { app = a; }} />);
+    const nav = await screen.findByRole('navigation', { name: 'Studio 툴바' });
+    await screen.findByText('데몬');
+    expect(nav.textContent).toContain('Chromium 158.0.8127.37');
+    expect(nav.textContent).not.toContain('…web');
+    expect((screen.getByRole('textbox', { name: '시작 URL' }) as HTMLInputElement).placeholder).toBe('https://…');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '현재 앱' })); });
+    expect(app).toBe('https://shop.example.com/cart');
+    expect(nav.textContent).toContain('현재 페이지: https://shop.example.com/cart');
+  });
+
   it('연결이 없으면 사유를 보인다', async () => {
     render(<Toolbar api={api({ connection: async () => ({ mode: 'none', detail: 'USB 를 열 수 없음' }), listDevices: async () => [] })} onDeviceChange={() => {}} onAppChange={() => {}} />);
     expect(await screen.findByText('연결 없음')).toBeTruthy(); // 불러온 뒤에 나타난다(툴바 자체는 먼저 그려진다)

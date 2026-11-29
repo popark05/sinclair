@@ -3,11 +3,10 @@
 // 브라우저는 처음 쓸 때 띄우고 close 에서 닫는다. engine-web(→ playwright-core)은 웹 기기를 볼 때만 불러온다(번들에서 external).
 import type { SemanticNode } from '@sinclair/protocol';
 import type { WebEngine } from '@sinclair/engine-web';
-import type { StudioDevice, StudioKey, StudioSnapshot } from '../shared/studio-ipc.ts';
+import { WEB_DEVICE_ID, type StudioDevice, type StudioKey, type StudioSnapshot } from '../shared/studio-ipc.ts';
 import type { DeviceConnection } from './device-session.ts';
 
-/** Studio 의 웹 기기 id(기기 목록·IPC 의 deviceId). Fleet 의 브라우저 슬롯과는 다르다 — Studio 머신의 브라우저 하나 */
-export const WEB_DEVICE_ID = 'web';
+export { WEB_DEVICE_ID };
 
 const KEYS: Record<StudioKey, string> = { enter: 'Enter', backspace: 'Backspace', tab: 'Tab', escape: 'Escape', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 
@@ -48,7 +47,7 @@ export function createWebDevice(opts: { env: NodeJS.ProcessEnv }): WebDevice {
     },
     async snapshot() {
       const o = await (await live()).observe({ pixels: true });
-      return { png: Buffer.from(o.pixels!).toString('base64'), root: o.root as SemanticNode, capturedAt: new Date().toISOString() };
+      return { png: Buffer.from(o.pixels!).toString('base64'), root: o.root as SemanticNode, capturedAt: new Date().toISOString(), ...(o.location ? { location: o.location } : {}) };
     },
     async tap(x, y) { await (await live()).performAt(x, y, 'tap'); },
     async swipe(from, to) { await (await live()).wheel(from.x, from.y, from.x - to.x, from.y - to.y); },

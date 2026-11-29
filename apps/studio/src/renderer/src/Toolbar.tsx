@@ -29,7 +29,8 @@ export function updateLine(u: UpdateStatus): string {
 const MODE: Record<ConnectionInfo['mode'], string> = { daemon: '데몬', own: '직접', none: '연결 없음' };
 const STATE: Record<string, string> = { device: '연결됨', unauthorized: 'USB 디버깅 미승인', offline: '오프라인' };
 export const maskSerial = (id: string): string => `…${id.slice(-4)}`;
-export const deviceLabel = (d: StudioDevice): string => `${d.model} (${maskSerial(d.id)})`;
+/** 기기는 모델·끝 4자리, 웹 기기(studio-web)는 시리얼이 아니라 `Chromium <버전>` */
+export const deviceLabel = (d: StudioDevice): string => (d.platform === 'web' ? `${d.model} ${d.osVersion}`.trim() : `${d.model} (${maskSerial(d.id)})`);
 
 /** Console 의 열기 요청(studio-console 06): 그 기기를 고르고 앱 id 를 채운다. nonce 가 바뀔 때마다 */
 export interface SelectRequest { deviceId: string; app?: string; nonce: number }
@@ -114,10 +115,16 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
     setNote(`기기 플랫폼이 바뀌어(${from.platform} → ${to.platform}) 앱 id 를 비움`);
   };
   const pickDevice = (id: string): void => { const d = devices.find((x) => x.id === id); clearAppIfPlatformChanged(device, d, devices); setDevice(id); onDeviceChange(id, d ? deviceLabel(d) : undefined); };
+  /** 웹 기기면 '앱' 은 시작 URL(studio-web): 세션의 처음부터·내보내기의 app.restart 가 그 주소로 */
+  const isWeb = devices.find((d) => d.id === device)?.platform === 'web';
   const fillForeground = async (): Promise<void> => {
     if (!device) return;
     setNote('현재 앱 확인 중…');
-    try { const a = await api.foregroundApp(device); if (a) { changeApp(a); setNote(`현재 앱: ${a}`); } else setNote('지금 화면의 앱을 알 수 없음(홈 화면이면 앱을 먼저 연다) — 앱 id 를 직접 넣어도 됨'); } catch (err) { setNote(`현재 앱 실패: ${err instanceof Error ? err.message : String(err)}`); }
+    try {
+      const a = await api.foregroundApp(device);
+      if (a) { changeApp(a); setNote(`${isWeb ? '현재 페이지' : '현재 앱'}: ${a}`); }
+      else setNote(isWeb ? '빈 탭 — 기기 패널의 주소 칸으로 페이지를 먼저 연다' : '지금 화면의 앱을 알 수 없음(홈 화면이면 앱을 먼저 연다) — 앱 id 를 직접 넣어도 됨');
+    } catch (err) { setNote(`현재 앱 실패: ${err instanceof Error ? err.message : String(err)}`); }
   };
 
   return (
@@ -132,7 +139,7 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
             value={device} onChange={(v) => { if (v) pickDevice(v); }}
             isDisabled={devices.length === 0}
           />
-          <TextInput label="앱 id" isLabelHidden size="sm" placeholder="com.example.app" value={app} onChange={(v) => changeApp(v)} />
+          <TextInput label={isWeb ? '시작 URL' : '앱 id'} isLabelHidden size="sm" placeholder={isWeb ? 'https://…' : 'com.example.app'} value={app} onChange={(v) => changeApp(v)} />
           <Button label="현재 앱" size="sm" variant="secondary" isDisabled={!device} onClick={() => void fillForeground()} />
           <Button label="새로 고침" size="sm" variant="ghost" onClick={() => void load(true)} />
           <Button label="설정" size="sm" variant="ghost" onClick={() => void openSettings()} />

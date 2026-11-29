@@ -98,3 +98,37 @@ describe('DevicePanel · Inspector 연동(studio 04)', () => {
     expect(calls[0]).toMatch(/^tap SER1/);
   });
 });
+
+describe('DevicePanel · 웹 기기(studio-web 02)', () => {
+  const webSnap: StudioSnapshot = { ...snap, location: 'https://shop.example.com/cart' };
+  function web() {
+    const calls: string[] = [];
+    const api = {
+      button: async (d: string, b: string) => { calls.push(`button ${d} ${b}`); },
+      navigate: async (d: string, u: string) => { calls.push(`go ${d} ${u}`); },
+    } as unknown as StudioApi;
+    render(<DevicePanel api={api} deviceId="web" deviceLabel="Chromium 158.0" snapshot={webSnap} />);
+    return calls;
+  }
+  it('주소 칸은 지금 페이지 URL, 고쳐서 Enter 또는 이동이면 그 주소로(https:// 없으면 붙인다)', async () => {
+    const calls = web();
+    const box = screen.getByRole('textbox', { name: '주소' }) as HTMLInputElement;
+    expect(box.value).toBe('https://shop.example.com/cart');
+    fireEvent.change(box, { target: { value: 'shop.example.com/login' } });
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+    fireEvent.change(box, { target: { value: 'http://127.0.0.1:4810/fixed/' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '이동' })); });
+    expect(calls).toEqual(['go web https://shop.example.com/login', 'go web http://127.0.0.1:4810/fixed/']);
+  });
+  it('버튼은 뒤로·처음 페이지(홈 대신), 빈 탭 문구', async () => {
+    const calls = web();
+    expect(screen.queryByRole('button', { name: '홈' })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '처음 페이지' })); });
+    expect(calls).toEqual(['button web home']);
+  });
+  it('기기(웹 아님)에는 주소 칸이 없다', () => {
+    setup();
+    expect(screen.queryByRole('textbox', { name: '주소' })).toBeNull();
+    expect(screen.getByRole('button', { name: '홈' })).toBeTruthy();
+  });
+});

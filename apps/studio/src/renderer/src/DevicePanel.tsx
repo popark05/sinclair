@@ -1,13 +1,15 @@
 // Device 패널(studio 03): 기기 화면(스냅샷)을 그리고 조작을 기기로 보낸다. 클릭 = 탭, 드래그 = 스와이프, 화면에 초점을 두고 치면 글자 입력·키.
+// 웹 기기(studio-web 02)는 위에 주소 칸, 홈 대신 '처음 페이지'(드래그는 작업 프로세스에서 스크롤).
 // 라이브 화면은 미디어라 astryx 컴포넌트가 아닌 <img>(object-fit: contain)를 쓴다 — 좌표 변환은 device-coords.
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { Stack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
 import { DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
-import type { StudioApi, StudioKey, StudioSnapshot } from '../../shared/studio-ipc.ts';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { WEB_DEVICE_ID, type StudioApi, type StudioKey, type StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { fitRect, toDevicePoint, type Point } from './device-coords.ts';
 import { HIGHLIGHT_BOX } from './highlight.ts';
 import { findNode, nodeAt } from './inspector-model.ts';
@@ -16,6 +18,8 @@ import { findNode, nodeAt } from './inspector-model.ts';
 const TAP_SLOP_PX = 10;
 /** 글자는 모아서 한 번에 입력(키마다 RPC 를 부르지 않게) */
 const TEXT_FLUSH_MS = 300;
+/** 주소 칸의 글자 → 이동할 주소: 스킴이 없으면 https:// 를 붙인다(브라우저 주소창처럼) */
+export const addressOf = (text: string): string => { const t = text.trim(); return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`; };
 const KEY_MAP: Record<string, StudioKey> = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Escape: 'escape', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
 const styles: Record<string, CSSProperties> = {
@@ -51,6 +55,18 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
   const flushTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [problem, setProblem] = useState('');
   const [highlight, setHighlight] = useState<{ left: number; top: number; width: number; height: number }>();
+  // 웹 기기(studio-web): 주소 칸. 고치는 중이 아니면 지금 페이지 URL 을 따라간다
+  const isWeb = deviceId === WEB_DEVICE_ID;
+  const [address, setAddress] = useState('');
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) setAddress(snapshot?.location && snapshot.location !== 'about:blank' ? snapshot.location : ''); }, [snapshot?.location]);
+  const go = (): void => {
+    if (!address.trim()) return;
+    const url = addressOf(address);
+    editing.current = false;
+    setAddress(url);
+    void send(() => api.navigate(deviceId, url));
+  };
   /** 그림이 로드되면 원본 크기를 알게 되므로 하이라이트를 다시 놓는다 */
   const [loaded, setLoaded] = useState(0);
 
@@ -131,6 +147,14 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
         {inUse ? <Text type="supporting" color="secondary" maxLines={2}>Run 실행 중 — 화면은 10초마다만 갱신(기기를 Run 에 양보)</Text> : null}
         {paused ? <Text type="supporting" color="secondary" maxLines={2}>세션 중 — 화면은 에이전트 턴마다 갱신(기기를 에이전트에게 양보)</Text> : null}
       </Stack>
+      {isWeb ? (
+        <Stack direction="horizontal" gap={2}>
+          <TextInput label="주소" isLabelHidden size="sm" placeholder="https://… (Enter 로 이동)" value={address}
+            onChange={(v) => { editing.current = true; setAddress(v); }}
+            onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }} />
+          <Button label="이동" size="sm" variant="secondary" isDisabled={!address.trim()} onClick={go} />
+        </Stack>
+      ) : null}
       {snapshot ? (
         <Stack direction="vertical" style={styles.frame}>
         <img
@@ -152,12 +176,13 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
           isCompact
           icon={<Icon icon={DevicePhoneMobileIcon} size="lg" />}
           title={deviceId ? '화면을 불러오는 중' : '연결된 기기 없음'}
-          description={error ?? (deviceId ? '기기 화면과 화면 트리를 받고 있습니다.' : 'Android 기기를 USB 로 연결하면 화면이 여기 보입니다. 클릭하면 탭, 드래그하면 스와이프합니다.')}
+          description={error ?? (isWeb ? '주소를 넣고 이동하면 페이지가 여기 보입니다. 클릭하면 클릭, 드래그하면 스크롤합니다.' : deviceId ? '기기 화면과 화면 트리를 받고 있습니다.' : 'Android 기기를 USB 로 연결하면 화면이 여기 보입니다. 클릭하면 탭, 드래그하면 스와이프합니다.')}
         />
       )}
       <Stack direction="horizontal" gap={2}>
         <Button label="뒤로" size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'back'))} />
-        <Button label="홈" size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'home'))} />
+        {/* 웹 기기의 home = 마지막으로 연 주소를 새 탭으로(처음 화면) */}
+        <Button label={isWeb ? '처음 페이지' : '홈'} size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'home'))} />
       </Stack>
       {problem || (snapshot && error) ? <Text type="supporting" color="secondary">{problem || error}</Text> : null}
     </Stack>

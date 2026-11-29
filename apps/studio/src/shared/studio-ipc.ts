@@ -133,7 +133,10 @@ export const STUDIO_KEYS = ['enter', 'backspace', 'tab', 'escape', 'up', 'down',
 export type StudioKey = (typeof STUDIO_KEYS)[number];
 
 /** 기기 화면 한 장: 스크린샷(PNG base64)과 같은 순간의 트리(Inspector 가 쓴다) */
-export interface StudioSnapshot { png: string; root: SemanticNode; capturedAt: string }
+export interface StudioSnapshot { png: string; root: SemanticNode; capturedAt: string; /** 웹 기기: 지금 페이지 URL(주소 칸) */ location?: string }
+
+/** Studio 의 웹 기기 id(studio-web): 작업 프로세스가 띄운 이 머신의 Chromium 하나. Fleet 의 브라우저 슬롯과는 다르다 */
+export const WEB_DEVICE_ID = 'web';
 
 /** 기기 연결 방식: 데몬의 디바이스 RPC 에 붙음 / 작업 프로세스가 직접 엶 / 없음(사유) */
 export interface ConnectionInfo { mode: 'daemon' | 'own' | 'none'; detail: string }
