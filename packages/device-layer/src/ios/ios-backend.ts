@@ -23,7 +23,13 @@ export interface IosBackendOptions {
   appInstalled?: (udid: string, bundleId: string) => Promise<boolean | undefined>;
   /** 설치 앱 목록(앞 화면 앱 후보). 있으면 러너가 띄우지 않은 앱(사람이 연 앱)도 앞 화면 앱으로 안다 — 기기 안에서는 앱 목록을 알 수 없다 */
   installedApps?: (udid: string) => Promise<string[] | undefined>;
+  /** 러너를 못 띄운 기기를 기기 목록 읽기에서 다시 띄우기까지의 첫 간격(실패마다 두 배, 상한 RUNNER_RETRY_MAX_MS) */
+  runnerRetryBackoffMs?: number;
 }
+
+/** 러너 재시도 간격: xcodebuild 기동이 수십 초라 Android 헬퍼(10초)보다 길게 시작해 두 배씩, 잠긴 채 둔 기기를 5분마다만 두드린다 */
+const RUNNER_RETRY_BACKOFF_MS = 30_000;
+const RUNNER_RETRY_MAX_MS = 5 * 60_000;
 
 const KEYS: Record<string, string> = {
   KEYCODE_ENTER: 'return', KEYCODE_DEL: 'delete', KEYCODE_FORWARD_DEL: 'forwardDelete', KEYCODE_TAB: 'tab', KEYCODE_ESCAPE: 'escape', KEYCODE_SPACE: 'space',
@@ -40,6 +46,9 @@ interface Tracked {
   forward?: { port: number; close(): Promise<void> };
   runner?: { stop(): Promise<void> };
   starting?: Promise<IosRunnerClient>;
+  /** 연달아 못 띄운 횟수와 다음 재시도 시각(기기 목록 읽기가 본다). 실행기가 없으면 두지 않는다 — 다시 해도 같다 */
+  failures?: number;
+  retryAt?: number;
 }
 
 /** 실행기 없음: 러너 빌드(.xctestrun)를 지정하라는 안내로 실패 */
@@ -51,6 +60,12 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const launcher = opts.launcher ?? noLauncher;
   const tracked = new Map<string, Tracked>();
   const step = (udid: string, t: string): void => opts.onStep?.(udid, t);
+  const backoffMs = opts.runnerRetryBackoffMs ?? RUNNER_RETRY_BACKOFF_MS;
+  /** 러너를 못 띄웠다(또는 떠 있던 러너가 끝났다): 다음 재시도 시각을 정한다 */
+  const failed = (t: Tracked): void => {
+    t.failures = (t.failures ?? 0) + 1;
+    t.retryAt = Date.now() + Math.min(backoffMs * 2 ** (t.failures - 1), RUNNER_RETRY_MAX_MS);
+  };
 
   const refresh = async (): Promise<Array<[string, Tracked]>> => {
     const list = (await usbmux.listDevices().catch(() => [])).filter((d) => d.connection === 'USB');
@@ -64,6 +79,14 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       }
     }
     for (const udid of tracked.keys()) if (!list.some((d) => d.udid === udid)) { void drop(udid); }
+    // 못 띄운 러너는 백오프 뒤 뒤에서 다시 띄운다: Fleet 은 unreachable 기기를 후보에서 빼므로 다음 호출을 기다리면 영영 다시 하지 않는다(잠긴 채 연결된 iPhone)
+    for (const d of list) {
+      const t = tracked.get(d.udid)!;
+      if (t.helper?.state === 'unreachable' && t.retryAt !== undefined && t.retryAt <= Date.now() && !t.starting) {
+        step(d.udid, `러너 다시 띄우기(${t.failures}번 실패 뒤)`);
+        void runner(d.udid).catch(() => {});
+      }
+    }
     return list.map((d) => [d.udid, tracked.get(d.udid)!]);
   };
   const drop = async (udid: string): Promise<void> => {
@@ -98,6 +121,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
             if (tracked.get(udid) !== t) return;
             delete t.client; delete t.runner;
             t.helper = { state: 'unreachable', detail };
+            if (!t.starting) failed(t); // 떠 있던 러너가 끝남. 기동 중이면 아래 실패 처리가 센다
             step(udid, detail);
           },
         });
@@ -125,7 +149,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
         }
         await new Promise((r) => setTimeout(r, 500));
       }
-    })().finally(() => { delete t.starting; });
+    })().then((client) => { delete t.failures; delete t.retryAt; return client; }, (err: unknown) => { failed(t); throw err; }).finally(() => { delete t.starting; });
     return t.starting;
   };
 

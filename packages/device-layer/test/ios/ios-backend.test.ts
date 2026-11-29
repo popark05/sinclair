@@ -1,6 +1,6 @@
 // @vitest-environment node
 // iOS DeviceBackend(ios-backend 03): usbmux 기기 + lockdown 정보 → DeviceInfo, 러너가 없으면 실행기로 띄우고 /ping 까지 기다린 뒤 화면·입력·앱을 러너로.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as http from 'node:http';
 import type * as net from 'node:net';
 import { createUsbmuxClient } from '../../src/ios/usbmux.ts';
@@ -97,6 +97,32 @@ describe('createIosBackend', () => {
     const none = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher: noLauncher });
     cleanups.push(() => none.close());
     expect((await none.listDevices())[0]!.helper).toMatchObject({ state: 'unreachable', detail: expect.stringMatching(/SINCLAIR_IOS_XCTESTRUN/) });
+  });
+
+  // 실기 버그 배시: 잠긴 iPhone 에서 러너가 두 번 못 뜬 뒤 unreachable 로 굳었다 — Fleet 이 그 기기를 후보에서 빼 다음 호출이 없으니 잠금을 풀어도 다시 띄우지 않았다
+  it('러너를 못 띄운 기기는 기기 목록을 읽을 때 백오프 뒤 뒤에서 다시 띄우고(간격은 두 배씩), 되면 ready; 실행기가 없으면 다시 하지 않는다', async () => {
+    const runner = fakeRunner();
+    const fake = await startFakeUsbmuxd([{ deviceId: 1, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }), 22087: runner.handler } }]);
+    cleanups.push(() => fake.close());
+    let locked = true;
+    let starts = 0;
+    const launcher: IosRunnerLauncher = { async start(_u, token) { starts++; if (locked) throw new Error('Timed out while enabling automation mode'); runner.state.token = token; return { stop: async () => {} }; } };
+    const backend = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher, readyTimeoutMs: 2_000, runnerRetryBackoffMs: 80 });
+    cleanups.push(() => backend.close());
+    await expect(backend.dumpUi(UDID)).rejects.toThrow(/automation mode/);
+    expect((await backend.listDevices())[0]!.helper).toMatchObject({ state: 'unreachable' });
+    expect(starts).toBe(1); // 백오프 전에는 다시 하지 않는다
+    await new Promise((r) => setTimeout(r, 100));
+    await backend.listDevices(); // 80ms 지남 → 다시(아직 잠김: 실패, 다음 간격은 160ms)
+    await vi.waitFor(() => expect(starts).toBe(2));
+    await new Promise((r) => setTimeout(r, 100));
+    await backend.listDevices();
+    expect(starts).toBe(2); // 두 배가 된 간격이 아직 안 지났다
+    locked = false; // 사람이 잠금을 풀었다
+    await new Promise((r) => setTimeout(r, 100));
+    await backend.listDevices();
+    await vi.waitFor(async () => expect((await backend.info(UDID)).helper).toMatchObject({ state: 'ready' }));
+    expect(starts).toBe(3);
   });
 
   it('러너 프로세스가 끝나면 unreachable(사유), 다음 호출에서 다시 띄운다', async () => {

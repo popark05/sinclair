@@ -6,7 +6,7 @@
 
 각 항목은 독립 티켓으로 나눌 수 있다.
 
-1. **iOS 러너가 한 번 못 뜨면 그 기기를 다시 시도하지 않는다.** "Timed out while enabling automation mode"(잠긴 iPhone 추정) 두 번 뒤 기기가 unreachable 로 빠지고 Run 은 queued 로 남았다 — 데몬을 다시 띄워야 돌았다. Android 헬퍼의 백오프 재온보딩처럼 iOS 러너도 백오프 뒤 다시.
+1. ✅ 2026-11-29 고침 — 기기 목록 읽기가 못 띄운 러너를 백오프(30초부터 두 배, 상한 5분) 뒤 뒤에서 다시 띄운다(`runnerRetryBackoffMs`, 떠 있던 러너가 끝난 경우도). 실행기가 없으면 다시 하지 않는다. 단위 테스트(가짜 usbmuxd·잠김→풀림); 실기 잠금 재현은 안 함. **iOS 러너가 한 번 못 뜨면 그 기기를 다시 시도하지 않는다.** "Timed out while enabling automation mode"(잠긴 iPhone 추정) 두 번 뒤 기기가 unreachable 로 빠지고 Run 은 queued 로 남았다 — 데몬을 다시 띄워야 돌았다. Android 헬퍼의 백오프 재온보딩처럼 iOS 러너도 백오프 뒤 다시.
 2. **탐색 Run 에 턴 기록이 없다.** 발견·평가만 남아, 읽기 전용 지시를 지켰는지(개인 iPhone 설정을 바꾸지 않았는지) 감사할 수 없다. 탐색의 액션 요약(executedSteps)을 Run 에 남기는 것을 검토.
 3. **입력 칸을 비우는 툴이 없다.** `type` 은 덧붙이기만 해 "유효한 쿠폰 뒤 없는 코드" 같은 바꿔 쓰기 시나리오를 시험할 수 없었다.
 4. **act 가 효과 없는 정당한 탭을 '진척 없음' 으로 막힌다.** 수정판에서 수량 1 의 `−` 를 두 번 누르는 act 가 blocked(Incident action-failed) — 고친 빌드에서 재현 테스트가 inconclusive. 스킬 규칙으로 우회 중(효과가 없을 수 있는 누르기는 한 act 에 한 번).
