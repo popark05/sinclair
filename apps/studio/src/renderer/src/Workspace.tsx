@@ -56,12 +56,15 @@ export function Workspace({ api }: { api: StudioApi }) {
   const [appId, setAppId] = useState('');
   // 세션 중에는 화면 폴링을 멈추고 턴마다 한 번만 받는다(기기를 에이전트에게 양보)
   const [sessionBusy, setSessionBusy] = useState(false);
+  // Studio 실행(studio-2 04)도 같은 기기를 쓰므로 그 동안 폴링을 멈춘다(실기에서 기기 줄을 다투면 수십 배 느려졌다)
+  const [runBusy, setRunBusy] = useState(false);
+  const deviceBusy = sessionBusy || runBusy;
   // 보지 않는 Studio 는 기기를 양보한다: 포커스 0.5초, 보이기만 3초, 가려지면 멈춤(돌아오면 곧바로 한 번)
   const activity = useWindowActivity();
   // 데몬의 Run 이 이 기기를 쓰는 중이면 화면을 10초마다만 받고 세션을 막는다(같은 기기 줄 경합)
   const deviceInUse = useDeviceInUse(api, deviceId);
   const interval = snapshotIntervalFor(activity, deviceInUse);
-  const screen = useSnapshot(api, deviceId, { paused: sessionBusy || interval === undefined, ...(interval ? { intervalMs: interval } : {}) });
+  const screen = useSnapshot(api, deviceId, { paused: deviceBusy || interval === undefined, ...(interval ? { intervalMs: interval } : {}) });
   const refreshScreen = screen.refresh;
   const onTurn = useCallback(() => refreshScreen(), [refreshScreen]);
   const [selectedRef, setSelectedRef] = useState<string>();
@@ -104,7 +107,7 @@ export function Workspace({ api }: { api: StudioApi }) {
               <>
                 {!startPanel.isCollapsed && (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
-                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} paused={sessionBusy} inUse={deviceInUse} />
+                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} paused={deviceBusy} inUse={deviceInUse} />
                   </LayoutPanel>
                 )}
                 <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} resizable={startPanel.props} label="기기 패널 크기 조절" />
@@ -124,7 +127,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
                           <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
-                            <TestsPanel api={api} />
+                            <TestsPanel api={api} deviceId={deviceId} onBusyChange={setRunBusy} />
                           </StackItem>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>

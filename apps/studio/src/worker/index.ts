@@ -11,6 +11,12 @@ import { createSessionManager, type SessionAgent } from './sessions.ts';
 import { saveRecording } from './save-recording.ts';
 import { runAsCycle, cycleStatus } from './run-cycle.ts';
 import { fetchOpenRequests, ackOpenRequest } from './open-requests.ts';
+import * as runnerModule from '@sinclair/runner';
+import { installRunnerBridge } from './runner-bridge.ts';
+import { createTestRunManager } from './test-runs.ts';
+
+// 사용자 테스트 파일의 '@sinclair/runner' 를 이 프로세스의 러너 인스턴스로(test() 레지스트리가 하나여야 runTests 가 그 파일의 테스트를 본다)
+installRunnerBridge(runnerModule as unknown as Record<string, unknown>);
 
 const send = (m: FromWorker): void => { process.send?.(m); };
 
@@ -67,8 +73,16 @@ const sessions = createSessionManager({
   emit: (sessionId, payload) => send({ type: 'event', event: { kind: 'session', sessionId, payload } }),
 });
 
+const engineFor = async (deviceId: string) => {
+  const c = await devices();
+  if (!c.rpc) throw new Error(`기기 연결이 없음: ${c.connection.detail}`);
+  return createMobileEngine(c.rpc, { deviceId });
+};
+const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
+
 async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest['kind']]> {
   if (req.kind === 'agent-status') return agentStatus();
+  if (req.kind === 'session-start' && testRuns.busy()) throw new Error('테스트 실행이 도는 중 — 끝난 뒤 세션');
   if (req.kind === 'session-start') return sessions.start(req.deviceId, req.goal, { ...(req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}) });
   if (req.kind === 'session-stop') { await sessions.stop(req.sessionId); return null; }
   if (req.kind === 'session-assert') return sessions.assert(req.deviceId, req.statement);
@@ -88,6 +102,13 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     return cycleStatus({ controlPlane: req.controlPlane, cycleId: req.cycleId });
   }
   if (req.kind === 'save-recording') return saveRecording(req);
+  if (req.kind === 'test-list') { if (!req.testsDir) throw new Error('테스트 폴더 설정이 없음'); return testRuns.list(req.testsDir, req.file); }
+  if (req.kind === 'test-run-start') {
+    if (!req.testsDir || !req.traceDir) throw new Error('테스트 폴더·트레이스 폴더 설정이 없음');
+    if (sessions.busy()) throw new Error('에이전트 세션이 도는 중 — 끝난 뒤 실행');
+    return testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: req.file, traceDir: req.traceDir, ...(req.only ? { only: req.only } : {}), ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) });
+  }
+  if (req.kind === 'test-run-stop') { testRuns.stop(req.runId); return null; }
   const c = await devices();
   if (req.kind === 'connection') return c.connection;
   switch (req.kind) {

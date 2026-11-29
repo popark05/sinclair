@@ -49,6 +49,8 @@ function locatorOf(screen: Screen, q: JudgeQuery): Locator {
 export function createSessionManager(deps: SessionDeps) {
   const running = new Map<string, AbortController>();
   return {
+    /** 세션이 도는 중(Studio 실행과 기기를 다투지 않게) */
+    busy(): boolean { return running.size > 0; },
     /** restartApp: 그 앱을 처음 상태로 다시 띄운 뒤 시작한다 — 내보낸 테스트(app.restart)와 같은 시작 화면이라야 녹화·locator 가 맞는다 */
     async start(deviceId: string, goal: string, opts: { restartApp?: string; secrets?: Record<string, string> } = {}): Promise<{ sessionId: string }> {
       // 비밀값: 이 세션 동안 메모리에만. 목표에 자리표시로 주어진 이름만 에이전트가 쓴다(러너와 같은 규칙)

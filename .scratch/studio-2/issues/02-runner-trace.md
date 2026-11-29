@@ -6,7 +6,7 @@
 
 **Blocked by:** 없음(01 과 독립)
 
-**Status:** done (2026-11-29) — 실기 확인은 04 에서
+**Status:** done (2026-11-29) — 실기 확인 04 에서 함(스텝마다 실기 스크린샷·트리)
 
 스펙: .scratch/studio-2/spec.md
 

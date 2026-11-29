@@ -1,5 +1,5 @@
 // 테스트 탭(studio-2 03): 테스트 폴더의 *.sinclair.ts 목록 → 고르면 편집기에. 고치면 저장 안 됨 표시, ⌘S·저장 버튼, 새 파일·이름 바꾸기.
-// 파일 접근은 메인 프로세스가 테스트 폴더 안으로만 한다(api.tests). 실행·멈춤은 04·05 에서 이 탭에 더한다.
+// 파일 접근은 메인 프로세스가 테스트 폴더 안으로만 한다(api.tests). 실행(04): 지금 기기로 파일·테스트 하나, 저장 안 된 내용은 먼저 저장.
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -7,12 +7,15 @@ import { Button } from '@astryxdesign/core/Button';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Selector } from '@astryxdesign/core/Selector';
+import { useTestRun } from './useTestRun.ts';
+import { RunPanel } from './RunPanel.tsx';
 import type { StudioApi } from '../../shared/studio-ipc.ts';
 // Monaco 는 크다(TS 워커 12MB): 파일을 처음 열 때 불러온다
 const CodeEditor = lazy(() => import('./CodeEditor.tsx').then((m) => ({ default: m.CodeEditor })));
 
 /** 파일 목록 칸 폭(토큰으로) */
-const styles = { fileColumn: { width: 'calc(var(--spacing-8) * 8)' } };
+const styles = { fileColumn: { width: 'calc(var(--spacing-8) * 8)' }, runArea: { maxHeight: '40%' } };
 const SUFFIX = '.sinclair.ts';
 export const NEW_TEST_TEMPLATE = `import { test } from '@sinclair/runner';
 
@@ -24,7 +27,7 @@ test('새 테스트', async ({ app, screen, expect, agent }) => {
 export const toTestPath = (name: string): string => { const n = name.trim().replace(/^\/+|\/+$/g, ''); return n.endsWith(SUFFIX) ? n : `${n}${SUFFIX}`; };
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
-export function TestsPanel({ api, onOpen }: { api: StudioApi; /** 연 파일이 바뀔 때(04 의 실행이 쓴다) */ onOpen?: (file: string | undefined, content: string) => void }) {
+export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioApi; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void }) {
   const tests = api.tests!;
   const [dir, setDir] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -36,7 +39,17 @@ export function TestsPanel({ api, onOpen }: { api: StudioApi; /** 연 파일이 
 
   const refresh = useCallback(async () => { const r = await tests.list(); setDir(r.dir); setFiles(r.files); }, [tests]);
   useEffect(() => { void refresh().catch((e: unknown) => setError(message(e))); }, [refresh]);
-  useEffect(() => { onOpen?.(open?.file, open?.text ?? ''); }, [open?.file, open?.text, onOpen]);
+  const run = useTestRun(api);
+  const [testNames, setTestNames] = useState<string[]>([]);
+  const [pick, setPick] = useState('');
+  useEffect(() => { onBusyChange?.(run.state.running); }, [run.state.running, onBusyChange]);
+  // 연 파일의 테스트 목록('이 테스트 실행' 선택지). 저장한 내용 기준(작업 프로세스가 파일을 불러 본다)
+  useEffect(() => {
+    if (!open?.file || !api.testRun) { setTestNames([]); return; }
+    let alive = true;
+    void api.testRun.list(open.file).then((l) => { if (alive) { setTestNames(l.filter((t) => !t.skip).map((t) => t.name)); setPick(''); } }, () => { if (alive) setTestNames([]); });
+    return () => { alive = false; };
+  }, [api, open?.file, open?.saved]);
 
   const attempt = async (f: () => Promise<void>): Promise<void> => { setError(''); try { await f(); } catch (e) { setError(message(e)); } };
   const openFile = (file: string): Promise<void> => attempt(async () => {
@@ -45,7 +58,14 @@ export function TestsPanel({ api, onOpen }: { api: StudioApi; /** 연 파일이 
     setOpen({ file, saved: text, text });
     setRenameTo(file.slice(0, -SUFFIX.length));
   });
-  const save = (): Promise<void> => attempt(async () => { if (!open) return; const text = open.text; await tests.write(open.file, text); setOpen((o) => (o ? { ...o, saved: text } : o)); });
+  const saveNow = async (): Promise<void> => { if (!open) return; const text = open.text; await tests.write(open.file, text); setOpen((o) => (o ? { ...o, saved: text } : o)); };
+  const save = (): Promise<void> => attempt(saveNow);
+  /** 저장 안 된 내용은 먼저 저장하고(돌리는 것은 파일) 지금 기기로 시작 */
+  const startRun = (only?: string[]): Promise<void> => attempt(async () => {
+    if (!open || !deviceId) return;
+    if (dirty) await saveNow();
+    await run.start({ deviceId, file: open.file, ...(only ? { only } : {}) });
+  });
   const create = (): Promise<void> => attempt(async () => { const file = toTestPath(newName); await tests.create(file, NEW_TEST_TEMPLATE); setNewName(''); await refresh(); await openFile(file); });
   const rename = (): Promise<void> => attempt(async () => {
     if (!open) return;
@@ -75,6 +95,22 @@ export function TestsPanel({ api, onOpen }: { api: StudioApi; /** 연 파일이 
               <StackItem size="fill"><Text type="supporting" maxLines={1}>{open.file}{dirty ? ' ● 저장 안 됨' : ''}</Text></StackItem>
               <Button label="저장" size="sm" variant="secondary" isDisabled={!dirty} onClick={() => void save()} />
             </Stack>
+            {api.testRun ? (
+              <Stack direction="vertical" gap={1} padding={1}>
+                <Stack direction="horizontal" gap={1}>
+                  <Button label="파일 실행" size="sm" variant="primary" isDisabled={!deviceId || run.state.running} onClick={() => void startRun()} />
+                  {run.state.running ? <Button label="중지" size="sm" variant="secondary" onClick={() => void run.stop()} /> : null}
+                  {!deviceId ? <Text type="supporting" color="secondary">기기를 고르면 실행할 수 있음</Text> : null}
+                </Stack>
+                <Stack direction="horizontal" gap={1}>
+                  <StackItem size="fill">
+                    <Selector label="실행할 테스트" isLabelHidden size="sm" variant="secondary" placeholder={testNames.length ? '테스트 하나만 고르기' : '테스트 없음'}
+                      options={testNames.map((n) => ({ value: n, label: n }))} value={pick} onChange={(v) => setPick(v ?? '')} isDisabled={!testNames.length || run.state.running} />
+                  </StackItem>
+                  <Button label="이 테스트 실행" size="sm" variant="secondary" isDisabled={!deviceId || !pick || run.state.running} onClick={() => void startRun([pick])} />
+                </Stack>
+              </Stack>
+            ) : null}
             <Stack direction="horizontal" gap={1} padding={1}>
               <StackItem size="fill"><TextInput label="새 이름" isLabelHidden size="sm" placeholder="새 이름" value={renameTo} onChange={setRenameTo} /></StackItem>
               <Button label="이름 바꾸기" size="sm" variant="secondary" onClick={() => void rename()} />
@@ -84,6 +120,8 @@ export function TestsPanel({ api, onOpen }: { api: StudioApi; /** 연 파일이 
                 <CodeEditor path={open.file} value={open.text} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} />
               </Suspense>
             </StackItem>
+            {/* 실행 패널은 편집기를 밀어내지 않게 높이 상한을 두고 그 안에서 스크롤 */}
+            <StackItem size="static" isScrollable style={styles.runArea}><RunPanel state={run.state} /></StackItem>
           </Stack>
         ) : <EmptyState title="테스트 파일을 고르세요" description="왼쪽 목록에서 파일을 고르거나 새 파일을 만드세요" />}
         {error ? <Text role="alert">오류: {error}</Text> : null}

@@ -70,4 +70,18 @@ describe('studio IPC 계약', () => {
     expect(new Set(names).size).toBe(names.length);
     for (const n of names) expect(n).toMatch(/^studio:/);
   });
+
+  // Studio 실행(studio-2 04): 렌더러는 파일(상대 경로)·테스트 이름·기기만 — testsDir·controlPlane·traceDir 는 메인이 넣는다
+  it('test-list·test-run-start·test-run-stop: 모양 검사, 렌더러가 보낸 경로 설정은 버린다', () => {
+    expect(parseStudioRequest({ kind: 'test-list', file: 'shop/cart.sinclair.ts', testsDir: '/etc' })).toEqual({ kind: 'test-list', file: 'shop/cart.sinclair.ts' });
+    expect(parseStudioRequest({ kind: 'test-run-start', deviceId: 'D', file: 'a.sinclair.ts', only: ['t'], traceDir: '/x', controlPlane: 'http://evil' })).toEqual({ kind: 'test-run-start', deviceId: 'D', file: 'a.sinclair.ts', only: ['t'] });
+    expect(parseStudioRequest({ kind: 'test-run-stop', runId: 'r-1' })).toEqual({ kind: 'test-run-stop', runId: 'r-1' });
+    for (const bad of [{ kind: 'test-list' }, { kind: 'test-run-start', deviceId: 'D' }, { kind: 'test-run-start', deviceId: 'D', file: 'a.sinclair.ts', only: [3] }, { kind: 'test-run-stop' }]) expect(parseStudioRequest(bad)).toBeUndefined();
+  });
+
+  it('작업 프로세스의 test-run 이벤트를 통과시킨다', () => {
+    const ev = { type: 'event', event: { kind: 'test-run', runId: 'r', payload: { type: 'done', tests: [], summary: { passed: 0, failed: 0, blocked: 0, skipped: 0 }, cancelled: false } } };
+    expect(parseFromWorker(ev)).toEqual(ev);
+    expect(parseFromWorker({ type: 'event', event: { kind: 'test-run', payload: {} } })).toBeUndefined();
+  });
 });

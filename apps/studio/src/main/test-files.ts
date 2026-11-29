@@ -11,7 +11,7 @@ export const TEST_SUFFIX = '.sinclair.ts';
 const SKIP_DIRS = new Set(['node_modules']);
 
 /** 상대 경로를 검사해 절대 경로로. 실제 경로(있는 만큼)도 폴더 안이어야 한다 */
-async function resolveInside(dir: string, rel: string): Promise<string> {
+export async function resolveInside(dir: string, rel: string): Promise<string> {
   if (typeof rel !== 'string' || !rel || path.isAbsolute(rel) || rel.includes('\0')) throw new TestFileError(`테스트 파일 경로가 아님: ${rel}`);
   const norm = path.normalize(rel);
   if (norm.startsWith('..') || norm.split(path.sep).includes('..')) throw new TestFileError(`테스트 폴더 밖: ${rel}`);

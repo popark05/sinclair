@@ -53,6 +53,11 @@ const api: StudioApi = {
     create: (file, content) => ipcRenderer.invoke(STUDIO_CHANNELS.testsCreate, file, content) as Promise<void>,
     rename: (from, to) => ipcRenderer.invoke(STUDIO_CHANNELS.testsRename, from, to) as Promise<void>,
   },
+  testRun: {
+    list: (file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'test-list', file }) as Promise<Array<{ name: string; skip: boolean }>>,
+    start: (input) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'test-run-start', ...input }) as Promise<{ runId: string }>,
+    stop: (runId) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'test-run-stop', runId }) as Promise<void>,
+  },
   saveTestFile: (suggestedName, content) => ipcRenderer.invoke(STUDIO_CHANNELS.saveTestFile, suggestedName, content) as Promise<string | null>,
   onEvent: (cb) => {
     const listener = (_e: unknown, ev: StudioEvent) => cb(ev);

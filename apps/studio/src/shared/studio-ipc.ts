@@ -1,6 +1,6 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { SemanticNode } from '@sinclair/protocol';
+import type { RunEvent, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
 import type { StudioSettings } from './settings.ts';
 import type { UpdateStatus } from './update.ts';
@@ -66,7 +66,11 @@ export type StudioRequest =
   /** Console → Studio 열기 요청(studio-console 06): 연결된 기기들의 요청, 처리 표시 */
   | { kind: 'open-requests'; devices: string[]; controlPlane?: string }
   | { kind: 'open-ack'; id: string; controlPlane?: string }
-  | { kind: 'save-recording'; controlPlane: string; testId: string; goal: string; app: string; recording: ActRecording };
+  | { kind: 'save-recording'; controlPlane: string; testId: string; goal: string; app: string; recording: ActRecording }
+  // Studio 실행(studio-2 04): 렌더러는 파일(테스트 폴더 기준 상대 경로)·테스트 이름·기기만. testsDir·controlPlane·traceDir 는 메인이 설정에서 넣는다
+  | { kind: 'test-list'; file: string; testsDir?: string }
+  | { kind: 'test-run-start'; deviceId: string; file: string; only?: string[]; testsDir?: string; controlPlane?: string; traceDir?: string }
+  | { kind: 'test-run-stop'; runId: string };
 
 /** 에이전트를 쓸 수 있는가(자격 증명·API 연결 — 과금 없는 점검). 못 쓰면 사유 */
 export interface AgentStatus { ready: boolean; model?: string; reason?: string }
@@ -84,7 +88,14 @@ export interface SessionResult { ok: boolean; summary?: string; reason?: string;
   blocked?: { reason: string; secret?: string } }
 export type SessionEvent = { type: 'turn'; index: number; turn: TurnView } | { type: 'done'; result: SessionResult };
 /** 작업 프로세스 → 메인 → 렌더러 푸시 */
-export type StudioEvent = { kind: 'session'; sessionId: string; payload: SessionEvent };
+/** Studio 실행의 테스트 하나 결과 */
+export interface TestRunResultView { name: string; result: 'passed' | 'failed' | 'blocked' | 'skipped'; attempts: number; durationMs: number; errorCode?: string; error?: string }
+/** Studio 실행 이벤트: 러너 이벤트 그대로, 끝(결과·트레이스 폴더), 시작 뒤 오류 */
+export type TestRunEvent =
+  | { type: 'event'; event: RunEvent }
+  | { type: 'done'; tests: TestRunResultView[]; summary: Record<'passed' | 'failed' | 'blocked' | 'skipped', number>; cancelled: boolean; /** 이 실행의 트레이스 폴더(<traceDir>/<runId>) */ traceDir?: string; warnings?: string[] }
+  | { type: 'error'; message: string };
+export type StudioEvent = { kind: 'session'; sessionId: string; payload: SessionEvent } | { kind: 'test-run'; runId: string; payload: TestRunEvent };
 export interface JudgeView { pass: boolean; reason: string }
 /** 세션의 판정 하나: 문장(agent.assert, 모델) 또는 요소(expect, 결정적) */
 export type Judgment = (JudgeView & { kind?: 'assert'; statement: string }) | (JudgeView & { kind: 'expect'; query: JudgeQuery; matcher: ExpectMatcher; expected?: string });
@@ -111,7 +122,7 @@ export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다�
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null;
-  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null }
+  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
 export interface WorkerStatus {
@@ -149,6 +160,7 @@ export function parseFromWorker(v: unknown): FromWorker | undefined {
     if (v.ok === false && typeof v.error === 'string') return { type: 'response', id: v.id, ok: false, error: v.error };
   }
   if (v.type === 'event' && isRecord(v.event) && v.event.kind === 'session' && typeof v.event.sessionId === 'string' && isRecord(v.event.payload)) return { type: 'event', event: v.event as unknown as StudioEvent };
+  if (v.type === 'event' && isRecord(v.event) && v.event.kind === 'test-run' && typeof v.event.runId === 'string' && isRecord(v.event.payload) && typeof v.event.payload.type === 'string') return { type: 'event', event: v.event as unknown as StudioEvent };
   return undefined;
 }
 
@@ -172,6 +184,15 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
     return { kind: 'save-recording', controlPlane: v.controlPlane, testId: v.testId, goal: v.goal, app: v.app, recording: v.recording as never };
   }
   if (v.kind === 'session-stop') return typeof v.sessionId === 'string' && v.sessionId ? { kind: 'session-stop', sessionId: v.sessionId } : undefined;
+  // 파일 경로 자체는 작업 프로세스가 테스트 폴더 안인지 다시 본다(resolveInside). 여기선 모양만
+  const testFile = (f: unknown): f is string => typeof f === 'string' && f.length > 0 && f.length <= 300 && f.endsWith('.sinclair.ts');
+  if (v.kind === 'test-list') return testFile(v.file) ? { kind: 'test-list', file: v.file } : undefined;
+  if (v.kind === 'test-run-stop') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) ? { kind: 'test-run-stop', runId: v.runId } : undefined;
+  if (v.kind === 'test-run-start') {
+    if (typeof v.deviceId !== 'string' || !v.deviceId || !testFile(v.file)) return undefined;
+    if (v.only !== undefined && !(Array.isArray(v.only) && v.only.length <= 50 && v.only.every((n) => typeof n === 'string' && n.length > 0 && n.length <= 500))) return undefined;
+    return { kind: 'test-run-start', deviceId: v.deviceId, file: v.file, ...(v.only !== undefined ? { only: v.only as string[] } : {}) };
+  }
   if (typeof v.deviceId !== 'string' || !v.deviceId) return undefined;
   const deviceId = v.deviceId;
   if (v.kind === 'foreground-app') return { kind: 'foreground-app', deviceId };
@@ -222,6 +243,12 @@ export interface StudioApi {
   /** sinclair://open 링크가 열릴 때마다(요청 id). 선택 — 없으면 폴링만. 돌려준 함수로 구독 해제(studio-packaging 03) */
   onOpenLink?(cb: (requestId: string) => void): () => void;
   getSettings(): Promise<StudioSettings>;
+  /** Studio 실행(studio-2 04): 지금 기기에서 테스트 파일(또는 그 안의 테스트들)을 돌린다. 진행·끝은 onEvent 의 test-run. 선택 — 없으면 실행 버튼이 없다 */
+  testRun?: {
+    list(file: string): Promise<Array<{ name: string; skip: boolean }>>;
+    start(input: { deviceId: string; file: string; only?: string[] }): Promise<{ runId: string }>;
+    stop(runId: string): Promise<void>;
+  };
   /** 테스트 탭(studio-2 03): 테스트 폴더 기준 상대 경로('/' 구분). 선택 — 없으면 테스트 탭이 없다 */
   tests?: {
     list(): Promise<{ dir: string; files: string[] }>;

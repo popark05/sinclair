@@ -1,4 +1,4 @@
-// 녹화 캐시 HTTP 저장소(recording-cache 05): control-plane 의 /cache/:key. 노드 하나가 녹화하면 플릿 전체가 재생한다.
+// 녹화 캐시 HTTP 저장소(recording-cache 05): control-plane 의 /cache/:key. 노드 하나가 녹화하면 플릿 전체가 재생한다. runner-agent·Studio 가 같이 쓴다(studio-2 04 에서 러너로 옮김).
 // 실패(5xx·연결 실패)는 던진다 — 러너가 읽기 실패는 미스, 쓰기 실패는 경고로 다뤄 테스트 결과를 바꾸지 않는다.
 import { assertCacheKey, parseCacheEntry, type CacheStore } from '@sinclair/protocol';
 

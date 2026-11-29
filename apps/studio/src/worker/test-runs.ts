@@ -1,0 +1,64 @@
+// Studio 실행 관리자(studio-2 04): 테스트 폴더의 파일을 지금 기기의 엔진으로 runTests — 러너 이벤트를 화면으로 흘리고, 끝나면 테스트별 결과·트레이스 폴더를 알린다.
+// 트레이스는 늘 켠다(디버깅 맥락). 중지는 다음 스텝 앞의 디버그 게이트에서(DebugStop) — 진행 중 스텝은 끝까지 간다.
+import { randomUUID } from 'node:crypto';
+import * as path from 'node:path';
+import type { Engine, RunEvent } from '@sinclair/protocol';
+import { collectTests, createHttpCacheStore, runTests, DebugStop, type RunOptions } from '@sinclair/runner';
+import { resolveInside } from '../main/test-files.ts';
+import type { SessionAgent } from './sessions.ts';
+import type { TestRunEvent } from '../shared/studio-ipc.ts';
+
+export type { TestRunEvent } from '../shared/studio-ipc.ts';
+
+export interface TestRunDeps {
+  engineFor(deviceId: string): Promise<Engine>;
+  /** 모델 실행기. 못 만들면 agent.act 를 쓰는 테스트만 blocked(설정)로 끝난다 — 결정적 테스트는 그대로 돈다 */
+  agent(): Promise<SessionAgent>;
+  emit(runId: string, ev: TestRunEvent): void;
+}
+export interface TestRunStart { deviceId: string; testsDir: string; file: string; only?: string[]; traceDir: string; controlPlane?: string }
+
+export function createTestRunManager(deps: TestRunDeps) {
+  const runs = new Map<string, { stop: boolean; ac: AbortController }>();
+  return {
+    async list(testsDir: string, file: string): Promise<Array<{ name: string; skip: boolean }>> {
+      return (await collectTests([await resolveInside(testsDir, file)])).map(({ name, skip }) => ({ name, skip }));
+    },
+    /** 실행을 시작하고 곧바로 runId 를 돌려준다. 진행·끝은 emit 으로 */
+    async start(input: TestRunStart): Promise<{ runId: string }> {
+      const file = await resolveInside(input.testsDir, input.file); // 폴더 밖이면 여기서 던진다
+      const engine = await deps.engineFor(input.deviceId);
+      const agent = await deps.agent().catch(() => undefined);
+      const runId = randomUUID();
+      const state = { stop: false, ac: new AbortController() };
+      runs.set(runId, state);
+      const options: RunOptions = {
+        engine, runId, deviceId: input.deviceId,
+        ...(input.only?.length ? { only: input.only } : {}),
+        ...(agent ? { agent } : {}),
+        ...(input.controlPlane ? { cache: { store: createHttpCacheStore(input.controlPlane) } } : {}),
+        trace: { dir: input.traceDir, mode: 'on' },
+        signal: state.ac.signal,
+        reporter: { onEvent: (event: RunEvent) => { deps.emit(runId, { type: 'event', event }); } },
+        debug: { beforeStep: async () => { if (state.stop) throw new DebugStop('Studio 에서 중지'); } },
+      };
+      void runTests([file], options).then((report) => {
+        deps.emit(runId, {
+          type: 'done', cancelled: report.cancelled !== undefined, summary: report.summary, traceDir: path.join(input.traceDir, runId),
+          tests: report.tests.map((t) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.error ? { error: t.error.slice(0, 2000) } : {}) })),
+          ...(report.warnings?.length ? { warnings: report.warnings } : {}),
+        });
+      }, (err: unknown) => { deps.emit(runId, { type: 'error', message: err instanceof Error ? err.message : String(err) }); })
+        .finally(() => { runs.delete(runId); });
+      return { runId };
+    },
+    /** 다음 스텝 앞에서 멈추고 남은 테스트는 돌지 않는다 */
+    stop(runId: string): void {
+      const r = runs.get(runId);
+      if (!r) return;
+      r.stop = true;
+      r.ac.abort(new Error('Studio 에서 중지'));
+    },
+    busy(): boolean { return runs.size > 0; },
+  };
+}

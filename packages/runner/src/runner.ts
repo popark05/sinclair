@@ -51,6 +51,8 @@ export interface RunOptions {
   reporter?: Reporter;
   /** 돌지도 보고하지도 않을 테스트 이름(testId). 대체 Run 이 원래 Run 에서 이미 결과가 확정된 케이스를 건너뛸 때 — skipped 로 보고하면 확정된 결과를 덮는다 */
   skipTests?: readonly string[];
+  /** 이 이름(testId)의 테스트만 돌리고 보고한다 — Studio '이 테스트만 실행'. 없으면 모두 */
+  only?: readonly string[];
   /** 이 태그(테스트 이름의 @태그, describe 경로 포함)가 있는 테스트는 돌지도 보고하지도 않는다 — 버그 배시 재현 테스트(@bugbash)를 기본 Cycle 에서 뺄 때(spec 0003) */
   excludeTags?: readonly string[];
   /** reporter.flush 와 보류 중인 onEvent 를 기다리는 기한(ms, 기본 10초). 넘기면 경고를 남기고 리포트를 돌려준다 */
@@ -158,6 +160,17 @@ const DEFAULT_FLUSH_TIMEOUT_MS = 10_000;
 /** 한 프로세스 안의 runTests 호출을 순서대로 세운다(레지스트리 공유). 앞 호출이 실패해도 다음은 돈다 */
 let chain: Promise<unknown> = Promise.resolve();
 
+/** 파일들이 등록하는 테스트 목록(이름·skip) — 돌리지 않는다. Studio 가 '이 테스트만 실행' 을 고르게 한다. 파일은 runTests 와 같이 매번 새로 평가한다 */
+export async function collectTests(files: string[]): Promise<Array<{ file: string; name: string; skip: boolean }>> {
+  const out: Array<{ file: string; name: string; skip: boolean }> = [];
+  for (const file of files) {
+    drainRegistry();
+    await import(`${pathToFileURL(path.resolve(file)).href}?sinclair-load=${randomUUID()}`);
+    for (const tc of drainRegistry()) out.push({ file, name: tc.name, skip: tc.skip });
+  }
+  return out;
+}
+
 export function runTests(files: string[], options: RunOptions): Promise<RunReport> {
   const next = chain.then(() => runTestsExclusive(files, options));
   chain = next.catch(() => undefined);
@@ -235,6 +248,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     await import(`${pathToFileURL(path.resolve(file)).href}?sinclair-load=${randomUUID()}`);
     for (const tc of drainRegistry()) {
       if (settled.has(tc.name)) { skippedSettled.push(tc.name); continue; }
+      if (options.only && !options.only.includes(tc.name)) continue;
       if (hasAnyTag(tc.name, options.excludeTags ?? [])) { excludedByTag.push(tc.name); continue; }
       tests.push(await runOne(tc, file));
     }
