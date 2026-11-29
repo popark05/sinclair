@@ -155,6 +155,9 @@ zip 을 원하는 곳에 푼다(예: \`/opt/sinclair/<version>\`, \`C:\\sinclair
 ## 사내망(SSL 인터셉션)
 헬퍼 APK 를 릴리스 URL 에서 받게 하려면(\`SINCLAIR_AGENT_HELPER_URL\`) 사내 CA 번들을 \`NODE_EXTRA_CA_CERTS\` 로 준다. 이 배포본은 APK 를 동봉하므로 기본 설정에서는 네트워크가 필요 없다.
 
+## 웹(Chromium)
+\`--engine web --app <시작 URL>\` 로 웹 화면을 테스트한다(데몬은 브라우저 슬롯 \`--web-slots\`, 기본 2개를 기기처럼 보고). 브라우저는 동봉하지 않는다: 설치된 Google Chrome → \`SINCLAIR_WEB_BROWSER\`(Chrome/Chromium 실행 파일) 순으로 쓴다. 설치된 Chrome 은 시스템 키체인의 사내 CA 를 그대로 신뢰한다. 창을 보려면 \`SINCLAIR_WEB_HEADED=1\`.
+
 ## Android 기기
 USB 디버깅을 켜고 처음 연결 시 기기에서 "USB 디버깅 허용" 을 승인한다. adb 서버가 떠 있으면 USB 인터페이스를 점유하므로 \`adb kill-server\` 를 먼저 한다. 헬퍼 APK 설치·접근성 활성화는 에이전트가 자동으로 한다(Samsung Secure Folder 기기 포함).
 ${TARGETS[target].win ? windowsNotes() : ''}`;

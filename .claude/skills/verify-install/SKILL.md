@@ -36,6 +36,7 @@ $S/doctor.sh $RUN     # DOCTOR OK pid=… port=… node=v24.x.y  (pid 생존, /h
 $S/run-fake.sh $RUN            # 설치본 에이전트 run --engine fake → FAKE exit=0 finished/verified
 $S/ca-check.sh $RUN            # 자체 CA HTTPS 릴리스 서버: CA 없이 exit=2 "download: sha256 사이드카 …", CA 있으면 "(download)"  (기기 불필요)
 $S/upgrade-check.sh $RUN       # 서버 내리고 zip 을 다른 디렉터리에 다시 풀어 같은 DB 로 기동 → UPGRADE OK (서버는 새 디렉터리로 다시 떠 있음)
+$S/run-web.sh $RUN            # 웹(spec 0004): 샘플 웹 상점 수정판을 설치본 Node 로 띄우고 정답 테스트 7개를 run·daemon --engine web(설치된 Chrome) → WEB exit=0 finished/verified tests=7, WEB-DAEMON finished/verified slots=2
 $S/run-device.sh $RUN [serial] # adb uninstall 헬퍼 → adb kill-server → 설치본 에이전트가 번들 APK 로 온보딩 → DEVICE exit=0 finished/verified apk=bundled
 ```
 
@@ -43,13 +44,14 @@ $S/run-device.sh $RUN [serial] # adb uninstall 헬퍼 → adb kill-server → �
 
 ## Evidence
 
-위치: `$RUN/evidence/install-{fake,ca,upgrade,device}.json`, `$RUN/install.json`, `$RUN/server.out`, `$RUN/build.out`.
+위치: `$RUN/evidence/install-{fake,ca,upgrade,device,web}.json`, `$RUN/install.json`, `$RUN/server.out`, `$RUN/build.out`.
 
 증명 기준:
 - 설치본 런처로 실행했고 `install.json`/`doctor` 의 동봉 Node 버전이 VERSION 과 같다(개발 Node 가 아님).
 - 실기기 증거는 `uninstall: "Success"` → `헬퍼 APK: … (bundled)` → `헬퍼 설치됨` → `접근성 서비스 활성화됨` → `헬퍼 ready` → `verified` 순서가 모두 있어야 "설치부터" 가 증명된다. 시리얼·홈 디렉터리는 마스킹한다.
 - 사내망 증거는 두 실행이 함께 있어야 한다(CA 없이 실패 사유 + CA 로 download).
-- 요약은 `.scratch/packaging/evidence/03-install-latest.json` 에 남긴다.
+- 웹 증거는 설치본 밖(리포 밖) RUN 에서 낸다(`RUN=$HOME/Library/Caches/sinclair-verify-install/<시각>-web`): 리포가 조상 디렉터리면 playwright-core 가 리포 쪽에서 풀려도 모른다. 설치본 `node_modules/playwright-core` 와 `브라우저 Google Chrome …` 줄이 함께 있어야 한다.
+- 요약은 `.scratch/packaging/evidence/03-install-latest.json`(웹은 `.scratch/web-engine/06-install-web-latest.json`)에 남긴다.
 
 ## Cleanup
 

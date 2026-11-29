@@ -7,7 +7,8 @@ import * as path from 'node:path';
 import { studioCliLauncher, STUDIO_CLI_BINS } from '../../../scripts/dist-studio.mjs';
 
 describe.skipIf(process.platform === 'win32')('studioCliLauncher', () => {
-  it('심링크로 불려도 Resources 를 찾아 node 로 번들을 실행, 인자·종료 코드·SINCLAIR_RESOURCES_DIR', () => {
+  // node 프로세스를 여러 번 동기로 띄운다: 전체 스위트(브라우저 테스트와 함께) 부하에서는 기본 기한 5초를 넘었다
+  it('심링크로 불려도 Resources 를 찾아 node 로 번들을 실행, 인자·종료 코드·SINCLAIR_RESOURCES_DIR', { timeout: 30_000 }, () => {
     const tmp = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'studio-cli-')));
     const res = path.join(tmp, 'Sinclair Studio.app', 'Contents', 'Resources');
     mkdirSync(path.join(res, 'node'), { recursive: true });

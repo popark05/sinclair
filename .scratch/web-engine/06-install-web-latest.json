@@ -1,0 +1,56 @@
+{
+  "date": "2026-11-29",
+  "what": "티켓 06: 리포 밖 설치본(zip 을 ~/Library/Caches 아래에 풂) CLI 로 웹 Run",
+  "install": {
+    "zip": "sinclair-0.1.0-mac-x64.zip",
+    "version": "0.1.0",
+    "target": "mac-x64",
+    "nodeVersion": "v24.13.0",
+    "zipMb": 42.2,
+    "node_modules": [
+      "@node-usb",
+      "playwright-core",
+      "usb"
+    ]
+  },
+  "run": {
+    "exitCode": 0,
+    "cycle": {
+      "state": "finished",
+      "verdict": "verified",
+      "tests": 7,
+      "cells": {
+        "샘플 웹 상점 정답 > W1 결제 버튼 문구는 \"결제하기\" 다": "passed",
+        "샘플 웹 상점 정답 > W2 합계는 단가에 수량을 곱한다": "passed",
+        "샘플 웹 상점 정답 > W3 장바구니는 창을 다시 열어도 남는다": "passed",
+        "샘플 웹 상점 정답 > W4 쓸 수 없는 쿠폰이면 오류 문구가 보인다": "passed",
+        "샘플 웹 상점 정답 > W5 수량은 1 아래로 내려가지 않는다": "passed",
+        "샘플 웹 상점 정답 > 대조: WELCOME10 은 10% 할인한다": "passed",
+        "샘플 웹 상점 정답 > 대조: 담고 결제하면 주문 완료에 결제 금액이 보인다": "passed"
+      }
+    },
+    "browser": [
+      "브라우저 Google Chrome 158.0.8127.37, 시작 URL http://127.0.0.1:62301/fixed/"
+    ]
+  },
+  "daemon": {
+    "cycle": "finished/verified",
+    "webSlots": 2,
+    "output": [
+      "데몬 시작: agent verify-web, 이름 타깃 없음(조건 타깃만), control-plane http://127.0.0.1:62200",
+      "브라우저 슬롯 2개: Google Chrome 158.0.8127.37",
+      "fleet 보고: 기기 2대",
+      "run 196afa23-8feb-423d-ad6a-2fb25d02fe65 클레임 (cycle install-web-daemon-…0388, target chromium, 기기 …um-1, tests <home>/Library/Caches/sinclair-verify-install/…1129-171505-web/web/tests)",
+      "[run …5d02fe65] 브라우저 Google Chrome 158.0.8127.37, 시작 URL http://127.0.0.1:62301/fixed/",
+      "[run …5d02fe65] 결과: passed 7, failed 0, blocked 0, skipped 0 / 전송 71건(accepted 71, duplicate 0, rejected 0, retries 0)",
+      "SIGTERM 수신, 멈춤(진행 중 run 이 있으면 현재 테스트까지 마치고 나머지는 skipped, run 은 cancelled)",
+      "데몬 종료",
+      "데몬 요약: run 1개 (chromium:0), resume 0"
+    ]
+  },
+  "alsoPassed": [
+    "run-fake.sh FAKE exit=0 finished/verified",
+    "daemon-fake.sh DAEMON exit=0 finished/verified workersLeft=0",
+    "doctor.sh DOCTOR OK node=v24.13.0"
+  ]
+}
