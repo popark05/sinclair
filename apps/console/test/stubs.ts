@@ -9,4 +9,5 @@ export const STUBS = {
   openInStudio: async () => ({ id: 'req-1' }),
   launchStudio: () => {},
   artifactUrl: (runId: string, key: string) => `/artifacts/${encodeURIComponent(runId)}/${encodeURIComponent(key)}`,
+  artifactJson: async (): Promise<unknown> => { throw new Error('artifactJson 없음'); },
 };

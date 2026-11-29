@@ -29,6 +29,8 @@ export interface Api {
   launchStudio(url: string): void;
   /** 아티팩트(스크린샷·화면 트리) 주소 — 그림·링크로 바로 쓴다 */
   artifactUrl(runId: string, key: string): string;
+  /** JSON 아티팩트(트레이스 trace.json·화면 트리) */
+  artifactJson(runId: string, key: string): Promise<unknown>;
 }
 
 /** baseUrl: control-plane 주소. 같은 서버가 Console 을 서빙하면 '' (같은 출처) */
@@ -60,6 +62,7 @@ export function createApi(baseUrl = '', fetchImpl: typeof fetch = (...a) => fetc
     launchStudio: (url) => { window.location.assign(url); },
     triage: (issueId, patch) => get(`/issues/${id(issueId)}`, { method: 'PUT', body: JSON.stringify(patch) }),
     artifactUrl: (runId, key) => `${baseUrl}/artifacts/${id(runId)}/${id(key)}`,
+    artifactJson: (runId, key) => get<unknown>(`/artifacts/${id(runId)}/${id(key)}`),
     history: ({ limit, testId }) => get(`/tests/history?limit=${limit}${testId ? `&testId=${id(testId)}` : ''}`),
   };
 }

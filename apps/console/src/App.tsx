@@ -7,6 +7,7 @@ import { CycleView } from './pages/CycleView.tsx';
 import { CaseView } from './pages/CaseView.tsx';
 import { FleetPage } from './pages/FleetPage.tsx';
 import { ExploreView } from './pages/ExploreView.tsx';
+import { TraceView } from './pages/TraceView.tsx';
 import { RunRedirect } from './pages/RunRedirect.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { IssuesPage } from './pages/IssuesPage.tsx';
@@ -30,6 +31,7 @@ export function App({ api: given }: { api?: Api }) {
         {route.page === 'issues' && (<><h1>Issue</h1><IssuesPage api={api} /></>)}
         {route.page === 'explore' && <ExploreView api={api} cycleId={route.cycleId} runId={route.runId} />}
         {route.page === 'run' && <RunRedirect api={api} runId={route.runId} />}
+        {route.page === 'trace' && <TraceView api={api} runId={route.runId} attemptId={route.attemptId} />}
         {route.page === 'not-found' && <p role="alert">없는 화면: {route.path}</p>}
       </main>
     </div>

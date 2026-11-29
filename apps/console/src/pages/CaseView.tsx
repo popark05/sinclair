@@ -5,7 +5,8 @@ import { ApiError, type Api, type RunView } from '../api.ts';
 import { Badge, Failure, Link, useLoad } from '../components.tsx';
 import { ISSUE_CYCLES } from './IssuesPage.tsx';
 import { CELL_LABEL, type CellKind, type Tone } from '../labels.ts';
-import { cycleHref, href } from '../route.ts';
+import { cycleHref, href, traceHref } from '../route.ts';
+import { traceArtifactKey } from '@sinclair/protocol';
 
 type Attempt = RunView['attempts'][number] & { runId: string; replaced: boolean; deviceId?: string };
 
@@ -69,16 +70,18 @@ function AttemptPanel({ a, api, issueId }: { a: Attempt; api: Api; issueId?: str
   return (
     <section aria-label={`시도 ${a.attemptNo ?? '?'} (${a.runId}${a.replaced ? ', 대체됨' : ''})`} className={`attempt ${a.replaced ? 'replaced-attempt' : ''}`}>
       <h2>시도 {a.attemptNo ?? '?'} <Badge tone={tone}>{label}</Badge>{a.errorCode ? <code className="code"> {a.errorCode}</code> : null} <span className="muted">{seconds(a.startedAt, a.finishedAt)} · {a.runId}{a.replaced ? ' (대체된 Run)' : ''}</span>
-        {issueId ? <> <Link to={`${href('/issues')}#${issueId}`}>같은 원인의 Issue</Link></> : null}</h2>
+        {issueId ? <> <Link to={`${href('/issues')}#${issueId}`}>같은 원인의 Issue</Link></> : null}
+        {/* 트레이스(console-trace 03): 스텝마다 뒤 화면·트리·act 턴 — 파일 목록 대신 화면 하나로 */}
+        {a.attemptId && a.artifacts.some((x) => x.kind === 'trace' && x.key === traceArtifactKey(a.attemptId!, 'trace.json')) ? <> <Link to={traceHref(a.runId, a.attemptId)}>트레이스 보기</Link></> : null}</h2>
       {a.steps.length ? (
         <table className="table steps">
           <thead><tr><th>#</th><th>종류</th><th>지시</th><th>시간</th><th>모델</th><th>토큰 입력 / 출력 / 캐시 읽기</th></tr></thead>
           <tbody>{a.steps.map((s) => <StepRow key={s.stepIndex} s={s} />)}</tbody>
         </table>
       ) : <p className="muted">스텝 없음</p>}
-      {a.artifacts.length ? (
+      {a.artifacts.some((x) => x.kind !== 'trace') ? (
         <ul aria-label="아티팩트" className="artifacts">
-          {a.artifacts.map((x) => {
+          {a.artifacts.filter((x) => x.kind !== 'trace').map((x) => {
             const src = api.artifactUrl(a.runId, x.key);
             // 스크린샷은 그림으로(업로드되지 않았으면 깨진 그림 대신 키만 남는다), 나머지(화면 트리 등)는 새 탭 링크
             return (
