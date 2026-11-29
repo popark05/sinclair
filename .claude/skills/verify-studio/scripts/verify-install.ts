@@ -92,6 +92,18 @@ async function main(): Promise<void> {
   for (let i = 0; i < 40 && !seenKeys.length; i++) await new Promise((r) => setTimeout(r, 250));
   check('env 파일의 ANTHROPIC_API_KEY·BASE_URL 이 작업 프로세스에 닿음(가짜 API 가 그 키로 받음)', seenKeys.some((k) => k.includes('sk-verify-install')), `요청 ${seenKeys.length}건`);
 
+  // 웹 기기(studio-web): 동봉 작업 프로세스가 지연 청크의 engine-web 과 Resources/worker/node_modules/playwright-core 로 이 머신의 Chrome 을 띄운다
+  const page = await webPage();
+  await win.getByRole('combobox', { name: '기기' }).click();
+  await win.getByRole('option', { name: /^Chromium/ }).first().click();
+  const address = win.getByRole('textbox', { name: '주소' });
+  await address.fill(page);
+  await address.press('Enter');
+  const webScreen = win.getByRole('img', { name: /^기기 화면 Chromium/ });
+  const webOk = await win.waitForFunction(() => document.querySelector('section[aria-label="Inspector"]')?.textContent?.includes('로그인'), undefined, { timeout: 30_000 }).then(() => true, () => false);
+  const webSize = webOk ? await webScreen.evaluate((el: HTMLImageElement) => `${el.naturalWidth}×${el.naturalHeight}`) : '';
+  check('웹 기기: 설치본 작업 프로세스가 Chromium 을 띄워 주소 칸의 페이지를 스냅샷·트리로(동봉 playwright-core)', webOk && webSize === '1280×800', webSize || '스냅샷 없음');
+
   // 기기: 데몬이 있으면 발견 파일로 붙는다
   const daemon = await win.getByText('데몬', { exact: true }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
   let deviceId: string | undefined;
@@ -226,13 +238,42 @@ async function cliChecks(app: string, nodeVersion: string, releasesDir: string):
   const run = spawnSync('sinclair-agent', ['run', '--control-plane', url, '--cycle', cycle, '--target', 'android', '--tests', tests, '--engine', 'fake', '--spool', path.join(tmp, 'cli-spool')], { cwd: tmp, env, encoding: 'utf8', timeout: 60_000 });
   const view = await (await fetch(`${url}/cycles/${cycle}`)).json() as { verdict?: string; state?: string };
   check('CLI: 리포 밖 테스트 폴더의 @sinclair/runner 를 풀어 FakeEngine run → Cycle verified', run.status === 0 && view.verdict === 'verified', `종료 ${run.status}, ${view.state}/${view.verdict}${run.status === 0 ? '' : ` ${(run.stderr || run.stdout).slice(-300)}`}`);
+  // 웹(studio-web): 동봉 CLI 의 --engine web(cli/node_modules/playwright-core, 설치된 Chrome)
+  const webTests = path.join(tmp, 'cli-web-tests');
+  fs.mkdirSync(webTests);
+  fs.writeFileSync(path.join(webTests, 'web-login.sinclair.ts'), "import { test } from '@sinclair/runner';\ntest('웹 로그인', async ({ app, screen, expect }) => { await app.restart(); await screen.getByRole('button', { name: '로그인', exact: true }).tap(); await expect(screen.getByText('환영합니다')).toBeVisible(); });\n");
+  const webCycle = `studio-cli-web-${Date.now()}`;
+  await fetch(`${url}/cycles`, { method: 'POST', body: JSON.stringify({ cycleId: webCycle, build: 'verify', targets: [{ id: 'chromium', platform: 'web' }] }) });
+  const startUrl = await webPage();
+  const webRun = await new Promise<{ status: number | null; out: string }>((resolve) => {
+    let out = '';
+    const c = spawn('sinclair-agent', ['run', '--control-plane', url, '--cycle', webCycle, '--target', 'chromium', '--tests', webTests, '--engine', 'web', '--app', startUrl, '--spool', path.join(tmp, 'cli-web-spool')], { cwd: tmp, env });
+    c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
+    c.on('close', (status) => resolve({ status, out }));
+  });
+  const webView = await (await fetch(`${url}/cycles/${webCycle}`)).json() as { verdict?: string; state?: string };
+  check('CLI: --engine web(동봉 playwright-core·설치된 Chrome) run → Cycle verified', webRun.status === 0 && webView.verdict === 'verified', `종료 ${webRun.status}, ${webView.state}/${webView.verdict}, ${/브라우저 ([^,\n]+)/.exec(webRun.out)?.[1] ?? webRun.out.slice(-300)}`);
   return url;
+}
+
+/** 웹 기기·CLI 웹 run 이 열 로그인 페이지(engine-web 계약 스위트의 login.html)를 http 로 — 한 번 띄워 같이 쓴다 */
+let webUrl: Promise<string> | undefined;
+function webPage(): Promise<string> {
+  webUrl ??= (async () => {
+    const html = fs.readFileSync(path.join(repo, 'packages/engine-web/test/fixtures/login.html'));
+    const s = http.createServer((_q, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(html); });
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    cleanups.push(() => new Promise<void>((r) => { s.closeAllConnections(); s.close(() => r()); }));
+    return `http://127.0.0.1:${(s.address() as AddressInfo).port}/login`;
+  })();
+  return webUrl;
 }
 
 try { await main(); } catch (err) { check('예외 없이 끝남', false, err instanceof Error ? err.message : String(err)); }
 finally {
   for (const c of cleanups) await c();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // 막 끝난 프로세스(업데이트로 다시 뜬 Studio·웹 기기의 Chrome)가 아직 쓰는 중이면 ENOTEMPTY — 잠깐씩 다시
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   try { fs.rmdirSync(cacheRoot); } catch { /* 다른 실행이 쓰는 중 */ }
   fs.mkdirSync(path.dirname(evidenceFile), { recursive: true });
   fs.writeFileSync(evidenceFile, JSON.stringify({ at: new Date().toISOString(), arch, checks, passed: checks.filter((c) => c.ok).length, total: checks.length }, null, 2));
