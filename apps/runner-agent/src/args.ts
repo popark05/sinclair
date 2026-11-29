@@ -2,6 +2,7 @@
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { CACHE_MODES, type CacheMode } from '@sinclair/runner';
+import { TRACE_MODES, type TraceMode } from '@sinclair/protocol';
 
 export interface RunArgs {
   /** control-plane 주소, 예: http://127.0.0.1:4780 */
@@ -43,6 +44,8 @@ export interface RunArgs {
   helperCache: string;
   /** 녹화 캐시 모드(control-plane 공유 저장). 없으면 read-write */
   cache?: CacheMode;
+  /** 트레이스(console-trace 02): 스텝마다 뒤 화면·트리·act 턴. 기본 on-failure(실패한 시도만 올린다). 데몬은 Cycle 의 suite.trace 가 우선 */
+  trace?: TraceMode;
 }
 
 /** OS 데이터 디렉터리/sinclair/cache/helper */
@@ -121,6 +124,7 @@ const OPTIONS = [
   { name: 'retries', key: 'retries', env: 'SINCLAIR_AGENT_RETRIES', required: false, help: 'failed 테스트 재시도 횟수 0~5 (기본 0). daemon 은 Cycle 의 suite.retries 가 있으면 그것을 우선' },
   { name: 'exclude-tags', key: 'excludeTags', env: 'SINCLAIR_AGENT_EXCLUDE_TAGS', required: false, help: '돌지 않을 테스트 태그(제목의 @태그), 쉼표 구분 — 예: bugbash. daemon 은 Cycle 의 suite.excludeTags 를 쓴다' },
   { name: 'cache', key: 'cache', env: 'SINCLAIR_AGENT_CACHE', required: false, help: '녹화 캐시 off|read-only|read-write|strict (기본 read-write). agent.act 를 control-plane 에 녹화해 두고 다음부터 모델 없이 재생, 어긋나면 에이전트가 이어받음. strict 는 녹화와 다르면 실패' },
+  { name: 'trace', key: 'trace', env: 'SINCLAIR_AGENT_TRACE', required: false, help: 'off|on-failure|on (기본 on-failure) — 스텝마다 뒤 화면·트리·act 턴을 남겨 control-plane 에 올린다(Console 케이스 상세의 트레이스). on-failure 는 실패한 시도만 올리지만 화면은 스텝마다 잡는다(실기 스텝당 약 1~2초). daemon 은 Cycle 의 suite.trace 가 우선' },
   { name: 'agent', key: 'agent', env: 'SINCLAIR_AGENT_ID', required: false, help: '이 노드의 id (기본 호스트명; 한 머신에 에이전트를 여럿 띄우면 서로 다르게 줘야 lease 가 구분된다). run.started.agentId' },
   { name: 'spool', key: 'spool', env: 'SINCLAIR_AGENT_SPOOL', required: false, help: '스풀 디렉터리 (기본 OS 데이터 디렉터리/sinclair/spool). 서버가 없어도 이벤트가 여기 남는다' },
   { name: 'helper-apk', key: 'helperApk', env: 'SINCLAIR_AGENT_HELPER_APK', required: false, help: 'mobile: 헬퍼 APK 파일. 없으면 번들 → 리포 빌드 → SINCLAIR_AGENT_HELPER_URL 다운로드(sha256 검증) 순' },
@@ -185,6 +189,12 @@ export function parseResumeArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   return { spool, ...(controlPlane ? { controlPlane } : {}) };
 }
 
+function traceMode(v: string | undefined): TraceMode {
+  const m = v ?? 'on-failure';
+  if (!(TRACE_MODES as readonly string[]).includes(m)) throw new AgentConfigError(`--trace 는 ${TRACE_MODES.join('|')} 중 하나여야 함: ${m}`);
+  return m as TraceMode;
+}
+
 function cacheMode(v: string | undefined): CacheMode {
   const m = v ?? 'read-write';
   if (!(CACHE_MODES as readonly string[]).includes(m)) throw new AgentConfigError(`--cache 는 ${CACHE_MODES.join('|')} 중 하나여야 함: ${m}`);
@@ -204,7 +214,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: N
   const retries = positiveInt('retries', retriesText, 0, MAX_RETRIES);
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
   const cache = cacheMode(out.cache);
-  return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}) } as unknown as RunArgs;
+  const trace = traceMode(out.trace);
+  return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, trace, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}) } as unknown as RunArgs;
 }
 
 /** daemon 옵션: run 의 표에서 cycle/target/run 을 빼고 targets/poll 을 더한다 */
@@ -212,7 +223,7 @@ const DAEMON_OPTIONS: readonly OptionSpec[] = [
   OPTIONS.find((o) => o.name === 'control-plane')!,
   { name: 'targets', key: 'targets', env: 'SINCLAIR_AGENT_TARGETS', required: false, help: '이 노드가 맡는 이름 타깃들, 쉼표 구분. 조건 타깃(플랫폼·모델·OS)은 기기가 맞으면 선언 없이 받는다' },
   { ...OPTIONS.find((o) => o.name === 'tests')!, help: 'Cycle 에 suite 가 없을 때 쓸 기본 테스트 디렉터리' },
-  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'retries', 'cache', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'retries', 'cache', 'trace', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'web-slots', key: 'webSlots', env: 'SINCLAIR_AGENT_WEB_SLOTS', required: false, help: `Fleet 에 보고할 브라우저 슬롯 수 0~${MAX_WEB_SLOTS} (--engine web 은 기본 ${DEFAULT_WEB_SLOTS}, 그 밖은 0). mobile 데몬에 주면 기기와 브라우저를 함께 받는다` },
   { name: 'poll', key: 'pollMs', env: 'SINCLAIR_AGENT_POLL', required: false, help: '대기 중인 Run 이 없을 때 다시 묻는 간격 ms (기본 5000, 최소 100)' },
   { name: 'fake-devices', key: 'fakeDevices', env: 'SINCLAIR_AGENT_FAKE_DEVICES', required: false, help: '--engine fake 전용: 보고할 가짜 기기 목록 JSON 파일([{id, platform, model, osVersion, connection, helper?, locked?}]). 없으면 fake-<agent> 한 대' },
@@ -252,7 +263,8 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   const { targets: _t, pollMs: _p, timeoutMs: _m, retries: _r, concurrency: _cc, webSlots: _w, ...rest } = out;
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
   const cache = cacheMode(out.cache);
-  return { ...rest, cache, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}), ...(webSlots !== undefined ? { webSlots } : {}) } as unknown as DaemonCliArgs;
+  const trace = traceMode(out.trace);
+  return { ...rest, cache, trace, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}), ...(webSlots !== undefined ? { webSlots } : {}) } as unknown as DaemonCliArgs;
 }
 
 /** explore 옵션(spec 0003): run 의 표에서 테스트 전용(tests·timeout·retries·cache)을 빼고 목표·예산을 더한다 */

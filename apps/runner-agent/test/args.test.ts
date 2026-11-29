@@ -2,10 +2,21 @@
 import { describe, it, expect } from 'vitest';
 import { MAX_RETRIES as RUNNER_MAX_RETRIES, CANCELLED_CODE as RUNNER_CANCELLED } from '@sinclair/runner';
 import { MAX_SUITE_RETRIES, CANCELLED_CODE as CP_CANCELLED } from '@sinclair/control-plane';
-import { parseRunArgs, parseResumeArgs, AgentConfigError, MAX_RETRIES } from '../src/index.ts';
+import { parseRunArgs, parseResumeArgs, parseDaemonArgs, AgentConfigError, MAX_RETRIES } from '../src/index.ts';
 import type { RunArgs } from '../src/args.ts';
 
 const required = ['--control-plane', 'http://127.0.0.1:4780', '--cycle', 'c1', '--target', 'android', '--tests', './tests'];
+
+describe('--trace(console-trace 02)', () => {
+  const base = ['--control-plane', 'http://x', '--tests', 't'];
+  it('run·daemon: off|on-failure|on, 기본 on-failure, 그 밖은 설정 오류', () => {
+    expect(parseRunArgs([...base, '--cycle', 'c', '--target', 'a'], {})).toMatchObject({ trace: 'on-failure' });
+    expect(parseRunArgs([...base, '--cycle', 'c', '--target', 'a', '--trace', 'off'], {})).toMatchObject({ trace: 'off' });
+    expect(parseDaemonArgs([...base, '--trace', 'on'], {})).toMatchObject({ trace: 'on' });
+    expect(parseDaemonArgs(base, { SINCLAIR_AGENT_TRACE: 'off' })).toMatchObject({ trace: 'off' });
+    expect(() => parseRunArgs([...base, '--cycle', 'c', '--target', 'a', '--trace', 'always'], {})).toThrow(AgentConfigError);
+  });
+});
 
 describe('parseRunArgs', () => {
   it('재시도 상한은 러너·control-plane·runner-agent 가 같은 숫자다(apps 가 러너를 import 하지 않아 상수를 따로 둔다)', () => {
@@ -14,12 +25,12 @@ describe('parseRunArgs', () => {
   });
 
   it('필수값과 기본값', () => {
-    expect(parseRunArgs(required, { HOME: '/home/qa' }, 'linux')).toEqual({ controlPlane: 'http://127.0.0.1:4780', cycle: 'c1', target: 'android', tests: './tests', engine: 'mobile', cache: 'read-write', spool: '/home/qa/.local/share/sinclair/spool', helperCache: '/home/qa/.local/share/sinclair/cache/helper' });
+    expect(parseRunArgs(required, { HOME: '/home/qa' }, 'linux')).toEqual({ controlPlane: 'http://127.0.0.1:4780', cycle: 'c1', target: 'android', tests: './tests', engine: 'mobile', cache: 'read-write', trace: 'on-failure', spool: '/home/qa/.local/share/sinclair/spool', helperCache: '/home/qa/.local/share/sinclair/cache/helper' });
   });
 
   it('환경변수가 기본값을 덮고 플래그가 환경변수를 덮는다', () => {
     const env = { SINCLAIR_AGENT_CONTROL_PLANE: 'http://cp:1', SINCLAIR_AGENT_ENGINE: 'fake', SINCLAIR_AGENT_DEVICE: 'SER', SINCLAIR_AGENT_APP: 'com.x' };
-    expect(parseRunArgs(['--cycle', 'c1', '--target', 't', '--tests', 'd', '--spool', '/s', '--helper-apk', '/h.apk', '--helper-cache', '/hc'], env)).toEqual({ controlPlane: 'http://cp:1', cycle: 'c1', target: 't', tests: 'd', engine: 'fake', cache: 'read-write', device: 'SER', app: 'com.x', spool: '/s', helperApk: '/h.apk', helperCache: '/hc' });
+    expect(parseRunArgs(['--cycle', 'c1', '--target', 't', '--tests', 'd', '--spool', '/s', '--helper-apk', '/h.apk', '--helper-cache', '/hc'], env)).toEqual({ controlPlane: 'http://cp:1', cycle: 'c1', target: 't', tests: 'd', engine: 'fake', cache: 'read-write', trace: 'on-failure', device: 'SER', app: 'com.x', spool: '/s', helperApk: '/h.apk', helperCache: '/hc' });
     expect(parseRunArgs([...required, '--engine', 'mobile', '--run', 'r9', '--artifacts', '/tmp/a', '--timeout', '500', '--retries', '2', '--agent', 'node-1'], env)).toMatchObject({ engine: 'mobile', run: 'r9', artifacts: '/tmp/a', timeoutMs: 500, retries: 2, agent: 'node-1', controlPlane: 'http://127.0.0.1:4780' });
     expect(parseRunArgs([...required], { ...env, SINCLAIR_AGENT_RETRIES: '1' })).toMatchObject({ retries: 1 });
     expect(() => parseRunArgs([...required, '--retries', '6'], env)).toThrow(/retries/);

@@ -7,6 +7,7 @@ import { FakeEngine, LOGIN_SCREEN, withDeviceUnavailable } from '@sinclair/proto
 import { startControlPlane, type RunningControlPlane, type CycleView } from '@sinclair/control-plane';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import { parseTrace, traceArtifactKey } from '@sinclair/protocol';
 import { runOnce, executeRun, collectTestFiles, main, createSpoolReporter, EXIT, type RunOnceDeps, type RunArgs } from '../src/index.ts';
 
 /** 메모리 저장소 설정. db 는 memory 모드에서 쓰이지 않지만 타입상 필수 */
@@ -205,7 +206,7 @@ describe('runOnce · agent.act 실행기(환경변수 설정)', () => {
 describe('runOnce · 아티팩트 업로드', () => {
   it('실패 스냅샷(스크린샷·화면 트리)을 기본 디렉터리에 남기고 control-plane 에 올린 뒤 로컬은 지운다; off 면 올리지 않는다', async () => {
     await createCycle();
-    const args = { controlPlane: url, cycle: 'c1', target: 'android', tests: fixtures, engine: 'fake' as const, timeoutMs: 200, spool, helperCache: path.join(spool, 'helper-cache') };
+    const args = { controlPlane: url, cycle: 'c1', target: 'android', tests: fixtures, engine: 'fake' as const, timeoutMs: 200, spool, helperCache: path.join(spool, 'helper-cache'), trace: 'off' as const };
     expect(await runOnce(args, deps())).toBe(EXIT.testsFailed);
     const v = await view();
     const run = (await (await fetch(`${url}/runs/${v.runs[0]!.runId}`)).json()) as { runId: string; attempts: Array<{ artifacts: Array<{ kind: string; key: string }> }> };
@@ -224,5 +225,38 @@ describe('runOnce · 아티팩트 업로드', () => {
     const key2 = run2.attempts.flatMap((a) => a.artifacts)[0]!.key;
     expect((await fetch(`${url}/artifacts/${run2.runId}/${key2}`)).status).toBe(404);
     expect(fs.existsSync(path.join(spool, 'artifacts', key2))).toBe(true); // 올리지 않으면 로컬에 남는다
+  });
+
+  it('트레이스(console-trace 02): 기본 on-failure — 실패한 시도의 trace.json·스텝 화면을 올리고(parseTrace 통과) 로컬 traces/ 는 비운다; 통과만이면 올릴 것이 없다', async () => {
+    await createCycle();
+    const args = { controlPlane: url, cycle: 'c1', target: 'android', tests: fixtures, engine: 'fake' as const, timeoutMs: 200, spool, helperCache: path.join(spool, 'helper-cache') };
+    expect(await runOnce(args, deps())).toBe(EXIT.testsFailed);
+    const v = await view();
+    const run = (await (await fetch(`${url}/runs/${v.runs[0]!.runId}`)).json()) as { runId: string; attempts: Array<{ attemptId: string; result: string; artifacts: Array<{ kind: string; key: string }> }> };
+    const failed = run.attempts.filter((a) => a.result === 'failed');
+    expect(failed.length).toBeGreaterThan(0);
+    for (const a of failed) {
+      const traceKeys = a.artifacts.filter((x) => x.kind === 'trace').map((x) => x.key);
+      expect(traceKeys).toContain(traceArtifactKey(a.attemptId, 'trace.json'));
+      const t = await (await fetch(`${url}/artifacts/${run.runId}/${traceArtifactKey(a.attemptId, 'trace.json')}`)).json();
+      expect(parseTrace(t)).toMatchObject({ ok: true, value: { attemptId: a.attemptId, result: 'failed' } });
+      const png = traceKeys.find((k) => k.endsWith('.png'))!;
+      expect((await fetch(`${url}/artifacts/${run.runId}/${png}`)).status).toBe(200);
+    }
+    expect(run.attempts.filter((a) => a.result === 'passed').every((a) => !a.artifacts.some((x) => x.kind === 'trace'))).toBe(true);
+    const leftover = fs.existsSync(path.join(spool, 'traces')) ? fs.readdirSync(path.join(spool, 'traces'), { recursive: true }) : [];
+    expect(leftover).toEqual([]); // 올린 트레이스는 지운다(빈 폴더까지)
+
+    await createCycle('c2');
+    expect(await runOnce({ ...args, cycle: 'c2', tests: path.join(fixtures, 'only-login') }, deps())).toBe(EXIT.ok);
+    const r2 = (await (await fetch(`${url}/runs/${(await view('c2')).runs[0]!.runId}`)).json()) as { attempts: Array<{ artifacts: Array<{ kind: string }> }> };
+    expect(r2.attempts.flatMap((a) => a.artifacts)).toEqual([]);
+  });
+
+  it('--trace off 면 트레이스 아티팩트가 없다', async () => {
+    await createCycle();
+    expect(await runOnce({ controlPlane: url, cycle: 'c1', target: 'android', tests: fixtures, engine: 'fake', timeoutMs: 200, spool, helperCache: path.join(spool, 'hc'), trace: 'off' }, deps())).toBe(EXIT.testsFailed);
+    const run = (await (await fetch(`${url}/runs/${(await view()).runs[0]!.runId}`)).json()) as { attempts: Array<{ artifacts: Array<{ kind: string }> }> };
+    expect(run.attempts.flatMap((a) => a.artifacts).some((a) => a.kind === 'trace')).toBe(false);
   });
 });

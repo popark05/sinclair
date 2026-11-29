@@ -4,6 +4,9 @@ import { ATTEMPT_RESULTS, type AttemptResult } from './status.ts';
 import { STEP_KINDS, type StepKind } from './events.ts';
 
 export const TRACE_SCHEMA = 1;
+/** 언제 남기나(console-trace 02): 끔 · 실패한 시도만(failed·blocked) · 모든 시도. 노드 --trace 와 Cycle suite.trace 가 같은 값 */
+export const TRACE_MODES = ['off', 'on-failure', 'on'] as const;
+export type TraceMode = (typeof TRACE_MODES)[number];
 /** 한 스텝의 act 턴 상한·글자 상한(트레이스가 끝없이 커지지 않게) */
 export const TRACE_LIMITS = { turns: 60, text: 300, error: 2000 } as const;
 

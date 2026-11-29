@@ -7,7 +7,7 @@ import { AgentConfigError } from './args.ts';
 import { ControlPlaneError, type RegisteredRun } from './control-plane-client.ts';
 import { collectTestFiles, executeRun, EXIT, type ExitCode, type RunOnceDeps } from './run-once.ts';
 import { resumeSpool } from './spool.ts';
-import { nodeDeviceProblem, parseExploreRunSpec, parseNodeReport, withKnownFindings, type ExploreRunSpec, type NodeDevice } from '@sinclair/protocol';
+import { nodeDeviceProblem, parseExploreRunSpec, parseNodeReport, withKnownFindings, TRACE_MODES, type ExploreRunSpec, type NodeDevice, type TraceMode } from '@sinclair/protocol';
 import { executeExplore, type ExploreDeps } from './explore.ts';
 import * as fs from 'node:fs/promises';
 import { fakeDevice, namedPlatform, openAndroidNode, withPlatformApp, type AndroidNode } from './engines.ts';
@@ -29,7 +29,7 @@ export interface DaemonArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> {
   webSlots?: number;
 }
 
-export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number; excludeTags?: string[] }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; /** 탐색 Run: 같은 Cycle 의 다른 탐색이 이미 보고한 발견 요약 */ knownFindings?: string[]; warning?: string }
+export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number; excludeTags?: string[]; trace?: TraceMode }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; /** 탐색 Run: 같은 Cycle 의 다른 탐색이 이미 보고한 발견 요약 */ knownFindings?: string[]; warning?: string }
 
 export interface DaemonDeps extends RunOnceDeps {
   /** 중단 신호. abort 되면 진행 중 run 에 취소를 전파해 진행 중 테스트 하나만 마치고(나머지 skipped, run cancelled) 루프를 나온다 */
@@ -292,6 +292,8 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
       const testsDir = path.resolve(claimed.suite?.tests ?? args.tests);
       // Cycle 이 정한 재시도 횟수가 노드 설정보다 우선한다(QA 담당자가 Cycle 단위로 정책을 고른다)
       const retries = claimed.suite?.retries ?? args.retries;
+      // 트레이스(console-trace 02): Cycle 의 suite.trace 가 노드 --trace 보다 우선(서버가 검증했지만 받는 쪽에서도 닫힌 값만)
+      const trace = (TRACE_MODES as readonly unknown[]).includes(claimed.suite?.trace) ? claimed.suite!.trace : args.trace;
       const skipTests = Array.isArray(claimed.skipTests) ? claimed.skipTests.filter((t): t is string => typeof t === 'string') : [];
       // Cycle 의 제외 태그(spec 0003): 버그 배시 재현 테스트(@bugbash)를 회귀 판정에서 뺀다
       const excludeTags = Array.isArray(claimed.suite?.excludeTags) ? claimed.suite.excludeTags.filter((t): t is string => typeof t === 'string' && t.length > 0) : [];
@@ -326,7 +328,7 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
         if (exploreRun) runLog(`run ${run.runId} 탐색: ${exploreRun.goal.slice(0, 120)} (턴 ${exploreRun.budget.maxTurns}, ${Math.round(exploreRun.budget.timeoutMs / 60_000)}분${exploreRun.budget.maxTokens ? `, 토큰 ${exploreRun.budget.maxTokens}` : ''})`);
         const files = exploreRun ? [] : await collectTestFiles(testsDir);
         const { targets: _targets, pollMs: _poll, concurrency: _c, fakeDevices: _f, webSlots: _ws, ...runArgs } = args; // RunArgs 에 데몬 전용 필드가 섞이지 않게
-        const baseArgs: RunArgs = { ...runArgs, cycle: run.cycleId, target: targetId, run: run.runId, tests: testsDir, ...(retries !== undefined ? { retries } : {}), ...(skipTests.length ? { skipTests } : {}), ...(excludeTags.length ? { excludeTags } : {}), ...(leasedDevice ? { device: leasedDevice } : {}) };
+        const baseArgs: RunArgs = { ...runArgs, cycle: run.cycleId, target: targetId, run: run.runId, tests: testsDir, ...(retries !== undefined ? { retries } : {}), ...(skipTests.length ? { skipTests } : {}), ...(excludeTags.length ? { excludeTags } : {}), ...(leasedDevice ? { device: leasedDevice } : {}), ...(trace ? { trace } : {}) };
         // 브라우저 슬롯이면 엔진 web·시작 URL 로(워커도 이 인자로 웹 엔진을 직접 띄운다 — 데몬이 준비할 것이 없다)
         const webRun = isWebSlot(leasedDevice);
         const fullArgs: RunArgs = webRun ? forWebSlot(baseArgs) : baseArgs;

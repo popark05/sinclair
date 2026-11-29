@@ -2,7 +2,7 @@
 //   POST /ingest             RunEvent[] 배치 → IngestResponse
 //   GET  /runs               run 요약 목록
 //   GET  /runs/:id           RunView (projection.ts)
-//   POST /cycles             { cycleId?, build, targets[](이름 | {id, platform, model?, osVersion?}), requiredTags?, suite?{tests,tags?,retries?}, retryLimit? } → CycleRecord (201)
+//   POST /cycles             { cycleId?, build, targets[](이름 | {id, platform, model?, osVersion?}), requiredTags?, suite?{tests,tags?,retries?,excludeTags?,trace?}, retryLimit? } → CycleRecord (201)
 //   GET  /cycles             CycleRecord 목록
 //   GET  /cycles/:id         CycleView (verdict.ts: 상태·Verdict·매트릭스)
 //   GET  /cycles/summary     최신순 Cycle 요약(상태·Verdict·진행률, ?limit=) — Console 목록
@@ -32,7 +32,7 @@ import * as fs from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ingestBatch } from './ingest.ts';
-import { KNOWN_FINDINGS_LIMITS } from '@sinclair/protocol';
+import { KNOWN_FINDINGS_LIMITS, TRACE_MODES, type TraceMode } from '@sinclair/protocol';
 import { projectRun, type RunView } from './projection.ts';
 import type { EventStore } from './store.ts';
 import { createMemoryCycleStore, type CycleStore, type RunRegistration } from './cycle-store.ts';
@@ -264,12 +264,13 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         if (isRecord(b.suite) && b.suite.retries !== undefined && (typeof b.suite.retries !== 'number' || !Number.isInteger(b.suite.retries) || b.suite.retries < 0 || b.suite.retries > MAX_SUITE_RETRIES)) return json(res, 400, { error: `suite.retries 는 0~${MAX_SUITE_RETRIES} 의 정수여야 함` });
         // 제외 태그(spec 0003): 이 태그의 테스트는 러너가 돌지 않는다(버그 배시 재현 테스트 @bugbash). 빈 문자열은 받지 않는다
         if (isRecord(b.suite) && b.suite.excludeTags !== undefined && (!isStringArray(b.suite.excludeTags) || b.suite.excludeTags.some((t) => !t.replace(/^@/, '').trim()))) return json(res, 400, { error: 'suite.excludeTags 는 비어 있지 않은 태그 문자열 배열이어야 함' });
+        if (isRecord(b.suite) && b.suite.trace !== undefined && !(TRACE_MODES as readonly unknown[]).includes(b.suite.trace)) return json(res, 400, { error: `suite.trace 는 ${TRACE_MODES.join('|')} 중 하나여야 함` });
         if (b.retryLimit !== undefined && (typeof b.retryLimit !== 'number' || !Number.isInteger(b.retryLimit) || b.retryLimit < 0 || b.retryLimit > MAX_RETRY_LIMIT)) return json(res, 400, { error: `retryLimit 은 0~${MAX_RETRY_LIMIT} 의 정수여야 함` });
-        const suite = b.suite as { tests: string; tags?: string[]; retries?: number; excludeTags?: string[] } | undefined;
+        const suite = b.suite as { tests: string; tags?: string[]; retries?: number; excludeTags?: string[]; trace?: TraceMode } | undefined;
         const cycle = {
           ...(typeof b.retryLimit === 'number' ? { retryLimit: b.retryLimit } : {}),
           cycleId: b.cycleId ?? randomUUID(), build: b.build, targets: targets.ids, ...(Object.keys(targets.selectors).length ? { targetSelectors: targets.selectors } : {}), requiredTags: (b.requiredTags as string[] | undefined) ?? [],
-          ...(suite ? { suite: { tests: suite.tests, ...(suite.tags ? { tags: suite.tags } : {}), ...(suite.retries !== undefined ? { retries: suite.retries } : {}), ...(suite.excludeTags?.length ? { excludeTags: suite.excludeTags.map((t) => t.replace(/^@/, '').trim()) } : {}) } } : {}), createdAt: new Date().toISOString(),
+          ...(suite ? { suite: { tests: suite.tests, ...(suite.tags ? { tags: suite.tags } : {}), ...(suite.retries !== undefined ? { retries: suite.retries } : {}), ...(suite.excludeTags?.length ? { excludeTags: suite.excludeTags.map((t) => t.replace(/^@/, '').trim()) } : {}), ...(suite.trace ? { trace: suite.trace } : {}) } } : {}), createdAt: new Date().toISOString(),
         };
         if ((await cycles.createCycle(cycle)) === 'duplicate') return json(res, 409, { error: `Cycle ${cycle.cycleId} 가 이미 있음`, code: 'cycle-exists' });
         return json(res, 201, cycle);

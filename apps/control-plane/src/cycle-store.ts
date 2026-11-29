@@ -1,7 +1,7 @@
 // CycleStore: Cycle 과 그 아래 Run 등록 레코드. 이벤트가 아니라 별도 저장소다(EventStore 는 RunEvent 전용).
 // 구현체는 test/cycle-store-suite.ts 를 통과해야 한다.
 import type { ExploreRunSpec } from '@sinclair/protocol';
-import type { TargetSelector } from '@sinclair/protocol';
+import type { TargetSelector, TraceMode } from '@sinclair/protocol';
 
 /** 도메인 모델의 Suite 필터: 에이전트가 돌릴 테스트 디렉터리(또는 glob)와 선택 태그 */
 export interface SuiteFilter {
@@ -11,6 +11,8 @@ export interface SuiteFilter {
   retries?: number;
   /** 이 태그(제목의 @태그)가 있는 테스트는 러너가 돌지 않는다 — 버그 배시 재현 테스트(@bugbash)를 회귀 판정에서 뺀다(spec 0003) */
   excludeTags?: string[];
+  /** 트레이스(console-trace 02): 노드의 --trace 보다 우선한다 */
+  trace?: TraceMode;
 }
 
 export interface CycleRecord {

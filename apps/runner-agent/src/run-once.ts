@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { agentFromEnv, ModelConfigError, type AgentSetup } from '@sinclair/agent';
 import { runTests, createHttpCacheStore, type Reporter } from '@sinclair/runner';
-import type { RunEvent } from '@sinclair/protocol';
+import { traceFileOfKey, type RunEvent } from '@sinclair/protocol';
 import { AgentConfigError, type RunArgs } from './args.ts';
 import { ControlPlaneError, registerRun, type RegisteredRun } from './control-plane-client.ts';
 import { createEngine, type EngineHandle } from './engines.ts';
@@ -93,13 +93,16 @@ export async function executeRun(args: RunArgs, run: RegisteredRun, files: strin
 
   // 실패 스냅샷: 지정하지 않으면 스풀 옆 artifacts/ 에 남기고 control-plane 에 올린 뒤 지운다(Console 케이스 상세가 본다)
   const artifactsDir = args.artifacts ?? path.join(args.spool, 'artifacts');
+  // 트레이스(console-trace 02): 스풀 옆 traces/<runId>/<attemptId>/ 에 쓰고 올린 뒤 지운다. 기본 on-failure
+  const traceMode = args.trace ?? 'on-failure';
+  const traceDir = path.join(args.spool, 'traces');
   try {
     // Reporter 가 재시도 예산을 알려 주면 러너의 flush 기한을 그에 맞춘다(기본 10초면 스풀의 60초 예산이 무의미해진다)
     const flushBudgetMs = (reporter as { flushBudgetMs?: number }).flushBudgetMs;
     const report = await runTests(files, {
       engine: handle.engine, reporter, runId: run.runId, cycleId: run.cycleId, targetId: run.targetId, agentId, agent, ...(agent.pii ? { pii: agent.pii } : {}),
       ...(flushBudgetMs !== undefined ? { reporterFlushTimeoutMs: flushBudgetMs } : {}),
-      ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir, ...(args.excludeTags?.length ? { excludeTags: args.excludeTags } : {}),
+      ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir, ...(traceMode !== 'off' ? { trace: { dir: traceDir, mode: traceMode } } : {}), ...(args.excludeTags?.length ? { excludeTags: args.excludeTags } : {}),
       // 녹화 캐시: control-plane 공유 저장. 기본 read-write
       ...((args.cache ?? 'read-write') !== 'off' ? { cache: { store: createHttpCacheStore(args.controlPlane), mode: args.cache ?? 'read-write' } } : {}), ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}), ...(args.retries !== undefined ? { retries: args.retries } : {}), ...(args.skipTests?.length ? { skipTests: args.skipTests } : {}), ...(deps.signal ? { signal: deps.signal } : {}),
     });
@@ -109,7 +112,8 @@ export async function executeRun(args: RunArgs, run: RegisteredRun, files: strin
     for (const t of report.tests) if (t.result !== 'passed') log(`  ${t.result}: ${t.name}${t.error ? ` — ${t.error}` : ''}`);
     if (report.excludedByTag?.length) log(`  태그로 건너뜀 ${report.excludedByTag.length}(${args.excludeTags!.join(', ')}): ${report.excludedByTag.join(' / ')}`);
     for (const w of report.warnings ?? []) log(`  경고: ${w}`);
-    if (args.uploadArtifacts !== 'off') await uploadArtifacts(args.controlPlane, run.runId, artifactsDir, report.events, { removeAfter: args.artifacts === undefined, log });
+    if (args.uploadArtifacts !== 'off') await uploadArtifacts(args.controlPlane, run.runId, artifactsDir, report.events, { removeAfter: args.artifacts === undefined, log, traceDir });
+    await removeEmptyDirs(traceDir); // 버린 시도(통과)의 빈 폴더·다 올린 폴더 — 남은 트레이스(올리지 못함·off)는 그대로
     if (report.cancelled) { log(`run ${run.runId} 중단(cancelled): ${report.cancelled.reason}`); return EXIT.cancelled; }
     if (s.blocked > 0) return EXIT.blocked;
     return s.failed > 0 ? EXIT.testsFailed : EXIT.ok;
@@ -123,12 +127,21 @@ const UPLOAD_TRIES = 3;
 const UPLOAD_BACKOFF_MS = 500;
 
 /** run 이 신고한 아티팩트(attempt.finished.artifacts)를 control-plane 에 올린다. 실패는 로그만 — run 결과는 바꾸지 않는다(파일은 로컬에 남는다) */
-export async function uploadArtifacts(controlPlane: string, runId: string, dir: string, events: readonly RunEvent[], opts: { removeAfter: boolean; log: (line: string) => void }): Promise<{ uploaded: number; failed: number }> {
-  // 테스트 시도의 실패 스냅샷과 탐색 발견의 근거(spec 0003)
-  const keys = [...new Set(events.flatMap((e) => (e.type === 'attempt.finished' ? e.artifacts.map((a) => a.key) : e.type === 'finding.recorded' ? (e.finding.artifacts ?? []).map((a) => a.key) : [])))];
+export async function uploadArtifacts(controlPlane: string, runId: string, dir: string, events: readonly RunEvent[], opts: { removeAfter: boolean; log: (line: string) => void; /** 트레이스 폴더(<dir>/<runId>/<attemptId>/<파일>). kind trace 키를 여기서 푼다 */ traceDir?: string }): Promise<{ uploaded: number; failed: number }> {
+  // 테스트 시도의 실패 스냅샷·트레이스(console-trace 02)와 탐색 발견의 근거(spec 0003)
+  const declared = events.flatMap((e) => (e.type === 'attempt.finished' ? e.artifacts : e.type === 'finding.recorded' ? (e.finding.artifacts ?? []) : []));
+  const keys = [...new Map(declared.map((a) => [a.key, a])).values()];
+  /** 키 → 로컬 파일: 트레이스는 시도 폴더 안, 나머지는 아티팩트 폴더 바로 아래 */
+  const fileOf = (a: { kind: string; key: string }): string | undefined => {
+    if (a.kind !== 'trace') return path.join(dir, a.key);
+    const t = traceFileOfKey(a.key);
+    return t && opts.traceDir ? path.join(opts.traceDir, runId, t.attemptId, t.file) : undefined;
+  };
   let uploaded = 0, failed = 0;
-  for (const key of keys) {
-    const file = path.join(dir, key);
+  for (const a of keys) {
+    const key = a.key;
+    const file = fileOf(a);
+    if (!file) { failed++; opts.log(`  아티팩트 ${key}: 트레이스 폴더를 모름`); continue; }
     let bytes: Buffer;
     try { bytes = await fs.readFile(file); } catch { failed++; opts.log(`  아티팩트 ${key}: 파일이 없음(${file})`); continue; }
     let ok = false, last = '';
@@ -146,4 +159,12 @@ export async function uploadArtifacts(controlPlane: string, runId: string, dir: 
   }
   if (keys.length) opts.log(`아티팩트 ${uploaded}개 업로드${failed ? `, ${failed}개 실패` : ''}`);
   return { uploaded, failed };
+}
+
+/** 빈 폴더만 아래에서부터 지운다(파일이 남은 폴더는 둔다) */
+async function removeEmptyDirs(dir: string): Promise<void> {
+  let entries: import('node:fs').Dirent[];
+  try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) if (e.isDirectory()) await removeEmptyDirs(path.join(dir, e.name));
+  if ((await fs.readdir(dir).catch(() => ['?'])).length === 0) await fs.rmdir(dir).catch(() => {});
 }

@@ -162,6 +162,11 @@ describe('Cycle API', () => {
     expect(await (await post('/runs/claim', { targetId: 'android', agentId: 'a' })).json()).toMatchObject({ suite: { tests: 'tests/smoke', retries: 2 } });
     expect((await post('/cycles', { build: 'b', targets: ['android'], suite: { tests: 't', retries: 6 } })).status).toBe(400);
     expect((await post('/cycles', { build: 'b', targets: ['android'], suite: { tests: 't', retries: '1' } })).status).toBe(400);
+    // suite.trace(console-trace 02): off|on-failure|on, 저장되고 클레임에 실린다(노드 --trace 보다 우선)
+    expect((await post('/cycles', { cycleId: 'ct', build: 'b', targets: ['android'], suite: { tests: 't', trace: 'off' } })).status).toBe(201);
+    await post('/cycles/ct/runs', { targetId: 'android' });
+    expect(await (await post('/runs/claim', { targetId: 'android', agentId: 'a' })).json()).toMatchObject({ suite: { tests: 't', trace: 'off' } });
+    expect((await post('/cycles', { build: 'b', targets: ['android'], suite: { tests: 't', trace: 'always' } })).status).toBe(400);
   });
 
   it('POST /cycles/:id/runs 의 agentId 는 그 에이전트가 직접 도는 Run(ownedBy): 데몬 클레임에 나오지 않는다(등록 뒤 첫 이벤트 전에도). 빈 agentId 는 400', async () => {

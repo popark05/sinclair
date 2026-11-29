@@ -181,7 +181,7 @@ describe('runDaemon', () => {
 
 describe('parseDaemonArgs', () => {
   it('필수값·타깃 목록·기본값, 잘못된 값', () => {
-    expect(parseDaemonArgs(['--control-plane', 'http://x', '--targets', 'android, ios', '--tests', 'd', '--poll', '100'], { HOME: '/h' }, 'linux')).toEqual({ controlPlane: 'http://x', targets: ['android', 'ios'], tests: 'd', engine: 'mobile', cache: 'read-write', spool: '/h/.local/share/sinclair/spool', helperCache: '/h/.local/share/sinclair/cache/helper', pollMs: 100 });
+    expect(parseDaemonArgs(['--control-plane', 'http://x', '--targets', 'android, ios', '--tests', 'd', '--poll', '100'], { HOME: '/h' }, 'linux')).toEqual({ controlPlane: 'http://x', targets: ['android', 'ios'], tests: 'd', engine: 'mobile', cache: 'read-write', trace: 'on-failure', spool: '/h/.local/share/sinclair/spool', helperCache: '/h/.local/share/sinclair/cache/helper', pollMs: 100 });
     expect(() => parseDaemonArgs(['--control-plane', 'http://x', '--targets', 'a', '--tests', 'd', '--poll', '50'], {})).toThrow(/100 이상/);
     // --targets 는 선택(device-fleet 03): 조건 타깃만 쓰는 Cycle 이면 선언할 이름이 없다
     expect(parseDaemonArgs(['--control-plane', 'http://x', '--tests', 'd'], { HOME: '/h' }, 'linux')).toMatchObject({ targets: [] });
@@ -566,5 +566,22 @@ describe('runDaemon · run 명령이 등록한 Run', () => {
     const v = await view('co');
     expect(v.runs).toHaveLength(1);
     expect(v.matrix['로그인 버튼을 누르면 환영 문구가 보인다']!.android).toMatchObject({ verdict: 'passed' });
+  });
+});
+
+describe('runDaemon · suite.trace(console-trace 02)', () => {
+  it('Cycle 의 suite.trace 가 노드 --trace 보다 우선한다: off 면 실패해도 트레이스 아티팩트가 없다, 노드 기본(on-failure)이면 있다', async () => {
+    const kinds = async (cycleId: string) => {
+      const v = await view(cycleId);
+      const run = (await (await fetch(`${url}/runs/${v.runs[0]!.runId}`)).json()) as { attempts: Array<{ artifacts: Array<{ kind: string }> }> };
+      return run.attempts.flatMap((a) => a.artifacts.map((x) => x.kind));
+    };
+    for (const [cycleId, trace] of [['t-off', 'off'], ['t-default', undefined]] as const) {
+      await post('/cycles', { cycleId, build: 'b', targets: ['android'], suite: { tests: fixtures, ...(trace ? { trace } : {}) } });
+      await post(`/cycles/${cycleId}/runs`, { targetId: 'android' });
+      await runDaemon({ controlPlane: url, targets: ['android'], tests: fixtures, engine: 'fake', timeoutMs: 100, spool, helperCache: path.join(spool, 'hc'), agent: `node-${cycleId}`, pollMs: 10, trace: 'on-failure' }, deps({ maxRuns: 1 }));
+    }
+    expect((await kinds('t-off')).includes('trace')).toBe(false);
+    expect((await kinds('t-default')).includes('trace')).toBe(true);
   });
 });
