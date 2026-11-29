@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 화면 요소의 resource-id(= 러너 testId). 뷰는 코드로 만들고 이 id 를 붙인다 -->
+<resources>
+    <item name="open_cart" type="id" />
+    <item name="product_name" type="id" />
+    <item name="product_price" type="id" />
+    <item name="add" type="id" />
+    <item name="line_name" type="id" />
+    <item name="line_price" type="id" />
+    <item name="minus" type="id" />
+    <item name="plus" type="id" />
+    <item name="qty" type="id" />
+    <item name="remove" type="id" />
+    <item name="empty" type="id" />
+    <item name="persist_note" type="id" />
+    <item name="coupon" type="id" />
+    <item name="apply_coupon" type="id" />
+    <item name="coupon_message" type="id" />
+    <item name="subtotal" type="id" />
+    <item name="discount" type="id" />
+    <item name="total" type="id" />
+    <item name="checkout" type="id" />
+    <item name="clear_cart" type="id" />
+    <item name="keep_shopping" type="id" />
+    <item name="paid" type="id" />
+    <item name="go_home" type="id" />
+</resources>

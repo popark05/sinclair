@@ -1,0 +1,58 @@
+{
+  "at": "2026-11-29T00:09:56.324Z",
+  "edition": "fixed",
+  "device": "first",
+  "agentExit": 0,
+  "seconds": 59,
+  "ok": true,
+  "rows": [
+    {
+      "test": "샘플 상점 정답 > D1 결제 버튼 문구는 \"결제하기\" 다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > D2 합계는 단가에 수량을 곱한다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > D3 장바구니는 앱을 다시 열어도 남는다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > D4 쓸 수 없는 쿠폰이면 오류 문구가 보인다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > D5 수량은 1 아래로 내려가지 않는다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > D6 빈 장바구니는 결제할 수 없다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > 대조 쿠폰 WELCOME10 은 10% 할인한다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > 대조 담으면 장바구니 버튼의 수가 오르고, 결제하면 주문 완료와 금액이 보인다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    }
+  ]
+}

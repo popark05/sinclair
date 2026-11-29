@@ -1,0 +1,64 @@
+{
+  "at": "2026-11-29T00:11:45.216Z",
+  "edition": "defects",
+  "device": "first",
+  "agentExit": 1,
+  "seconds": 104,
+  "ok": true,
+  "rows": [
+    {
+      "test": "샘플 상점 정답 > D1 결제 버튼 문구는 \"결제하기\" 다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "expect { testId=\"checkout\" } toHaveText(\"결제하기\") → 실패: { testId=\"checkout\" } 가 toHaveText(\"결제하기\") 를 5063ms 안에 만족하지 않음. 실제: \"결재하기\". 마지막 관찰: @e15 button text=\"결재하기\" testId=io.sinclair.sample.shop:id/checkout"
+    },
+    {
+      "test": "샘플 상점 정답 > D2 합계는 단가에 수량을 곱한다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "expect { testId=\"total\" } toHaveText(\"합계 2,400원\") → 실패: { testId=\"total\" } 가 toHaveText(\"합계 2,400원\") 를 5117ms 안에 만족하지 않음. 실제: \"합계 1,200원\". 마지막 관찰: @e14 text text=\"합계 1,200원\" testId=io.sinclair.sample.shop:id/total"
+    },
+    {
+      "test": "샘플 상점 정답 > D3 장바구니는 앱을 다시 열어도 남는다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "expect { testId=\"line_name\" } toHaveText(\"우유\") → 실패: { testId=\"line_name\" } 가 toHaveText(\"우유\") 를 5042ms 안에 만족하지 않음. 실제: \"(노드 없음)\". 마지막 관찰: (없음)"
+    },
+    {
+      "test": "샘플 상점 정답 > D4 쓸 수 없는 쿠폰이면 오류 문구가 보인다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "expect { testId=\"coupon_message\" } toHaveText(\"사용할 수 없는 쿠폰입니다\") → 실패: { testId=\"coupon_message\" } 가 toHaveText(\"사용할 수 없는 쿠폰입니다\") 를 5018ms 안에 만족하지 않음. 실제: undefined. 마지막 관찰: @e12 text testId=io.sinclair.sample.shop:id/coupon_message"
+    },
+    {
+      "test": "샘플 상점 정답 > D5 수량은 1 아래로 내려가지 않는다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "expect { testId=\"qty\" } toHaveText(\"1\") → 실패: { testId=\"qty\" } 가 toHaveText(\"1\") 를 5020ms 안에 만족하지 않음. 실제: \"-1\". 마지막 관찰: @e6 text text=\"-1\" testId=io.sinclair.sample.shop:id/qty"
+    },
+    {
+      "test": "샘플 상점 정답 > D6 빈 장바구니는 결제할 수 없다",
+      "want": "failed",
+      "got": "failed",
+      "ok": true,
+      "reason": "expect { testId=\"checkout\" } toBeDisabled → 실패: { testId=\"checkout\" } 가 toBeDisabled() 를 5101ms 안에 만족하지 않음. 실제: {}. 마지막 관찰: @e10 button text=\"결재하기\" testId=io.sinclair.sample.shop:id/checkout"
+    },
+    {
+      "test": "샘플 상점 정답 > 대조 쿠폰 WELCOME10 은 10% 할인한다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    },
+    {
+      "test": "샘플 상점 정답 > 대조 담으면 장바구니 버튼의 수가 오르고, 결제하면 주문 완료와 금액이 보인다",
+      "want": "passed",
+      "got": "passed",
+      "ok": true
+    }
+  ]
+}
