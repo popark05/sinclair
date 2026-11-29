@@ -69,7 +69,7 @@ ipcMain.handle(STUDIO_CHANNELS.request, async (_e, raw: unknown) => {
     const s = await settings.get();
     return worker.request({ ...req, testsDir: s.testsDir, ...(req.kind === 'test-run-start' ? { traceDir: tracesRoot(), ...(s.controlPlane ? { controlPlane: s.controlPlane } : {}) } : {}) } as never);
   }
-  if (req.kind === 'run-cycle' || req.kind === 'cycle-status' || req.kind === 'open-requests' || req.kind === 'open-ack') {
+  if (req.kind === 'run-cycle' || req.kind === 'cycle-status' || req.kind === 'open-requests' || req.kind === 'open-ack' || req.kind.startsWith('recording-')) {
     const s = await settings.get();
     return worker.request({ ...req, controlPlane: s.controlPlane, ...(req.kind === 'run-cycle' ? { testsDir: s.testsDir } : {}) } as never);
   }

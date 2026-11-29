@@ -1,6 +1,6 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { AttemptResult, DevicePlatform, RunEvent, SemanticNode } from '@sinclair/protocol';
+import type { AttemptResult, CacheAbout, CacheEntry, DevicePlatform, RunEvent, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
 import type { Trace } from '@sinclair/runner';
 import type { StudioSettings } from './settings.ts';
@@ -79,7 +79,19 @@ export type StudioRequest =
   // Trace Viewer(studio-2 06): 렌더러는 실행 id 만. traceRoot 는 메인이, 임의 폴더(dir)는 메인의 폴더 선택 대화상자로만 넣는다
   | { kind: 'trace-load'; runId?: string; traceRoot?: string; dir?: string }
   | { kind: 'trace-file'; handle: string; attemptId: string; file: string }
-  | { kind: 'test-run-stop'; runId: string };
+  | { kind: 'test-run-stop'; runId: string }
+  // 녹화 편집(recording-edit 03): control-plane 주소는 메인이 설정에서 넣는다
+  | { kind: 'recording-list'; app?: string; q?: string; controlPlane?: string }
+  | { kind: 'recording-get'; key: string; controlPlane?: string }
+  | { kind: 'recording-save'; key: string; entry: CacheEntry; by: string; reason: string; controlPlane?: string }
+  | { kind: 'recording-delete'; key: string; controlPlane?: string }
+  | { kind: 'recording-restore'; key: string; controlPlane?: string }
+  | { kind: 'recording-replay'; deviceId: string; key: string; restartApp?: string; secrets?: Record<string, string>; controlPlane?: string };
+
+/** 녹화 목록 한 줄(control-plane GET /cache 의 요약) */
+export interface RecordingSummaryView { key: string; about?: CacheAbout; createdAt: string; updatedAt: string; recordedBy: CacheEntry['recordedBy']; actions: number; gap: boolean; edits: number; deleted: boolean; hasPrevious: boolean }
+/** 이 기기에서 재생한 결과 */
+export interface RecordingReplayView { outcome: 'replayed' | 'missed' | 'diverged'; executed: number; total: number; done: string[]; reason?: string }
 
 /** 에이전트를 쓸 수 있는가(자격 증명·API 연결 — 과금 없는 점검). 못 쓰면 사유 */
 export interface AgentStatus { ready: boolean; model?: string; reason?: string }
@@ -148,7 +160,8 @@ export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다�
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null; navigate: null;
-  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView }
+  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView;
+  'recording-list': RecordingSummaryView[]; 'recording-get': { entry: CacheEntry; previous: CacheEntry | undefined; deleted?: true }; 'recording-save': CacheEntry; 'recording-delete': null; 'recording-restore': 'restored' | 'no-previous'; 'recording-replay': RecordingReplayView }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
 export interface WorkerStatus {
@@ -219,6 +232,23 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'trace-file') {
     const id = (x: unknown): x is string => typeof x === 'string' && /^[\w.-]{1,128}$/.test(x) && !x.startsWith('.');
     return id(v.handle) && id(v.attemptId) && id(v.file) ? { kind: 'trace-file', handle: v.handle, attemptId: v.attemptId, file: v.file } : undefined;
+  }
+  // 녹화 편집(recording-edit 03): 키는 64자 16진수, 항목 본문은 작업 프로세스가 parseCacheEntry 로 다시 검사한다
+  const cacheKeyOk = (k: unknown): k is string => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k);
+  const shortText = (t: unknown, max: number): t is string => typeof t === 'string' && t.length <= max;
+  if (v.kind === 'recording-list') return (v.app === undefined || shortText(v.app, 300)) && (v.q === undefined || shortText(v.q, 300)) ? { kind: 'recording-list', ...(v.app ? { app: v.app as string } : {}), ...(v.q ? { q: v.q as string } : {}) } : undefined;
+  if (v.kind === 'recording-get' || v.kind === 'recording-delete' || v.kind === 'recording-restore') return cacheKeyOk(v.key) ? { kind: v.kind, key: v.key } : undefined;
+  if (v.kind === 'recording-save') return cacheKeyOk(v.key) && isRecord(v.entry) && shortText(v.by, 100) && shortText(v.reason, 300) ? { kind: 'recording-save', key: v.key, entry: v.entry as unknown as CacheEntry, by: v.by, reason: v.reason } : undefined;
+  if (v.kind === 'recording-replay') {
+    if (typeof v.deviceId !== 'string' || !v.deviceId || !cacheKeyOk(v.key) || (v.restartApp !== undefined && !isStartApp(v.restartApp))) return undefined;
+    let secrets: Record<string, string> | undefined;
+    if (v.secrets !== undefined) {
+      if (!isRecord(v.secrets)) return undefined;
+      const entries = Object.entries(v.secrets);
+      if (entries.length > MAX_SECRETS || entries.some(([k, val]) => !SECRET_NAME_RE.test(k) || typeof val !== 'string' || val.length < 4 || val.length > 200)) return undefined;
+      secrets = Object.fromEntries(entries) as Record<string, string>;
+    }
+    return { kind: 'recording-replay', deviceId: v.deviceId, key: v.key, ...(v.restartApp !== undefined ? { restartApp: v.restartApp as string } : {}), ...(secrets ? { secrets } : {}) };
   }
   if (v.kind === 'test-run-resume') return isRunId(v.runId) && (v.mode === 'continue' || v.mode === 'step') ? { kind: 'test-run-resume', runId: v.runId, mode: v.mode } : undefined;
   if (v.kind === 'test-run-stop') return isRunId(v.runId) ? { kind: 'test-run-stop', runId: v.runId } : undefined;
@@ -325,6 +355,15 @@ export interface StudioApi {
   button(deviceId: string, button: 'back' | 'home'): Promise<void>;
   /** 웹 기기의 주소 이동(studio-web) */
   navigate(deviceId: string, url: string): Promise<void>;
+  /** 녹화 편집(recording-edit): 설정의 control-plane 녹화 라이브러리 */
+  recordings?: {
+    list(filter: { app?: string; q?: string }): Promise<RecordingSummaryView[]>;
+    get(key: string): Promise<{ entry: CacheEntry; previous: CacheEntry | undefined; deleted?: true }>;
+    save(key: string, entry: CacheEntry, by: string, reason: string): Promise<CacheEntry>;
+    remove(key: string): Promise<void>;
+    restore(key: string): Promise<'restored' | 'no-previous'>;
+    replay(deviceId: string, key: string, opts?: { restartApp?: string; secrets?: Record<string, string> }): Promise<RecordingReplayView>;
+  };
   agentStatus(): Promise<AgentStatus>;
   startSession(deviceId: string, goal: string, opts?: { restartApp?: string; secrets?: Record<string, string> }): Promise<{ sessionId: string }>;
   stopSession(sessionId: string): Promise<void>;

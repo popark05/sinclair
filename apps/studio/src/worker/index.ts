@@ -11,6 +11,7 @@ import { connectDevices } from './device-session.ts';
 import { createWebDevice, withWebDevice, WEB_DEVICE_ID } from './web-device.ts';
 import { createSessionManager, type SessionAgent } from './sessions.ts';
 import { saveRecording } from './save-recording.ts';
+import { listRecordings, openRecording, saveEditedRecording, deleteRecording, restoreRecording, replayHere } from './recordings.ts';
 import { runAsCycle, cycleStatus } from './run-cycle.ts';
 import { fetchOpenRequests, ackOpenRequest } from './open-requests.ts';
 import * as runnerModule from '@sinclair/runner';
@@ -105,6 +106,22 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     return cycleStatus({ controlPlane: req.controlPlane, cycleId: req.cycleId });
   }
   if (req.kind === 'save-recording') return saveRecording(req);
+  // 녹화 편집(recording-edit 03)
+  if (req.kind.startsWith('recording-')) {
+    if (!('controlPlane' in req) || !req.controlPlane) throw new Error('설정(control-plane)이 없음 — 녹화는 control-plane 에 있다');
+    const controlPlane = req.controlPlane;
+    if (req.kind === 'recording-list') return listRecordings({ controlPlane, ...(req.app ? { app: req.app } : {}), ...(req.q ? { q: req.q } : {}) });
+    if (req.kind === 'recording-get') return openRecording({ controlPlane, key: req.key });
+    if (req.kind === 'recording-save') return saveEditedRecording({ controlPlane, key: req.key, entry: req.entry, by: req.by, reason: req.reason });
+    if (req.kind === 'recording-delete') { await deleteRecording({ controlPlane, key: req.key }); return null; }
+    if (req.kind === 'recording-restore') return restoreRecording({ controlPlane, key: req.key });
+    if (req.kind === 'recording-replay') {
+      if (sessions.busy() || testRuns.busy()) throw new Error('세션·테스트 실행이 도는 중 — 끝난 뒤 재생');
+      const { entry } = await openRecording({ controlPlane, key: req.key });
+      return replayHere(await engineFor(req.deviceId), entry, { ...(req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}) });
+    }
+    throw new Error(`알 수 없는 녹화 요청: ${req.kind}`);
+  }
   if (req.kind === 'test-list') { if (!req.testsDir) throw new Error('테스트 폴더 설정이 없음'); return testRuns.list(req.testsDir, req.file); }
   if (req.kind === 'test-run-start') {
     if (!req.testsDir || !req.traceDir) throw new Error('테스트 폴더·트레이스 폴더 설정이 없음');
@@ -131,6 +148,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     case 'key': await c.key(req.deviceId, req.key); return null;
     case 'button': await c.button(req.deviceId, req.button); return null;
     case 'navigate': await c.navigate(req.deviceId, req.url); return null;
+    default: throw new Error(`알 수 없는 요청: ${req.kind}`);
   }
 }
 
