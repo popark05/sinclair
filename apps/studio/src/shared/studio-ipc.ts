@@ -55,6 +55,8 @@ export type StudioRequest =
   | { kind: 'text'; deviceId: string; text: string }
   | { kind: 'key'; deviceId: string; key: StudioKey }
   | { kind: 'button'; deviceId: string; button: 'back' | 'home' }
+  /** 웹 기기의 주소 칸(studio-web 01). http(s) 만 */
+  | { kind: 'navigate'; deviceId: string; url: string }
   // 에이전트 세션(studio 05)
   | { kind: 'agent-status' }
   | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string> }
@@ -118,6 +120,12 @@ export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const MAX_SECRETS = 10;
 
 /** 앱 id(Android 패키지 이름 형식) — 기기 셸로 가는 값이라 형식만 받는다 */
+/** 웹 주소(웹 기기의 주소 칸·시작 URL): http(s) 만 — file:·javascript:·data: 는 렌더러가 보내도 받지 않는다 */
+export const MAX_URL = 2000;
+export function isWebUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length === 0 || v.length > MAX_URL) return false;
+  try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
+}
 export const APP_ID = /^(?=.{3,255}$)[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 
 /** 화면 키보드 대신 보내는 키(작업 프로세스가 KEYCODE 로 바꾼다). 닫힌 집합 — 전원 등 기기 상태를 바꾸는 키는 없다 */
@@ -134,7 +142,7 @@ export interface ConnectionInfo { mode: 'daemon' | 'own' | 'none'; detail: strin
 export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다르다(번들 id·패키지) — 툴바가 플랫폼이 바뀌면 비운다 */ platform?: DevicePlatform; model: string; osVersion: string; state: string; stateDetail?: string; helper?: string; /** 데몬에서 Run 이 이 기기를 쓰는 중 */ inUse?: boolean }
 
 /** 요청별 응답 타입 */
-export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null;
+export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null; navigate: null;
   'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
@@ -228,6 +236,7 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'text') return typeof v.text === 'string' && v.text.length > 0 && v.text.length <= MAX_TEXT ? { kind: 'text', deviceId, text: v.text } : undefined;
   if (v.kind === 'key') return (STUDIO_KEYS as readonly unknown[]).includes(v.key) ? { kind: 'key', deviceId, key: v.key as StudioKey } : undefined;
   if (v.kind === 'button') return v.button === 'back' || v.button === 'home' ? { kind: 'button', deviceId, button: v.button } : undefined;
+  if (v.kind === 'navigate') return isWebUrl(v.url) ? { kind: 'navigate', deviceId, url: v.url } : undefined;
   if (v.kind === 'session-start') {
     if (typeof v.goal !== 'string' || !v.goal.trim() || v.goal.length > MAX_GOAL) return undefined;
     if (v.restartApp !== undefined && !(typeof v.restartApp === 'string' && APP_ID.test(v.restartApp))) return undefined;
@@ -309,6 +318,8 @@ export interface StudioApi {
   text(deviceId: string, text: string): Promise<void>;
   key(deviceId: string, key: StudioKey): Promise<void>;
   button(deviceId: string, button: 'back' | 'home'): Promise<void>;
+  /** 웹 기기의 주소 이동(studio-web) */
+  navigate(deviceId: string, url: string): Promise<void>;
   agentStatus(): Promise<AgentStatus>;
   startSession(deviceId: string, goal: string, opts?: { restartApp?: string; secrets?: Record<string, string> }): Promise<{ sessionId: string }>;
   stopSession(sessionId: string): Promise<void>;

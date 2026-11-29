@@ -6,6 +6,8 @@
 
 **Blocked by:** 없음
 
-**Status:** ready-for-agent
+**Status:** done (2026-11-29)
+
+**결과:** `worker/web-device.ts`(`createWebDevice`·`withWebDevice`·`WEB_DEVICE_ID = 'web'`), IPC `navigate`(http(s) 만, 2000자), 작업 프로세스 `engineFor('web')` = 같은 탭 엔진. engine-web `WebEngine` 타입(선택 기능 필수화)·`wheel`. 패키징: 작업 프로세스 번들을 코드 스플리팅(진입 + 지연 청크)으로 — engine-web/playwright-core 는 웹 기기를 볼 때만, `worker/node_modules`·`cli/node_modules` 에 playwright-core 동봉(Studio 동봉 CLI 의 `--engine web` 도). 테스트: web-device(실제 Chrome 5), web-routing 3, IPC navigate, worker-bundle 가드.
 
 스펙: .scratch/studio-web/spec.md

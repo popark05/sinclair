@@ -20,6 +20,7 @@ const api: StudioApi = {
   text: async (deviceId, text) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'text', deviceId, text }); },
   key: async (deviceId, key) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'key', deviceId, key }); },
   button: async (deviceId, button) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'button', deviceId, button }); },
+  navigate: async (deviceId, url) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'navigate', deviceId, url }); },
   agentStatus: () => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'agent-status' }) as Promise<AgentStatus>,
   startSession: (deviceId, goal, opts) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'session-start', deviceId, goal, ...(opts?.restartApp ? { restartApp: opts.restartApp } : {}), ...(opts?.secrets && Object.keys(opts.secrets).length ? { secrets: opts.secrets } : {}) }) as Promise<{ sessionId: string }>,
   stopSession: async (sessionId) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'session-stop', sessionId }); },

@@ -5,8 +5,10 @@ import * as path from 'node:path';
 import { createAndroidBackend, createDeviceServer, createIosBackend, defaultDiscoveryFile, devicectlApps, iosLauncherFromEnv } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
 import { agentFromEnv, claudeOptionsFromEnv, probeClaude, DEFAULT_AGENT_MODEL } from '@sinclair/agent';
+import type { Engine } from '@sinclair/protocol';
 import type { AgentStatus, FromWorker, StudioRequest, StudioResponses, ToWorker } from '../shared/studio-ipc.ts';
-import { connectDevices, type DeviceConnection } from './device-session.ts';
+import { connectDevices } from './device-session.ts';
+import { createWebDevice, withWebDevice, WEB_DEVICE_ID } from './web-device.ts';
 import { createSessionManager, type SessionAgent } from './sessions.ts';
 import { saveRecording } from './save-recording.ts';
 import { runAsCycle, cycleStatus } from './run-cycle.ts';
@@ -28,8 +30,10 @@ function helperApk(): string | undefined {
   return existsSync(repo) ? repo : undefined;
 }
 
-let connection: Promise<DeviceConnection> | undefined;
-const devices = (): Promise<DeviceConnection> => (connection ??= connectDevices({
+// 웹 기기(studio-web): 이 머신의 Chromium 하나. 디바이스 연결과 따로라 기기가 없어도 쓴다
+const web = createWebDevice({ env: process.env });
+let connection: Promise<ReturnType<typeof withWebDevice>> | undefined;
+const devices = (): Promise<ReturnType<typeof withWebDevice>> => (connection ??= connectDevices({
   discoveryFile: process.env.SINCLAIR_DEVICE_RPC_FILE || defaultDiscoveryFile(process.env),
   openOwn: async () => {
     const apk = helperApk();
@@ -39,7 +43,7 @@ const devices = (): Promise<DeviceConnection> => (connection ??= connectDevices(
     const ios = process.platform === 'darwin' ? createIosBackend({ launcher: iosLauncherFromEnv(process.env).launcher, appInstalled: apps.installed, installedApps: apps.list }) : undefined;
     return { rpc: rpcOverDispatcher(createDeviceServer([backend, ...(ios ? [ios] : [])])), close: async () => { await backend.close(); await ios?.close(); } };
   },
-}));
+}).then((c) => withWebDevice(c, web)));
 
 // 에이전트: SINCLAIR_AGENT_* · ANTHROPIC_* 환경변수로(runner-agent 와 같은 설정). 실행기는 한 번 만들어 둔다
 let agentSetup: SessionAgent | undefined;
@@ -65,20 +69,18 @@ async function agentStatus(): Promise<AgentStatus> {
   }
 }
 const sessions = createSessionManager({
-  engineFor: async (deviceId) => {
-    const c = await devices();
-    if (!c.rpc) throw new Error(`기기 연결이 없음: ${c.connection.detail}`);
-    return createMobileEngine(c.rpc, { deviceId });
-  },
+  engineFor: (deviceId) => engineFor(deviceId),
   agent,
   emit: (sessionId, payload) => send({ type: 'event', event: { kind: 'session', sessionId, payload } }),
 });
 
-const engineFor = async (deviceId: string) => {
+/** 세션·판정·테스트 실행의 엔진: 웹 기기는 패널과 같은 탭의 웹 엔진, 기기는 디바이스 RPC 위 engine-mobile */
+async function engineFor(deviceId: string): Promise<Engine> {
+  if (deviceId === WEB_DEVICE_ID) return web.engine();
   const c = await devices();
   if (!c.rpc) throw new Error(`기기 연결이 없음: ${c.connection.detail}`);
   return createMobileEngine(c.rpc, { deviceId });
-};
+}
 const traces = createTraceReader();
 const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
 
@@ -129,6 +131,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     case 'text': await c.text(req.deviceId, req.text); return null;
     case 'key': await c.key(req.deviceId, req.key); return null;
     case 'button': await c.button(req.deviceId, req.button); return null;
+    case 'navigate': await c.navigate(req.deviceId, req.url); return null;
   }
 }
 

@@ -29,7 +29,7 @@ import { HELPER_APK_VERSION, helperApkFileName, DEFAULT_REPO_BUILD } from '../ap
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** engine-web 이 쓰는 playwright-core 패키지 디렉터리(pnpm 은 루트에 끌어올리지 않는다 — engine-web 에서 해석) */
-const PLAYWRIGHT_CORE_DIR = path.dirname(createRequire(path.join(root, 'packages/engine-web/package.json')).resolve('playwright-core/package.json'));
+export const PLAYWRIGHT_CORE_DIR = path.dirname(createRequire(path.join(root, 'packages/engine-web/package.json')).resolve('playwright-core/package.json'));
 
 /** 동봉 Node. 22.18+ 면 되지만(node:sqlite, 네이티브 타입 스트리핑) 24 LTS 계열로 고정해 호스트 개발 환경과 맞춘다 */
 export const NODE_VERSION = '24.13.0';

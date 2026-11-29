@@ -6,6 +6,7 @@
  *   node/node, node/LICENSE                          고정 버전 Node(scripts/dist.mjs 의 NODE_VERSION·fetchNode, SHASUMS256 검증)
  *   worker/worker.mjs                                작업 프로세스 단일 번들(scripts/build-studio-worker.mjs)
  *   worker/node_modules/usb, @node-usb/usb-<플랫폼>   네이티브 USB(번들에서 external)
+ *   worker/node_modules/playwright-core, cli/node_modules/playwright-core   웹 기기·--engine web(번들에서 external, 의존성 없음, 브라우저는 설치된 Chrome)
  *   helper/sinclair-helper-<V>.apk(+.sha256)         Android 헬퍼 APK(리포 빌드) — 작업 프로세스와 CLI 가 함께 쓴다
  *   cli/bin/sinclair-agent, cli/bin/sinclair-control-plane   CLI 런처(studio-packaging 05): 위 node 로 cli/dist/*.mjs, SINCLAIR_RESOURCES_DIR=Resources
  *   cli/dist/*.mjs, cli/node_modules/usb…              CLI 번들(scripts/build-bundles.mjs — zip 설치본과 같은 번들)
@@ -21,7 +22,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchNode, NODE_VERSION, buildConsole } from './dist.mjs';
+import { fetchNode, NODE_VERSION, buildConsole, PLAYWRIGHT_CORE_DIR } from './dist.mjs';
 import { buildBundles } from './build-bundles.mjs';
 import { ensureUsbPackage, USB_PACKAGE_DIR, USB_PLATFORM_PACKAGES } from './fetch-usb-binaries.mjs';
 import { buildStudioWorker } from './build-studio-worker.mjs';
@@ -122,6 +123,7 @@ export async function stageStudio({ targets, stageDir, version, log = console.lo
     cpSync(cliDist, path.join(dir, 'cli', 'dist'), { recursive: true });
     cpSync(USB_PACKAGE_DIR, path.join(dir, 'cli', 'node_modules', 'usb'), { recursive: true, dereference: true });
     cpSync(platformDir, path.join(dir, 'cli', 'node_modules', '@node-usb', USB_PLATFORM_PACKAGES[target]), { recursive: true, dereference: true });
+    for (const where of ['worker', 'cli']) cpSync(PLAYWRIGHT_CORE_DIR, path.join(dir, where, 'node_modules', 'playwright-core'), { recursive: true, dereference: true });
     mkdirSync(path.join(dir, 'cli', 'bin'), { recursive: true });
     for (const [bin, app] of Object.entries(STUDIO_CLI_BINS)) { const p = path.join(dir, 'cli', 'bin', bin); writeFileSync(p, studioCliLauncher(app)); chmodSync(p, 0o755); }
     cpSync(consoleDir, path.join(dir, 'console'), { recursive: true });

@@ -65,6 +65,12 @@ describe('studio IPC 계약', () => {
     expect(parseFromWorker({ type: 'event', event: { kind: 'other' } })).toBeUndefined();
   });
 
+  it('navigate(studio-web 01): http(s) 주소만, 2000자까지 — file:·javascript:·data: 는 거절', () => {
+    expect(parseStudioRequest({ kind: 'navigate', deviceId: 'web', url: 'https://shop.example.com/login?x=1' })).toEqual({ kind: 'navigate', deviceId: 'web', url: 'https://shop.example.com/login?x=1' });
+    expect(parseStudioRequest({ kind: 'navigate', deviceId: 'web', url: 'http://127.0.0.1:4810/fixed/' })).toMatchObject({ kind: 'navigate' });
+    for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,x', 'shop.example.com', '', 'https://' + 'a'.repeat(2000), 3]) expect(parseStudioRequest({ kind: 'navigate', deviceId: 'web', url })).toBeUndefined();
+  });
+
   it('렌더러 채널 이름은 studio: 접두사로 겹치지 않는다', () => {
     const names = Object.values(STUDIO_CHANNELS);
     expect(new Set(names).size).toBe(names.length);

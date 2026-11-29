@@ -31,7 +31,15 @@ const SCROLL_FRACTION = 0.8;
 /** 화면이 바뀌었는지 볼 서명: 역할·이름·testId(글자·위치는 시계·애니메이션 때문에 보지 않는다 — engine-mobile 과 같은 규칙) */
 const signature = (n: SemanticNode): string => `${n.role}|${n.name ?? ''}|${n.testId ?? ''}(${(n.children ?? []).map(signature).join(',')})`;
 
-export async function createWebEngine(opts: WebEngineOptions = {}): Promise<Engine & { readonly browserVersion: string; readonly browserLabel: string }> {
+/** 웹 엔진: 계약의 선택 기능(session·keyboard·performAt)을 모두 갖고, 계약 밖으로 브라우저 정보와 마우스 휠(Studio 패널의 드래그)을 더한다 */
+export type WebEngine = Engine & Required<Pick<Engine, 'session' | 'keyboard' | 'performAt' | 'dispose'>> & {
+  readonly browserVersion: string;
+  readonly browserLabel: string;
+  /** (x, y) 에서 마우스 휠 dx·dy(CSS px, 양수 = 아래·오른쪽으로 스크롤). 화면이 움직이면 잠잠해질 때까지 기다린다 */
+  wheel(x: number, y: number, dx: number, dy: number): Promise<void>;
+};
+
+export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebEngine> {
   const env = opts.env ?? process.env;
   const choice = findBrowser(env);
   if (!choice) throw new EngineError('device-unavailable', env.SINCLAIR_WEB_BROWSER ? `${NO_BROWSER} (SINCLAIR_WEB_BROWSER=${env.SINCLAIR_WEB_BROWSER} 가 없음)` : NO_BROWSER);
@@ -222,8 +230,16 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<Engi
       async reset() { assertOpen(); await context.close().catch(() => {}); await newContext(); if (opts.startUrl) { await goto(opts.startUrl); await dump(); } },
     },
 
+    async wheel(x: number, y: number, dx: number, dy: number): Promise<void> {
+      assertOpen();
+      const before = lastRoot ?? (await dump());
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(dx, dy);
+      await settleAfter(before);
+    },
+
     async dispose() { if (closed) return; closed = true; await browser.close().catch(() => {}); },
-  } satisfies Engine & { browserVersion: string; browserLabel: string };
+  } satisfies WebEngine;
   return engine;
 }
 

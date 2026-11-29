@@ -1,5 +1,5 @@
 // 작업 프로세스 실행 방식(studio-packaging 01). 리포: 시스템 node 로 electron-vite 가 만든 worker.js(워크스페이스 TS 원본을 변환하며 불러온다).
-// 설치본: Resources/node/node(고정 버전) 로 Resources/worker/worker.mjs(esbuild 단일 번들, usb 는 옆 node_modules). asar 밖 — plain Node 는 asar 를 못 읽는다.
+// 설치본: Resources/node/node(고정 버전) 로 Resources/worker/worker.mjs(esbuild 번들 + 지연 청크, usb·playwright-core 는 옆 node_modules). asar 밖 — plain Node 는 asar 를 못 읽는다.
 import * as path from 'node:path';
 import { resolveWorkerNode, WORKER_EXEC_ARGV } from './worker-host.ts';
 
