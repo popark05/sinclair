@@ -133,7 +133,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
                           <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
-                            <TestsPanel api={api} deviceId={deviceId} onBusyChange={setRunBusy} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
+                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
                           </StackItem>
                         ) : null}
                         {api.trace ? (

@@ -18,8 +18,7 @@ import type { AddressInfo } from 'node:net';
 import { createDeviceServer, serveHttp, type DeviceBackend, type DeviceInfo, type Point } from '../../../../packages/device-layer/src/index.ts';
 import { createMobileEngine, rpcOverHttp } from '../../../../packages/engine-mobile/src/index.ts';
 import { createClaudeExecutor } from '../../../../packages/agent/src/index.ts';
-import { runTests } from '../../../../packages/runner/src/index.ts';
-import { createHttpCacheStore } from '../../../../apps/runner-agent/src/cache-store.ts';
+import { runTests, createHttpCacheStore } from '../../../../packages/runner/src/index.ts';
 import type { SemanticNode, RunEvent } from '../../../../packages/protocol/src/index.ts';
 
 const repo = path.resolve(import.meta.dirname, '../../../..');
@@ -387,6 +386,50 @@ async function main(): Promise<void> {
     await exportPanel.getByText(/대기 중/).waitFor({ timeout: 15_000 });
     check('Cycle 상태 표시(데몬 없음 → 대기 중)', true);
   }
+  // ───────────── 테스트 탭: 편집·실행·실패에서 멈춤·트레이스(studio-2 07) ─────────────
+  // 통과 하나(가짜: 로그인 → 환영, 실기: 없는 문구가 안 보임)와 실패 하나(없는 문구를 기다림). '@sinclair/runner' 는 작업 프로세스의 러너 다리가 푼다
+  const tabFile = 'studio-tab.sinclair.ts';
+  const passBody = DEVICE
+    ? `await expect(screen.getByText('이런 문구는 화면에 없다 0xC0FFEE')).toBeHidden();`
+    : `await screen.getByRole('button', { name: '로그인' }).tap();\n  await expect(screen.getByText('환영합니다')).toBeVisible();`;
+  fs.mkdirSync(studioTests, { recursive: true });
+  fs.writeFileSync(path.join(studioTests, tabFile), `import { test } from '@sinclair/runner';\n\ntest('Studio 실행 · 통과', async ({ app, screen, expect }) => {\n  await app.restart('${app}');\n  ${passBody}\n});\n\ntest('Studio 실행 · 실패', async ({ app, screen, expect }) => {\n  await app.restart('${app}');\n  await expect(screen.getByText('없는 문구 0xBADC0DE')).toBeVisible();\n});\n`);
+  await win.getByText('테스트', { exact: true }).first().click();
+  await win.getByRole('button', { name: tabFile }).click();
+  await win.locator('.monaco-editor').waitFor({ timeout: 30_000 });
+  await win.locator('.monaco-editor .view-lines').click();
+  await win.keyboard.press('Meta+ArrowDown'); // 문서 끝(mac Monaco)
+  await win.keyboard.press('Enter');
+  await win.keyboard.type('// verify-studio 가 고침');
+  await win.getByText('저장 안 됨').waitFor({ timeout: 5_000 });
+  await win.keyboard.press('Meta+s');
+  await win.waitForFunction(() => !document.body.innerText.includes('저장 안 됨'), undefined, { timeout: 5_000 });
+  check('테스트 탭: 파일을 Monaco 로 열고 고쳐 ⌘S 저장', fs.readFileSync(path.join(studioTests, tabFile), 'utf8').includes('// verify-studio 가 고침'));
+  await win.getByRole('button', { name: '파일 실행' }).click();
+  const pausedStatus = win.getByRole('status', { name: '멈춤' });
+  await pausedStatus.waitFor({ timeout: DEVICE ? 120_000 : 60_000 });
+  const pausedText = await pausedStatus.innerText();
+  await sleep(2_500); // 멈춘 동안 화면 폴링이 다시 돈다
+  await win.getByText('화면 트리', { exact: true }).first().click(); // 앞 단계가 Inspector 를 '속성' 탭에 두었다
+  await win.getByPlaceholder('역할·이름·testId').fill('');
+  await sleep(500);
+  const inspectorItems = await win.getByRole('treeitem').count().catch(() => 0);
+  check('실행 → 실패에서 멈춤(어디서·사유), 멈춘 동안 Inspector 가 지금 트리', /실패 · Studio 실행 · 실패/.test(pausedText) && /0xBADC0DE/.test(pausedText) && inspectorItems > 0, `${pausedText.replace(/\s+/g, ' ').slice(0, 120)} · 트리 ${inspectorItems}`);
+  await shot('05-tests-paused');
+  await win.getByRole('button', { name: '계속', exact: true }).click();
+  const runStatus = win.getByRole('status', { name: '실행 상태' }).filter({ hasText: '끝' });
+  await runStatus.waitFor({ timeout: 60_000 });
+  const runText = await runStatus.innerText();
+  check('계속 → 끝: 통과 1 · 실패 1, 스텝이 실행 패널에', /끝: 통과 1 · 실패 1/.test(runText) && (await win.getByRole('list', { name: '실행 스텝' }).innerText()).includes('0xBADC0DE'), runText);
+  await win.getByRole('button', { name: '트레이스 보기' }).click();
+  const timeline = win.getByRole('list', { name: '타임라인' });
+  await timeline.waitFor({ timeout: 15_000 });
+  const attemptLabel = await win.getByRole('combobox', { name: /시도/ }).innerText();
+  await timeline.getByRole('button').first().click();
+  await win.getByRole('img', { name: /트레이스 화면/ }).waitFor({ timeout: 15_000 });
+  check('트레이스 보기: 실패한 시도 먼저, 스텝을 고르면 그 뒤 화면', attemptLabel.includes('Studio 실행 · 실패'), attemptLabel.replace(/\s+/g, ' ').slice(0, 80));
+  await shot('06-trace');
+
   await studio.close();
   cleanups.shift();
 

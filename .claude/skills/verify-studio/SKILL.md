@@ -1,6 +1,6 @@
 ---
 name: verify-studio
-description: "Sinclair Studio(apps/studio Electron 앱)를 빌드해 실제로 띄우고 Playwright _electron 으로 사용자 경로(기기 화면·화면 클릭 탭·Inspector 하이라이트와 locator 후보·트리 검색·에이전트 세션·지금 화면 판정·자연어/결정적 내보내기·클립보드 복사·녹화 캐시 저장)를 끝까지 구동한 뒤, 내보낸 테스트를 실제로 돌려 통과(자연어는 녹화 재생으로 모델 0회)하는지 증명한다. Studio 의 화면·IPC·작업 프로세스·세션·내보내기를 바꿨거나, 내보내기(export.ts)·녹화 캐시 키·엔진 session 계약을 바꿨을 때, 또는 'Studio 가 실제로 도는지 보여 달라'는 요청에 쓴다."
+description: "Sinclair Studio(apps/studio Electron 앱)를 빌드해 실제로 띄우고 Playwright _electron 으로 사용자 경로(기기 화면·화면 클릭 탭·Inspector 하이라이트와 locator 후보·트리 검색·에이전트 세션·지금 화면 판정·자연어/결정적 내보내기·클립보드 복사·녹화 캐시 저장·테스트 탭 편집·실행·실패에서 멈춤·트레이스)를 끝까지 구동한 뒤, 내보낸 테스트를 실제로 돌려 통과(자연어는 녹화 재생으로 모델 0회)하는지 증명한다. Studio 의 화면·IPC·작업 프로세스·세션·내보내기를 바꿨거나, 내보내기(export.ts)·녹화 캐시 키·엔진 session 계약을 바꿨을 때, 또는 'Studio 가 실제로 도는지 보여 달라'는 요청에 쓴다."
 ---
 
 # verify-studio
@@ -45,6 +45,7 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 4. 에이전트 준비 점검(모델 표시) → "앱 처음부터 시작" 이 기본으로 켜졌는지(툴바 앱 id) → 목표 입력·실행(작업 프로세스가 앱을 restart 한 뒤 runAct) → `세션 결과` 가 "성공" + 턴 타임라인.
 5. 지금 화면 판정 = 참.
 6. 내보내기: 처음부터 시작한 세션이라 경고 없음, 자연어(`app.restart` + `agent.act` + `agent.assert`) 복사 → 클립보드(main 프로세스 `clipboard.readText`)와 비교, 녹화 캐시에 저장, 결정적으로 바꾸고 이름을 `· 결정적` 으로(같은 suite 에 같은 testId 를 두지 않게) 복사.
+6½. 테스트 탭(studio-2): 테스트 폴더에 통과 1·실패 1 파일 → 목록에서 열기(Monaco) → 문서 끝에 한 줄 더해 ⌘S(파일에 써짐) → [파일 실행] → 실패에서 멈춤(안내에 테스트·실패 사유, 멈춘 동안 Inspector '화면 트리' 에 지금 트리) → [계속] → "끝: 통과 1 · 실패 1" → [트레이스 보기] → 실패한 시도 먼저, 스텝을 고르면 그 뒤 화면.
 7. 내보낸 두 테스트 실행: 둘 다 passed, 자연어 act 스텝 `cache=replayed`·act 모델 0회.
 
 ## Evidence
@@ -63,6 +64,8 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 - 녹화 재생이 안 된 이유(Run 이벤트에는 안 남는 테스트 경고)를 보려면 `.e2e/studio/replay-diag*.ts` 처럼 `runTests` 를 직접 불러 `t.warnings` 를 찍는다.
 
 ## 검증 이력
+
+- 2026-11-29: Studio 묶음 2(테스트 탭 편집·실행·멈춤·트레이스) 검사 4개 추가. fake 29/29, 실기 SM-N981N(데몬 경유) 27/27. 이 검증에서 드러난 제품 결함: 테스트 탭 목록을 앱 시작 때 한 번만 읽어 그 뒤 생긴 파일이 안 보임 → 탭이 보일 때마다 다시 읽음. 스크립트 함정: Monaco 문서 끝은 `Meta+ArrowDown`(mac, `Meta+End` 는 줄 끝), Inspector 는 앞 단계가 '속성' 탭에 두므로 '화면 트리' 로 돌려 센다, `계속` 버튼은 Inspector 의 '계속 쇼핑' 과 겹쳐 정확 일치. HTTP 녹화 저장소가 러너로 옮겨져 import 를 고침.
 
 - 2026-11-14: 최초(studio 07). fake 14/14. 실기 SM-N981N·YouTube 12/12 — Cycle verified(자연어·결정적 둘 다 통과), 자연어 act `cache=replayed calls=0`. 처음 실기 실행에서 (1) suite 의 `@sinclair/runner` 해석 실패, (2) 같은 이름 두 테스트가 Cycle 셀에서 합쳐져 결정적 실패가 가려짐, (3) 앞 테스트가 남긴 검색 결과 화면에서 결정적 테스트가 '검색' 버튼을 못 찾음(`app.open` 은 상태를 버리지 않음) → 계약 `session.restart(target?)`·러너 `app.restart(앱)`·내보내기 첫 줄 `app.restart`, (4) Inspector 클릭이 화면을 바꿔 녹화가 처음 화면과 어긋남 → 세션 전에 앱 재실행.
 - 2026-11-14: studio 08 "앱 처음부터 시작" — 스크립트의 직접 restart 를 빼고 세션 체크박스로. 검사 2개 추가(기본 켬, 내보내기 경고 없음). fake 16/16, 실기 14/14(Cycle verified, 자연어 재생 calls=0).

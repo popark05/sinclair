@@ -15,7 +15,7 @@ const { TestsPanel } = await import('../src/renderer/src/TestsPanel.tsx');
 afterEach(cleanup);
 vi.setConfig({ testTimeout: 20_000 });
 
-function setup(initial: Record<string, string> = { 'login.sinclair.ts': '// login', 'shop/cart.sinclair.ts': '// cart' }) {
+function setup(initial: Record<string, string> = { 'login.sinclair.ts': '// login', 'shop/cart.sinclair.ts': '// cart' }, active?: boolean) {
   const files = { ...initial };
   const calls: unknown[] = [];
   const tests = {
@@ -25,8 +25,8 @@ function setup(initial: Record<string, string> = { 'login.sinclair.ts': '// logi
     create: async (f: string, c: string) => { calls.push(['create', f]); if (files[f]) throw new Error(`이미 있음: ${f}`); files[f] = c; },
     rename: async (a: string, b: string) => { calls.push(['rename', a, b]); files[b] = files[a]!; delete files[a]; },
   };
-  render(<TestsPanel api={{ tests } as unknown as StudioApi} />);
-  return { files, calls };
+  const view = render(<TestsPanel api={{ tests } as unknown as StudioApi} {...(active !== undefined ? { active } : {})} />);
+  return { files, calls, rerender: (a: boolean) => view.rerender(<TestsPanel api={{ tests } as unknown as StudioApi} active={a} />) };
 }
 
 describe('TestsPanel', () => {
@@ -81,5 +81,15 @@ describe('TestsPanel', () => {
     fireEvent.change(screen.getByLabelText('새 파일 이름'), { target: { value: 'login' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '새 파일' })); });
     expect((await screen.findAllByRole('alert')).some((a) => /이미 있음/.test(a.textContent ?? ''))).toBe(true);
+  });
+
+  // verify-studio 에서 드러남: 목록을 앱 시작 때 한 번만 읽어 그 뒤 생긴 파일('Cycle 로 실행'·'테스트 폴더에 저장'·밖에서 만든 파일)이 안 보였다
+  it('탭이 다시 보일 때(active) 목록을 다시 읽는다', async () => {
+    const { files, rerender } = setup(undefined, true);
+    await screen.findByRole('button', { name: 'login.sinclair.ts' });
+    rerender(false);
+    files['new.sinclair.ts'] = '// 새';
+    rerender(true);
+    expect(await screen.findByRole('button', { name: 'new.sinclair.ts' })).toBeTruthy();
   });
 });

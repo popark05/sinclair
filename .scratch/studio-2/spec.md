@@ -50,4 +50,4 @@
 
 ## 티켓
 
-`issues/` — 01 러너 디버그 게이트 → 02 러너 트레이스 → 03 테스트 탭(파일·Monaco) → 04 실행(스텝 스트리밍·기기 줄) → 05 한 스텝씩·실패에서 멈춤 UI → 06 Trace Viewer → 07 verify-studio 갱신(fake·실기).
+**모두 완료(2026-11-29)** — verify-studio fake 29/29·실기 27/27. `issues/` — 01 러너 디버그 게이트 → 02 러너 트레이스 → 03 테스트 탭(파일·Monaco) → 04 실행(스텝 스트리밍·기기 줄) → 05 한 스텝씩·실패에서 멈춤 UI → 06 Trace Viewer → 07 verify-studio 갱신(fake·실기).
