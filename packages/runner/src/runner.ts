@@ -5,10 +5,11 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runAct, actProgressOf, replayRecording, cacheableRecording, appPackageOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
+import { runAct, actProgressOf, replayRecording, cacheableRecording, appPackageOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
 import { hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
+import { TRACE_SCHEMA, TRACE_LIMITS, type Trace, type TraceStep, type TraceTurn } from './trace.ts';
 import { expect as makeExpect, AssertionError } from './expect.ts';
 import { drainRegistry, type Fixtures, type TestCase } from './test.ts';
 
@@ -56,6 +57,8 @@ export interface RunOptions {
   reporterFlushTimeoutMs?: number;
   /** 실패 시 스냅샷(PNG + 트리 JSON)을 쓰는 디렉터리. 없으면 아티팩트를 남기지 않는다 */
   artifactsDir?: string;
+  /** 트레이스(Studio): 시도마다 스텝 뒤 화면·스텝 정보·act 턴을 dir/<runId>/<attemptId>/ 에. on-failure 는 실패한 시도만 남긴다(캡처 비용은 같다 — 스텝마다 화면 한 장) */
+  trace?: { dir: string; mode: 'on' | 'on-failure' };
   /** 디버그 게이트(Studio): 스텝마다 시작 전에 beforeStep, 스텝이 실패하면 시도를 끝내기 전(아티팩트·restart 전, 기기가 그 화면일 때) onFailure 를 기다린다. DebugStop 을 던지면 중지 */
   debug?: { beforeStep?(s: DebugStepInfo): Promise<void>; onFailure?(s: DebugFailureInfo): Promise<void> };
   /** 취소 신호. abort 되면 진행 중 테스트는 끝까지 가고(러너는 테스트 중간 중단을 지원하지 않는다), 그 테스트의 남은 재시도와 다음 테스트들은 skipped 로 기록되며 run 은 cancelled 로 끝난다 */
@@ -184,6 +187,13 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   const hide = (t: string): string => { const a = secretBox.size ? secretBox.redact(t) : t; return pii ? pii.redact(a) : a; };
   // 문자열 잎만 가린다: 직렬화한 글을 가리면 숫자처럼 보이는 값(PIN)이 키·숫자를 바꿔 JSON 을 깬다
   const hideDeep = <T>(v: T): T => { const a = secretBox.redactDeep(v); return pii ? pii.redactDeep(a) : a; };
+  /** 트레이스의 act 턴: 툴·대상 ref·결과·사유·화면 변화(가림). 입력한 글자(type 의 text)는 남기지 않는다 */
+  const traceTurns = (history: readonly AgentTurn[]): TraceTurn[] => history.slice(0, TRACE_LIMITS.turns).map((h) => {
+    const ref = (h.call?.input as { ref?: unknown } | undefined)?.ref;
+    const cut = (t: string) => hide(t).slice(0, TRACE_LIMITS.text);
+    return { ...(h.call ? { tool: h.call.name } : {}), ...(typeof ref === 'string' && /^@[\w:.-]{1,40}$/.test(ref) ? { ref } : {}), result: h.result,
+      ...(h.detail ? { detail: cut(h.detail) } : {}), ...(h.change ? { change: cut(h.change) } : {}), ...(h.guard ? { guard: h.guard } : {}), ...(h.retargeted ? { retargeted: h.retargeted } : {}) };
+  });
   // 화면 이미지는 가릴 수 없다: 이미지를 모델에 보내는 실행기면 한 번 알린다
   if (pii && options.agent?.executor.pixels) warnings.push('화면 이미지를 모델에 보내는 실행기라 개인정보 가림이 이미지에는 적용되지 않는다(SINCLAIR_AGENT_MODEL_PIXELS)');
   // 발생 즉시 Reporter 로 넘긴다. Reporter 의 실패·지연이 테스트 실행을 막지 않도록 기다리지 않고 run 끝에 모아서 기다린다
@@ -315,6 +325,39 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       if ((step.kind === 'assert' || step.kind === 'waitFor') && !step.error) lastVerified = steps.length;
       steps.push(ev);
       emit(ev);
+      traceStep(ev, step);
+    };
+    // 트레이스: 스텝마다 그 뒤 화면을 잡는다. 캡처는 다음 스텝의 게이트·시도 끝이 기다린다(다음 액션과 엔진 호출이 섞이지 않게)
+    const traceDir = options.trace ? path.join(options.trace.dir, runId, attemptId) : undefined;
+    const traceSteps: TraceStep[] = [];
+    let traceChain: Promise<void> = Promise.resolve();
+    const traceIdle = (): Promise<void> => traceChain;
+    const traceStep = (ev: StepRecorded, step: StepEvent): void => {
+      if (!traceDir) return;
+      const t: TraceStep = { index: ev.stepIndex, kind: ev.kind, instruction: (ev.instruction ?? '').split(' → 실패: ')[0]!, durationMs: ev.durationMs, modelCalls: ev.modelCalls,
+        ...(step.error ? { error: hide(step.error).slice(0, 2000) } : {}), ...(ev.cache ? { cache: ev.cache } : {}), ...(step.target ? { target: step.target } : {}), ...(step.turns ? { turns: step.turns } : {}) };
+      traceSteps.push(t);
+      const name = String(ev.stepIndex).padStart(3, '0');
+      traceChain = traceChain.then(async () => {
+        const obs = await engine.observe({ pixels: true });
+        await fs.mkdir(traceDir, { recursive: true });
+        await fs.writeFile(path.join(traceDir, `${name}.tree.json`), JSON.stringify({ root: hideDeep(obs.root), atomic: obs.atomic ?? null }));
+        t.tree = `${name}.tree.json`;
+        if (obs.pixels) { await fs.writeFile(path.join(traceDir, `${name}.png`), obs.pixels); t.screenshot = `${name}.png`; }
+      }).catch((err: unknown) => { attemptWarnings.push(`트레이스 화면 저장 실패(스텝 ${ev.stepIndex}): ${errorMessage(err)}`); });
+    };
+    /** 시도 끝: 트레이스를 쓰거나(on, on-failure 의 실패) 지운다(on-failure 의 통과·건너뜀) */
+    const end = async (r: TestResult): Promise<TestResult> => {
+      if (!traceDir) return r;
+      await traceChain;
+      const keep = options.trace!.mode === 'on' || r.result === 'failed' || r.result === 'blocked';
+      try {
+        if (!keep) { await fs.rm(traceDir, { recursive: true, force: true }); return r; }
+        await fs.mkdir(traceDir, { recursive: true });
+        const trace: Trace = { schema: TRACE_SCHEMA, runId, attemptId, testId: tc.name, attemptNo, startedAt: new Date(started).toISOString(), result: r.result, ...(r.errorCode ? { errorCode: r.errorCode } : {}), steps: traceSteps };
+        await fs.writeFile(path.join(traceDir, 'trace.json'), JSON.stringify(trace, null, 2));
+      } catch (err) { attemptWarnings.push(`트레이스 저장 실패: ${errorMessage(err)}`); }
+      return r;
     };
     /** Attempt 끝: 검증된 녹화만 쓰고 나머지는 버린다. 실패한 시도가 재생에 쓴 확인되지 않은 녹화는 지운다(모델·비밀값·기기 같은 인프라 실패는 녹화 탓이 아니라 지우지 않는다). 저장소 실패는 결과를 바꾸지 않는다(경고) */
     const settleCache = async (error?: Error): Promise<TestResult['cache']> => {
@@ -346,6 +389,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     };
     /** 디버그 게이트: 스텝 시작 전에 Studio 가 멈출 수 있게 기다린다(없으면 바로) */
     const gate = async (kind: StepEvent['kind'], instruction: string): Promise<void> => {
+      await traceIdle();
       if (options.debug?.beforeStep) await options.debug.beforeStep({ testId: tc.name, attemptNo, stepIndex: steps.length, kind, instruction: hide(instruction) });
     };
     const screen = createScreen(engine, { timeoutMs, onStep, reveal, beforeStep: gate });
@@ -471,7 +515,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
             }
           }
           const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
-          onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live' });
+          onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live', ...(options.trace ? { turns: traceTurns(r.history) } : {}) });
           if (prefix && key) consumed.push({ stepIndex: steps.length - 1, key });
           // 이어받은 act 의 녹화 = 재생이 한 앞 액션 + 에이전트가 이어서 한 액션(시작 전제는 원래 녹화의 것). 검증 뒤 커밋되면 옛 녹화를 덮어 고친다
           if (plannedEntry && key) staged.push({ stepIndex: steps.length - 1, key, entry: plannedEntry });
@@ -502,11 +546,13 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       // 시도마다 처음 화면에서 시작한다(실패 직후 restart 로 앱 상태는 이미 버렸다)
       await session('open');
       await tc.fn(fixtures);
-      return finish('passed', undefined, await settleCache());
+      await traceIdle();
+      return end(finish('passed', undefined, await settleCache()));
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
       // 스텝 앞에서 중지(Studio): 그 시도는 돌지 않은 것 — skipped(stopped). 앱 상태는 사람이 보던 그대로 둔다
-      if (error instanceof DebugStop) { stopped = true; cutShort = true; return finish('skipped', error, await settleCache()); }
+      await traceIdle(); // 실패한 스텝의 화면 캡처가 끝난 뒤에 멈추고·아티팩트를 남긴다(엔진 호출이 섞이지 않게)
+      if (error instanceof DebugStop) { stopped = true; cutShort = true; return end(finish('skipped', error, await settleCache())); }
       // 실패에서 멈춤(Studio): 기기가 실패한 그 화면일 때(아티팩트·restart 전). 여기서 중지하면 결과는 failed 그대로, 남은 것은 돌지 않는다
       if (options.debug?.onFailure) {
         const last = steps.at(-1);
@@ -520,7 +566,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       // 실패한 시도가 남긴 앱 상태를 바로 버린다(재시도·다음 테스트·마지막 테스트 모두). 기기가 없으면 restart 도 안 되므로 건너뛴다
       if (!deviceGone) await session('restart').catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
       const cache = await settleCache(error);
-      return finish(blocked ? 'blocked' : 'failed', error, cache);
+      return end(finish(blocked ? 'blocked' : 'failed', error, cache));
     }
 
     async function session(kind: 'open' | 'back' | 'restart', target?: string): Promise<void> {

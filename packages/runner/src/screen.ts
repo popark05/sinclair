@@ -3,6 +3,7 @@
 import { EngineError, type Engine, type LocatorQuery, type NodeAction, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
 import { summarize } from './summary.ts';
 import { tapKeys as tapKeysOn } from '@sinclair/agent';
+import type { TraceRect, TraceTurn } from './trace.ts';
 
 export interface ScreenOptions {
   /** 액션·읽기가 요소를 기다리는 상한(ms). 기본 10초: 모바일 화면 전환은 보통 1~3초, 콜드 스타트·네트워크 로딩은 그 이상 */
@@ -19,7 +20,7 @@ export interface ScreenOptions {
 
 /** 스텝 기록용 이벤트. instruction 은 사람이 읽는 한 줄, error 는 실패 시 메시지 */
 /** modelCalls: 에이전트 스텝(act)이 모델을 부른 횟수. 결정적 스텝은 0 */
-export interface StepEvent { kind: 'locator' | 'assert' | 'act' | 'waitFor' | 'extract'; instruction: string; durationMs: number; error?: string; modelCalls?: number; usage?: StepUsage; cache?: CacheDecision }
+export interface StepEvent { kind: 'locator' | 'assert' | 'act' | 'waitFor' | 'extract'; instruction: string; durationMs: number; error?: string; modelCalls?: number; usage?: StepUsage; cache?: CacheDecision; /** 트레이스: locator 스텝이 조작한 노드의 자리 */ target?: TraceRect; /** 트레이스: act 의 턴 */ turns?: TraceTurn[] }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_POLL_MS = 100;
@@ -150,12 +151,14 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
       const instruction = `${action}${arg !== undefined && action !== 'type' ? `(${JSON.stringify(arg)})` : action === 'type' ? '(…)' : ''} ${self.describe()}`;
       await options.beforeStep?.('locator', instruction);
       const started = Date.now();
+      let target: TraceRect | undefined;
       try {
         const node = await resolveActionable(spec);
+        target = node.rect;
         await engine.perform(node.ref, action, action === 'type' && arg !== undefined && options.reveal ? options.reveal(arg) : arg);
-        options.onStep?.({ kind: 'locator', instruction, durationMs: Date.now() - started });
+        options.onStep?.({ kind: 'locator', instruction, durationMs: Date.now() - started, ...(target ? { target } : {}) });
       } catch (e) {
-        options.onStep?.({ kind: 'locator', instruction, durationMs: Date.now() - started, error: e instanceof Error ? e.message : String(e) });
+        options.onStep?.({ kind: 'locator', instruction, durationMs: Date.now() - started, error: e instanceof Error ? e.message : String(e), ...(target ? { target } : {}) });
         throw e;
       }
     };
