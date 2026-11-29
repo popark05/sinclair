@@ -43,6 +43,8 @@ const SCROLL_FRACTION = 0.4;
 /** 이 엔진이 지원하는 액션. drag/select 는 디바이스 RPC 에 대응이 없다 */
 const MOBILE_ACTIONS: readonly NodeAction[] = NODE_ACTIONS.filter((a) => a !== 'drag' && a !== 'select');
 const EDITABLE_ROLES = new Set(['textbox', 'searchbox', 'combobox']);
+/** secure 칸(값이 보이지 않음)을 비울 때 보내는 지우기 키 수 — 비밀번호·PIN 길이를 넉넉히 덮는다 */
+const SECURE_CLEAR_KEYS = 64;
 const CHECKABLE_ROLES = new Set(['checkbox', 'switch', 'radio']);
 
 /** press 의 키 이름 → Android 키코드. 그 외는 KEYCODE_ 접두사를 붙여 그대로 보낸다 */
@@ -222,6 +224,20 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     }
   }
 
+  /** clear 뒤 값이 빌 때까지(상한 stabilityTimeoutMs). 끝내 남으면 not-actionable — 덧붙이는 type 이 그 뒤에 이어 쓰면 틀린 값이 된다. secure 칸은 볼 수 없어 기다리지 않는다 */
+  async function settleCleared(ref: string, before: SemanticNode): Promise<void> {
+    if (before.states?.secure) return;
+    const desc = descriptors.get(ref);
+    const deadline = Date.now() + stabilityTimeoutMs;
+    let left = before.value ?? '';
+    while (Date.now() < deadline) {
+      left = resolveIn(await dump(), ref, desc)?.value ?? '';
+      if (!left) return;
+      await new Promise((r) => setTimeout(r, stabilityPollMs));
+    }
+    throw new EngineError('not-actionable', `지운 뒤에도 칸에 ${left.length}자가 남음: ${ref}`, { ref });
+  }
+
   const tapAt = (p: { x: number; y: number }) => call('device.io.tap', { deviceId, x: p.x, y: p.y });
   const longPressAt = (p: { x: number; y: number }) => call('device.io.longpress', { deviceId, x: p.x, y: p.y, durationMs: longPressMs });
   const swipeBetween = (from: { x: number; y: number }, to: { x: number; y: number }) =>
@@ -267,6 +283,16 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
           await tapAt(center(node)); // 포커스
           await call('device.io.text', { deviceId, text: arg ?? '' });
           await settleTyped(ref, node, arg ?? '');
+          return;
+        }
+        case 'clear': {
+          // 기기 레이어에 '칸 비우기' 가 없어 키로: 탭해 포커스 → 커서를 끝으로(Android 는 탭한 자리에 커서가 놓인다) → 글자 수만큼 지우기 키 → 값이 비었는지 본다
+          if (!EDITABLE_ROLES.has(node.role)) throw new EngineError('not-actionable', `편집할 수 없는 노드: ${ref} (${node.role})`, { ref });
+          await tapAt(center(node));
+          const count = node.states?.secure ? SECURE_CLEAR_KEYS : (node.value ?? '').length; // secure 칸은 길이를 모른다
+          if (count === 0) return;
+          await keys(['KEYCODE_MOVE_END', ...Array<string>(count).fill('KEYCODE_DEL')]);
+          await settleCleared(ref, node);
           return;
         }
         case 'check': {

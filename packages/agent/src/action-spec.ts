@@ -33,9 +33,15 @@ export const ACTIONS = {
     run: (engine, { ref: r }) => engine.perform(r!, 'tap'),
   },
   type: {
-    description: '입력란 노드에 글자를 입력한다. 기존 내용 뒤에 덧붙는다(비우지 않는다) — 새로 쓰려면 비어 있는 칸에 쓴다. 다음 화면에서 칸에 값이 보이면 입력된 것이다: 목표가 입력까지면 done 을 부른다.',
+    description: '입력란 노드에 글자를 입력한다. 기존 내용 뒤에 덧붙는다(비우지 않는다) — 새로 쓰려면 먼저 clear 로 비운다. 다음 화면에서 칸에 값이 보이면 입력된 것이다: 목표가 입력까지면 done 을 부른다.',
     params: { ref, text: { type: 'string', description: '입력할 글자' } },
     run: (engine, { ref: r, text }) => engine.perform(r!, 'type', text),
+  },
+  // 실기 버그 배시: type 은 덧붙이기만 해 칸을 바꿔 쓰는 시나리오(유효한 쿠폰 뒤 없는 코드)를 할 수 없었다
+  clear: {
+    description: '입력란의 내용을 모두 지운다. 칸에 이미 글자가 있는데 새로 써야 할 때 type 앞에 쓴다.',
+    params: { ref },
+    run: (engine, { ref: r }) => engine.perform(r!, 'clear'),
   },
   submit: {
     // 검색·전송 버튼이 화면이 아니라 키보드에만 있는 앱(YouTube 검색 등)은 이것 없이는 입력을 확정할 수 없다 — 실기기에서 입력·지우기를 반복하다 턴 한도로 실패했다

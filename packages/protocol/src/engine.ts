@@ -29,7 +29,7 @@ export interface ObserveOptions {
 }
 
 export const NODE_ACTIONS = [
-  'tap', 'double_tap', 'long_press', 'type', 'press', 'select', 'check', 'drag', 'scroll_to', 'scroll',
+  'tap', 'double_tap', 'long_press', 'type', 'clear', 'press', 'select', 'check', 'drag', 'scroll_to', 'scroll',
 ] as const;
 export type NodeAction = (typeof NODE_ACTIONS)[number];
 

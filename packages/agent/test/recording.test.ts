@@ -50,6 +50,22 @@ describe('runAct · 녹화', () => {
     expect(r.recording!.actions.map((a) => `${a.tool} ${a.target?.label ?? a.target?.placeholder ?? ''}`)).toEqual(['type 아이디', 'tap 로그인']);
   });
 
+  // 실기 버그 배시: type 은 덧붙이기만 해 칸을 바꿔 쓸 수 없었다 — clear 로 비우고 다시 쓴다. 녹화에도 clear 가 남아 재생이 같은 순서로 비운다
+  it('clear: 칸을 비우고 다시 쓰면 값이 바뀌고, 녹화에 clear 가 대상과 함께 남으며 저장 항목 검사를 통과한다', async () => {
+    const engine = login();
+    const script: ToolCall[] = [
+      { name: 'type', input: { ref: '@e2', text: 'old' } }, { name: 'clear', input: { ref: '@e2' } }, { name: 'type', input: { ref: '@e2', text: 'qa' } },
+      { name: 'done', input: { summary: '아이디 칸이 qa' } },
+    ];
+    const r = await runAct(engine, '아이디 칸을 qa 로 바꿔 쓴다', { executor: scriptedExecutor(script) });
+    expect(r.ok).toBe(true);
+    expect((await engine.observe()).root.children?.find((n) => n.ref === '@e2')?.value).toBe('qa');
+    expect(r.recording!.actions.map((a) => a.tool)).toEqual(['type', 'clear', 'type']);
+    expect(r.recording!.actions[1]!.target).toMatchObject({ role: 'textbox' });
+    const entry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: {}, start: {}, actions: r.recording!.actions, end: r.recording!.end };
+    expect(parseCacheEntry(entry)).toEqual({ ok: true, value: entry });
+  });
+
   it('실패한 act 는 녹화를 남기지 않는다', async () => {
     const r = await runAct(login(), '로그인', { executor: scriptedExecutor([{ name: 'tap', input: { ref: '@e5' } }]), maxTurns: 1 });
     expect(r.ok).toBe(false);

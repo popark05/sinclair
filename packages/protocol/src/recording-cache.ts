@@ -5,7 +5,7 @@ export const CACHE_SCHEMA = 'rc-1';
 /** 저장소 키: 키 필드의 canonical JSON sha256(64자 소문자 16진수). 파일 이름·URL 경로로 그대로 쓴다 */
 export const CACHE_KEY = /^[0-9a-f]{64}$/;
 export const CACHE_LIMITS = { actions: 50, text: 4096, label: 300, summary: 300, anchors: 8, bytes: 64 * 1024 } as const;
-export const CACHE_TOOLS = ['tap', 'type', 'submit', 'scroll', 'back', 'enter_secret'] as const;
+export const CACHE_TOOLS = ['tap', 'type', 'clear', 'submit', 'scroll', 'back', 'enter_secret'] as const;
 /** enter_secret 의 글자: 비밀값 자리표시 하나뿐(실제 값이 녹화에 들어가지 않게) */
 export const SECRET_PLACEHOLDER_ONLY = /^\{\{secret:[A-Z][A-Z0-9_]{0,63}\}\}$/;
 export type CacheTool = (typeof CACHE_TOOLS)[number];

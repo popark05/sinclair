@@ -63,6 +63,7 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
       if (t.tool === 'tap') lines.push(`  await ${t.locator}.tap();`);
       else if (t.tool === 'submit') lines.push(`  await ${t.locator}.press('Enter');`);
       else if (t.tool === 'type') lines.push(`  await ${t.locator}.type(${text?.code ?? "''"});`);
+      else if (t.tool === 'clear') lines.push(`  await ${t.locator}.clear();`);
       else lines.push(`  // ${t.tool}: 결정적 코드로 옮기지 않음`);
     });
   }

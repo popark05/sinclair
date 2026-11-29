@@ -101,7 +101,12 @@ export class ScenarioBackend implements DeviceBackend {
     const n = findNodeByRef(this.screen, this.focused);
     if (n) n.value = (n.value ?? '') + t;
   }
-  async keys(_: string, k: string[]) { this.calls.push(`keys ${k.join('+')}`); }
+  async keys(_: string, k: string[]) {
+    this.calls.push(`keys ${k.join('+')}`);
+    // 지우기 키: 포커스된 칸의 끝 글자를 지운다(커서는 끝 — KEYCODE_MOVE_END 는 흉내 낼 것이 없다)
+    const n = this.focused && this.screen ? findNodeByRef(this.screen, this.focused) : undefined;
+    if (n) for (const key of k) if (key === 'KEYCODE_DEL' && n.value) { n.value = n.value.slice(0, -1); if (!n.value) delete n.value; }
+  }
   async button(_: string, b: string) {
     this.calls.push(`button ${b}`);
     if (b === 'back' && this.screen?.ref === HOME_SCREEN.ref) this.screen = structuredClone(LOGIN_SCREEN);

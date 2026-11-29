@@ -182,6 +182,8 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       for (const k of keys) {
         if (k === 'KEYCODE_BACK') { await back(udid); continue; }
         if (k === 'KEYCODE_HOME') { await (await runner(udid)).button('home'); continue; }
+        // 칸을 비우기 전 '커서를 끝으로'(engine-mobile clear): iOS 는 칸에 포커스가 오면 커서가 이미 글자 끝이라 할 일이 없다
+        if (k === 'KEYCODE_MOVE_END') continue;
         const key = KEYS[k];
         if (!key) throw new RpcError(RPC_ERRORS.invalidParams, `iOS 에서 지원하지 않는 키: ${k}`);
         await (await runner(udid)).key(key);

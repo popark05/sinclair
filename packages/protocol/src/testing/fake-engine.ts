@@ -82,6 +82,12 @@ export class FakeEngine implements Engine {
         this.keyboardShown = true; // 입력 칸에 쓰면 키보드가 뜬다
         return;
       }
+      case 'clear': {
+        if (!['textbox', 'searchbox', 'combobox'].includes(node.role)) throw new EngineError('not-actionable', `편집할 수 없는 노드: ${ref} (${node.role})`, { ref });
+        delete live.value;
+        this.keyboardShown = true;
+        return;
+      }
       case 'check': {
         if (!['checkbox', 'switch', 'radio'].includes(node.role)) throw new EngineError('not-actionable', `체크할 수 없는 노드: ${ref} (${node.role})`, { ref });
         live.states = { ...live.states, checked: !live.states?.checked };

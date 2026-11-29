@@ -3,8 +3,8 @@ import { describe, it, expect } from 'vitest';
 import { ACTIONS, toolSchemas, checkToolCall } from '../src/index.ts';
 
 describe('action spec', () => {
-  it('툴 여덟(tap·type·submit·scroll·back·enter_secret·blocked·done) 모두 설명·인자 스키마·실행을 가진다', () => {
-    expect(Object.keys(ACTIONS).sort()).toEqual(['back', 'blocked', 'done', 'enter_secret', 'scroll', 'submit', 'tap', 'type']);
+  it('툴 아홉(tap·type·clear·submit·scroll·back·enter_secret·blocked·done) 모두 설명·인자 스키마·실행을 가진다', () => {
+    expect(Object.keys(ACTIONS).sort()).toEqual(['back', 'blocked', 'clear', 'done', 'enter_secret', 'scroll', 'submit', 'tap', 'type']);
     for (const [name, a] of Object.entries(ACTIONS)) {
       expect(a.description, name).toMatch(/\S/);
       expect(typeof a.run, name).toBe('function');

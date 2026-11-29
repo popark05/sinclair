@@ -129,6 +129,25 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
       expect(after.value ?? '').toContain(text);
     });
 
+    // 실기 버그 배시: type 은 덧붙이기만 해 칸을 바꿔 쓰는 시나리오(유효한 쿠폰 뒤 없는 코드)를 시험할 수 없었다
+    it('perform clear 는 입력 칸을 비운다(type 뒤 clear 하면 value 가 빈다); 편집할 수 없는 노드는 not-actionable', async (ctx) => {
+      const e = await fresh();
+      if (!e.actions.includes('clear')) return ctx.skip();
+      const tb = await only(e, stripTypeText(scenario.textbox), 'textbox');
+      await e.perform(tb.ref, 'type', 'abc');
+      const typed = await only(e, stripTypeText(scenario.textbox), 'textbox(after type)');
+      await e.perform(typed.ref, 'clear');
+      const deadline = Date.now() + navTimeoutMs;
+      let after = await only(e, stripTypeText(scenario.textbox), 'textbox(after clear)');
+      while ((after.value ?? '') !== '' && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, NAV_POLL_MS));
+        after = await only(e, stripTypeText(scenario.textbox), 'textbox(after clear)');
+      }
+      expect(after.value ?? '').toBe('');
+      const n = await only(e, scenario.nonEditable, 'nonEditable');
+      await expect(e.perform(n.ref, 'clear')).rejects.toMatchObject({ code: 'not-actionable' });
+    });
+
     it('perform tap 으로 화면이 바뀌면 재관찰에서 전환 뒤 노드가 보인다', async () => {
       const e = await fresh();
       const btn = await only(e, scenario.navButton, 'navButton');

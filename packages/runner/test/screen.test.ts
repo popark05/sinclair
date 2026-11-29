@@ -33,6 +33,16 @@ describe('screen.getBy* 와 액션', () => {
     expect(await field.value()).toBe('popark');
   });
 
+  it('clear 는 엔진에 clear 를 보내 칸을 비운다(type 은 덧붙이므로 바꿔 쓸 때 앞에)', async () => {
+    const { engine, screen } = setup();
+    const field = screen.getByTestId('username');
+    await field.type('old');
+    await field.clear();
+    await field.type('new');
+    expect(engine.performed.map((p) => p.action)).toEqual(['type', 'clear', 'type']);
+    expect(await field.value()).toBe('new');
+  });
+
   it('getByText/getByPlaceholder/getByLabel 과 exact 옵션', async () => {
     const { screen } = setup();
     expect(await screen.getByText('로그인').count()).toBe(1); // text 만 본다: 버튼의 name 은 getByRole/getByLabel 몫

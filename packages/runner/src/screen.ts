@@ -45,6 +45,8 @@ export interface Locator {
   tap(): Promise<void>;
   longPress(): Promise<void>;
   type(text: string): Promise<void>;
+  /** 입력 칸을 비운다(type 은 덧붙이므로 바꿔 쓸 때 앞에) */
+  clear(): Promise<void>;
   press(key: string): Promise<void>;
   select(value: string): Promise<void>;
   check(): Promise<void>;
@@ -182,6 +184,7 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
       tap: () => act('tap'),
       longPress: () => act('long_press'),
       type: (text) => act('type', text),
+      clear: () => act('clear'),
       press: (key) => act('press', key),
       select: (value) => act('select', value),
       check: () => act('check'),

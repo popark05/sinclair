@@ -79,6 +79,12 @@ test('YouTube 검색', async ({ screen, agent }) => {
     expect(exportTest(r, { style: 'natural', testName: 'x' })).toContain("async ({ screen, agent, expect }) =>");
   });
 
+  it('결정적: clear 는 locator.clear() 로(바꿔 쓰는 입력)', () => {
+    const rec: SessionExportInput = { goal: '쿠폰을 바꿔 쓴다', turns: [{ tool: 'clear', target: '@e3', result: 'ok', locator: "screen.getByTestId('coupon')" }, { tool: 'type', target: '@e3', result: 'ok', locator: "screen.getByTestId('coupon')" }, { tool: 'done', result: 'ok' }],
+      result: { ok: true, turns: 3, modelCalls: 3, recording: { actions: [{ tool: 'clear', target: { role: 'textbox', testId: 'coupon' }, summary: 'clear' }, { tool: 'type', target: { role: 'textbox', testId: 'coupon' }, text: 'NOPE', summary: 'type' }], end: { anchors: [] } } }, judgments: [] };
+    expect(exportTest(rec, { style: 'deterministic', testName: 't' })).toContain("  await screen.getByTestId('coupon').clear();\n  await screen.getByTestId('coupon').type('NOPE');");
+  });
+
   it('enter_secret(agent-secrets 03): 결정적은 키패드면 screen.tapKeys(secret()), 입력칸이면 type(secret())', () => {
     const r: SessionExportInput = { goal: '문 열기\n비밀값 SIMPLE_PIN: {{secret:SIMPLE_PIN}}', judgments: [],
       turns: [{ tool: 'enter_secret', target: '@pad', result: 'ok' }, { tool: 'enter_secret', target: '@pw', result: 'ok', locator: "screen.getByTestId('a:id/pw')" }, { tool: 'done', result: 'ok' }],
