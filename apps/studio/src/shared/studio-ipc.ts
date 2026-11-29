@@ -1,6 +1,6 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { AttemptResult, RunEvent, SemanticNode } from '@sinclair/protocol';
+import type { AttemptResult, DevicePlatform, RunEvent, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
 import type { Trace } from '@sinclair/runner';
 import type { StudioSettings } from './settings.ts';
@@ -131,7 +131,7 @@ export interface StudioSnapshot { png: string; root: SemanticNode; capturedAt: s
 export interface ConnectionInfo { mode: 'daemon' | 'own' | 'none'; detail: string }
 
 /** 툴바에 보이는 기기(protocol DeviceInfo 에서 화면에 필요한 것만) */
-export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다르다(번들 id·패키지) — 툴바가 플랫폼이 바뀌면 비운다 */ platform?: 'android' | 'ios'; model: string; osVersion: string; state: string; stateDetail?: string; helper?: string; /** 데몬에서 Run 이 이 기기를 쓰는 중 */ inUse?: boolean }
+export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다르다(번들 id·패키지) — 툴바가 플랫폼이 바뀌면 비운다 */ platform?: DevicePlatform; model: string; osVersion: string; state: string; stateDetail?: string; helper?: string; /** 데몬에서 Run 이 이 기기를 쓰는 중 */ inUse?: boolean }
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null;

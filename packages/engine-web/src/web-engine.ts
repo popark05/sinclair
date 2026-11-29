@@ -1,0 +1,230 @@
+// 웹 엔진(spec 0004): Chromium 한 개(설치된 Chrome 우선)를 엔진 계약으로. 관찰은 CDP 접근성 트리 + DOM 스냅샷(tree.ts),
+// 조작은 ref 의 DOM 노드를 보이게 한 뒤 그 자리에 사람처럼(마우스·키보드) — 이벤트가 실제로 일어난다. 액션 뒤 화면이 바뀌기를(바뀌면 잠잠해지기를) 기다린다.
+import { EngineError, NODE_ACTIONS, locateInTree, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode } from '@sinclair/protocol';
+import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core';
+import { findBrowser, launchBrowser, NO_BROWSER } from './browser.ts';
+import { buildTree, type AxNode, type DomDoc } from './tree.ts';
+
+export interface WebEngineOptions {
+  /** 시작 URL(session.open·restart 의 기본) */
+  startUrl?: string;
+  env?: NodeJS.ProcessEnv;
+  /** 기본 true. SINCLAIR_WEB_HEADED=1 이면 창을 띄운다 */
+  headless?: boolean;
+  viewport?: { width: number; height: number };
+  /** 액션 뒤 화면이 바뀌기를 기다리는 상한(바뀌지 않는 액션도 있다) */
+  settleChangeMs?: number;
+  /** 바뀐 뒤 잠잠해졌다고 볼 시간 */
+  settleQuietMs?: number;
+  /** JS 대화상자(alert/confirm/prompt) 정책 — 기본 accept(테스트·에이전트가 막히지 않게) */
+  dialogs?: 'accept' | 'dismiss';
+}
+
+const WEB_ACTIONS: readonly NodeAction[] = NODE_ACTIONS.filter((a) => a !== 'drag');
+const EDITABLE = new Set(['textbox', 'searchbox', 'combobox']);
+const CHECKABLE = new Set(['checkbox', 'switch', 'radio']);
+const LONG_PRESS_MS = 800;
+const POLL_MS = 80;
+const SETTLE_CAP_MS = 4_000;
+const SCROLL_FRACTION = 0.8;
+
+/** 화면이 바뀌었는지 볼 서명: 역할·이름·testId(글자·위치는 시계·애니메이션 때문에 보지 않는다 — engine-mobile 과 같은 규칙) */
+const signature = (n: SemanticNode): string => `${n.role}|${n.name ?? ''}|${n.testId ?? ''}(${(n.children ?? []).map(signature).join(',')})`;
+
+export async function createWebEngine(opts: WebEngineOptions = {}): Promise<Engine & { readonly browserVersion: string; readonly browserLabel: string }> {
+  const env = opts.env ?? process.env;
+  const choice = findBrowser(env);
+  if (!choice) throw new EngineError('device-unavailable', env.SINCLAIR_WEB_BROWSER ? `${NO_BROWSER} (SINCLAIR_WEB_BROWSER=${env.SINCLAIR_WEB_BROWSER} 가 없음)` : NO_BROWSER);
+  let browser: Browser;
+  try { browser = await launchBrowser(choice, { headless: opts.headless ?? env.SINCLAIR_WEB_HEADED !== '1' }); } catch (err) {
+    throw new EngineError('device-unavailable', `${choice.label} 를 띄우지 못함: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
+  }
+  const viewport = opts.viewport ?? { width: 1280, height: 800 };
+  const settleChangeMs = opts.settleChangeMs ?? 1_000;
+  const settleQuietMs = opts.settleQuietMs ?? 300;
+  let context: BrowserContext;
+  let page: Page;
+  let cdp: CDPSession;
+  let closed = false;
+  /** 마지막 관찰의 ref → DOM 노드·노드(상태 전제 검사용) */
+  let refs = new Map<string, number>();
+  let nodes = new Map<string, SemanticNode>();
+  let lastRoot: SemanticNode | undefined;
+
+  const openPage = async (): Promise<void> => {
+    page = await context.newPage();
+    page.on('dialog', (d) => { void (opts.dialogs === 'dismiss' ? d.dismiss() : d.accept()).catch(() => {}); });
+    cdp = await context.newCDPSession(page);
+  };
+  const newContext = async (): Promise<void> => { context = await browser.newContext({ viewport }); await openPage(); };
+  await newContext();
+
+  const assertOpen = (): void => { if (closed) throw new EngineError('engine-closed', 'engine-web 이 닫혔다'); };
+  const goto = async (url: string): Promise<void> => {
+    try { await page.goto(url, { waitUntil: 'domcontentloaded' }); } catch (err) { throw new EngineError('device-error', `${url} 을 열지 못함: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`); }
+  };
+  const targetUrl = (target?: string): string => {
+    const url = target ?? opts.startUrl;
+    if (!url) throw new EngineError('unsupported-action', '열 URL 이 없음 — startUrl(--app) 이나 대상 URL 을 준다');
+    if (!/^[a-z][\w+.-]*:/i.test(url)) throw new EngineError('unsupported-action', `웹의 앱은 URL 이다: ${url}`);
+    return url;
+  };
+
+  /** 지금 화면 트리(가림 전). 탐색 중이면 잠깐 기다렸다 다시 */
+  const dump = async (): Promise<SemanticNode> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const ax = (await cdp.send('Accessibility.getFullAXTree')) as { nodes: AxNode[] };
+        const snap = (await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [], includeDOMRects: true })) as unknown as { documents: DomDoc[]; strings: string[] };
+        const built = buildTree(ax.nodes, snap.documents[0]!, snap.strings, await page.title().catch(() => ''));
+        refs = built.refs;
+        nodes = new Map();
+        const index = (n: SemanticNode): void => { nodes.set(n.ref, n); for (const c of n.children ?? []) index(c); };
+        index(built.root);
+        lastRoot = built.root;
+        return built.root;
+      } catch (err) {
+        // 페이지가 바뀌는 순간(실행 문맥이 사라짐)의 실패는 다시. 그 밖은 기기 오류
+        if (attempt < 10 && !page.isClosed()) { await page.waitForLoadState('domcontentloaded').catch(() => {}); await sleep(POLL_MS); continue; }
+        throw new EngineError('device-error', `화면 트리를 읽지 못함: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
+      }
+    }
+  };
+
+  /** 액션 뒤: 화면이 바뀌기를 settleChangeMs 까지, 바뀌면 settleQuietMs 동안 그대로일 때까지(상한 SETTLE_CAP_MS) */
+  const settleAfter = async (before: SemanticNode | undefined): Promise<void> => {
+    if (!before) return;
+    const start = Date.now();
+    let prev = signature(before);
+    let changedAt: number | undefined;
+    while (Date.now() - start < SETTLE_CAP_MS) {
+      await sleep(POLL_MS);
+      const sig = signature(await dump());
+      if (sig !== prev) { changedAt = Date.now(); prev = sig; continue; }
+      if (changedAt === undefined ? Date.now() - start >= settleChangeMs : Date.now() - changedAt >= settleQuietMs) return;
+    }
+  };
+
+  /** ref 의 노드를 보이게 하고 그 가운데(뷰포트 CSS px). 사라졌으면 not-found */
+  const center = async (ref: string): Promise<{ x: number; y: number; width: number; height: number }> => {
+    const backendNodeId = refs.get(ref);
+    if (backendNodeId === undefined) throw new EngineError('not-found', `ref 가 현재 화면에 없음: ${ref}`, { ref });
+    try {
+      await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {});
+      const { quads } = (await cdp.send('DOM.getContentQuads', { backendNodeId })) as { quads: number[][] };
+      const q = quads[0];
+      if (!q) throw new Error('화면에 그려지지 않음');
+      const xs = [q[0]!, q[2]!, q[4]!, q[6]!], ys = [q[1]!, q[3]!, q[5]!, q[7]!];
+      const left = Math.min(...xs), top = Math.min(...ys), width = Math.max(...xs) - left, height = Math.max(...ys) - top;
+      return { x: left + width / 2, y: top + height / 2, width, height };
+    } catch (err) {
+      throw new EngineError('not-found', `ref 의 노드가 화면에 없음: ${ref} (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`, { ref });
+    }
+  };
+
+  const engine = {
+    name: 'web',
+    spiVersion: 1,
+    actions: WEB_ACTIONS,
+    browserVersion: browser.version(),
+    browserLabel: choice.label,
+
+    async observe(o?: ObserveOptions): Promise<Observation> {
+      assertOpen();
+      const root = redactTree(await dump());
+      const location = page.url();
+      if (!o?.pixels) return { root, location };
+      // 트리와 스크린샷은 같은 순간이 아니다(atomic false) — 녹화 앵커 검사는 트리로
+      return { root, location, pixels: new Uint8Array(await page.screenshot()), atomic: false };
+    },
+
+    async locate(query: LocatorQuery): Promise<SemanticNode[]> {
+      assertOpen();
+      return locateInTree(redactTree(await dump()), query);
+    },
+
+    async perform(ref: string, action: NodeAction, arg?: string): Promise<void> {
+      assertOpen();
+      if (!WEB_ACTIONS.includes(action)) throw new EngineError('unsupported-action', `engine-web 은 ${action} 을 지원하지 않는다`, { action });
+      const node = nodes.get(ref);
+      if (!node) throw new EngineError('not-found', `ref 가 현재 화면에 없음: ${ref}`, { ref });
+      if (node.states?.disabled) throw new EngineError('not-actionable', `비활성 노드: ${ref}`, { ref });
+      const before = lastRoot;
+      const backendNodeId = refs.get(ref);
+      switch (action) {
+        case 'tap': { const c = await center(ref); await page.mouse.click(c.x, c.y); break; }
+        case 'double_tap': { const c = await center(ref); await page.mouse.dblclick(c.x, c.y); break; }
+        case 'long_press': { const c = await center(ref); await page.mouse.move(c.x, c.y); await page.mouse.down(); await sleep(LONG_PRESS_MS); await page.mouse.up(); break; }
+        case 'type':
+        case 'clear': {
+          if (!EDITABLE.has(node.role)) throw new EngineError('not-actionable', `편집할 수 없는 노드: ${ref} (${node.role})`, { ref });
+          const c = await center(ref);
+          await page.mouse.click(c.x, c.y); // 포커스
+          if (action === 'type') await page.keyboard.insertText(arg ?? '');
+          else { await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Backspace'); }
+          return; // 입력은 화면 구조를 바꾸지 않는 것이 보통 — 값은 다음 관찰이 본다
+        }
+        case 'press': { const c = await center(ref).catch(() => undefined); if (c && EDITABLE.has(node.role)) await page.mouse.click(c.x, c.y); await page.keyboard.press(arg ?? 'Enter'); break; }
+        case 'check': {
+          if (!CHECKABLE.has(node.role)) throw new EngineError('not-actionable', `체크할 수 없는 노드: ${ref} (${node.role})`, { ref });
+          const c = await center(ref); await page.mouse.click(c.x, c.y); break;
+        }
+        case 'select': {
+          if (node.role !== 'combobox') throw new EngineError('not-actionable', `선택할 수 없는 노드: ${ref} (${node.role})`, { ref });
+          const { object } = (await cdp.send('DOM.resolveNode', { backendNodeId: backendNodeId! })) as { object: { objectId?: string } };
+          const r = (await cdp.send('Runtime.callFunctionOn', {
+            objectId: object.objectId!, arguments: [{ value: arg ?? '' }], returnByValue: true,
+            functionDeclaration: `function (v) { if (this.tagName !== 'SELECT') return 'not-select'; const o = [...this.options].find((x) => x.value === v || x.label === v); if (!o) return 'no-option'; this.value = o.value; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; }`,
+          })) as { result: { value?: string } };
+          if (r.result.value !== 'ok') throw new EngineError('not-actionable', r.result.value === 'no-option' ? `없는 선택지: ${arg}` : `select 요소가 아님: ${ref}`, { ref, arg });
+          break;
+        }
+        case 'scroll_to': await center(ref); return;
+        case 'scroll': {
+          const c = await center(ref);
+          const dir = arg ?? 'down';
+          const v = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] }[dir as 'down'];
+          if (!v) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
+          await page.mouse.move(c.x, c.y);
+          await page.mouse.wheel(v[0]! * viewport.width * SCROLL_FRACTION, v[1]! * Math.min(c.height, viewport.height) * SCROLL_FRACTION);
+          break;
+        }
+        default: throw new EngineError('unsupported-action', `engine-web 은 ${action} 을 지원하지 않는다`, { action });
+      }
+      await settleAfter(before);
+    },
+
+    async performAt(x: number, y: number, action: 'tap' | 'long_press' | 'drag_to', to?: { x: number; y: number }): Promise<void> {
+      assertOpen();
+      const before = lastRoot ?? (await dump());
+      if (action === 'tap') await page.mouse.click(x, y);
+      else if (action === 'long_press') { await page.mouse.move(x, y); await page.mouse.down(); await sleep(LONG_PRESS_MS); await page.mouse.up(); }
+      else {
+        if (!to) throw new EngineError('not-actionable', 'drag_to 에는 목적지 좌표가 필요하다');
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 10 }); await page.mouse.up();
+      }
+      await settleAfter(before);
+    },
+
+    keyboard: {
+      async type(text: string) { assertOpen(); await page.keyboard.insertText(text); },
+      async press(key: string) { assertOpen(); const before = lastRoot ?? (await dump()); await page.keyboard.press(key); await settleAfter(before); },
+      /** 웹에는 화면 키보드가 없다 — 포커스만 놓는다 */
+      async dismiss() { assertOpen(); await page.evaluate('document.activeElement && document.activeElement.blur && document.activeElement.blur()').catch(() => {}); /* 문자열: 엔진 패키지는 DOM 타입을 쓰지 않는다 */ },
+    },
+
+    session: {
+      async open(target?: string) { assertOpen(); await goto(targetUrl(target)); await dump(); },
+      async back() { assertOpen(); const before = lastRoot ?? (await dump()); await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {}); await settleAfter(before); },
+      /** 페이지를 닫고 새 탭으로 처음 URL(쿠키·저장소는 유지 — 모바일 '앱 다시 띄우기' 와 같은 뜻) */
+      async restart(target?: string) { assertOpen(); const url = targetUrl(target); await page.close().catch(() => {}); await openPage(); await goto(url); await dump(); },
+      /** 새 브라우저 컨텍스트(쿠키·저장소를 지움) */
+      async reset() { assertOpen(); await context.close().catch(() => {}); await newContext(); if (opts.startUrl) { await goto(opts.startUrl); await dump(); } },
+    },
+
+    async dispose() { if (closed) return; closed = true; await browser.close().catch(() => {}); },
+  } satisfies Engine & { browserVersion: string; browserLabel: string };
+  return engine;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

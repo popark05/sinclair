@@ -1,0 +1,47 @@
+// @vitest-environment node
+// 화면 트리(spec 0004): CDP 접근성 트리 + DOM 스냅샷 → SemanticNode. 역할 표·testId·placeholder·secure·disabled·checked·rect, 글자 접기.
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { Engine, SemanticNode } from '@sinclair/protocol';
+import { createWebEngine, findBrowser } from '../src/index.ts';
+
+const url = pathToFileURL(path.resolve(import.meta.dirname, 'fixtures/login.html')).href;
+const flat = (n: SemanticNode): SemanticNode[] => [n, ...(n.children ?? []).flatMap(flat)];
+
+describe.skipIf(!findBrowser(process.env))('engine-web 화면 트리', () => {
+  let engine: Engine;
+  beforeAll(async () => { engine = await createWebEngine({ startUrl: url }); await engine.session!.open(url); }, 30_000);
+  afterAll(async () => { await engine.dispose?.(); });
+
+  it('역할·이름·testId·placeholder·상태·위치, 숨은 화면은 없다', async () => {
+    const { root, location } = await engine.observe();
+    expect(location).toBe(url);
+    expect(root).toMatchObject({ role: 'root', name: 'Sinclair 로그인' });
+    const nodes = flat(root);
+    const by = (q: Partial<SemanticNode>) => nodes.find((n) => Object.entries(q).every(([k, v]) => (n as unknown as Record<string, unknown>)[k] === v));
+    expect(by({ role: 'heading', name: 'Sinclair 로그인' })).toBeTruthy();
+    expect(by({ role: 'textbox', name: '아이디' })).toMatchObject({ testId: 'username', placeholder: '아이디', rect: expect.objectContaining({ width: expect.any(Number) }) });
+    expect(by({ testId: 'password' })).toMatchObject({ role: 'textbox', states: { secure: true } });
+    expect(by({ role: 'button', name: '회원가입' })?.states?.disabled).toBe(true);
+    expect(by({ role: 'checkbox', name: '기억하기' })).toBeTruthy();
+    expect(by({ role: 'combobox', name: '언어' })).toMatchObject({ testId: 'lang' });
+    expect(by({ role: 'link', name: '도움말' })).toBeTruthy();
+    expect(by({ role: 'text', text: '문의는 고객센터로' })).toBeTruthy(); // 이름 없는 문단의 글자
+    expect(nodes.some((n) => n.name === '환영합니다')).toBe(false); // hidden 인 홈 화면
+    expect(nodes.filter((n) => n.text === '로그인' && n.role === 'text')).toEqual([]); // 버튼 안 글자는 버튼 이름으로만
+    expect(new Set(nodes.map((n) => n.ref)).size).toBe(nodes.length);
+  });
+
+  it('비밀번호 칸의 값은 관찰에 나오지 않는다', async () => {
+    const pw = (await engine.locate({ testId: 'password' }))[0]!;
+    await engine.perform(pw.ref, 'type', 'hunter2');
+    expect(JSON.stringify((await engine.observe()).root)).not.toContain('hunter2');
+  });
+});
+
+describe('브라우저 해석', () => {
+  it('SINCLAIR_WEB_BROWSER 가 없는 파일이면 그것을 쓰지 않고, 엔진 생성은 device-unavailable(안내)', async () => {
+    await expect(createWebEngine({ startUrl: url, env: { SINCLAIR_WEB_BROWSER: '/no/such/chrome' } })).rejects.toMatchObject({ code: 'device-unavailable', message: expect.stringMatching(/SINCLAIR_WEB_BROWSER/) });
+  });
+});

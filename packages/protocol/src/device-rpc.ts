@@ -48,7 +48,8 @@ export interface JsonRpcResponse<T = unknown> {
 
 // ---- devices.list / device.info 응답 ----
 
-export const DEVICE_PLATFORMS = ['android', 'ios'] as const;
+/** web 은 기기가 아니라 에이전트 노드의 브라우저 슬롯(spec 0004) — 같은 Fleet·lease·타깃 조건을 쓴다 */
+export const DEVICE_PLATFORMS = ['android', 'ios', 'web'] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 
 /** 디바이스 레이어가 보는 연결 상태. 제어 평면의 Device(idle/leased/…)와는 다른 축이다. */

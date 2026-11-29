@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- 엔진 계약 스위트용 로그인 화면(웹): 로그인을 누르면 0.3초 뒤 환영 화면(지연 전환 — 옛 화면을 보지 않는지) -->
+<html lang="ko"><head><meta charset="utf-8"><title>Sinclair 로그인</title></head>
+<body>
+  <main id="login">
+    <h1>Sinclair 로그인</h1>
+    <label for="u">아이디</label> <input id="u" data-testid="username" placeholder="아이디">
+    <input type="password" aria-label="비밀번호" data-testid="password" placeholder="비밀번호">
+    <button data-testid="login" onclick="setTimeout(() => { document.getElementById('login').hidden = true; document.getElementById('home').hidden = false; }, 300)">로그인</button>
+    <button disabled>회원가입</button>
+    <label><input type="checkbox" data-testid="remember"> 기억하기</label>
+    <select aria-label="언어" data-testid="lang"><option value="ko">한국어</option><option value="en">English</option></select>
+    <a href="#help">도움말</a>
+    <p>문의는 고객센터로</p>
+  </main>
+  <main id="home" hidden>
+    <h1>환영합니다</h1>
+    <button>로그아웃</button>
+  </main>
+</body></html>

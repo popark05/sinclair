@@ -1,0 +1,107 @@
+// 화면 트리(spec 0004): CDP 접근성 트리(역할·이름·값·상태 — 레이블 연결은 브라우저가 계산)와 DOM 스냅샷(위치·속성)을 backendNodeId 로 합쳐
+// SemanticNode 로. 모바일 트리와 같은 모양이라 locate 규칙·에이전트 관찰·녹화 기술자가 그대로 쓴다.
+// 장식·구조 노드(generic·문단·레이블 상자)는 접고 자식을 올린다. 글자(StaticText)는 이름 없는 부모 아래에서만 text 노드가 된다 — 버튼 글자는 버튼 이름으로만.
+import type { SemanticNode } from '@sinclair/protocol';
+
+/** CDP Accessibility.AXNode 중 쓰는 것 */
+export interface AxNode {
+  nodeId: string; ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown };
+  properties?: Array<{ name: string; value?: { value?: unknown } }>; childIds?: string[]; parentId?: string; backendDOMNodeId?: number;
+}
+/** DOMSnapshot.captureSnapshot 의 첫 문서에서 쓰는 것 */
+export interface DomDoc {
+  nodes: { backendNodeId: number[]; attributes: number[][] };
+  layout: { nodeIndex: number[]; bounds: number[][] };
+  scrollOffsetX?: number; scrollOffsetY?: number;
+}
+
+/** ARIA(Chromium) 역할 → protocol 역할. 표에 없는 역할은 이름이 있으면 소문자 그대로, 없으면 접는다 */
+const ROLE: Record<string, string> = {
+  textbox: 'textbox', searchbox: 'searchbox', combobox: 'combobox', button: 'button', link: 'link', checkbox: 'checkbox', radio: 'radio', switch: 'switch',
+  heading: 'heading', image: 'image', img: 'image', list: 'list', listbox: 'list', listitem: 'listitem', tab: 'tab', tablist: 'tablist', slider: 'slider',
+  dialog: 'dialog', alertdialog: 'dialog', menuitem: 'menuitem', option: 'option', table: 'table', row: 'row', cell: 'cell', columnheader: 'cell', rowheader: 'cell',
+  spinbutton: 'textbox', menuitemcheckbox: 'checkbox', menuitemradio: 'radio', progressbar: 'slider',
+};
+/** 이름이 있어도 접는 구조 역할(자식만 올린다) */
+const TRANSPARENT = new Set(['generic', 'none', 'presentation', 'paragraph', 'LabelText', 'Section', 'main', 'form', 'banner', 'contentinfo', 'navigation', 'region', 'article', 'group', 'DescriptionList', 'DescriptionListTerm', 'DescriptionListDetail', 'Pre', 'Ruby', 'Abbr', 'emphasis', 'strong', 'code', 'time', 'mark', 'superscript', 'subscript', 'Iframe', 'IframePresentational']);
+/** 통째로 버리는 것 */
+const DROP = new Set(['InlineTextBox', 'ListMarker', 'LineBreak']);
+/** 자식 글자를 이름으로 삼는 역할 — 그 아래 StaticText 는 따로 내지 않는다 */
+const EDITABLE = new Set(['textbox', 'searchbox', 'combobox']);
+
+export interface BuiltTree { root: SemanticNode; refs: Map<string, number> }
+
+export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: string): BuiltTree {
+  const byId = new Map(ax.map((n) => [n.nodeId, n]));
+  const attrs = new Map<number, Record<string, string>>();
+  doc.nodes.backendNodeId.forEach((b, i) => {
+    const a = doc.nodes.attributes[i] ?? [];
+    const o: Record<string, string> = {};
+    for (let k = 0; k + 1 < a.length; k += 2) o[strings[a[k]!]!] = strings[a[k + 1]!]!;
+    attrs.set(b, o);
+  });
+  const sx = doc.scrollOffsetX ?? 0, sy = doc.scrollOffsetY ?? 0;
+  const bounds = new Map<number, number[]>();
+  doc.layout.nodeIndex.forEach((ni, i) => { const b = doc.nodes.backendNodeId[ni]; if (b !== undefined) bounds.set(b, doc.layout.bounds[i]!); });
+  const backendOf = new Map<SemanticNode, number>();
+
+  const prop = (n: AxNode, name: string): unknown => n.properties?.find((p) => p.name === name)?.value?.value;
+  const visit = (n: AxNode, underNamed: boolean): SemanticNode[] => {
+    const kids = (named: boolean): SemanticNode[] => (n.childIds ?? []).flatMap((id) => { const c = byId.get(id); return c ? visit(c, named) : []; });
+    if (n.ignored) return kids(underNamed);
+    const raw = n.role?.value ?? '';
+    const name = typeof n.name?.value === 'string' ? n.name.value.trim() : '';
+    if (DROP.has(raw)) return [];
+    if (raw === 'StaticText') {
+      if (underNamed || !name) return [];
+      const t: SemanticNode = { ref: '', role: 'text', text: name, ...rectOf(n) };
+      if (n.backendDOMNodeId !== undefined) backendOf.set(t, n.backendDOMNodeId);
+      return [t];
+    }
+    const role = ROLE[raw] ?? (TRANSPARENT.has(raw) || !name || raw === 'RootWebArea' ? undefined : raw.toLowerCase());
+    if (!role) return kids(underNamed);
+    const a = n.backendDOMNodeId !== undefined ? attrs.get(n.backendDOMNodeId) ?? {} : {};
+    const value = n.value?.value;
+    const checked = prop(n, 'checked');
+    const states: NonNullable<SemanticNode['states']> = {
+      ...(prop(n, 'disabled') === true ? { disabled: true } : {}),
+      ...(checked === 'true' || checked === true ? { checked: true } : {}),
+      ...(prop(n, 'focused') === true ? { focused: true } : {}),
+      ...(prop(n, 'selected') === true ? { selected: true } : {}),
+      ...((a.type ?? '').toLowerCase() === 'password' ? { secure: true } : {}),
+    };
+    const node: SemanticNode = {
+      ref: '', role,
+      ...(name ? { name } : {}),
+      ...(EDITABLE.has(role) && typeof value === 'string' && value !== '' ? { value } : {}),
+      ...(a['data-testid'] ? { testId: a['data-testid'] } : {}),
+      ...(a.placeholder ? { placeholder: a.placeholder } : {}),
+      ...rectOf(n),
+      ...(Object.keys(states).length ? { states } : {}),
+    };
+    // 이름이 있는 노드(버튼·링크·제목)의 글자는 이름에 이미 있다. 입력 칸의 글자는 값이다
+    const children = kids(Boolean(name) || EDITABLE.has(role));
+    if (children.length) node.children = children;
+    if (n.backendDOMNodeId !== undefined) backendOf.set(node, n.backendDOMNodeId);
+    return [node];
+  };
+  function rectOf(n: AxNode): Pick<SemanticNode, 'rect'> {
+    const b = n.backendDOMNodeId !== undefined ? bounds.get(n.backendDOMNodeId) : undefined;
+    return b ? { rect: { x: Math.round(b[0]! - sx), y: Math.round(b[1]! - sy), width: Math.round(b[2]!), height: Math.round(b[3]!) } } : {};
+  }
+
+  const top = ax.find((n) => !n.parentId);
+  const root: SemanticNode = { ref: '', role: 'root', ...(title ? { name: title } : {}), children: top ? visit(top, false) : [] };
+  if (!root.children!.length) delete root.children;
+  // ref: 문서(DFS) 순서 번호. 웹은 DOM 노드가 관찰 사이에도 살아 있어 ref → backendNodeId 로 바로 다시 찾는다(사라졌으면 not-found)
+  const refs = new Map<string, number>();
+  let i = 0;
+  const number = (n: SemanticNode): void => {
+    n.ref = `@w${i++}`;
+    const b = backendOf.get(n);
+    if (b !== undefined) refs.set(n.ref, b);
+    for (const c of n.children ?? []) number(c);
+  };
+  number(root);
+  return { root, refs };
+}

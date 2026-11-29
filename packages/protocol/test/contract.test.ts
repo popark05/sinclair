@@ -60,7 +60,7 @@ describe('디바이스 RPC 응답 계약', () => {
 
   it('연결 상태와 플랫폼 상수는 spec 의 값과 일치한다', () => {
     expect(DEVICE_CONNECTION_STATES).toEqual(['device', 'unauthorized', 'offline']);
-    expect(DEVICE_PLATFORMS).toEqual(['android', 'ios']);
+    expect(DEVICE_PLATFORMS).toEqual(['android', 'ios', 'web']); // web: 브라우저 슬롯(spec 0004)
   });
 });
 
