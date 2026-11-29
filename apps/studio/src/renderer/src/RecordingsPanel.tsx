@@ -35,7 +35,8 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange }: 
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (query = q): Promise<void> => {
-    try { setItems(await rec.list({ ...(appId ? { app: appFilterOf(appId) } : {}), ...(query.trim() ? { q: query.trim() } : {}) })); setStatus(''); }
+    // 성공해도 상태 문구는 그대로 둔다 — 저장·지우기 뒤 목록을 다시 읽을 때 그 결과 문구를 지우지 않게
+    try { setItems(await rec.list({ ...(appId ? { app: appFilterOf(appId) } : {}), ...(query.trim() ? { q: query.trim() } : {}) })); }
     catch (e) { setItems([]); setStatus(`목록을 못 읽음: ${message(e)}`); }
   }, [rec, appId, q]);
   // 탭이 보일 때·툴바 앱이 바뀔 때 다시 읽는다(시작 때 한 번만 읽지 않는다 — 알려진 실수)

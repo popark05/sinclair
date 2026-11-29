@@ -102,12 +102,18 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
   /** 액션 뒤: 화면이 바뀌기를 settleChangeMs 까지, 바뀌면 settleQuietMs 동안 그대로일 때까지(상한 SETTLE_CAP_MS) */
   const settleAfter = async (before: SemanticNode | undefined): Promise<void> => {
     if (!before) return;
+    // 기다리는 사이 탭이 바뀌면(세션의 restart 가 닫고 새로 엶) 이 조작은 이미 끝났다 — 새 탭을 비교하지 않고 그만둔다(닫힌 탭 오류로 실패시키지 않게)
+    const watched = page;
     const start = Date.now();
     let prev = signature(before);
     let changedAt: number | undefined;
     while (Date.now() - start < SETTLE_CAP_MS) {
       await sleep(POLL_MS);
-      const sig = signature(await dump());
+      const replaced = (): boolean => page !== watched || watched.isClosed(); // restart 는 옛 탭을 먼저 닫고 새 탭을 연다
+      if (replaced()) return;
+      let root: SemanticNode;
+      try { root = await dump(); } catch (err) { if (replaced()) return; throw err; }
+      const sig = signature(root);
       if (sig !== prev) { changedAt = Date.now(); prev = sig; continue; }
       if (changedAt === undefined ? Date.now() - start >= settleChangeMs : Date.now() - changedAt >= settleQuietMs) return;
     }

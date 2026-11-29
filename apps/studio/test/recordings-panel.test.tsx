@@ -27,7 +27,7 @@ function setup() {
   const api = {
     getSettings: async () => ({ controlPlane: 'http://cp', testsDir: '/t' }),
     recordings: {
-      list: async (f: { app?: string; q?: string }) => { calls.push(['list', f]); return [summary]; },
+      list: async (f: { app?: string; q?: string }) => { calls.push(['list', f]); await new Promise((r) => setTimeout(r, 5)); return [summary]; }, // 실제 IPC 처럼 늦게
       get: async () => ({ entry, previous: entry }),
       save: async (key: string, e: CacheEntry, by: string, reason: string) => { calls.push(['save', key, e, by, reason]); return { ...e, edits: [...(e.edits ?? []), { at: 'now', by, reason }] }; },
       remove: async (key: string) => { calls.push(['remove', key]); },
@@ -70,7 +70,8 @@ describe('RecordingsPanel', () => {
     expect(saved[1]).toBe(K);
     expect((saved[2] as CacheEntry).actions).toEqual([{ tool: 'tap', target: { role: 'button', label: '로그인하기' }, summary: 'tap button "로그인하기"' }]);
     expect(saved.slice(3)).toEqual(['qa-kim', '버튼 문구 바뀜']);
-    expect(screen.getByRole('status', { name: '녹화 상태' }).textContent).toMatch(/저장함/);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); // 저장 뒤 목록 새로 읽기가 끝난 뒤에도
+    expect(screen.getByRole('status', { name: '녹화 상태' }).textContent).toMatch(/저장함/); // 목록을 다시 읽어도 결과 문구를 지우지 않는다(verify-studio 에서 드러남)
   });
 
   it('이 기기에서 재생(툴바 앱을 처음부터) 결과와 멈춘 자리, 지우기·되돌리기', async () => {

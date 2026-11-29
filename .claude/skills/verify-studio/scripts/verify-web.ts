@@ -201,6 +201,36 @@ async function main(): Promise<void> {
   const sel = Object.values(cv.targetSelectors ?? {})[0];
   check('Cycle 로 실행: 웹 타깃(platform web, 기기 조건 없음 — 아무 브라우저 슬롯)', sel?.platform === 'web' && sel.deviceId === undefined, JSON.stringify(sel));
 
+  // ───────────── 녹화 탭(recording-edit 05): 방금 저장한 녹화를 찾아 고치고(이력)·이 기기에서 재생·앞 모습으로 되돌리기 ─────────────
+  await win.getByText('녹화', { exact: true }).first().click();
+  const recList = win.getByRole('list', { name: '녹화 목록' });
+  await recList.waitFor({ timeout: 15_000 });
+  const recRow = recList.getByRole('button').filter({ hasText: testName }).first();
+  await recRow.waitFor({ timeout: 10_000 });
+  check('녹화 탭: 세션이 저장한 녹화가 목록에(툴바 시작 URL 의 origin 으로 거름)', true, (await recRow.innerText()).replace(/\s+/g, ' ').slice(0, 120));
+  await recRow.click();
+  const recSteps = win.getByRole('table', { name: '녹화 스텝' });
+  await recSteps.waitFor({ timeout: 10_000 });
+  const rowsBefore = await recSteps.getByRole('row').count() - 1;
+  await recSteps.getByRole('button', { name: '스텝 지우기' }).first().click(); // 아이디 입력 — 이 페이지는 아이디 없이도 로그인된다
+  await win.getByRole('textbox', { name: '고친 사람' }).fill('verify-studio');
+  await win.getByRole('textbox', { name: '고친 사유' }).fill('아이디 입력 없이도 로그인됨');
+  await win.getByRole('button', { name: '저장', exact: true }).click();
+  const recStatus = win.getByRole('status', { name: '녹화 상태' });
+  await recStatus.getByText(/저장함|실패/).waitFor({ timeout: 10_000 });
+  const savedKey = ((await (await fetch(`${controlPlane}/cache?q=${encodeURIComponent(testName)}`)).json()) as Array<{ key: string }>)[0]?.key;
+  const savedEntry = savedKey ? await (await fetch(`${controlPlane}/cache/${savedKey}`)).json() as { actions: unknown[]; edits?: Array<{ by: string; reason: string }> } : undefined;
+  check('스텝 지우고 이름·사유로 저장 → control-plane 녹화에 반영·편집 이력', rowsBefore === 2 && savedEntry?.actions.length === 1 && savedEntry.edits?.at(-1)?.by === 'verify-studio', `${rowsBefore} → ${savedEntry?.actions.length} 스텝, 이력 ${JSON.stringify(savedEntry?.edits?.at(-1) ?? null)}`);
+  await win.getByRole('button', { name: '이 기기에서 재생' }).click();
+  await recStatus.getByText(/재생 \d+\/\d+/).waitFor({ timeout: 30_000 });
+  const replayText = await recStatus.innerText();
+  check('이 기기에서 재생: 고친 녹화가 웹 기기에서 끝까지(모델 없음)', /재생 1\/1 — 녹화대로 끝까지 됨/.test(replayText), replayText);
+  await win.getByRole('button', { name: '앞 모습으로 되돌리기' }).click();
+  await recStatus.getByText(/앞 모습으로 되돌림|되돌리기 실패|앞 모습이 없음/).waitFor({ timeout: 10_000 });
+  const restored = savedKey ? await (await fetch(`${controlPlane}/cache/${savedKey}`)).json() as { actions: unknown[] } : undefined;
+  check('앞 모습으로 되돌리기 → 고치기 전 녹화(스텝 2)', restored?.actions.length === 2 && (await recSteps.getByRole('row').count()) - 1 === 2, `스텝 ${restored?.actions.length}`);
+  await shot('05-recordings');
+
   // ───────────── 테스트 탭: 실행·실패에서 멈춤·트레이스 ─────────────
   const tabFile = 'studio-web-tab.sinclair.ts';
   fs.mkdirSync(studioTests, { recursive: true });

@@ -33,3 +33,18 @@ describe.skipIf(!findBrowser(process.env))('engine-web 시작 URL 없음', () =>
     } finally { await e.dispose(); }
   }, 30_000);
 });
+
+// 탭 교체와 겹친 조작(recording-edit 05 에서 드러남): Studio 패널의 클릭이 화면 변화를 기다리는(최대 1초) 사이 세션이 restart 로 탭을 닫으면
+// 그 클릭이 '닫힌 탭' 오류로 실패했다 — 클릭은 이미 했으니 기다리기만 그만둔다
+describe.skipIf(!findBrowser(process.env))('engine-web 탭 교체와 겹친 조작', () => {
+  it('performAt 의 변화 기다림 중 restart 가 탭을 바꿔도 performAt 은 실패하지 않는다', async () => {
+    const e = await createWebEngine({ startUrl: page });
+    try {
+      await e.session.open(page);
+      const tap = e.performAt(5, 5, 'tap'); // 바뀌지 않는 자리 — settleChangeMs(1초) 동안 기다린다
+      await new Promise((r) => setTimeout(r, 150));
+      await e.session.restart();
+      await expect(tap).resolves.toBeUndefined();
+    } finally { await e.dispose(); }
+  }, 30_000);
+});

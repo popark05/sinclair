@@ -31,7 +31,7 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 node --experimental-transform-types --no-warnings .claude/skills/verify-studio/scripts/verify-web.ts [--no-build] [--real]
 ```
 
-작업 프로세스의 헤드리스 Chromium(웹 기기)으로 같은 사용자 경로를 끝까지: 기기 목록의 Chromium → 주소 칸으로 로그인 페이지(http, engine-web 계약 스위트의 login.html) → 스냅샷 1280×800 → 화면 클릭 = 그 자리 클릭 + 노드 하이라이트·`getByTestId('username')` → 트리 검색 → 현재 앱 = 지금 URL → 세션(처음부터 = 그 URL 새 탭) → 판정·요소 판정 → 내보내기 `app.restart('<URL>')`·녹화 저장(엔진 web·origin 키) → Cycle 로 실행(`{ platform: 'web' }`, deviceId 없음) → 테스트 탭 실행·실패에서 멈춤·트레이스(1280×800) → 내보낸 두 테스트를 새 웹 엔진으로 돌려 통과·자연어는 replayed 모델 0회. 19개.
+작업 프로세스의 헤드리스 Chromium(웹 기기)으로 같은 사용자 경로를 끝까지: 기기 목록의 Chromium → 주소 칸으로 로그인 페이지(http, engine-web 계약 스위트의 login.html) → 스냅샷 1280×800 → 화면 클릭 = 그 자리 클릭 + 노드 하이라이트·`getByTestId('username')` → 트리 검색 → 현재 앱 = 지금 URL → 세션(처음부터 = 그 URL 새 탭) → 판정·요소 판정 → 내보내기 `app.restart('<URL>')`·녹화 저장(엔진 web·origin 키) → Cycle 로 실행(`{ platform: 'web' }`, deviceId 없음) → **녹화 탭**(recording-edit 05): 세션이 저장한 녹화가 목록에 → 첫 스텝 지우고 이름·사유로 저장(control-plane 에 편집 이력) → 이 기기에서 재생 1/1 → 앞 모습으로 되돌리기 → 테스트 탭 실행·실패에서 멈춤·트레이스(1280×800) → 내보낸 두 테스트를 새 웹 엔진으로 돌려 통과·자연어는 replayed 모델 0회. 23개.
 기기 USB 를 건드리지 않게 빈 디바이스 서버를 발견 파일로 준다(실기가 꽂혀 있어도 된다). 기본은 가짜 Claude API(`lib.ts` 의 fakeClaudeApi — verify.ts 와 같이 씀), `--real` 은 `~/.config/sinclair/env` 의 실제 키(스크립트 process.env 에도 — 자격 증명은 SDK 가 process.env 에서 읽는다). 증거 `.scratch/studio-web/evidence/verify-studio-web{,-real}-latest.json`, 스크린샷 `.e2e/verify-studio-web/`(실패 시 failed.png).
 
 ## 설치본(studio-packaging 04)
@@ -76,6 +76,7 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 
 - 2026-11-29: Studio 묶음 2(테스트 탭 편집·실행·멈춤·트레이스) 검사 4개 추가. fake 29/29, 실기 SM-N981N(데몬 경유) 27/27. 이 검증에서 드러난 제품 결함: 테스트 탭 목록을 앱 시작 때 한 번만 읽어 그 뒤 생긴 파일이 안 보임 → 탭이 보일 때마다 다시 읽음. 스크립트 함정: Monaco 문서 끝은 `Meta+ArrowDown`(mac, `Meta+End` 는 줄 끝), Inspector 는 앞 단계가 '속성' 탭에 두므로 '화면 트리' 로 돌려 센다, `계속` 버튼은 Inspector 의 '계속 쇼핑' 과 겹쳐 정확 일치. HTTP 녹화 저장소가 러너로 옮겨져 import 를 고침.
 
+- 2026-11-29: 녹화 탭(recording-edit 05) verify-web 23/23. 처음 실행에서 (1) 저장 뒤 목록을 다시 읽으며 결과 문구를 지움 → 목록 읽기는 상태 문구를 건드리지 않음, (2) 패널 클릭의 화면 변화 기다림(최대 1초) 중 세션 restart 가 탭을 바꿔 그 클릭이 '닫힌 탭' 오류 → engine-web 이 기다리던 탭이 바뀌거나 닫히면 기다리기만 그만둠.
 - 2026-11-29: 설치본에 웹 확인 둘(설치본 작업 프로세스의 웹 기기 스냅샷 1280×800, 동봉 CLI `--engine web` verified) — 데몬 없이 14/14. 정리 때 업데이트로 다시 뜬 Studio 가 아직 쓰는 임시 폴더에 ENOTEMPTY 가 나 rmSync 재시도.
 - 2026-11-29: 웹 기기(studio-web 04) `verify-web.ts` fake 19/19·실제 모델 19/19, 기존 fake 29/29. 처음 실행에서 (1) 웹 트리 루트에 rect 가 없어 화면 클릭의 노드 hit-test 가 아무것도 못 고름 → 루트 = 뷰포트, (2) 시작 URL 없는 웹 엔진의 session.open() 이 실패해 테스트 탭 실행이 막힘 → 지금 페이지 그대로(모바일이 앱 없이 홈으로 가듯), (3) 가로 화면이 패널 너비를 다 쓰지 못함 → 틀 너비 채움, (4) restart 와 패널 폴링이 겹쳐 닫힌 탭을 읽음 → 한 번 다시.
 - 2026-11-14: 최초(studio 07). fake 14/14. 실기 SM-N981N·YouTube 12/12 — Cycle verified(자연어·결정적 둘 다 통과), 자연어 act `cache=replayed calls=0`. 처음 실기 실행에서 (1) suite 의 `@sinclair/runner` 해석 실패, (2) 같은 이름 두 테스트가 Cycle 셀에서 합쳐져 결정적 실패가 가려짐, (3) 앞 테스트가 남긴 검색 결과 화면에서 결정적 테스트가 '검색' 버튼을 못 찾음(`app.open` 은 상태를 버리지 않음) → 계약 `session.restart(target?)`·러너 `app.restart(앱)`·내보내기 첫 줄 `app.restart`, (4) Inspector 클릭이 화면을 바꿔 녹화가 처음 화면과 어긋남 → 세션 전에 앱 재실행.

@@ -1,7 +1,7 @@
 {
   "skill": "verify-studio",
   "mode": "web",
-  "at": "2026-11-29T09:44:29.039Z",
+  "at": "2026-11-29T11:21:34.797Z",
   "ok": true,
   "checks": [
     {
@@ -12,17 +12,17 @@
     {
       "name": "주소 칸으로 이동 → 페이지 스냅샷(뷰포트 1280×800)·트리",
       "ok": true,
-      "detail": "1280×800, 기동 3557ms"
+      "detail": "1280×800, 기동 2883ms"
     },
     {
       "name": "주소 칸이 지금 URL 을 보인다",
       "ok": true,
-      "detail": "http://127.0.0.1:59315/login"
+      "detail": "http://127.0.0.1:65217/login"
     },
     {
       "name": "현재 앱 = 지금 페이지 URL(툴바 시작 URL 칸)",
       "ok": true,
-      "detail": "현재 페이지: http://127.0.0.1:59315/login"
+      "detail": "현재 페이지: http://127.0.0.1:65217/login"
     },
     {
       "name": "화면 클릭 → 아이디 칸 하이라이트·locator 후보(data-testid)",
@@ -74,6 +74,26 @@
       "detail": "{\"id\":\"Chromium\",\"platform\":\"web\"}"
     },
     {
+      "name": "녹화 탭: 세션이 저장한 녹화가 목록에(툴바 시작 URL 의 origin 으로 거름)",
+      "ok": true,
+      "detail": "Studio 웹 검증 2026-11-29-11-21-16 · Cycle · 아이디 칸에 qa 를 입력하고 로그인 버튼을 눌러 환영 화면을 연다 스텝 2 · 26. 11. 29. 오후 8:21 · studio"
+    },
+    {
+      "name": "스텝 지우고 이름·사유로 저장 → control-plane 녹화에 반영·편집 이력",
+      "ok": true,
+      "detail": "2 → 1 스텝, 이력 {\"at\":\"2026-11-29T11:21:17.905Z\",\"by\":\"verify-studio\",\"reason\":\"아이디 입력 없이도 로그인됨\"}"
+    },
+    {
+      "name": "이 기기에서 재생: 고친 녹화가 웹 기기에서 끝까지(모델 없음)",
+      "ok": true,
+      "detail": "재생 1/1 — 녹화대로 끝까지 됨"
+    },
+    {
+      "name": "앞 모습으로 되돌리기 → 고치기 전 녹화(스텝 2)",
+      "ok": true,
+      "detail": "스텝 2"
+    },
+    {
       "name": "웹 기기로 실행 → 실패에서 멈춤(어디서·사유)",
       "ok": true,
       "detail": "⏸ 실패 · Studio 웹 실행 · 실패 · expect { text=\"없는 문구 0xBADC0DE\" } toBeVisible — { text=\"없는 문구 0xBADC0DE\" } 가 toBeVisible() 를 5"
@@ -91,7 +111,7 @@
     {
       "name": "내보낸 두 테스트가 웹 엔진에서 통과",
       "ok": true,
-      "detail": "Studio 웹 검증 2026-11-29-09-44-13=passed, Studio 웹 검증 2026-11-29-09-44-13 · 결정적=passed"
+      "detail": "Studio 웹 검증 2026-11-29-11-21-16=passed, Studio 웹 검증 2026-11-29-11-21-16 · 결정적=passed"
     },
     {
       "name": "자연어 act 는 Studio 가 저장한 녹화로 재생(act 모델 0회)",
