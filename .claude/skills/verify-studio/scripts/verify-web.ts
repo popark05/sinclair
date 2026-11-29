@@ -102,11 +102,21 @@ async function main(): Promise<void> {
   const address = win.getByRole('textbox', { name: '주소' });
   await address.fill(url);
   await address.press('Enter');
-  const screen = win.getByRole('img', { name: /^기기 화면 Chromium/ });
+  // 실시간 화면(live-stream 05): 웹 기기는 CDP screencast → 작업 프로세스 로컬 스트림 → 렌더러 canvas. 트리는 따로(Inspector)
+  const screen = win.getByRole('img', { name: /^실시간 화면 Chromium/ });
   await screen.waitFor({ timeout: 30_000 });
   await win.waitForFunction(() => document.querySelector('section[aria-label="Inspector"]')?.textContent?.includes('로그인'), undefined, { timeout: 30_000 });
-  const natural = await screen.evaluate((el: HTMLImageElement) => ({ w: el.naturalWidth, h: el.naturalHeight }));
-  check('주소 칸으로 이동 → 페이지 스냅샷(뷰포트 1280×800)·트리', natural.w === 1280 && natural.h === 800, `${natural.w}×${natural.h}, 기동 ${Date.now() - t0}ms`);
+  /** canvas 가 실제로 그렸는지: 크기와 칠해진 픽셀 수, 내용 지문 */
+  const paint = () => screen.evaluate((el: HTMLCanvasElement) => {
+    const d = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
+    let inked = 0, sum = 0;
+    for (let i = 0; i < d.length; i += 4 * 97) { if (d[i]! < 250 || d[i + 1]! < 250 || d[i + 2]! < 250) inked++; sum = (sum * 31 + d[i]! + d[i + 1]! * 7 + d[i + 2]! * 13) >>> 0; }
+    return { w: el.width, h: el.height, inked, sum };
+  });
+  await win.waitForFunction(() => { const c = document.querySelector('canvas[aria-label^="실시간 화면"]') as HTMLCanvasElement | null; return !!c && c.width > 0; }, undefined, { timeout: 15_000 });
+  const painted = await paint();
+  const natural = { w: painted.w, h: painted.h };
+  check('주소 칸으로 이동 → 실시간 화면(canvas, 뷰포트 1280×800, 칠해짐)·트리', natural.w === 1280 && natural.h === 800 && painted.inked > 20, `${natural.w}×${natural.h}, 칠한 표본 ${painted.inked}, 기동 ${Date.now() - t0}ms`);
   check('주소 칸이 지금 URL 을 보인다', (await address.inputValue()) === url, await address.inputValue());
 
   await win.getByRole('button', { name: '현재 앱' }).click();
@@ -127,6 +137,16 @@ async function main(): Promise<void> {
   const ox = box.x + (box.width - natural.w * k) / 2, oy = box.y + (box.height - natural.h * k) / 2;
   await win.mouse.click(ox + (userBox.x + userBox.width / 2) * k, oy + (userBox.y + userBox.height / 2) * k);
   await win.getByLabel('선택한 노드 영역').waitFor({ timeout: 10_000 });
+  // 실시간 화면이 클릭 뒤 바뀐다(아이디 칸에 포커스 테두리) — 스냅샷 폴링(2초)을 기다리지 않고
+  const beforeClick = painted.sum;
+  const changed = await win.waitForFunction(async (prev) => {
+    const c = document.querySelector('canvas[aria-label^="실시간 화면"]') as HTMLCanvasElement | null;
+    if (!c) return false;
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let sum = 0; for (let i = 0; i < d.length; i += 4 * 97) sum = (sum * 31 + d[i]! + d[i + 1]! * 7 + d[i + 2]! * 13) >>> 0;
+    return sum !== prev;
+  }, beforeClick, { timeout: 2_000 }).then(() => true, () => false);
+  check('실시간 화면이 클릭을 곧바로 보인다(2초 안 — 트리 폴링보다 빨리)', changed);
   const candidates = win.getByRole('list', { name: 'locator 후보' });
   await win.getByText('속성', { exact: true }).first().click();
   await candidates.waitFor({ timeout: 10_000 });

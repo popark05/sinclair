@@ -76,6 +76,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
         const w = f.displayWidth ?? f.width ?? 0, h = f.displayHeight ?? f.height ?? 0;
         if (w && h && (el.width !== w || el.height !== h)) { el.width = w; el.height = h; }
         ctx.drawImage(frame as CanvasImageSource, 0, 0);
+        el.dataset.frames = String((Number(el.dataset.frames) || 0) + 1); // 그린 프레임 수(검증·진단)
       }
       f.close?.();
     };

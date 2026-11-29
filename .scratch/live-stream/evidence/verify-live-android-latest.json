@@ -1,0 +1,32 @@
+{
+  "skill": "verify-studio",
+  "mode": "live-android",
+  "at": "2026-11-29T12:12:26.230Z",
+  "ok": true,
+  "checks": [
+    {
+      "name": "Android 실시간 화면: H.264 를 WebCodecs 로 디코드해 canvas 에 그림",
+      "ok": true,
+      "detail": "SM-N981N (…) · 영상 576×1280 · 칠한 표본 7310/7600 · 첫 프레임까지 266ms"
+    },
+    {
+      "name": "정지 화면에서도 프레임이 이어진다(서버가 반복)",
+      "ok": true,
+      "detail": "4.5 fps"
+    },
+    {
+      "name": "조작 없을 때 반복 프레임의 잡음은 작다(표본 10% 미만)",
+      "ok": true,
+      "detail": "0.0%"
+    },
+    {
+      "name": "패널 조작(위로 드래그)이 실시간 화면에 곧바로(2초 안)",
+      "ok": true,
+      "detail": "1261ms(놓음 → IPC → 기기 스와이프 → 화면 → 인코드 → 디코드 → canvas, 표본 10% 넘게 바뀜)"
+    },
+    {
+      "name": "스트림이 끊기지 않음(스냅샷으로 돌아가지 않음)",
+      "ok": true
+    }
+  ]
+}

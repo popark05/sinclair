@@ -34,6 +34,15 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 작업 프로세스의 헤드리스 Chromium(웹 기기)으로 같은 사용자 경로를 끝까지: 기기 목록의 Chromium → 주소 칸으로 로그인 페이지(http, engine-web 계약 스위트의 login.html) → 스냅샷 1280×800 → 화면 클릭 = 그 자리 클릭 + 노드 하이라이트·`getByTestId('username')` → 트리 검색 → 현재 앱 = 지금 URL → 세션(처음부터 = 그 URL 새 탭) → 판정·요소 판정 → 내보내기 `app.restart('<URL>')`·녹화 저장(엔진 web·origin 키) → Cycle 로 실행(`{ platform: 'web' }`, deviceId 없음) → **녹화 탭**(recording-edit 05): 세션이 저장한 녹화가 목록에 → 첫 스텝 지우고 이름·사유로 저장(control-plane 에 편집 이력) → 이 기기에서 재생 1/1 → 앞 모습으로 되돌리기 → 테스트 탭 실행·실패에서 멈춤·트레이스(1280×800) → 내보낸 두 테스트를 새 웹 엔진으로 돌려 통과·자연어는 replayed 모델 0회. 23개.
 기기 USB 를 건드리지 않게 빈 디바이스 서버를 발견 파일로 준다(실기가 꽂혀 있어도 된다). 기본은 가짜 Claude API(`lib.ts` 의 fakeClaudeApi — verify.ts 와 같이 씀), `--real` 은 `~/.config/sinclair/env` 의 실제 키(스크립트 process.env 에도 — 자격 증명은 SDK 가 process.env 에서 읽는다). 증거 `.scratch/studio-web/evidence/verify-studio-web{,-real}-latest.json`, 스크린샷 `.e2e/verify-studio-web/`(실패 시 failed.png).
 
+## 실시간 화면 실기(live-stream 05)
+
+```bash
+adb kill-server   # 시스템 adb 가 USB 를 잡지 않게(데몬도 끈다 — 직접 모드로 띄운다)
+node --experimental-transform-types --no-warnings .claude/skills/verify-studio/scripts/verify-live.ts [--no-build] [--model SM-N981N]
+```
+
+빌드된 Studio 를 데몬 없이 띄워 Android 기기를 고르고: 헬퍼 StreamServer H.264 → 작업 프로세스 로컬 스트림 → WebCodecs → canvas 로 그리는지(첫 프레임까지 시간, 칠한 표본), 정지 화면에서도 프레임이 이어지는지(서버 반복, 약 5fps), 조작 없을 때 반복 프레임 잡음, 패널에서 위로 드래그한 변화가 2초 안에 보이는지(놓음 → 기기 스와이프 → 애니메이션 → 인코드·디코드 — 끝에서 끝), 스트림이 끊기지 않는지. canvas 의 `data-frames` 가 그린 프레임 수. 화면 이미지는 남기지 않는다(개인정보) — 증거 `.scratch/live-stream/evidence/verify-live-android-latest.json`. 웹 기기 라이브는 `verify-web.ts` 가 본다.
+
 ## 설치본(studio-packaging 04)
 
 `pnpm dist:studio` 로 만든 .app 을 **리포 밖**(`~/Library/Caches/sinclair-verify-install/run-*` — LaunchServices 는 /private/tmp·/var/folders 아래 앱을 URL 처리기로 고르지 않는다)으로 복사해, PATH 에 node 가 없는 환경에서 Playwright `executablePath` 로 띄운다. 약 1분(빌드 포함 약 2분).
@@ -76,6 +85,7 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 
 - 2026-11-29: Studio 묶음 2(테스트 탭 편집·실행·멈춤·트레이스) 검사 4개 추가. fake 29/29, 실기 SM-N981N(데몬 경유) 27/27. 이 검증에서 드러난 제품 결함: 테스트 탭 목록을 앱 시작 때 한 번만 읽어 그 뒤 생긴 파일이 안 보임 → 탭이 보일 때마다 다시 읽음. 스크립트 함정: Monaco 문서 끝은 `Meta+ArrowDown`(mac, `Meta+End` 는 줄 끝), Inspector 는 앞 단계가 '속성' 탭에 두므로 '화면 트리' 로 돌려 센다, `계속` 버튼은 Inspector 의 '계속 쇼핑' 과 겹쳐 정확 일치. HTTP 녹화 저장소가 러너로 옮겨져 import 를 고침.
 
+- 2026-11-29: 실시간 화면(live-stream 05) verify-web 24/24(웹 기기 canvas·클릭이 2초 안에 보임), verify-live 실기 SM-N981N 5/5(영상 576×1280, 첫 프레임 266ms, 정지 4.5~5fps, 반복 잡음 0%, 드래그 → 앱 목록 1.26초 끝에서 끝). 처음 측정은 canvas 요소(설정만 와도 생김, 기본 300×150)를 첫 프레임으로 잘못 봤다 → `data-frames`. 체크섬만으로 '바뀜' 을 보면 손실 인코딩의 반복 프레임 잡음일 수 있어 표본 10% 이상 변화로.
 - 2026-11-29: 녹화 탭(recording-edit 05) verify-web 23/23. 처음 실행에서 (1) 저장 뒤 목록을 다시 읽으며 결과 문구를 지움 → 목록 읽기는 상태 문구를 건드리지 않음, (2) 패널 클릭의 화면 변화 기다림(최대 1초) 중 세션 restart 가 탭을 바꿔 그 클릭이 '닫힌 탭' 오류 → engine-web 이 기다리던 탭이 바뀌거나 닫히면 기다리기만 그만둠.
 - 2026-11-29: 설치본에 웹 확인 둘(설치본 작업 프로세스의 웹 기기 스냅샷 1280×800, 동봉 CLI `--engine web` verified) — 데몬 없이 14/14. 정리 때 업데이트로 다시 뜬 Studio 가 아직 쓰는 임시 폴더에 ENOTEMPTY 가 나 rmSync 재시도.
 - 2026-11-29: 웹 기기(studio-web 04) `verify-web.ts` fake 19/19·실제 모델 19/19, 기존 fake 29/29. 처음 실행에서 (1) 웹 트리 루트에 rect 가 없어 화면 클릭의 노드 hit-test 가 아무것도 못 고름 → 루트 = 뷰포트, (2) 시작 URL 없는 웹 엔진의 session.open() 이 실패해 테스트 탭 실행이 막힘 → 지금 페이지 그대로(모바일이 앱 없이 홈으로 가듯), (3) 가로 화면이 패널 너비를 다 쓰지 못함 → 틀 너비 채움, (4) restart 와 패널 폴링이 겹쳐 닫힌 탭을 읽음 → 한 번 다시.
