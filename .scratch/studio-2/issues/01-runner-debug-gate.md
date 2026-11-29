@@ -6,6 +6,11 @@
 
 **Blocked by:** 없음
 
-**Status:** ready-for-agent
+**Status:** done (2026-11-29)
 
 스펙: .scratch/studio-2/spec.md
+
+## 결과
+
+- `RunOptions.debug { beforeStep, onFailure }`, `DebugStop`·`STOPPED_CODE`·`DebugStepInfo`·`DebugFailureInfo`. 게이트는 screen 액션·tapKeys·expect·agent.act/assert/waitFor/extract 시작 전(기다린 시간은 스텝 시간 밖). 실패 훅은 실패 스텝 직후, 아티팩트·restart·attempt.finished 전. 스텝 앞 중지 = skipped(stopped), 실패 훅 중지 = failed 그대로, 남은 것은 취소 경로(skipped cancelled, run cancelled, 사유 '디버그 중지(Studio)'). 실패 훅의 다른 오류는 경고.
+- 테스트 `packages/runner/test/debug-gate.test.ts` 4개.

@@ -13,6 +13,8 @@ export interface ScreenOptions {
   onStep?: (step: StepEvent) => void;
   /** type 에 넘긴 글자의 비밀값 자리표시를 실제 값으로(러너가 준다). 없으면 글자 그대로 */
   reveal?: (text: string) => string;
+  /** 액션 한 건을 시작하기 전에 기다린다(디버그 게이트 — Studio 가 스텝 앞에서 멈춘다). 기다린 시간은 스텝 시간에 넣지 않는다 */
+  beforeStep?: (kind: StepEvent['kind'], instruction: string) => Promise<void>;
 }
 
 /** 스텝 기록용 이벤트. instruction 은 사람이 읽는 한 줄, error 는 실패 시 메시지 */
@@ -144,9 +146,10 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
 
   function make(spec: LocatorSpec): Locator {
     const act = async (action: NodeAction, arg?: string): Promise<void> => {
-      const started = Date.now();
       // secure 노드의 입력값은 스텝 기록에 남기지 않는다
       const instruction = `${action}${arg !== undefined && action !== 'type' ? `(${JSON.stringify(arg)})` : action === 'type' ? '(…)' : ''} ${self.describe()}`;
+      await options.beforeStep?.('locator', instruction);
+      const started = Date.now();
       try {
         const node = await resolveActionable(spec);
         await engine.perform(node.ref, action, action === 'type' && arg !== undefined && options.reveal ? options.reveal(arg) : arg);
@@ -205,8 +208,9 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
     getByPlaceholder: (placeholder) => make({ query: { placeholder } }),
     getByLabel: (label, o) => make({ query: withExact({ name: label }, o) }),
     async tapKeys(text) {
-      const started = Date.now();
       const instruction = `tapKeys(${JSON.stringify(text)})`; // secret() 이면 자리표시라 값이 남지 않는다
+      await options.beforeStep?.('locator', instruction);
+      const started = Date.now();
       try {
         await tapKeysOn(engine, options.reveal ? options.reveal(text) : text);
         options.onStep?.({ kind: 'locator', instruction, durationMs: Date.now() - started });

@@ -29,6 +29,17 @@ export const SECRET_ENV_PREFIX = 'SINCLAIR_SECRET_';
 /** 접두사를 붙여 읽는다: secret('PATH') 가 아무 환경변수나 읽게 두지 않는다 */
 export const envSecretStore = (env: Record<string, string | undefined> = process.env): SecretStore => ({ get: (name) => env[`${SECRET_ENV_PREFIX}${name}`] });
 
+/** 디버그 게이트가 받는 스텝(studio-2 01) */
+export interface DebugStepInfo { testId: string; attemptNo: number; stepIndex: number; kind: StepEvent['kind']; instruction: string }
+/** 실패 훅: 실패한 스텝(스텝 밖의 오류면 없음)과 오류 메시지(가림 적용) */
+export type DebugFailureInfo = { testId: string; attemptNo: number; error: string } & Partial<Pick<DebugStepInfo, 'stepIndex' | 'kind' | 'instruction'>>;
+/** 디버그 훅이 던지면 그 자리에서 run 을 끝낸다(Studio 의 [중지]): 스텝 앞이면 그 시도는 skipped(stopped), 실패 훅이면 failed 그대로. 남은 재시도·테스트는 skipped, run 은 cancelled */
+export class DebugStop extends Error {
+  override name = 'DebugStop';
+  constructor(message = '디버그 중지') { super(message); }
+}
+export const STOPPED_CODE = 'stopped';
+
 export interface RunOptions {
   engine: Engine;
   /** secret(이름) 의 값을 찾는 곳(기본 envSecretStore()) */
@@ -45,6 +56,8 @@ export interface RunOptions {
   reporterFlushTimeoutMs?: number;
   /** 실패 시 스냅샷(PNG + 트리 JSON)을 쓰는 디렉터리. 없으면 아티팩트를 남기지 않는다 */
   artifactsDir?: string;
+  /** 디버그 게이트(Studio): 스텝마다 시작 전에 beforeStep, 스텝이 실패하면 시도를 끝내기 전(아티팩트·restart 전, 기기가 그 화면일 때) onFailure 를 기다린다. DebugStop 을 던지면 중지 */
+  debug?: { beforeStep?(s: DebugStepInfo): Promise<void>; onFailure?(s: DebugFailureInfo): Promise<void> };
   /** 취소 신호. abort 되면 진행 중 테스트는 끝까지 가고(러너는 테스트 중간 중단을 지원하지 않는다), 그 테스트의 남은 재시도와 다음 테스트들은 skipped 로 기록되며 run 은 cancelled 로 끝난다 */
   signal?: AbortSignal;
   /** agent.act 의 실행기(모델)와 한도. 없으면 agent.act 는 설정 오류로 실패한다 */
@@ -155,6 +168,9 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   const retries = options.retries ?? 0;
   /** 취소 때문에 시작하지 못한 테스트나 재시도가 있었는지 */
   let cutShort = false;
+  /** 디버그 훅이 DebugStop 을 던졌다(Studio [중지]) — 취소 신호와 같이 남은 것을 돌지 않는다 */
+  let stopped = false;
+  const halted = (): boolean => stopped || options.signal?.aborted === true;
   if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) throw new RangeError(`retries 는 0~${MAX_RETRIES} 의 정수여야 함: ${retries}`);
   const events: RunEvent[] = [];
   const warnings: string[] = [];
@@ -217,7 +233,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   const summary = { passed: 0, failed: 0, blocked: 0, skipped: 0 };
   for (const t of tests) summary[t.result]++;
   // 실제로 무언가를 못 돌렸을 때만 cancelled: 마지막 테스트 도중 신호가 와서 전부 끝까지 돌았다면 완료된 run 이다(Cycle 을 blocked 로 만들지 않는다)
-  const cancelled = cutShort && options.signal ? { reason: abortReason(options.signal) } : undefined;
+  const cancelled = cutShort && (stopped || options.signal) ? { reason: stopped ? '디버그 중지(Studio)' : abortReason(options.signal!) } : undefined;
   // blocked(기기·헬퍼 불가)는 테스트 판정이 아니라 인프라 문제라 Run 은 infra-failed. 취소는 그보다 우선한다: 돌지 않은 케이스가 있다는 뜻이 같고, 사유가 더 구체적이다
   emit({ ...base(), type: 'run.finished', state: cancelled ? 'cancelled' : summary.blocked > 0 ? 'infra-failed' : 'finished' });
   await flushReporter();
@@ -244,14 +260,14 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
 
   async function runOne(tc: TestCase, file: string): Promise<TestResult> {
     // 취소된 뒤에는 시작하지 않는다: skipped(errorCode cancelled) attempt 하나로 기록해, 작성자가 건너뛴 test.skip 과 Verdict 가 구분할 수 있게 한다
-    if (options.signal?.aborted && !tc.skip) { cutShort = true; return runAttempt(tc, file, 1, true); }
+    if (halted() && !tc.skip) { cutShort = true; return runAttempt(tc, file, 1, true); }
     let last = await runAttempt(tc, file, 1);
     // failed 만 다시 돈다: blocked 는 기기 문제라 반복해도 같고, skipped 는 attempt 하나(attemptNo 1)로 보고하고 끝난다.
     // strict 녹화 캐시 실패(cache-miss·cache-stale)도 다시 돌지 않는다: 녹화와 테스트가 맞지 않는다는 결정적 판정이다
     const earlierWarnings: string[] = [];
     for (let no = 2; last.result === 'failed' && last.errorCode !== 'cache-miss' && last.errorCode !== 'cache-stale' && no <= retries + 1; no++) {
       // 취소되면 남은 재시도를 시작하지 않는다. 결과는 마지막 시도의 failed 그대로 두고, 못 돈 재시도가 있으니 run 은 cancelled
-      if (options.signal?.aborted) { cutShort = true; break; }
+      if (halted()) { cutShort = true; break; }
       // 앞선 시도의 경고(아티팩트·restart 실패)는 재시도가 통과해도 버리지 않는다
       earlierWarnings.push(...(last.warnings ?? []).map((w) => `시도 ${last.attempts}: ${w}`));
       last = await runAttempt(tc, file, no);
@@ -269,7 +285,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     emit({ ...base(), type: 'attempt.started', attemptId, testId: tc.name, attemptNo });
 
     const finish = (result: AttemptResult, error?: Error, cache?: TestResult['cache']): TestResult => {
-      const errorCode = cancelledSkip ? CANCELLED_CODE : error instanceof EngineError ? error.code : error instanceof AssertionError ? 'assertion' : error instanceof CacheReplayError ? error.code : error instanceof AgentBlockedError ? AGENT_BLOCKED_CODE : error instanceof AgentActError ? 'agent' : error instanceof ModelConfigError ? AGENT_CONFIG_CODE : error instanceof SecretMissingError ? SECRET_MISSING_CODE : error ? 'error' : undefined;
+      const errorCode = cancelledSkip ? CANCELLED_CODE : error instanceof DebugStop ? STOPPED_CODE : error instanceof EngineError ? error.code : error instanceof AssertionError ? 'assertion' : error instanceof CacheReplayError ? error.code : error instanceof AgentBlockedError ? AGENT_BLOCKED_CODE : error instanceof AgentActError ? 'agent' : error instanceof ModelConfigError ? AGENT_CONFIG_CODE : error instanceof SecretMissingError ? SECRET_MISSING_CODE : error ? 'error' : undefined;
       emit({ ...base(), type: 'attempt.finished', attemptId, result, ...(errorCode ? { errorCode } : {}), artifacts });
       return {
         name: tc.name, file, result, attempts: attemptNo, durationMs: Date.now() - started, steps, artifacts,
@@ -328,13 +344,18 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       if (!r.ok) throw new Error(`screen.type: ${r.error.replace('목표에 주어진 자리표시만', "이 테스트에서 secret() 으로 받은 자리표시만")}`);
       return r.text;
     };
-    const screen = createScreen(engine, { timeoutMs, onStep, reveal });
+    /** 디버그 게이트: 스텝 시작 전에 Studio 가 멈출 수 있게 기다린다(없으면 바로) */
+    const gate = async (kind: StepEvent['kind'], instruction: string): Promise<void> => {
+      if (options.debug?.beforeStep) await options.debug.beforeStep({ testId: tc.name, attemptNo, stepIndex: steps.length, kind, instruction: hide(instruction) });
+    };
+    const screen = createScreen(engine, { timeoutMs, onStep, reveal, beforeStep: gate });
     /** 판정 동사 하나 = 스텝 하나. 거짓·기한 초과·못 찾음은 판정 실패(assertion), 모델이 계약을 어긴 답은 agent, secure 는 엔진 오류(secure-read) 그대로.
      *  스텝에는 질문과 판정·근거만 남기고 추출한 값은 남기지 않는다(화면의 개인정보일 수 있다) */
     async function judgeStep<V>(kind: 'assert' | 'waitFor' | 'extract', verb: string, question: string, run: (executor: StepExecutor) => Promise<JudgeResult<V>>): Promise<JudgeResult<V>> {
       if (!options.agent) throw new ModelConfigError(`${verb} 를 쓰려면 runTests 에 agent.executor(모델 실행기)가 필요함`);
-      const started = Date.now();
       const head = `${verb} ${JSON.stringify(question)}`;
+      await gate(kind, head);
+      const started = Date.now();
       const short = (t: string) => (t.length > 200 ? `${t.slice(0, 200)}…` : t);
       let r: JudgeResult<V>;
       try {
@@ -362,10 +383,11 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         restart: (target?: string) => session('restart', target),
       },
       screen,
-      expect: (locator, o) => makeExpect(locator, { timeoutMs: timeoutMs / 2, ...o, onStep }),
+      expect: (locator, o) => makeExpect(locator, { timeoutMs: timeoutMs / 2, ...o, onStep, beforeStep: gate }),
       agent: {
         async act(goal) {
           if (!options.agent) throw new ModelConfigError('agent.act 를 쓰려면 runTests 에 agent.executor(모델 실행기)가 필요함');
+          await gate('act', `act ${JSON.stringify(goal)}`);
           const started = Date.now();
           const norm = normalizeInstruction(goal);
           const callIndex = callIndexes.get(norm) ?? 0;
@@ -483,6 +505,14 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       return finish('passed', undefined, await settleCache());
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
+      // 스텝 앞에서 중지(Studio): 그 시도는 돌지 않은 것 — skipped(stopped). 앱 상태는 사람이 보던 그대로 둔다
+      if (error instanceof DebugStop) { stopped = true; cutShort = true; return finish('skipped', error, await settleCache()); }
+      // 실패에서 멈춤(Studio): 기기가 실패한 그 화면일 때(아티팩트·restart 전). 여기서 중지하면 결과는 failed 그대로, 남은 것은 돌지 않는다
+      if (options.debug?.onFailure) {
+        const last = steps.at(-1);
+        const at = last?.instruction?.includes(' → 실패: ') ? { stepIndex: last.stepIndex, kind: last.kind, instruction: last.instruction.split(' → 실패: ')[0]! } : {};
+        try { await options.debug.onFailure({ testId: tc.name, attemptNo, error: hide(error.message), ...at }); } catch (stop) { if (stop instanceof DebugStop) { stopped = true; cutShort = true; } else attemptWarnings.push(`디버그 실패 훅 오류: ${errorMessage(stop)}`); }
+      }
       // 기기가 없거나 모델 실행기 설정이 틀렸으면 테스트 판정이 아니다(재시도해도 같다)
       const deviceGone = error instanceof EngineError && error.code === 'device-unavailable';
       const blocked = deviceGone || error instanceof ModelConfigError || error instanceof SecretMissingError || error instanceof AgentBlockedError;

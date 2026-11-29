@@ -10,6 +10,8 @@ export interface ExpectOptions {
   pollMs?: number;
   /** 판정 한 건이 끝날 때(성공·실패 모두) 알린다. 러너가 스텝 기록에 쓴다 */
   onStep?: (step: StepEvent) => void;
+  /** 판정 한 건을 시작하기 전에 기다린다(디버그 게이트 — Studio 가 스텝 앞에서 멈춘다). 기다린 시간은 스텝 시간에 넣지 않는다 */
+  beforeStep?: (kind: StepEvent['kind'], instruction: string) => Promise<void>;
 }
 
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -68,6 +70,7 @@ export function expect(locator: Locator, options: ExpectOptions = {}): LocatorAs
   function build(negated: boolean): LocatorAssertions {
     async function run(name: string, expected: unknown, matcher: Matcher): Promise<void> {
       const instruction = `expect ${locator.describe()} ${negated ? 'not.' : ''}${name}${expected === undefined ? '' : `(${expected instanceof RegExp ? String(expected) : JSON.stringify(expected)})`}`;
+      await options.beforeStep?.('assert', instruction);
       const started = Date.now();
       try {
         await runInner(name, expected, matcher);

@@ -13,9 +13,9 @@
 
 | 항목 | 결정 | 까닭 |
 | --- | --- | --- |
-| 멈춤의 단위 | 러너 **스텝**(locator 액션·expect·agent.act/assert/waitFor/extract·app.*) | 사용자가 보는 진행 단위와 같고, 러너 안에서 끝나 디버거가 필요 없다 |
+| 멈춤의 단위 | 러너 **스텝**(locator 액션·tapKeys·expect·agent.act/assert/waitFor/extract). app.* 는 스텝이 아니라 멈추지 않는다 | 사용자가 보는 진행 단위와 같고, 러너 안에서 끝나 디버거가 필요 없다 |
 | 러너 계약 | `RunOptions.debug?: { beforeStep?(s): Promise<void>; onFailure?(s): Promise<void> }` — 러너가 스텝 앞·판정 실패 직후(시도를 끝내기 전)에 기다린다. 기다리는 동안 기기는 그 상태 그대로 | 멈춤을 호출자(Studio)가 정한다. CLI·데몬은 debug 없이 지금과 같다 |
-| 멈춘 동안 중지 | 훅이 `DebugStop` 을 던지면 그 시도는 skipped(errorCode `stopped`), 남은 테스트도 skipped, run 은 cancelled | 지금의 취소 규칙("진행 중 테스트는 끝까지")을 멈춘 상태에서는 즉시로 |
+| 멈춘 동안 중지 | 훅이 `DebugStop` 을 던지면: 스텝 앞이면 그 시도는 skipped(errorCode `stopped`), 실패 훅이면 failed 그대로. 남은 재시도·테스트는 skipped, run 은 cancelled | 지금의 취소 규칙("진행 중 테스트는 끝까지")을 멈춘 상태에서는 즉시로 |
 | 트레이스 | `RunOptions.trace?: { dir; mode: 'on' \| 'on-failure' }` — 스텝마다(on) 또는 실패한 시도만(on-failure) **스텝 뒤 화면(스크린샷+트리)**, 스텝 정보, act 의 턴(툴·결과·화면 변화)을 `dir/<runId>/<attemptId>/` 에 남긴다. 형식 `trace.json`(버전 있음, 닫힌 검증) + `NNN.png`·`NNN.tree.json` | 실패 스냅샷 하나로는 "어디서부터 어긋났는지" 를 못 본다. 파일이라 Console·CI 로 옮기기 쉽다 |
 | 트레이스 기본값 | Studio 실행은 **on**(디버깅 맥락, 스텝마다 스냅샷 비용 감수). CLI·데몬은 끔(이 묶음에서는 바꾸지 않음) | 실기 스냅샷은 약 1~2초 — Cycle 전체에 켜면 느려진다 |
 | 가림 | 트레이스의 트리·턴은 러너의 PII 가림·비밀값 가림을 그대로 거친다. 스크린샷은 실패 스냅샷과 같은 규칙(화면 그대로 — 로컬에만) | 기록 경로를 하나로 |
