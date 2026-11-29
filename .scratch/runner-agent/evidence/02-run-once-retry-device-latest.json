@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-28T12:50:33.729Z",
+  "at": "2026-11-29T04:44:56.882Z",
   "exitCode": 0,
   "device": "…XLZW",
   "retries": 1,
@@ -10,7 +10,7 @@
       "설정 앱 — 첫 시도만 실패, 재시도에 \"설정\" 제목": {
         "android": {
           "verdict": "passed-flaky",
-          "attemptId": "a8d39c45-9568-4ec5-a583-b06fef380f6b"
+          "attemptId": "6b9558e5-25fe-4aec-babc-82805865781b"
         }
       }
     }
@@ -28,9 +28,9 @@
     }
   ],
   "log": [
-    "run 200157c5-70c6-470f-b459-2aa8e51caee0 등록 (cycle device-retry, target android, 테스트 파일 1개)",
+    "run 735038ae-635e-4f4e-bc1c-b54c14abc55f 등록 (cycle device-retry, target android, 테스트 파일 1개)",
     "헬퍼 APK: <repo>/packages/device-layer/android-helper/app/build/outputs/apk/debug/app-debug.apk (repo-build)",
-    "iOS 러너 빌드: <repo>/packages/device-layer/ios-runner/build/Build/Products/SinclairRunner_iphoneos26.2-arm64.xctestrun (서명 만료 2026-12-05 08:34Z, 6.8일 남음)",
+    "iOS 러너 빌드: <repo>/packages/device-layer/ios-runner/build/Build/Products/SinclairRunner_iphoneos26.2-arm64.xctestrun (서명 만료 2026-12-05 08:34Z, 6.2일 남음)",
     "헬퍼 온보딩(…XLZW): 헬퍼 이미 설치됨",
     "헬퍼 온보딩(…XLZW): 접근성 서비스 활성화됨",
     "헬퍼 온보딩(…XLZW): 헬퍼 준비됨 v0.1.0",

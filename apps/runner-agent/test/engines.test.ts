@@ -40,8 +40,10 @@ describe('chooseDevice', () => {
     expect(chooseDevice(list, {})).toBe('IPHONE');
     expect(chooseDevice(list, { app: 'a', iosApp: 'b' })).toBe('IPHONE');
   });
-  it('그 플랫폼 기기가 없으면 첫 기기(그 기기에서 앱 실행이 사유와 함께 실패한다), 기기가 없으면 undefined', () => {
-    expect(chooseDevice([list[0]!], { app: 'com.android.settings' })).toBe('IPHONE');
+  // 실기기: 앞 실행이 USB 를 놓은 직후 목록에서 Android 가 잠깐 빠지자 Android 앱 테스트가 iPhone 에서 돌아 '설치되지 않은 앱' 으로 실패했다
+  it('앱 설정이 말하는 플랫폼의 기기가 없으면 다른 플랫폼 기기를 고르지 않는다(undefined — 호출자가 목록을 다시 읽고 사유와 함께 실패), 기기가 없어도 undefined', () => {
+    expect(chooseDevice([list[0]!], { app: 'com.android.settings' })).toBeUndefined();
+    expect(chooseDevice([list[1]!], { iosApp: 'com.apple.Preferences' })).toBeUndefined();
     expect(chooseDevice([], { app: 'x' })).toBeUndefined();
   });
 });

@@ -119,12 +119,15 @@ export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperC
     },
     async prepare(args, log) {
       let devices = await backend.listDevices();
-      for (let i = 0; i < LIST_RETRIES && !devices.some((d) => (args.device ? d.id === args.device : true)); i++) {
+      // 고를 기기가 목록에 나타날 때까지 잠시 다시 읽는다(앞 실행이 놓은 USB 를 다시 잡는 동안 기기가 빠져 보인다)
+      const listed = (): boolean => { const id = chooseDevice(devices, args); return id !== undefined && devices.some((d) => d.id === id); };
+      for (let i = 0; i < LIST_RETRIES && !listed(); i++) {
         await new Promise((r) => setTimeout(r, LIST_RETRY_MS));
         devices = await backend.listDevices();
       }
       const deviceId = chooseDevice(devices, args);
-      if (!deviceId) throw new Error('꽂힌 기기가 없음');
+      const plat = namedPlatform(args);
+      if (!deviceId) throw new Error(plat ? `${plat === 'ios' ? 'iOS' : 'Android'} 기기가 없음(목록: ${devices.map((d) => `${d.platform} …${d.id.slice(-4)}`).join(', ') || '없음'})` : '꽂힌 기기가 없음');
       if (!devices.some((d) => d.id === deviceId)) throw new Error(`기기 ${deviceId} 가 목록에 없음(${devices.map((d) => d.id).join(', ') || '없음'})`);
       let info = await backend.info(deviceId);
       for (let i = 0; i < PENDING_POLLS && info.helper?.state === 'pending'; i++) { await new Promise((r) => setTimeout(r, PENDING_POLL_MS)); info = await backend.info(deviceId); }
@@ -233,11 +236,12 @@ export function namedPlatform(args: Pick<RunArgs, 'app' | 'iosApp'>): 'android' 
   return undefined;
 }
 
-/** run(run-once) 의 기기: --device, 없으면 앱 설정이 말하는 플랫폼의 첫 기기, 그것도 없으면 첫 기기(그 기기에서 앱 실행이 사유와 함께 실패한다) */
+/** run(run-once) 의 기기: --device, 없으면 앱 설정이 말하는 플랫폼의 첫 기기(그 플랫폼 기기가 없으면 undefined), 앱 설정이 플랫폼을 말하지 않으면 첫 기기 */
 export function chooseDevice(devices: ReadonlyArray<{ id: string; platform: string }>, args: Pick<RunArgs, 'device' | 'app' | 'iosApp'>): string | undefined {
   if (args.device) return args.device;
   const plat = namedPlatform(args);
-  return (plat ? devices.find((d) => d.platform === plat)?.id : undefined) ?? devices[0]?.id;
+  // 앱 설정이 플랫폼을 말하면 그 플랫폼 기기만: 다른 플랫폼 기기에서는 앱이 없어 엉뚱한 사유로 실패한다(USB 재연결 중 Android 가 빠진 목록에서 iPhone 을 골랐다)
+  return plat ? devices.find((d) => d.platform === plat)?.id : devices[0]?.id;
 }
 
 /** 그 기기 플랫폼의 세션 앱으로: iOS 기기는 iosApp(없으면 앱 없음), Android 기기는 app */
