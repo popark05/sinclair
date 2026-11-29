@@ -21,6 +21,7 @@ const api: StudioApi = {
   key: async (deviceId, key) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'key', deviceId, key }); },
   button: async (deviceId, button) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'button', deviceId, button }); },
   navigate: async (deviceId, url) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'navigate', deviceId, url }); },
+  liveUrl: async (deviceId) => ((await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'stream-open', deviceId })) as { url: string }).url,
   recordings: {
     list: (filter) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'recording-list', ...filter }),
     get: (key) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'recording-get', key }),

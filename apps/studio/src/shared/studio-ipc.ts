@@ -57,6 +57,8 @@ export type StudioRequest =
   | { kind: 'button'; deviceId: string; button: 'back' | 'home' }
   /** 웹 기기의 주소 칸(studio-web 01). http(s) 만 */
   | { kind: 'navigate'; deviceId: string; url: string }
+  /** 실시간 화면(live-stream 03): 작업 프로세스 로컬 스트림 서버의 주소(토큰 포함) */
+  | { kind: 'stream-open'; deviceId: string }
   // 에이전트 세션(studio 05)
   | { kind: 'agent-status' }
   | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string> }
@@ -159,7 +161,7 @@ export interface ConnectionInfo { mode: 'daemon' | 'own' | 'none'; detail: strin
 export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다르다(번들 id·패키지) — 툴바가 플랫폼이 바뀌면 비운다 */ platform?: DevicePlatform; model: string; osVersion: string; state: string; stateDetail?: string; helper?: string; /** 데몬에서 Run 이 이 기기를 쓰는 중 */ inUse?: boolean }
 
 /** 요청별 응답 타입 */
-export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null; navigate: null;
+export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null; navigate: null; 'stream-open': { url: string };
   'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView;
   'recording-list': RecordingSummaryView[]; 'recording-get': { entry: CacheEntry; previous: CacheEntry | undefined; deleted?: true }; 'recording-save': CacheEntry; 'recording-delete': null; 'recording-restore': 'restored' | 'no-previous'; 'recording-replay': RecordingReplayView }
 
@@ -272,6 +274,7 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'key') return (STUDIO_KEYS as readonly unknown[]).includes(v.key) ? { kind: 'key', deviceId, key: v.key as StudioKey } : undefined;
   if (v.kind === 'button') return v.button === 'back' || v.button === 'home' ? { kind: 'button', deviceId, button: v.button } : undefined;
   if (v.kind === 'navigate') return isWebUrl(v.url) ? { kind: 'navigate', deviceId, url: v.url } : undefined;
+  if (v.kind === 'stream-open') return { kind: 'stream-open', deviceId };
   if (v.kind === 'session-start') {
     if (typeof v.goal !== 'string' || !v.goal.trim() || v.goal.length > MAX_GOAL) return undefined;
     if (v.restartApp !== undefined && !isStartApp(v.restartApp)) return undefined;
@@ -355,6 +358,8 @@ export interface StudioApi {
   button(deviceId: string, button: 'back' | 'home'): Promise<void>;
   /** 웹 기기의 주소 이동(studio-web) */
   navigate(deviceId: string, url: string): Promise<void>;
+  /** 실시간 화면 주소(live-stream 03). 없으면 스냅샷만 */
+  liveUrl?(deviceId: string): Promise<string>;
   /** 녹화 편집(recording-edit): 설정의 control-plane 녹화 라이브러리 */
   recordings?: {
     list(filter: { app?: string; q?: string }): Promise<RecordingSummaryView[]>;

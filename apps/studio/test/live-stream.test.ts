@@ -1,0 +1,70 @@
+// @vitest-environment node
+// Studio 실시간 화면 중계(live-stream 03): 작업 프로세스의 로컬 스트림 서버가 /live/:deviceId 를 연다(토큰) —
+// 데몬 모드는 데몬 디바이스 RPC 의 /stream 을, 직접 모드는 자기 디스패처를 그대로 흘린다. 형식은 protocol stream-frames.
+import { describe, it, expect, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createDeviceServer, publishDeviceRpc, serveHttp, type DeviceBackend, type DeviceStream } from '@sinclair/device-layer';
+import { rpcOverDispatcher } from '@sinclair/engine-mobile';
+import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
+import { connectDevices } from '../src/worker/device-session.ts';
+import { startLiveServer } from '../src/worker/live-server.ts';
+
+let closed = 0;
+const backend = (): DeviceBackend => ({
+  platform: 'android',
+  listDevices: async () => [{ id: 'SER1', platform: 'android', model: 'M', osVersion: '14', state: 'device' }],
+  info: async () => ({ id: 'SER1', platform: 'android', model: 'M', osVersion: '14', state: 'device' }),
+  screenshot: async () => new Uint8Array(), dumpUi: async () => ({ ref: '@e0', role: 'root' }),
+  tap: async () => {}, longPress: async () => {}, swipe: async () => {}, text: async () => {}, keys: async () => {}, button: async () => {},
+  launchApp: async () => {}, terminateApp: async () => {}, openUrl: async () => {},
+  stream: async (): Promise<DeviceStream> => {
+    let open = true;
+    async function* frames(): AsyncGenerator<StreamFrame> {
+      yield { kind: 'config', config: { codec: 'h264', width: 8, height: 16, deviceWidth: 80, deviceHeight: 160 } };
+      for (let i = 0; open; i++) { yield { kind: 'h264', key: i === 0, data: new Uint8Array([0, 0, 0, 1, i]) }; await new Promise((r) => setTimeout(r, 15)); }
+    }
+    return { frames: frames(), close: async () => { if (open) { open = false; closed++; } } };
+  },
+} as unknown as DeviceBackend);
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => { for (const c of cleanups.splice(0)) await c(); });
+
+async function readFrames(url: string, n: number, ac: AbortController): Promise<StreamFrame[]> {
+  const res = await fetch(url, { signal: ac.signal });
+  expect(res.status).toBe(200);
+  const parser = createStreamFrameParser();
+  const out: StreamFrame[] = [];
+  const reader = res.body!.getReader();
+  while (out.length < n) { const { value } = await reader.read(); out.push(...parser.push(value!)); }
+  return out;
+}
+
+describe('Studio 실시간 화면 중계', () => {
+  for (const mode of ['daemon', 'own'] as const) {
+    it(`${mode}: /live/:deviceId 가 기기 스트림을 흘리고, 끊으면 기기 스트림을 닫는다; 토큰이 틀리면 401`, async () => {
+      closed = 0;
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+      cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+      const discoveryFile = path.join(tmp, 'device-rpc.json');
+      const server = createDeviceServer([backend()]);
+      if (mode === 'daemon') {
+        const srv = await serveHttp(server);
+        cleanups.push(() => srv.close());
+        await publishDeviceRpc(discoveryFile, { port: srv.port, token: srv.token, pid: process.pid, agentId: 'n' });
+      }
+      const conn = await connectDevices({ discoveryFile, openOwn: async () => ({ rpc: rpcOverDispatcher(server), openStream: (id, o) => server.openStream!(id, o), close: async () => {} }) });
+      expect(conn.connection.mode).toBe(mode);
+      const live = await startLiveServer({ openStream: (id) => conn.openStream!(id, {}) });
+      cleanups.push(() => live.close());
+      const ac = new AbortController();
+      const frames = await readFrames(live.urlFor('SER1'), 3, ac);
+      expect(frames.map((f) => f.kind)).toEqual(['config', 'h264', 'h264']);
+      ac.abort();
+      for (let i = 0; i < 50 && closed === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(closed).toBe(1);
+      expect((await fetch(live.urlFor('SER1').replace(/token=[^&]+/, 'token=bad'))).status).toBe(401);
+    });
+  }
+});

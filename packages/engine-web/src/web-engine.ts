@@ -37,6 +37,8 @@ export type WebEngine = Engine & Required<Pick<Engine, 'session' | 'keyboard' | 
   readonly browserLabel: string;
   /** (x, y) 에서 마우스 휠 dx·dy(CSS px, 양수 = 아래·오른쪽으로 스크롤). 화면이 움직이면 잠잠해질 때까지 기다린다 */
   wheel(x: number, y: number, dx: number, dy: number): Promise<void>;
+  /** 실시간 화면(live-stream 03): CDP screencast 의 JPEG 프레임(width·height = 뷰포트 CSS px). 탭이 바뀌어도(restart) 이어진다. 돌려준 함수로 멈춘다 */
+  screencast(onFrame: (f: { jpeg: Uint8Array; width: number; height: number }) => void): Promise<() => Promise<void>>;
 };
 
 export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebEngine> {
@@ -59,10 +61,22 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
   let nodes = new Map<string, SemanticNode>();
   let lastRoot: SemanticNode | undefined;
 
+  /** screencast 를 받는 쪽(있으면 새 탭에도 다시 건다) */
+  let castListener: ((f: { jpeg: Uint8Array; width: number; height: number }) => void) | undefined;
+  const castSessions = new WeakSet<CDPSession>();
+  const startCast = async (c: CDPSession): Promise<void> => {
+    if (!castSessions.has(c)) castSessions.add(c); else { await c.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: viewport.width, maxHeight: viewport.height }); return; }
+    c.on('Page.screencastFrame', (e: { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } }) => {
+      void c.send('Page.screencastFrameAck', { sessionId: e.sessionId }).catch(() => {});
+      castListener?.({ jpeg: new Uint8Array(Buffer.from(e.data, 'base64')), width: Math.round(e.metadata.deviceWidth), height: Math.round(e.metadata.deviceHeight) });
+    });
+    await c.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: viewport.width, maxHeight: viewport.height });
+  };
   const openPage = async (): Promise<void> => {
     page = await context.newPage();
     page.on('dialog', (d) => { void (opts.dialogs === 'dismiss' ? d.dismiss() : d.accept()).catch(() => {}); });
     cdp = await context.newCDPSession(page);
+    if (castListener) await startCast(cdp).catch(() => {});
   };
   const newContext = async (): Promise<void> => { context = await browser.newContext({ viewport }); await openPage(); };
   await newContext();
@@ -244,6 +258,17 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
       },
       /** 새 브라우저 컨텍스트(쿠키·저장소를 지움) */
       async reset() { assertOpen(); await context.close().catch(() => {}); await newContext(); if (opts.startUrl) { await goto(opts.startUrl); await dump(); } },
+    },
+
+    async screencast(onFrame) {
+      assertOpen();
+      castListener = onFrame;
+      await startCast(cdp);
+      return async () => {
+        if (castListener !== onFrame) return;
+        castListener = undefined;
+        await cdp.send('Page.stopScreencast').catch(() => {});
+      };
     },
 
     async wheel(x: number, y: number, dx: number, dy: number): Promise<void> {

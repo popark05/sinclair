@@ -11,6 +11,7 @@ import { connectDevices } from './device-session.ts';
 import { createWebDevice, withWebDevice, WEB_DEVICE_ID } from './web-device.ts';
 import { createSessionManager, type SessionAgent } from './sessions.ts';
 import { saveRecording } from './save-recording.ts';
+import { startLiveServer, type LiveServer } from './live-server.ts';
 import { listRecordings, openRecording, saveEditedRecording, deleteRecording, restoreRecording, replayHere } from './recordings.ts';
 import { runAsCycle, cycleStatus } from './run-cycle.ts';
 import { fetchOpenRequests, ackOpenRequest } from './open-requests.ts';
@@ -42,7 +43,8 @@ const devices = (): Promise<ReturnType<typeof withWebDevice>> => (connection ??=
     // iOS(ios-backend 05): macOS 에서만. 러너 빌드는 SINCLAIR_IOS_XCTESTRUN 또는 리포 빌드 산출물
     const apps = devicectlApps();
     const ios = process.platform === 'darwin' ? createIosBackend({ launcher: iosLauncherFromEnv(process.env).launcher, appInstalled: apps.installed, installedApps: apps.list }) : undefined;
-    return { rpc: rpcOverDispatcher(createDeviceServer([backend, ...(ios ? [ios] : [])])), close: async () => { await backend.close(); await ios?.close(); } };
+    const server = createDeviceServer([backend, ...(ios ? [ios] : [])]);
+    return { rpc: rpcOverDispatcher(server), openStream: (id, o) => server.openStream!(id, o), close: async () => { await backend.close(); await ios?.close(); } };
   },
 }).then((c) => withWebDevice(c, web)));
 
@@ -83,6 +85,9 @@ async function engineFor(deviceId: string): Promise<Engine> {
   return createMobileEngine(c.rpc, { deviceId });
 }
 const traces = createTraceReader();
+// 실시간 화면(live-stream 03): 처음 요청 때 로컬 스트림 서버를 연다. 렌더러가 그 주소로 바로 읽는다(IPC 는 JSON 이라 동영상을 싣지 않는다)
+let liveServer: Promise<LiveServer> | undefined;
+const live = (): Promise<LiveServer> => (liveServer ??= startLiveServer({ openStream: async (id) => { const c = await devices(); if (!c.openStream) throw new Error('실시간 화면이 없는 연결'); return c.openStream(id, { maxSize: 1280, bitRate: 6_000_000 }); } }));
 const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
 
 async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest['kind']]> {
@@ -106,6 +111,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     return cycleStatus({ controlPlane: req.controlPlane, cycleId: req.cycleId });
   }
   if (req.kind === 'save-recording') return saveRecording(req);
+  if (req.kind === 'stream-open') return { url: (await live()).urlFor(req.deviceId) };
   // 녹화 편집(recording-edit 03)
   if (req.kind.startsWith('recording-')) {
     if (!('controlPlane' in req) || !req.controlPlane) throw new Error('설정(control-plane)이 없음 — 녹화는 control-plane 에 있다');

@@ -48,3 +48,30 @@ describe.skipIf(!findBrowser(process.env))('engine-web 탭 교체와 겹친 조�
     } finally { await e.dispose(); }
   }, 30_000);
 });
+
+// 실시간 화면(live-stream 03): CDP screencast 로 JPEG 프레임 — 화면이 바뀌면 프레임이 오고, restart 로 탭이 바뀌어도 이어진다
+describe.skipIf(!findBrowser(process.env))('engine-web screencast', () => {
+  it('JPEG 프레임(뷰포트 크기 메타)과 탭이 바뀐 뒤에도 이어짐, 멈추면 더 오지 않는다', async () => {
+    const e = await createWebEngine({ startUrl: page });
+    try {
+      await e.session.open(page);
+      const frames: Array<{ jpeg: Uint8Array; width: number; height: number }> = [];
+      const stop = await e.screencast((f) => frames.push(f));
+      await e.wheel(640, 400, 0, 600);
+      for (let i = 0; i < 40 && frames.length < 1; i++) await new Promise((r) => setTimeout(r, 50));
+      expect(frames.length).toBeGreaterThan(0);
+      expect([...frames[0]!.jpeg.slice(0, 2)]).toEqual([0xff, 0xd8]);
+      expect([frames[0]!.width, frames[0]!.height]).toEqual([1280, 800]);
+      const before = frames.length;
+      await e.session.restart();
+      await e.wheel(640, 400, 0, 600);
+      for (let i = 0; i < 40 && frames.length <= before; i++) await new Promise((r) => setTimeout(r, 50));
+      expect(frames.length).toBeGreaterThan(before);
+      await stop();
+      const after = frames.length;
+      await e.wheel(640, 400, 0, -600);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(frames.length).toBe(after);
+    } finally { await e.dispose(); }
+  }, 30_000);
+});

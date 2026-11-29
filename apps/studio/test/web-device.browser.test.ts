@@ -62,6 +62,20 @@ describe.skipIf(!findBrowser(process.env))('웹 기기 (실제 Chromium)', () =>
     expect(flat((await web.snapshot()).root).find((n) => n.testId === 'username')?.value).toBe('q');
   }, 30_000);
 
+  it('실시간 화면(live-stream 03): 설정(jpeg, 뷰포트) 다음 JPEG 프레임, 닫으면 멈춘다', async () => {
+    await web.navigate(login);
+    const s = await web.openStream();
+    const got: string[] = [];
+    let config: unknown;
+    const reading = (async () => { for await (const f of s.frames) { got.push(f.kind); if (f.kind === 'config') config = f.config; if (got.length >= 3) break; } })();
+    await web.swipe({ x: 640, y: 600 }, { x: 640, y: 200 }); // 화면이 바뀌어야 프레임이 온다
+    await reading;
+    await s.close();
+    expect(got[0]).toBe('config');
+    expect(config).toEqual({ codec: 'jpeg', width: 1280, height: 800, deviceWidth: 1280, deviceHeight: 800 });
+    expect(got.slice(1)).toEqual(['jpeg', 'jpeg']);
+  }, 30_000);
+
   it('engineFor 는 같은 탭의 엔진: 엔진이 연 페이지가 패널 스냅샷에 보인다', async () => {
     const engine = await web.engine();
     await engine.session!.open(tall);

@@ -29,6 +29,7 @@ const web = (available: boolean): WebDevice => ({
   navigate: async (u) => { calls.push(`web go ${u}`); },
   currentUrl: async () => 'https://shop.example.com/cart',
   engine: async () => { throw new Error('unused'); },
+  openStream: async () => { throw new Error('unused'); },
   close: async () => { calls.push('web close'); },
 });
 

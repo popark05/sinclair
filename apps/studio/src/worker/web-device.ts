@@ -3,6 +3,8 @@
 // 브라우저는 처음 쓸 때 띄우고 close 에서 닫는다. engine-web(→ playwright-core)은 웹 기기를 볼 때만 불러온다(번들에서 external).
 import type { SemanticNode } from '@sinclair/protocol';
 import type { WebEngine } from '@sinclair/engine-web';
+import type { DeviceStream } from '@sinclair/device-layer';
+import type { StreamFrame } from '@sinclair/protocol';
 import { WEB_DEVICE_ID, type StudioDevice, type StudioKey, type StudioSnapshot } from '../shared/studio-ipc.ts';
 import type { DeviceConnection } from './device-session.ts';
 
@@ -26,6 +28,8 @@ export interface WebDevice {
   currentUrl(): Promise<string | null>;
   /** 세션·판정·테스트 실행이 쓰는 엔진(같은 탭) */
   engine(): Promise<WebEngine>;
+  /** 실시간 화면(live-stream 03): CDP screencast 를 stream-frames(설정 jpeg + JPEG)로 */
+  openStream(): Promise<DeviceStream>;
   close(): Promise<void>;
 }
 
@@ -71,6 +75,31 @@ export function createWebDevice(opts: { env: NodeJS.ProcessEnv }): WebDevice {
       return location && location !== 'about:blank' ? location : null;
     },
     engine: live,
+    async openStream() {
+      const e = await live();
+      const queue: StreamFrame[] = [];
+      let wake: (() => void) | undefined;
+      let closed = false;
+      let size = '';
+      const stop = await e.screencast((f) => {
+        const s = `${f.width}x${f.height}`;
+        if (s !== size) { size = s; queue.push({ kind: 'config', config: { codec: 'jpeg', width: f.width, height: f.height, deviceWidth: f.width, deviceHeight: f.height } }); }
+        // 받는 쪽이 늦으면 옛 JPEG 는 버린다(라이브 화면은 마지막 것만 뜻이 있다) — 설정은 남긴다
+        while (queue.filter((x) => x.kind === 'jpeg').length >= 3) queue.splice(queue.findIndex((x) => x.kind === 'jpeg'), 1);
+        queue.push({ kind: 'jpeg', data: f.jpeg });
+        wake?.();
+      });
+      const close = async (): Promise<void> => { if (closed) return; closed = true; wake?.(); await stop(); };
+      async function* frames(): AsyncGenerator<StreamFrame> {
+        try {
+          while (!closed) {
+            const next = queue.shift();
+            if (next) yield next; else await new Promise<void>((r) => { wake = r; });
+          }
+        } finally { await close(); }
+      }
+      return { frames: frames(), close };
+    },
     async close() { const e = engine; engine = undefined; await (await e?.catch(() => undefined))?.dispose(); },
   };
   return device;
@@ -93,6 +122,11 @@ export function withWebDevice(conn: DeviceConnection, web: WebDevice): DeviceCon
     key: (id, k) => (isWeb(id) ? web.key(k) : conn.key(id, k)),
     button: (id, b) => (isWeb(id) ? web.button(b) : conn.button(id, b)),
     navigate: async (id, url) => { if (!isWeb(id)) throw new Error('주소 이동은 웹 기기에서만'); await web.navigate(url); },
+    openStream: async (id, o) => {
+      if (isWeb(id)) return web.openStream();
+      if (!conn.openStream) throw new Error('이 연결은 실시간 화면이 없음');
+      return conn.openStream(id, o);
+    },
     close: async () => { await web.close().catch(() => {}); await conn.close(); },
   };
 }
