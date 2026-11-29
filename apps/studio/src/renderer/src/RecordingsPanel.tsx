@@ -1,0 +1,161 @@
+// 녹화 탭(recording-edit 04): control-plane 의 공유 녹화를 툴바 앱으로 거른 목록 → 열기 → 스텝 지우기·대상 기술자 고치기·입력 글자 고치기·끝 표지 빼기
+// → 고친 사람·사유로 저장(편집 이력, 서버가 앞 모습을 남김) → 지우기·앞 모습으로 되돌리기 → 이 기기에서 재생(툴바 앱을 처음부터, 모델 없음).
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { Stack, StackItem } from '@astryxdesign/core/Layout';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { Button } from '@astryxdesign/core/Button';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Text, Heading } from '@astryxdesign/core/Text';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import type { CacheEntry, CacheTarget } from '@sinclair/protocol';
+import type { RecordingSummaryView, StudioApi } from '../../shared/studio-ipc.ts';
+import { describeTarget, removeAction, removeAnchor, setTarget, setText } from '../../shared/recording-edit.ts';
+import { ipcErrorMessage as message } from './labels.ts';
+
+const styles: Record<string, CSSProperties> = {
+  panel: { padding: 'var(--spacing-4)', height: '100%', minHeight: 0 },
+  list: { overflow: 'auto', maxHeight: '30vh' },
+  table: { width: '100%', borderCollapse: 'collapse', fontSize: 'var(--font-size-sm, 13px)' },
+  cell: { borderBottom: '1px solid var(--color-border, #ddd)', padding: '4px 6px', verticalAlign: 'top', textAlign: 'left' },
+};
+const BY_KEY = 'sinclair.recordings.by';
+/** 녹화의 앱은 웹이면 origin(러너 녹화 키와 같은 규칙) — 툴바의 시작 URL 을 그 모양으로 */
+const appFilterOf = (app: string): string => { try { const u = new URL(app); return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : app; } catch { return app; } };
+const when = (iso: string): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }); };
+
+export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange }: { api: StudioApi; active: boolean; deviceId: string; appId: string; onBusyChange?: (busy: boolean) => void }) {
+  const rec = api.recordings!;
+  const [q, setQ] = useState('');
+  const [items, setItems] = useState<RecordingSummaryView[]>();
+  const [open, setOpen] = useState<{ key: string; summary: RecordingSummaryView; original: CacheEntry; draft: CacheEntry; deleted?: true; hasPrevious: boolean }>();
+  const [editing, setEditing] = useState<{ index: number; target: CacheTarget }>();
+  const [by, setBy] = useState(() => { try { return localStorage.getItem(BY_KEY) ?? ''; } catch { return ''; } });
+  const [reason, setReason] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async (query = q): Promise<void> => {
+    try { setItems(await rec.list({ ...(appId ? { app: appFilterOf(appId) } : {}), ...(query.trim() ? { q: query.trim() } : {}) })); setStatus(''); }
+    catch (e) { setItems([]); setStatus(`목록을 못 읽음: ${message(e)}`); }
+  }, [rec, appId, q]);
+  // 탭이 보일 때·툴바 앱이 바뀔 때 다시 읽는다(시작 때 한 번만 읽지 않는다 — 알려진 실수)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active) void load(); }, [active, appId]);
+
+  const openItem = async (s: RecordingSummaryView): Promise<void> => {
+    try {
+      const r = await rec.get(s.key);
+      setOpen({ key: s.key, summary: s, original: r.entry, draft: r.entry, ...(r.deleted ? { deleted: true as const } : {}), hasPrevious: !!r.previous || s.deleted });
+      setEditing(undefined); setReason(''); setStatus('');
+    } catch (e) { setStatus(`열지 못함: ${message(e)}`); }
+  };
+  const change = (f: (e: CacheEntry) => CacheEntry): void => { if (!open) return; try { setOpen({ ...open, draft: f(open.draft) }); setStatus(''); } catch (e) { setStatus(message(e)); } };
+  const dirty = !!open && JSON.stringify(open.draft) !== JSON.stringify(open.original);
+  const run = async (label: string, f: () => Promise<string>): Promise<void> => {
+    setBusy(true); onBusyChange?.(true); setStatus(`${label}…`);
+    try { setStatus(await f()); } catch (e) { setStatus(`${label} 실패: ${message(e)}`); } finally { setBusy(false); onBusyChange?.(false); }
+  };
+  const save = (): Promise<void> => run('저장', async () => {
+    const saved = await rec.save(open!.key, open!.draft, by.trim(), reason.trim());
+    try { localStorage.setItem(BY_KEY, by.trim()); } catch { /* 저장 못 해도 된다 */ }
+    setOpen({ ...open!, original: saved, draft: saved, hasPrevious: true });
+    setReason(''); void load();
+    return `저장함 — 노드들이 다음 실행부터 고친 녹화로 재생한다(앞 모습으로 되돌릴 수 있음)`;
+  });
+  const replay = (): Promise<void> => run('재생', async () => {
+    const r = await rec.replay(deviceId, open!.key, appId ? { restartApp: appId } : undefined);
+    return r.outcome === 'replayed' ? `재생 ${r.executed}/${r.total} — 녹화대로 끝까지 됨` : `재생 ${r.executed}/${r.total} 에서 멈춤: ${r.reason ?? r.outcome}`;
+  });
+  const remove = (): Promise<void> => run('지우기', async () => {
+    await rec.remove(open!.key);
+    setOpen({ ...open!, deleted: true, hasPrevious: true }); void load();
+    return '지움 — 다음 실행이 다시 녹화한다(앞 모습으로 되돌릴 수 있음)';
+  });
+  const restore = (): Promise<void> => run('되돌리기', async () => {
+    const r = await rec.restore(open!.key);
+    if (r === 'no-previous') return '되돌릴 앞 모습이 없음';
+    await openItem(open!.summary); void load();
+    return '앞 모습으로 되돌림';
+  });
+
+  return (
+    <Stack as="section" aria-label="녹화" direction="vertical" gap={3} style={styles.panel}>
+      <Stack direction="horizontal" gap={2}>
+        <TextInput type="search" label="녹화 검색" isLabelHidden size="sm" placeholder="테스트 이름·지시 (Enter)" value={q} onChange={setQ}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void load(q); } }} />
+        <Button label="새로 고침" size="sm" variant="ghost" onClick={() => void load()} />
+        <Text type="supporting" color="secondary" maxLines={1}>{appId ? `앱 ${appFilterOf(appId)} 의 녹화` : '모든 앱의 녹화(툴바에 앱을 넣으면 거른다)'}</Text>
+      </Stack>
+      {items === undefined ? <Text type="supporting" color="secondary">불러오는 중…</Text> : items.length === 0 ? (
+        <EmptyState isCompact title="녹화 없음" description="자연어 테스트(agent.act)가 검증까지 통과하면 녹화가 생긴다. 설정의 control-plane 을 확인." />
+      ) : (
+        <StackItem style={styles.list}>
+          <List aria-label="녹화 목록" density="compact">
+            {items.map((s) => (
+              <ListItem key={s.key} label={`${s.about?.testId ?? `(찾기 정보 없음) ${s.key.slice(0, 12)}…`} · ${s.about?.instruction ?? ''}`}
+                description={`스텝 ${s.actions}${s.gap ? ' · 이번 실행 값 앞까지' : ''}${s.edits ? ` · 고침 ${s.edits}` : ''}${s.deleted ? ' · 지워짐' : ''} · ${when(s.updatedAt)}${s.recordedBy.agentId ? ` · ${s.recordedBy.agentId}` : ''}`}
+                onClick={() => void openItem(s)} />
+            ))}
+          </List>
+        </StackItem>
+      )}
+      {open ? (
+        <Stack direction="vertical" gap={2}>
+          <Heading level={3} maxLines={2}>{open.summary.about?.testId ?? open.key.slice(0, 12)} · {open.summary.about?.instruction ?? ''}</Heading>
+          <Text type="supporting" color="secondary">시작 앱 {open.draft.start.app ?? '(모름)'} · 녹화 {when(open.draft.createdAt)}{open.draft.recordedBy.agentId ? ` · ${open.draft.recordedBy.agentId}` : ''}{open.draft.gap ? ' · 이번 실행 값 앞까지만(재생 뒤 에이전트가 이어받음)' : ''}{open.deleted ? ' · 지워진 녹화(앞 모습)' : ''}</Text>
+          <table aria-label="녹화 스텝" style={styles.table}>
+            <thead><tr><th style={styles.cell}>#</th><th style={styles.cell}>툴</th><th style={styles.cell}>대상</th><th style={styles.cell}>입력</th><th style={styles.cell} /></tr></thead>
+            <tbody>{open.draft.actions.map((a, i) => (
+              <tr key={i}>
+                <td style={styles.cell}>{i + 1}</td>
+                <td style={styles.cell}><code>{a.tool}{a.direction ? ` ${a.direction}` : ''}</code></td>
+                <td style={styles.cell}>{a.target ? describeTarget(a.target) : '—'}</td>
+                <td style={styles.cell}>{a.tool === 'type'
+                  ? <TextInput label={`스텝 ${i + 1} 입력 글자`} isLabelHidden size="sm" value={a.text ?? ''} onChange={(v) => change((e) => setText(e, i, v))} />
+                  : a.text ?? ''}</td>
+                <td style={styles.cell}>
+                  <Stack direction="horizontal" gap={1}>
+                    {a.target ? <Button label="대상 고치기" size="sm" variant="ghost" onClick={() => setEditing({ index: i, target: { ...a.target! } })} /> : null}
+                    <Button label="스텝 지우기" size="sm" variant="ghost" onClick={() => change((e) => removeAction(e, i))} />
+                  </Stack>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {editing ? (
+            <Stack direction="horizontal" gap={2} aria-label="대상 고치기">
+              {(['role', 'label', 'testId', 'placeholder'] as const).map((k) => (
+                <TextInput key={k} label={k === 'role' ? '역할(role)' : k === 'label' ? '이름(label)' : k === 'testId' ? 'testId' : 'placeholder'} size="sm" value={editing.target[k] ?? ''} onChange={(v) => setEditing({ ...editing, target: { ...editing.target, [k]: v } })} />
+              ))}
+              <Button label="대상 적용" size="sm" variant="secondary" onClick={() => { change((e) => setTarget(e, editing.index, editing.target)); setEditing(undefined); }} />
+              <Button label="취소" size="sm" variant="ghost" onClick={() => setEditing(undefined)} />
+            </Stack>
+          ) : null}
+          {open.draft.end.anchors.length || open.draft.end.gone?.length ? (
+            <List aria-label="끝 확인 표지" density="compact">
+              {open.draft.end.anchors.map((t, i) => <ListItem key={`a${i}`} label={`보여야 함: ${describeTarget(t)}`} endContent={<Button label="표지 빼기" size="sm" variant="ghost" onClick={() => change((e) => removeAnchor(e, 'anchors', i))} />} />)}
+              {(open.draft.end.gone ?? []).map((t, i) => <ListItem key={`g${i}`} label={`사라져야 함: ${describeTarget(t)}`} endContent={<Button label="표지 빼기" size="sm" variant="ghost" onClick={() => change((e) => removeAnchor(e, 'gone', i))} />} />)}
+            </List>
+          ) : null}
+          {open.draft.edits?.length ? (
+            <List aria-label="편집 이력" density="compact">
+              {[...open.draft.edits].reverse().map((e, i) => <ListItem key={i} label={`${e.by} · ${e.reason}`} description={when(e.at)} />)}
+            </List>
+          ) : null}
+          <Stack direction="horizontal" gap={2}>
+            <TextInput label="고친 사람" size="sm" value={by} onChange={setBy} />
+            <TextInput label="고친 사유" size="sm" value={reason} onChange={setReason} />
+            <Button label="저장" size="sm" variant="primary" isDisabled={!dirty || !by.trim() || !reason.trim() || busy} onClick={() => void save()} />
+            {dirty ? <Button label="고친 것 버리기" size="sm" variant="ghost" onClick={() => setOpen({ ...open, draft: open.original })} /> : null}
+          </Stack>
+          <Stack direction="horizontal" gap={2}>
+            <Button label="이 기기에서 재생" size="sm" variant="secondary" isDisabled={!deviceId || busy || dirty || !!open.deleted} onClick={() => void replay()} />
+            <Button label="앞 모습으로 되돌리기" size="sm" variant="ghost" isDisabled={busy || !open.hasPrevious} onClick={() => void restore()} />
+            <Button label="녹화 지우기" size="sm" variant="ghost" isDisabled={busy || !!open.deleted} onClick={() => void remove()} />
+          </Stack>
+        </Stack>
+      ) : null}
+      <Stack as="output" aria-label="녹화 상태" role="status"><Text type="supporting" color="secondary">{status}</Text></Stack>
+    </Stack>
+  );
+}

@@ -28,12 +28,8 @@ export function toCacheTarget(d: Pick<TargetDescriptor, 'role' | 'label' | 'test
   return { role: d.role, ...(d.label ? { label: d.label } : {}), ...(d.testId ? { testId: d.testId } : {}), ...(d.placeholder ? { placeholder: d.placeholder } : {}) };
 }
 
-/** 재생 보고·이어받기 안내에 쓰는 한 줄. 입력 글자는 넣지 않는다 */
-export function actionSummary(a: Pick<CacheAction, 'tool' | 'target' | 'direction'>): string {
-  const t = a.target;
-  const what = t ? `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}` : '';
-  return `${a.tool}${what ? ` ${what}` : ''}${a.direction ? ` ${a.direction}` : ''}`.slice(0, CACHE_LIMITS.summary);
-}
+// 재생 보고의 한 줄 요약은 녹화 형식의 일부라 protocol(recording-edit 04 — Studio 편집기가 고친 대상의 요약을 같은 규칙으로 다시 만든다)
+export { actionSummary } from '@sinclair/protocol';
 
 /** 기술자가 가림(비밀값·개인정보)에 걸리는가 — 걸리면 그 녹화는 저장하지 않는다(가린 글자로는 재생할 수 없고, 원문은 저장소에 남기지 않는다) */
 export function targetLeaks(t: CacheTarget, hide: (s: string) => string): boolean {

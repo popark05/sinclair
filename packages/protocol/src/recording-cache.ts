@@ -179,3 +179,10 @@ export function createMemoryCacheStore(): MemoryCacheStore {
     size: () => entries.size,
   };
 }
+
+/** 재생 보고·이어받기 안내에 쓰는 한 줄(agent 가 녹화할 때, Studio 가 고친 대상으로 다시 만들 때). 입력 글자는 넣지 않는다 */
+export function actionSummary(a: Pick<CacheAction, 'tool' | 'target' | 'direction'>): string {
+  const t = a.target;
+  const what = t ? `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}` : '';
+  return `${a.tool}${what ? ` ${what}` : ''}${a.direction ? ` ${a.direction}` : ''}`.slice(0, CACHE_LIMITS.summary);
+}
