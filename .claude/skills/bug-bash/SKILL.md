@@ -27,6 +27,7 @@ curl -s http://127.0.0.1:4780/fleet                             # 기기가 idle
 ```
 
 - 시스템 `adb` 를 띄웠다면 `adb kill-server`(USB 를 붙잡는다). 폰은 '화면 켜짐 상태 유지'.
+- iPhone 은 데몬을 띄우기 전에 잠금을 푼다. XCUITest 러너가 뜨지 못하면("enabling automation mode" 시간 초과) 그 기기는 다시 시도되지 않고 Run 이 queued 로 남는다 — 잠금을 풀고 데몬을 다시 띄운다. 개인 iPhone 은 읽기 전용 charter 만(값·스위치를 바꾸지 않는다고 목표에 쓴다).
 - 탐색은 데몬이 기기마다 하나씩 동시에 돈다. 기기 수 = 동시 탐색 수.
 - 기록은 `$W/cp.db` 에 남아 서버를 다시 띄워도 Console(`http://127.0.0.1:4780/console/cycles/<id>`)에서 다시 볼 수 있다.
 
@@ -35,6 +36,7 @@ curl -s http://127.0.0.1:4780/fleet                             # 기기가 idle
 스크립트: `node --experimental-transform-types --no-warnings .claude/skills/bug-bash/scripts/bugbash.ts <명령>`(아래 `bugbash`). 출력은 JSON 이 아닌 로그다 — Cycle id 는 `start` 가 찍은 것을 쓴다.
 
 1. **charter** — `$W/charters.json`. 영역마다 5~10개, 각각 한 문장 목표 + 관점 하나:
+   charter 마다 `platform`(android|ios)·`budget` 을 따로 줄 수 있다 — 한 Cycle 에 두 플랫폼을 넣으면 기기마다 동시에 돈다(앱은 데몬의 `--app`·`--ios-app`).
    첫 사용자 / 숫자·문구 / 엣지 입력(0·음수·아주 큰 값·빈 값·특수문자) / 재시작 뒤 상태 / 오류 경로 / 흐름을 벗어나기(뒤로·중간에 나가기).
    - 탐색은 앱을 다시 띄운 처음 화면에서 시작하지만 앱 데이터(담은 것·설정)는 앞 탐색이 남긴 그대로다. 상태가 중요하면 목표 첫머리에 시작 상태를 쓴다("담긴 것이 있으면 비우고 시작해").
    - 재시작 뒤 상태는 탐색 툴 `restart_app`(앱 종료 후 다시 실행)으로 본다 — 목표에 "상태를 만든 뒤 앱을 다시 띄워 남는지" 처럼 쓴다.
@@ -50,7 +52,7 @@ curl -s http://127.0.0.1:4780/fleet                             # 기기가 idle
    import { test } from '@sinclair/runner';
    test('<발견 요약> @bugbash', async ({ app, agent }) => {
      await app.restart('<앱 id>');
-     await agent.act('<시작 상태를 명시적으로 만든다 — 앞 테스트가 남긴 상태(장바구니 등)를 비운다>');
+     await agent.act('<시작 상태를 순서와 끝이 분명하게 만든다 — 예: 장바구니로 가서 전체 삭제를 누르고, 계속 쇼핑으로 목록에 오면 끝>');
      await agent.act('<발견의 단계를 사람 말로, 의미 있는 동작 묶음마다 한 act>');
      await agent.assert('<기대 동작이 화면에서 참이다 — 발견의 기대를 그대로, 관찰 가능한 문장으로>');
    });
@@ -58,6 +60,9 @@ curl -s http://127.0.0.1:4780/fleet                             # 기기가 idle
    - 마지막 판정 하나가 그 결함만 가리키게 쓴다(다른 것을 함께 묻지 않는다). act 에는 기대를 쓰지 않는다(행동만).
    - **고친 빌드에서도 통과할 수 있게 쓴다.** 고치면 막히는 행동(꺼져야 할 버튼 누르기, 막혀야 할 입력)은 act 에 넣지 않고 판정으로 묻는다: "결제 버튼을 누른다" 가 아니라 `agent.assert('결제 버튼이 비활성이다')`. act 가 막히면 고친 빌드에서 `inconclusive` 가 되어 고쳐졌는지 알 수 없다.
    - 재시작이 필요한 결함은 중간에 `app.restart` 를 다시 부른다.
+   - 고친 빌드에서 **아무 변화가 없을** 누르기(1 에서 멈추는 `−` 를 거듭 누르기)를 한 act 에 반복하지 않는다 — act 가 진척 없음으로 막혀 inconclusive 가 된다. 한 act 에 한 번 누르고 판정한다.
+   - 조건부 act("담긴 게 있으면 비운다")는 끝을 몰라 반복 고리에 빠지기 쉽다 — 늘 같은 순서로 하는 문장으로 쓴다(비어 있어도 전체 삭제를 누르면 된다).
+   - 입력 칸을 지우는 툴은 없다(`type` 은 덧붙인다). 칸을 바꿔 쓰는 시나리오는 앱을 다시 띄운 빈 칸에서 시작한다.
    - 같은 원인인지 미리 알 수 없으면 변형을 나눠 쓰고(예: 쿠폰 있을 때·없을 때), 6의 판정 사유가 같으면 하나만 남긴다.
    - 제목에 작은따옴표를 쓰지 않는다(문자열이 끊긴다). `confirm` 은 돌리기 전에 문법을 검사해 멈춘다.
 6. **확정** — 데몬을 끄고(재현 실행이 기기를 직접 잡는다) `bugbash confirm --cp <url> --tests $W/repro --build <빌드> --out $W/confirm.json`.
@@ -65,6 +70,7 @@ curl -s http://127.0.0.1:4780/fleet                             # 기기가 idle
    - `inconclusive`(행동 단계에서 실패·blocked) → 테스트를 한 번 고쳐 다시 돌리고, 그래도면 버린다. `not-reproduced`(통과) → 버린다.
    - 확정 안 된 재현 테스트는 지운다. 확정된 것만 `@bugbash` 로 남긴다(팀 테스트 폴더로 옮기는 것은 사람이).
    - 확정 Cycle 의 Verdict 는 재현 테스트가 실패하므로 늘 `blocked` 다 — 보지 않는다. 테스트별 `outcome` 만 본다.
+   - 막힌(blocked) 테스트는 `inconclusive` 이고, 러너가 그 Run 을 `infra-failed` 로 닫는 것은 정상이다(나머지 결과는 유효).
    - `confirm` 이 "불완전한 실행" 으로 끝나면(종료 코드 1, 돌지 않은 테스트·끝나지 않은 Run) 그 결과로 확정하지 않는다. 출력 끝의 에이전트 로그로 원인을 고친 뒤 다시.
 7. **보고** — `$W/report.md`, 이 순서로:
    1. 확정 버그: 요약 · 기대 · 재현 테스트 파일 · 단계 · 근거(스크린샷 경로, 판정 사유) · Console 링크(`/console/cycles/<탐색 Cycle>/explores/<runId>`)
@@ -86,4 +92,5 @@ curl -s http://127.0.0.1:4780/fleet                             # 기기가 idle
 
 ## 검증 이력
 
-- 2026-11-29: 결함 심은 샘플 상점(`samples/android-bugbash`, 결함 6) — 정답표를 못 보게 한 새 에이전트가 이 스킬만으로 수행(Android 1대, 영역 3 × charter 3, 약 17분, 입력 토큰 약 20만). 심은 결함 5/6 확정, 오탐 0(심지 않은 실제 결함 1건을 함께 확정 — 수정판에서도 재현). 놓친 1개는 재시작 뒤 상태 — 탐색 툴에 재시작이 없었다 → `restart_app` 추가. 수정판에서 재현 테스트 통과·두 번째 실행에서 act 재생. 반영한 마찰: 반쪽 confirm 결과를 성공처럼 보고(→ 문법 검사·불완전 실행 감지), 고친 빌드에서 막히는 act(→ 판정으로 묻기), Console 링크 불가(→ sqlite + --console-dir), 탐색 시작 상태, 변형 나눠 쓰기, 확정 Cycle 의 blocked Verdict. 남은 것: 같은 발견을 여러 탐색이 반복 보고(앞 발견을 다음 charter 에 알리기), Android 2대 + iPhone 측정.
+- 2026-11-29: 결함 심은 샘플 상점(`samples/android-bugbash`, 결함 6) — 정답표를 못 보게 한 새 에이전트가 이 스킬만으로 수행(Android 1대, 영역 3 × charter 3, 약 17분, 입력 토큰 약 20만). 심은 결함 5/6 확정, 오탐 0(심지 않은 실제 결함 1건을 함께 확정 — 수정판에서도 재현). 놓친 1개는 재시작 뒤 상태 — 탐색 툴에 재시작이 없었다 → `restart_app` 추가. 수정판에서 재현 테스트 통과·두 번째 실행에서 act 재생. 반영한 마찰: 반쪽 confirm 결과를 성공처럼 보고(→ 문법 검사·불완전 실행 감지), 고친 빌드에서 막히는 act(→ 판정으로 묻기), Console 링크 불가(→ sqlite + --console-dir), 탐색 시작 상태, 변형 나눠 쓰기, 확정 Cycle 의 blocked Verdict. 남은 것은 아래 (2).
+- 2026-11-29 (2): Android(…XLZW) + iPhone(…002E) 한 Cycle — 새 에이전트(정답 모름, 단 앞 실행이 재시작 결함을 놓친 사실은 이 이력으로 앎)가 스킬만으로 Android charter 9개 + iPhone 설정 읽기 전용 2개, 약 31분. 심은 결함 **6/6 확정, 오탐 0**(재현 안 된 의심 2건은 버림). iPhone 은 첫 러너 기동이 실패(잠금 추정, 재시도 없음) → 데몬 재시작 뒤 탐색 covered·budget-turns, 발견 0. 두 기기 탐색이 약 24초 동시에 돎. 수정판: 재현 테스트 5/6 통과·두 번째 실행 재생, 음수 수량 테스트는 효과 없는 탭 반복으로 inconclusive → 규칙 추가. 반영: charter 별 platform·budget, 클레임 전 Run 의 findings, 막힌 테스트가 있는 confirm 을 불완전으로 보지 않음, 조건부 시작 act 금지, iPhone 준비. 후속 `.scratch/explore/issues/10-bugbash-followups.md`.

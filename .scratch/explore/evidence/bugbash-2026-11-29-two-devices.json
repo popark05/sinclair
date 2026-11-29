@@ -1,0 +1,238 @@
+{
+  "at": "2026-11-29",
+  "devices": "Android SM-N981N …XLZW + iPhone …002E(iOS) — 기준의 Android 2대 중 1대만",
+  "blindRun": {
+    "by": "정답표·샘플·커밋 기록을 못 보게 한 새 에이전트, 스킬만으로. 단 스킬 검증 이력·CLAUDE.md 로 \"앞 실행이 재시작 결함을 놓침\" 은 알고 시작(편향)",
+    "android": {
+      "charters": 9,
+      "explores": "covered 9, blocked 1(재실행 1 포함 10)",
+      "findingsMerged": 15,
+      "confirmed": 6,
+      "confirm": [
+        {
+          "testId": "앱을 다시 열면 장바구니가 비어 있음(다시 열어도 남는다는 안내와 다름) @bugbash",
+          "outcome": "reproduced",
+          "actModelCalls": 8,
+          "actCache": [
+            "live",
+            "live",
+            "live"
+          ]
+        },
+        {
+          "testId": "장바구니 결제 버튼 문구 오타(결재하기) @bugbash",
+          "outcome": "reproduced",
+          "actModelCalls": 6,
+          "actCache": [
+            "live",
+            "live"
+          ]
+        },
+        {
+          "testId": "빈 쿠폰 칸으로 적용하면 아무 안내가 없음 @bugbash",
+          "outcome": "reproduced",
+          "actModelCalls": 9,
+          "actCache": [
+            "live",
+            "live",
+            "live"
+          ]
+        },
+        {
+          "testId": "없는 쿠폰 코드를 적용해도 안내가 없음 @bugbash",
+          "outcome": "reproduced",
+          "actModelCalls": 11,
+          "actCache": [
+            "live",
+            "live",
+            "live"
+          ]
+        },
+        {
+          "testId": "빈 장바구니에서 결제 버튼이 활성 @bugbash",
+          "outcome": "reproduced",
+          "actModelCalls": 5,
+          "actCache": [
+            "live",
+            "live"
+          ]
+        },
+        {
+          "testId": "수량을 1 아래로 내리면 0·음수 수량과 음수 금액이 보임 @bugbash",
+          "outcome": "reproduced",
+          "actModelCalls": 9,
+          "actCache": [
+            "live",
+            "live",
+            "live"
+          ]
+        },
+        {
+          "testId": "수량을 늘려도 상품 금액이 줄 금액 합과 맞지 않음 @bugbash",
+          "outcome": "reproduced",
+          "actModelCalls": 9,
+          "actCache": [
+            "live",
+            "live",
+            "live"
+          ]
+        }
+      ]
+    },
+    "ios": {
+      "app": "com.apple.Preferences(읽기 전용 charter 2)",
+      "firstAttempt": "XCUITest \"enabling automation mode\" 시간 초과 두 번 — 기기 unreachable, 재시도 없음(잠금 추정)",
+      "retry": "데몬 재시작 뒤 저장 공간 covered(5턴), 배터리 budget-turns(15턴)",
+      "findings": 0
+    },
+    "concurrency": "같은 Cycle 의 Android·iOS 탐색 Run 이 약 24초 겹침(재확인 Run)",
+    "tokens": {
+      "explore": {
+        "input": 339184,
+        "output": 27078
+      },
+      "confirm4": {
+        "input": 237989,
+        "output": 35860
+      }
+    },
+    "minutes": 31
+  },
+  "scoring": {
+    "planted": 6,
+    "confirmedPlanted": [
+      "D1",
+      "D2",
+      "D3",
+      "D4",
+      "D5",
+      "D6"
+    ],
+    "falsePositives": 0,
+    "discardedNotReproduced": 2,
+    "inconclusive": 1
+  },
+  "fixedBuild": {
+    "run1": [
+      {
+        "testId": "앱을 다시 열면 장바구니가 비어 있음(다시 열어도 남는다는 안내와 다름) @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 8,
+        "actCache": [
+          "live",
+          "live",
+          "live"
+        ]
+      },
+      {
+        "testId": "장바구니 결제 버튼 문구 오타(결재하기) @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 7,
+        "actCache": [
+          "live",
+          "live"
+        ]
+      },
+      {
+        "testId": "없는 쿠폰 코드를 적용해도 안내가 없음 @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 10,
+        "actCache": [
+          "live",
+          "live",
+          "live"
+        ]
+      },
+      {
+        "testId": "빈 장바구니에서 결제 버튼이 활성 @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 6,
+        "actCache": [
+          "live",
+          "live"
+        ]
+      },
+      {
+        "testId": "수량을 1 아래로 내리면 0·음수 수량과 음수 금액이 보임 @bugbash",
+        "outcome": "inconclusive",
+        "actModelCalls": 9,
+        "actCache": [
+          "live",
+          "live",
+          "live"
+        ]
+      },
+      {
+        "testId": "수량을 늘려도 상품 금액이 줄 금액 합과 맞지 않음 @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 10,
+        "actCache": [
+          "live",
+          "live",
+          "live"
+        ]
+      }
+    ],
+    "run2": [
+      {
+        "testId": "앱을 다시 열면 장바구니가 비어 있음(다시 열어도 남는다는 안내와 다름) @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 7,
+        "actCache": [
+          "live",
+          "live",
+          "replayed"
+        ]
+      },
+      {
+        "testId": "장바구니 결제 버튼 문구 오타(결재하기) @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 3,
+        "actCache": [
+          "replayed",
+          "live"
+        ]
+      },
+      {
+        "testId": "없는 쿠폰 코드를 적용해도 안내가 없음 @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 3,
+        "actCache": [
+          "replayed",
+          "live",
+          "replayed"
+        ]
+      },
+      {
+        "testId": "빈 장바구니에서 결제 버튼이 활성 @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 0,
+        "actCache": [
+          "replayed",
+          "replayed"
+        ]
+      },
+      {
+        "testId": "수량을 1 아래로 내리면 0·음수 수량과 음수 금액이 보임 @bugbash",
+        "outcome": "inconclusive",
+        "actModelCalls": 9,
+        "actCache": [
+          "live",
+          "live",
+          "live"
+        ]
+      },
+      {
+        "testId": "수량을 늘려도 상품 금액이 줄 금액 합과 맞지 않음 @bugbash",
+        "outcome": "not-reproduced",
+        "actModelCalls": 6,
+        "actCache": [
+          "replayed",
+          "live",
+          "live"
+        ]
+      }
+    ],
+    "note": "5/6 통과(고쳐짐). 음수 수량 테스트는 수정판에서 − 가 1 에서 효과 없음 → act 루프가 진척 없음으로 막힘(inconclusive) — 스킬 규칙 추가"
+  }
+}

@@ -125,3 +125,5 @@ intent 0002 그대로: 샘플 앱에서 심은 결함의 과반을 재현 테스
 ## 실측 (2026-11-29, Android 1대)
 
 정답을 모르는 에이전트가 스킬만으로: 심은 결함 5/6 확정, 오탐 0, 심지 않은 실제 결함 1 확정. 놓친 재시작 결함 때문에 탐색 전용 툴 `restart_app` 을 더했다(재시작 관점 charter 로 찾음 확인). 다기기(Android 2 + iPhone 1) 측정은 남음. 증거 `.scratch/explore/evidence/bugbash-2026-11-29.json`.
+
+2차(같은 날, Android 1 + iPhone 1 한 Cycle): 심은 결함 6/6 확정, 오탐 0, 두 기기 동시 탐색, iPhone 은 설정 앱 읽기 전용 탐색만(발견 0, 첫 러너 기동 실패 뒤 재시작으로 동작). 에이전트가 앞 실행의 누락(재시작)을 스킬 이력으로 알고 있어 D3 은 편향 가능. 증거 `bugbash-2026-11-29-two-devices.json`, 후속 `.scratch/explore/issues/10-bugbash-followups.md`.

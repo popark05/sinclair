@@ -2,7 +2,7 @@
 // 판단(charter 쓰기, 알려진 원인 거르기, 재현 테스트 쓰기, 확정)은 스킬을 수행하는 에이전트가 한다 — 이 스크립트는 기계적인 부분만.
 //
 //   node --experimental-transform-types .claude/skills/bug-bash/scripts/bugbash.ts <명령> [옵션]
-//   start    --cp <url> --charters <json> --build <이름> [--cycle <id>] [--platform android|ios]
+//   start    --cp <url> --charters <json> --build <이름> [--cycle <id>] [--platform android|ios]   (charter 마다 platform 을 주면 그것이 우선 — 한 Cycle 에 여러 플랫폼)
 //   wait     --cp <url> --cycle <id> [--timeout-min 120]
 //   findings --cp <url> --cycle <id> --out <디렉터리>
 //   confirm  --cp <url> --tests <디렉터리> --build <이름> --out <json> [--device <시리얼>] [--app <앱 id>] [--cache read-write|off]
@@ -38,7 +38,7 @@ async function api<T>(cp: string, p: string, init?: RequestInit): Promise<T> {
 }
 const post = <T>(cp: string, p: string, body: unknown) => api<T>(cp, p, { method: 'POST', body: JSON.stringify(body) });
 
-interface Charter { area: string; lens: string; goal: string }
+interface Charter { area: string; lens: string; goal: string; /** 이 charter 를 돌 플랫폼(없으면 --platform). 앱은 데몬의 --app(Android)·--ios-app(iOS) */ platform?: 'android' | 'ios'; /** 이 charter 만의 예산(없으면 파일의 budget) */ budget?: typeof DEFAULT_BUDGET }
 interface ExploreRow { runId: string; goal: string; state: string; deviceId?: string; endedBy?: string; assessment?: string; issues: number; warnings: number }
 interface Finding { findingId: string; kind: 'issue' | 'warning'; severity: string; summary: string; expected: string; steps: string[]; screen?: string; artifacts?: Array<{ kind: string; key: string }> }
 interface RunView { runId: string; state: string; deviceId?: string; findings?: Finding[]; explore?: { endedBy: string; assessment: string; usage?: { inputTokens: number; outputTokens: number } }; attempts: Attempt[] }
@@ -48,19 +48,22 @@ async function start(): Promise<void> {
   const cp = opt('cp');
   const file = JSON.parse(fs.readFileSync(opt('charters'), 'utf8')) as { forbid?: string; budget?: typeof DEFAULT_BUDGET; charters: Charter[] };
   if (!Array.isArray(file.charters) || file.charters.length === 0) throw new Error('charters 가 비어 있음');
-  const platform = opt('platform', 'android');
+  const fallback = opt('platform', 'android');
+  const platformOf = (c: Charter): string => c.platform ?? fallback;
+  if (file.charters.some((c) => !['android', 'ios'].includes(platformOf(c)))) throw new Error('platform 은 android|ios');
+  const platforms = [...new Set(file.charters.map(platformOf))];
   const cycleId = opt('cycle', `bugbash-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`);
   // 조건 타깃: 그 플랫폼의 쓸 수 있는 기기 아무거나 — Fleet 의 기기 수만큼 동시에 돈다
-  await post(cp, '/cycles', { cycleId, build: opt('build'), targets: [{ id: platform, platform }] });
+  await post(cp, '/cycles', { cycleId, build: opt('build'), targets: platforms.map((p) => ({ id: p, platform: p })) });
   const forbid = (file.forbid ?? DEFAULT_FORBID).trim();
   const budget = file.budget ?? DEFAULT_BUDGET;
   const runs: Array<{ runId: string } & Charter> = [];
   for (const c of file.charters) {
     const goal = `${c.goal.trim()} ${forbid}`;
-    const r = await post<{ runId: string }>(cp, `/cycles/${encodeURIComponent(cycleId)}/runs`, { targetId: platform, kind: 'explore', explore: { goal, budget } });
-    runs.push({ runId: r.runId, ...c });
+    const r = await post<{ runId: string }>(cp, `/cycles/${encodeURIComponent(cycleId)}/runs`, { targetId: platformOf(c), kind: 'explore', explore: { goal, budget: c.budget ?? budget } });
+    runs.push({ runId: r.runId, ...c, platform: platformOf(c) as 'android' | 'ios' });
   }
-  console.log(JSON.stringify({ cycleId, runs: runs.map((r) => ({ runId: r.runId, area: r.area, lens: r.lens })) }, null, 2));
+  console.log(JSON.stringify({ cycleId, runs: runs.map((r) => ({ runId: r.runId, platform: r.platform, area: r.area, lens: r.lens })) }, null, 2));
 }
 
 async function wait(): Promise<void> {
@@ -88,7 +91,8 @@ async function findings(): Promise<void> {
   const all: Array<Finding & { runId: string; charter: string; shot?: string }> = [];
   const explores: Array<{ runId: string; goal: string; state: string; device: string; endedBy?: string; assessment?: string; usage?: unknown }> = [];
   for (const x of v.explores ?? []) {
-    const run = await api<RunView>(cp, `/runs/${encodeURIComponent(x.runId)}`);
+    // 아직 클레임되지 않은 Run(기기 불가 등)은 /runs/:id 가 404 — Cycle 행으로 대신한다
+    const run = await api<RunView>(cp, `/runs/${encodeURIComponent(x.runId)}`).catch((e: Error) => { if (/→ 404/.test(e.message)) return { runId: x.runId, state: x.state, attempts: [] } as RunView; throw e; });
     explores.push({ runId: x.runId, goal: x.goal, state: run.state, device: mask(run.deviceId), ...(run.explore ? { endedBy: run.explore.endedBy, assessment: run.explore.assessment, usage: run.explore.usage } : {}) });
     for (const f of run.findings ?? []) {
       const key = f.artifacts?.find((a) => a.kind === 'screenshot')?.key;
@@ -145,10 +149,11 @@ async function confirm(): Promise<void> {
       actCache: a.steps.filter((s) => s.kind === 'act').map((s) => s.cache ?? 'live'),
     };
   });
-  // 반쪽 결과를 성공처럼 보고하지 않는다: 에이전트가 0(전부 통과)·1(실패 있음) 말고 끝났거나, Run 이 끝나지 않았거나, 파일보다 테스트가 적으면 불완전
-  const unfinished = v.runs.filter((r) => r.state !== 'finished').map((r) => `${r.runId.slice(0, 8)}:${r.state}`);
+  // 반쪽 결과를 성공처럼 보고하지 않는다: 에이전트가 0(전부 통과)·1(실패 있음)·2(막힌 테스트 있음) 말고 끝났거나, Run 이 끝나지 않았거나, 파일보다 테스트가 적으면 불완전.
+  // 막힌(blocked) 테스트가 있으면 러너는 Run 을 infra-failed 로 닫는다(막힘 = 인프라 문제) — 테스트는 모두 돌았으니 불완전이 아니고 그 테스트만 inconclusive
+  const unfinished = v.runs.filter((r) => r.state !== 'finished' && r.state !== 'infra-failed').map((r) => `${r.runId.slice(0, 8)}:${r.state}`);
   const problems = [
-    ...(run.status === 0 || run.status === 1 ? [] : [`에이전트 종료 코드 ${run.status}`]),
+    ...(run.status === 0 || run.status === 1 || run.status === 2 ? [] : [`에이전트 종료 코드 ${run.status}`]),
     ...(unfinished.length ? [`끝나지 않은 Run ${unfinished.join(', ')}`] : []),
     ...(rows.length < files.length ? [`테스트 ${rows.length}개 < 파일 ${files.length}개`] : []),
   ];
