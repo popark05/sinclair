@@ -98,4 +98,22 @@ describe('createTestRunManager', () => {
     expect(done.cancelled).toBe(true);
     expect(done.tests.map((t) => [t.result, t.errorCode])).toEqual([['skipped', 'stopped'], ['skipped', 'cancelled']]);
   });
+
+  // 코드 리뷰 c2: 자리를 await 뒤에 잡아, 시작이 끝나기 전에 온 두 번째 실행·세션 시작이 검사를 통과했다
+  it('시작하는 순간(기다리기 전) 자리를 잡는다: busy 가 곧바로 참, 겹친 두 번째 실행은 거부', async () => {
+    const { m, finished } = setup();
+    const first = m.start({ deviceId: 'D1', testsDir, file: 'two.sinclair.ts', only: ['로그인하면 환영 문구'], traceDir });
+    expect(m.busy()).toBe(true);
+    await expect(m.start({ deviceId: 'D1', testsDir, file: 'two.sinclair.ts', traceDir })).rejects.toThrow(/이미 실행 중/);
+    await first;
+    await finished;
+    await vi.waitFor(() => expect(m.busy()).toBe(false));
+  });
+
+  it('시작이 실패하면(폴더 밖) 자리를 돌려준다', async () => {
+    const { m } = setup();
+    await expect(m.start({ deviceId: 'D1', testsDir, file: '../x.sinclair.ts', traceDir })).rejects.toThrow();
+    expect(m.busy()).toBe(false);
+  });
 });
+

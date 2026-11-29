@@ -48,8 +48,12 @@ describe('TraceViewer', () => {
     await screen.findByRole('list', { name: '타임라인' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^✓ 1\. locator/ })); });
     expect(calls).toContainEqual(['file', 'h1', 'a2', '000.png']);
-    expect((screen.getByRole('img', { name: /트레이스 화면/ }) as HTMLImageElement).src).toMatch(/^data:image\/png;base64,/);
-    expect(screen.getByLabelText('조작한 노드')).toBeTruthy();
+    const img = screen.getByRole('img', { name: /트레이스 화면/ }) as HTMLImageElement;
+    expect(img.src).toMatch(/^data:image\/png;base64,/);
+    // jsdom 은 그림을 풀지 않는다 — 기기 픽셀 크기를 알려 주면 조작한 노드 테두리가 그 비율로
+    Object.defineProperty(img, 'naturalWidth', { value: 1080 }); Object.defineProperty(img, 'naturalHeight', { value: 2400 });
+    act(() => { fireEvent.load(img); });
+    expect((screen.getByLabelText('조작한 노드') as HTMLElement).style.top).toBe(`${(1000 / 2400) * 100}%`);
     expect(views.at(-1)?.root.children?.[0]?.name).toBe('000.tree.json');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^✗ 2\. assert/ })); });
     expect(screen.getByText(/실제: "결재하기"/)).toBeTruthy();

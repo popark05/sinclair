@@ -8,6 +8,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import type { StudioApi, StudioSnapshot, TraceLoad } from '../../shared/studio-ipc.ts';
+import { HIGHLIGHT_BOX } from './highlight.ts';
 
 type Attempt = TraceLoad['attempts'][number];
 type Step = Attempt['trace']['steps'][number];
@@ -17,7 +18,7 @@ const secs = (ms: number): string => `${(ms / 1000).toFixed(1)}초`;
 const styles = {
   frame: { position: 'relative' as const, alignSelf: 'start' as const, maxWidth: '100%' },
   shot: { display: 'block', maxWidth: '100%', maxHeight: '60vh', objectFit: 'contain' as const },
-  box: { position: 'absolute' as const, border: '2px solid var(--color-accent)', background: 'color-mix(in srgb, var(--color-accent) 12%, transparent)', borderRadius: 'var(--radius-1)', pointerEvents: 'none' as const },
+  box: HIGHLIGHT_BOX,
 };
 const stepLabel = (s: Step): string => `${s.error ? '✗' : '✓'} ${s.index + 1}. ${s.kind} ${s.instruction}`;
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -61,7 +62,6 @@ export function TraceViewer({ api, runId, onStepView }: { api: StudioApi; /** �
 
   // 조작한 노드 테두리: 기기 픽셀 rect → 그림 크기 대비 비율(그림이 줄어도 맞는다)
   const box = step?.target && shot?.size ? { left: `${(step.target.x / shot.size.w) * 100}%`, top: `${(step.target.y / shot.size.h) * 100}%`, width: `${(step.target.width / shot.size.w) * 100}%`, height: `${(step.target.height / shot.size.h) * 100}%` } : undefined;
-  const boxTest = step?.target && shot && !shot.size; // jsdom: 그림 크기를 모르면 자리만 표시(테스트)
 
   return (
     <Stack as="section" aria-label="트레이스" direction="vertical" gap={2} padding={2} height="100%">
@@ -96,7 +96,7 @@ export function TraceViewer({ api, runId, onStepView }: { api: StudioApi; /** �
                   <Stack style={styles.frame}>
                     <img src={`data:image/png;base64,${shot.png}`} alt={`트레이스 화면 스텝 ${step.index + 1}`} style={styles.shot}
                       onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth) setShot((p) => (p ? { ...p, size: { w: i.naturalWidth, h: i.naturalHeight } } : p)); }} />
-                    {box || boxTest ? <Stack aria-label="조작한 노드" style={{ ...styles.box, ...(box ?? {}) }} /> : null}
+                    {box ? <Stack aria-label="조작한 노드" style={{ ...styles.box, ...box }} /> : null}
                   </Stack>
                 ) : <Text type="supporting" color="secondary">{step.screenshot ? '화면 불러오는 중…' : '이 스텝의 화면이 없음'}</Text>}
                 {step.error ? <Text type="supporting" maxLines={6}>{step.error}</Text> : null}

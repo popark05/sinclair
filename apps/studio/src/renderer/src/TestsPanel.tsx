@@ -79,8 +79,10 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onOpenTrace, acti
     if (!open) return;
     const to = toTestPath(renameTo);
     if (to === open.file) return;
-    await tests.rename(open.file, to);
-    setOpen({ ...open, file: to });
+    const from = open.file;
+    await tests.rename(from, to);
+    // 기다리는 동안 고친 내용을 덮지 않게 그때의 상태에서 이름만 바꾼다(코드 리뷰 c5)
+    setOpen((o) => (o && o.file === from ? { ...o, file: to } : o));
     await refresh();
   });
 

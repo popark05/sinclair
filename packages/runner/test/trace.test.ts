@@ -69,6 +69,20 @@ describe('runTests · trace', () => {
   });
 });
 
+// 코드 리뷰 c1: app.* 는 스텝이 아니라 게이트를 거치지 않아, 앞 스텝의 화면 캡처와 엔진 호출이 섞였다
+describe('runTests · trace 와 app.*', () => {
+  it('app.back 은 앞 스텝의 화면 캡처가 끝난 뒤에 간다(탭의 스텝 뒤 화면이 뒤로 간 화면이 아니다)', async () => {
+    const e = login();
+    const order: string[] = [];
+    const observe = e.observe.bind(e);
+    e.observe = async (o) => { if (o?.pixels) { order.push('capture-start'); await new Promise((r) => setTimeout(r, 60)); order.push('capture-end'); } return observe(o); };
+    const back = e.session!.back.bind(e.session);
+    e.session!.back = async () => { order.push('back'); return back(); };
+    await runTests([fixture('tap-then-back.sinclair.ts')], { engine: e, timeoutMs: 300, trace: { dir, mode: 'on' } });
+    vexpect(order.slice(0, 3)).toEqual(['capture-start', 'capture-end', 'back']);
+  });
+});
+
 describe('parseTrace', () => {
   const ok: Trace = { schema: TRACE_SCHEMA, runId: 'r', attemptId: 'a', testId: 't', attemptNo: 1, startedAt: '2026-11-29T00:00:00.000Z', result: 'passed', steps: [{ index: 0, kind: 'locator', instruction: 'tap', durationMs: 5, modelCalls: 0, screenshot: '000.png', tree: '000.tree.json' }] };
   it('올바른 형식은 통과, 모르는 필드·다른 버전·파일 이름이 경로를 벗어나면 거부', () => {

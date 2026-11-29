@@ -22,6 +22,7 @@ export interface TestRunStart { deviceId: string; testsDir: string; file: string
 export function createTestRunManager(deps: TestRunDeps) {
   interface RunState { stop: boolean; ac: AbortController; stepMode: boolean; release?: (() => void) | undefined }
   const runs = new Map<string, RunState>();
+  let starting = false;
   /** 멈춤: 알리고 계속·다음 스텝·중지를 기다린다. 중지면 DebugStop */
   const pause = async (runId: string, state: RunState, ev: Extract<TestRunEvent, { type: 'paused' }>): Promise<void> => {
     deps.emit(runId, ev);
@@ -36,9 +37,15 @@ export function createTestRunManager(deps: TestRunDeps) {
     },
     /** 실행을 시작하고 곧바로 runId 를 돌려준다. 진행·끝은 emit 으로 */
     async start(input: TestRunStart): Promise<{ runId: string }> {
-      const file = await resolveInside(input.testsDir, input.file); // 폴더 밖이면 여기서 던진다
-      const engine = await deps.engineFor(input.deviceId);
-      const agent = await deps.agent().catch(() => undefined);
+      // 자리는 첫 await 전에 잡는다: 그 사이에 온 두 번째 실행·세션 시작이 '비어 있음' 으로 통과하지 못하게(코드 리뷰 c2)
+      if (runs.size > 0 || starting) throw new Error('이미 실행 중 — 끝나거나 중지한 뒤에');
+      starting = true;
+      let file: string, engine: Engine, agent: SessionAgent | undefined;
+      try {
+        file = await resolveInside(input.testsDir, input.file); // 폴더 밖이면 여기서 던진다
+        engine = await deps.engineFor(input.deviceId);
+        agent = await deps.agent().catch(() => undefined);
+      } finally { starting = false; }
       const runId = randomUUID();
       const state: RunState = { stop: false, ac: new AbortController(), stepMode: input.stepMode === true };
       runs.set(runId, state);
@@ -86,6 +93,6 @@ export function createTestRunManager(deps: TestRunDeps) {
       r.stepMode = mode === 'step';
       r.release();
     },
-    busy(): boolean { return runs.size > 0; },
+    busy(): boolean { return runs.size > 0 || starting; },
   };
 }

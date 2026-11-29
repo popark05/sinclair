@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing';
 import { runTests } from '@sinclair/runner';
-import { createTraceReader } from '../src/worker/trace-reader.ts';
+import { createTraceReader, TRACE_HANDLES } from '../src/worker/trace-reader.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 let root: string;
@@ -53,4 +53,16 @@ describe('createTraceReader', () => {
     await expect(reader.load(path.join(os.tmpdir(), 'no-such-trace-dir'))).rejects.toThrow(/트레이스가 없음/);
     fs.rmSync(broken, { recursive: true, force: true });
   });
+
+  // 코드 리뷰 c4: 연 손잡이가 지워지지 않고 쌓였다 — 최근 것만 둔다
+  it('손잡이는 최근 TRACE_HANDLES 개만: 오래된 것은 다시 열라고 한다', async () => {
+    const reader = createTraceReader();
+    const first = await reader.load(path.join(root, runId));
+    for (let i = 0; i < TRACE_HANDLES; i++) await reader.load(path.join(root, runId));
+    const last = await reader.load(path.join(root, runId));
+    const a = last.attempts[0]!;
+    await expect(reader.file(first.handle, a.attemptId, a.trace.steps[0]!.tree!)).rejects.toThrow(/다시 연다/);
+    await expect(reader.file(last.handle, a.attemptId, a.trace.steps[0]!.tree!)).resolves.toMatchObject({ kind: 'tree' });
+  });
 });
+

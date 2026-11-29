@@ -35,6 +35,12 @@ describe('parseCacheEntry', () => {
     expect(withAction({ tool: 'enter_secret', text: '{{secret:SIMPLE_PIN}}', summary: 'enter_secret' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/actions\[0\]\.target/)] });
   });
 
+  it('clear(입력 칸 비우기): 대상이 있어야 하고 글자는 없다', () => {
+    const withAction = (a: Record<string, unknown>) => parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), actions: [a] });
+    expect(withAction({ tool: 'clear', target: { role: 'textbox', testId: 'coupon' }, summary: 'clear textbox' })).toMatchObject({ ok: true });
+    expect(withAction({ tool: 'clear', summary: 'clear' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/target/)] });
+  });
+
   it('상한: 액션 수·글자 길이·anchor 수를 넘으면 거부한다', () => {
     const many = { ...structuredClone(SAMPLE_ENTRY), actions: Array.from({ length: CACHE_LIMITS.actions + 1 }, () => ({ tool: 'back', summary: 'back' })) };
     expect(parseCacheEntry(many)).toMatchObject({ ok: false, errors: [expect.stringMatching(/actions/)] });

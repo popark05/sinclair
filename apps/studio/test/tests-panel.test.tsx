@@ -92,4 +92,23 @@ describe('TestsPanel', () => {
     rerender(true);
     expect(await screen.findByRole('button', { name: 'new.sinclair.ts' })).toBeTruthy();
   });
+
+  // 코드 리뷰 c5: 이름을 바꾸는 동안 친 글자가 옛 상태로 덮여 사라졌다
+  it('이름 바꾸기를 기다리는 동안 고친 내용은 남는다', async () => {
+    let release!: () => void;
+    const files: Record<string, string> = { 'a.sinclair.ts': '// a' };
+    const tests = {
+      list: async () => ({ dir: '/t', files: Object.keys(files) }), read: async (f: string) => files[f]!, write: async () => {}, create: async () => {},
+      rename: async (a: string, b: string) => { await new Promise<void>((r) => { release = r; }); files[b] = files[a]!; delete files[a]; },
+    };
+    render(<TestsPanel api={{ tests } as unknown as StudioApi} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'a.sinclair.ts' }));
+    await screen.findByLabelText('편집기 a.sinclair.ts');
+    fireEvent.change(screen.getByLabelText('새 이름'), { target: { value: 'b' } });
+    fireEvent.click(screen.getByRole('button', { name: '이름 바꾸기' }));
+    fireEvent.change(screen.getByLabelText('편집기 a.sinclair.ts'), { target: { value: '// 바꾸는 동안 고침' } });
+    await act(async () => { release(); });
+    expect(((await screen.findByLabelText('편집기 b.sinclair.ts')) as HTMLTextAreaElement).value).toBe('// 바꾸는 동안 고침');
+  });
 });
+

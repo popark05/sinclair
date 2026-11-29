@@ -125,6 +125,21 @@ describe('createIosBackend', () => {
     expect(starts).toBe(3);
   });
 
+  // 코드 리뷰: '실행기가 없으면 다시 하지 않는다' 인데 한 번 부른 뒤 재시도 대상이 됐다(다시 해도 같은 빌드 안내)
+  it('실행기가 없으면(빌드 안내) 호출이 실패해도 기기 목록 읽기에서 다시 띄우지 않는다', async () => {
+    const fake = await startFakeUsbmuxd([{ deviceId: 1, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }) } }]);
+    cleanups.push(() => fake.close());
+    const steps: string[] = [];
+    const none = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher: noLauncher, runnerRetryBackoffMs: 10, onStep: (_u, t) => steps.push(t) });
+    cleanups.push(() => none.close());
+    await expect(none.dumpUi(UDID)).rejects.toThrow(/SINCLAIR_IOS_XCTESTRUN/);
+    await new Promise((r) => setTimeout(r, 40));
+    await none.listDevices();
+    await new Promise((r) => setTimeout(r, 40));
+    await none.listDevices();
+    expect(steps.filter((t) => t.includes('다시 띄우기'))).toEqual([]);
+  });
+
   it('러너 프로세스가 끝나면 unreachable(사유), 다음 호출에서 다시 띄운다', async () => {
     const runner = fakeRunner();
     const fake = await startFakeUsbmuxd([{ deviceId: 1, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }), 22087: runner.handler } }]);

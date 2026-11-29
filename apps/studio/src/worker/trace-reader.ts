@@ -9,6 +9,8 @@ import type { SemanticNode } from '@sinclair/protocol';
 export interface TraceAttemptView { attemptId: string; trace: Trace }
 export type TraceFile = { kind: 'png'; data: string } | { kind: 'tree'; root: SemanticNode };
 const NAME = /^[\w.-]{1,128}$/;
+/** 기억하는 손잡이 수: 트레이스를 열 때마다 늘지 않게 최근 것만(코드 리뷰 c4) — 화면은 한 번에 하나를 본다 */
+export const TRACE_HANDLES = 5;
 
 export function createTraceReader() {
   /** handle → 시도 id → 시도 폴더 */
@@ -40,6 +42,7 @@ export function createTraceReader() {
       attempts.sort((a, b) => a.trace.startedAt.localeCompare(b.trace.startedAt));
       const handle = randomUUID();
       opened.set(handle, new Map(attempts.map((a) => [a.attemptId, a.dir])));
+      while (opened.size > TRACE_HANDLES) opened.delete(opened.keys().next().value!);
       return { handle, attempts: attempts.map(({ attemptId, trace }) => ({ attemptId, trace })), problems };
     },
     async file(handle: string, attemptId: string, file: string): Promise<TraceFile> {

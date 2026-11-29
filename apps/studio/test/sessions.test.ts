@@ -18,6 +18,17 @@ function setup(executor: StepExecutor) {
 }
 
 describe('createSessionManager', () => {
+  // 코드 리뷰 c2: 자리를 await 뒤에 잡아, 시작이 끝나기 전에 온 Studio 실행이 '세션 없음' 으로 통과했다
+  it('시작하는 순간(기다리기 전) busy, 시작이 실패하면 풀린다', async () => {
+    const { m, done } = setup(script());
+    const started = m.start('SER1', '아이디 qa 로 로그인');
+    expect(m.busy()).toBe(true);
+    await done((await started).sessionId);
+    const bad = createSessionManager({ engineFor: async () => { throw new Error('기기 없음'); }, agent: async () => ({ executor: script() }), emit: () => {} });
+    await expect(bad.start('X', 'g')).rejects.toThrow(/기기 없음/);
+    expect(bad.busy()).toBe(false);
+  });
+
   it('목표를 돌려 턴마다 turn, 끝에 done(ok·요약·모델 호출·녹화)', async () => {
     const { m, events, done } = setup(script());
     const { sessionId } = await m.start('SER1', '아이디 qa 로 로그인');

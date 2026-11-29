@@ -48,15 +48,21 @@ function locatorOf(screen: Screen, q: JudgeQuery): Locator {
 
 export function createSessionManager(deps: SessionDeps) {
   const running = new Map<string, AbortController>();
+  /** 시작하는 중(엔진·실행기를 기다리는 동안). 자리를 첫 await 전에 잡아 그 사이에 온 Studio 실행이 통과하지 못하게(코드 리뷰 c2) */
+  let starting = 0;
   return {
-    /** 세션이 도는 중(Studio 실행과 기기를 다투지 않게) */
-    busy(): boolean { return running.size > 0; },
+    /** 세션이 도는 중이거나 시작하는 중(Studio 실행과 기기를 다투지 않게) */
+    busy(): boolean { return running.size > 0 || starting > 0; },
     /** restartApp: 그 앱을 처음 상태로 다시 띄운 뒤 시작한다 — 내보낸 테스트(app.restart)와 같은 시작 화면이라야 녹화·locator 가 맞는다 */
     async start(deviceId: string, goal: string, opts: { restartApp?: string; secrets?: Record<string, string> } = {}): Promise<{ sessionId: string }> {
       // 비밀값: 이 세션 동안 메모리에만. 목표에 자리표시로 주어진 이름만 에이전트가 쓴다(러너와 같은 규칙)
       const secrets = opts.secrets && Object.keys(opts.secrets).length ? new SecretBox(Object.entries(opts.secrets)) : undefined;
-      const agent = await deps.agent(); // 설정 문제는 시작 전에 드러낸다
-      const engine = await deps.engineFor(deviceId);
+      starting++;
+      let agent: SessionAgent, engine: Engine;
+      try {
+        agent = await deps.agent(); // 설정 문제는 시작 전에 드러낸다
+        engine = await deps.engineFor(deviceId);
+      } finally { starting--; }
       const sessionId = randomUUID();
       const ac = new AbortController();
       running.set(sessionId, ac);

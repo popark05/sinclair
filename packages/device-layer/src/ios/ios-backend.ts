@@ -63,6 +63,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const backoffMs = opts.runnerRetryBackoffMs ?? RUNNER_RETRY_BACKOFF_MS;
   /** 러너를 못 띄웠다(또는 떠 있던 러너가 끝났다): 다음 재시도 시각을 정한다 */
   const failed = (t: Tracked): void => {
+    if (launcher === noLauncher) return; // 실행기가 없으면 다시 해도 같은 빌드 안내 — 재시도하지 않는다
     t.failures = (t.failures ?? 0) + 1;
     t.retryAt = Date.now() + Math.min(backoffMs * 2 ** (t.failures - 1), RUNNER_RETRY_MAX_MS);
   };

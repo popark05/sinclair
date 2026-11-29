@@ -586,6 +586,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     }
 
     async function session(kind: 'open' | 'back' | 'restart', target?: string): Promise<void> {
+      // app.* 는 스텝이 아니라 게이트를 거치지 않는다 — 앞 스텝의 트레이스 화면 캡처가 이 동작과 섞이지 않게 여기서 기다린다
+      await traceIdle();
       if (!engine.session) throw new EngineError('unsupported-action', `엔진 ${engine.name} 은 session capability 가 없다`);
       if (kind === 'open') await engine.session.open(target);
       else if (kind === 'back') await engine.session.back();
