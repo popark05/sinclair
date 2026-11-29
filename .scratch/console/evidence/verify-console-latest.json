@@ -1,8 +1,23 @@
 {
-  "at": "2026-11-29T04:06:46.590Z",
+  "at": "2026-11-29T10:40:10.821Z",
   "ok": true,
   "chrome": "Google Chrome",
   "pages": [
+    {
+      "page": "trace-upload",
+      "path": "/artifacts/<run>/<attempt>.trace.json",
+      "ok": true,
+      "checks": [
+        {
+          "text": "실패한 시도의 trace.json 업로드",
+          "found": true
+        },
+        {
+          "text": "스텝 화면 1개 신고",
+          "found": true
+        }
+      ]
+    },
     {
       "page": "artifact",
       "path": "/artifacts/<run>/<key>",
@@ -48,7 +63,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/cycles.png",
-      "screenshotBytes": 24742
+      "screenshotBytes": 24944
     },
     {
       "page": "cycle",
@@ -76,7 +91,7 @@
           "found": true
         },
         {
-          "text": "href=\"/console/cycles/verify-1795925178751/explores/verify-1795925178751-explore\"",
+          "text": "href=\"/console/cycles/verify-1795948780513/explores/verify-1795948780513-explore\"",
           "found": true
         },
         {
@@ -105,7 +120,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/cycle.png",
-      "screenshotBytes": 72111
+      "screenshotBytes": 73065
     },
     {
       "page": "explore",
@@ -162,7 +177,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/explore.png",
-      "screenshotBytes": 85881
+      "screenshotBytes": 86349
     },
     {
       "page": "case",
@@ -208,10 +223,55 @@
         {
           "text": ">Studio 에서 열기</button>",
           "found": true
+        },
+        {
+          "text": "href=\"/console/runs/55553816-9277-4d12-bcc7-81b94534b4a4/attempts/daa82b81-7b55-46f5-98bd-8e15caa41daf/trace\"",
+          "found": true
+        },
+        {
+          "text": "트레이스 보기",
+          "found": true
+        },
+        {
+          "text": "없음: .trace.json",
+          "found": true
         }
       ],
       "screenshot": ".e2e/verify-console/case.png",
-      "screenshotBytes": 81038
+      "screenshotBytes": 80783
+    },
+    {
+      "page": "trace",
+      "path": "/console/runs/<run>/attempts/<attempt>/trace",
+      "ok": true,
+      "checks": [
+        {
+          "text": "aria-label=\"타임라인\"",
+          "found": true
+        },
+        {
+          "text": "aria-pressed=\"true\"",
+          "found": true
+        },
+        {
+          "text": "step-failed",
+          "found": true
+        },
+        {
+          "text": "뒤 화면",
+          "found": true
+        },
+        {
+          "text": "class=\"error\"",
+          "found": true
+        },
+        {
+          "text": "없는 문구를 찾다 실패한다",
+          "found": true
+        }
+      ],
+      "screenshot": ".e2e/verify-console/trace.png",
+      "screenshotBytes": 64455
     },
     {
       "page": "fleet",
@@ -252,7 +312,7 @@
         }
       ],
       "screenshot": ".e2e/verify-console/fleet.png",
-      "screenshotBytes": 42073
+      "screenshotBytes": 42089
     },
     {
       "page": "issues",

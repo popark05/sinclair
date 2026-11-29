@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-29",
+  "what": "console-trace 04 실기: 데몬(--trace 기본 on-failure) SM-N981N(…XLZW) 설정 앱, 실패한 테스트",
+  "result": "failed",
+  "errorCode": "not-found",
+  "traceArtifacts": [
+    "000.png",
+    "000.tree.json",
+    "trace.json"
+  ],
+  "consoleTracePage": {
+    "timeline": true,
+    "failedStepSelected": true,
+    "stepScreenshot": "200 image/png 135KB",
+    "rendered": true
+  },
+  "note": "스크린샷은 화면 그대로(실패 스냅샷과 같은 규칙) — 설정 첫 화면에 계정 정보가 보여 화면 이미지는 증거로 남기지 않음"
+}

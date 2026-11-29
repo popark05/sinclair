@@ -69,3 +69,4 @@ h2 { font-size: 16px; margin: 20px 0 8px; }
 .trace-target { position: absolute; border: 2px solid #ff6d00; border-radius: 3px; pointer-events: none; }
 .trace-tree { font-size: 0.85rem; max-height: 50vh; overflow: auto; }
 .trace-tree ul { padding-left: 1rem; }
+.trace-detail > .button { display: block; margin-top: 0.75rem; }

@@ -43,6 +43,7 @@ node .claude/skills/verify-console/scripts/verify.mjs --no-build
 
 ## 검증 이력
 
+- 2026-11-29: 트레이스(console-trace 04) — 에이전트 기본 `--trace on-failure` 라 실패한 시도의 trace.json·스텝 화면이 업로드되는지(trace-upload), 케이스 상세의 '트레이스 보기' 링크(트레이스 파일은 목록에서 빠짐), 트레이스 화면(타임라인·실패 스텝 선택·뒤 화면·사유). 검사 12개. 가짜 엔진의 스크린샷은 PNG 머리만이라 그림은 깨져 보인다 — 실제 그림은 실기 증거(`.scratch/console-trace/04-live-latest.json`).
 - 2026-11-28: 탐색(spec 0003 티켓 07) — 탐색 Run 을 테스트 Run 보다 먼저 등록(끝난 Cycle 에는 등록되지 않음)하고 탐색 이벤트(issue·warning·끝 평가)를 직접 Ingest, 발견 근거 업로드(신고 안 된 키 거부)까지. Cycle 화면 탐색 칸(목표 링크·끝·issue 강조·평가·기기 끝 4자리)과 탐색 상세(issue 먼저·재현 단계·기대·근거·사용량, 원시 시리얼 없음) 확인(검사 10개). 모델 없이 Console 표면만 본다 — 탐색 실행은 runner-agent 테스트와 버그 배시 실기 종단(09)이.
 
 - 2026-11-10: 케이스 상세 → Issue 링크(followups 07) — 케이스 상세에 `같은 원인의 Issue` 링크, `/console/issues#<id>` 로 열면 그 행이 `issue-target` 으로 강조되는지 확인.
