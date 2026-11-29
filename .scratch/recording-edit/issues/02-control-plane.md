@@ -6,4 +6,6 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done (2026-11-29)
+
+**결과:** `RecordingLibrary`(CacheStore + list·previous·restore) memory·SQLite(스키마 6 `recording_cache_previous`, 쓰기·지우기·되돌리기는 앞 모습과 한 트랜잭션) 같은 계약 스위트, `GET /cache?app=&q=&limit=`·`GET /cache/:key/previous`·`POST /cache/:key/restore`. 지운 키는 앞 모습이 있으면 목록에 deleted.

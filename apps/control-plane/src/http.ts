@@ -20,6 +20,7 @@
 //   PUT  /fleet/nodes/:agentId { devices[] } → { ttlMs } (200) | 400 — 노드의 기기 보고(통째 교체)
 //   GET  /fleet              → FleetView(노드별 기기와 idle/untrusted/offline). 보고가 끊긴 지 보존 기간(nodeRetentionMs)이 지난 노드는 이때 지운다
 //   GET|PUT|DELETE /cache/:key → 녹화 캐시 항목(recording-cache 05): GET 200 | 404, PUT 204 | 400(키·항목 검증), DELETE 204. 노드들이 공유한다
+//   GET /cache?app=&q=&limit= → 녹화 요약(recording-edit 02), GET /cache/:key/previous → 바로 앞 모습 | 404, POST /cache/:key/restore → { outcome } | 404
 //   DELETE /fleet/nodes/:agentId → 204 | 404 | 409 node-online — offline 노드 기록 삭제(다시 보고하면 새로 나타난다)
 //   GET  /studio/releases/latest?arch=arm64|x64 → LatestRelease | 404 배포 없음(studio-update 02, --studio-releases-dir)
 //   GET  /studio/releases/files/:name → 목록(latest-mac.json)에 적힌 zip 바이트만
@@ -37,11 +38,12 @@ import { projectRun, type RunView } from './projection.ts';
 import type { EventStore } from './store.ts';
 import { createMemoryCycleStore, type CycleStore, type RunRegistration } from './cycle-store.ts';
 import { MAX_RETRY_LIMIT, type CycleView } from './verdict.ts';
-import { matchesTarget, parseCycleTargets, parseNodeReport, parseCacheEntry, parseExploreRunSpec, createMemoryCacheStore, CACHE_KEY, type CacheStore, type ExploreRunSpec, type NodeDevice } from '@sinclair/protocol';
+import { matchesTarget, parseCycleTargets, parseNodeReport, parseCacheEntry, parseExploreRunSpec, CACHE_KEY, type ExploreRunSpec, type NodeDevice } from '@sinclair/protocol';
 import { buildFleetView, createMemoryFleetStore, type FleetStore } from './fleet.ts';
 import { buildCycleView, sweepAbandoned, sweepAllAbandoned } from './cycle-view.ts';
 import { cycleUsage, testHistory } from './insights.ts';
 import { ISSUE_ID, createMemoryIssueStore, listIssues, parseTriage, type IssueStore } from './issues.ts';
+import { createMemoryRecordingLibrary, type RecordingLibrary } from './recording-library.ts';
 import { ARTIFACT_KEY, ARTIFACT_MIME, DEFAULT_MAX_ARTIFACT_BYTES, createMemoryArtifactStore, type ArtifactStore } from './artifacts.ts';
 
 export interface ControlPlaneOptions {
@@ -63,7 +65,7 @@ export interface ControlPlaneOptions {
   /** Issue 분류 저장소(없으면 메모리) */
   issues?: IssueStore;
   /** 녹화 캐시 공유 저장소(없으면 메모리) */
-  recordingCache?: CacheStore;
+  recordingCache?: RecordingLibrary;
   /** 아티팩트 저장소(없으면 메모리) */
   artifacts?: ArtifactStore;
   maxArtifactBytes?: number;
@@ -198,7 +200,7 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
   const releases = opts.studioReleasesDir ? createStudioReleases(opts.studioReleasesDir) : undefined;
   const artifacts = opts.artifacts ?? createMemoryArtifactStore();
   const issues = opts.issues ?? createMemoryIssueStore();
-  const recordingCache = opts.recordingCache ?? createMemoryCacheStore();
+  const recordingCache = opts.recordingCache ?? createMemoryRecordingLibrary();
   /** 본문 바이트. 상한을 넘으면 413 을 보내고 undefined */
   const readBytes = async (req: http.IncomingMessage, res: http.ServerResponse, limit: number): Promise<Uint8Array | undefined> => {
     const chunks: Buffer[] = [];
@@ -303,6 +305,21 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         return usage ? json(res, 200, usage) : json(res, 404, { error: '모르는 Cycle' });
       }
       // Issue: 최근 N Cycle(기본 20, 최대 50)의 실패를 서명으로 묶은 목록과 사람이 단 분류
+      // 녹화 라이브러리(recording-edit 02): 목록·앞 모습·되돌리기(Studio 녹화 탭)
+      if (req.method === 'GET' && parts[0] === 'cache' && parts.length === 1) {
+        const limitText = url.searchParams.get('limit') ?? '100';
+        const limit = Number(limitText);
+        if (!/^\d+$/.test(limitText) || limit < 1 || limit > 500) return json(res, 400, { error: 'limit 는 1~500 정수여야 함' });
+        const app = url.searchParams.get('app') || undefined, q = url.searchParams.get('q') || undefined;
+        return json(res, 200, await recordingCache.list({ limit, ...(app ? { app } : {}), ...(q ? { q } : {}) }));
+      }
+      if (parts[0] === 'cache' && parts.length === 3 && ((req.method === 'GET' && parts[2] === 'previous') || (req.method === 'POST' && parts[2] === 'restore'))) {
+        const key = parts[1]!;
+        if (!CACHE_KEY.test(key)) return json(res, 400, { error: '녹화 캐시 키는 64자 소문자 16진수여야 함' });
+        if (parts[2] === 'previous') { const p = await recordingCache.previous(key); return p ? json(res, 200, p) : json(res, 404, { error: '앞 모습 없음', code: 'no-previous' }); }
+        const outcome = await recordingCache.restore(key);
+        return outcome === 'restored' ? json(res, 200, { outcome }) : json(res, 404, { error: '되돌릴 앞 모습이 없음', code: 'no-previous' });
+      }
       if (parts[0] === 'cache' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT' || req.method === 'DELETE')) {
         const key = parts[1]!;
         if (!CACHE_KEY.test(key)) return json(res, 400, { error: '녹화 캐시 키는 64자 소문자 16진수여야 함' });

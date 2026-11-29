@@ -32,7 +32,7 @@ describe('/cache/:key', () => {
     expect(await bad.json()).toMatchObject({ errors: [expect.stringMatching(/schema/)] });
   });
 
-  it('SQLite 스키마는 5(recording_cache)', () => {
-    expect(SQLITE_SCHEMA_VERSION).toBe(5);
+  it('SQLite 스키마는 6(recording_cache + 앞 모습)', () => {
+    expect(SQLITE_SCHEMA_VERSION).toBe(6);
   });
 });

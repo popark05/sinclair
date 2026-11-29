@@ -14,3 +14,4 @@ export { deviceStatus, buildFleetView, nextNodeRecord, createMemoryFleetStore, t
 export { cycleUsage, testHistory, type CycleUsage, type UsageTotals, type ModelTotals, type TestHistory, type HistoryCell, type HistoryView } from './insights.ts';
 export { createMemoryArtifactStore, createFileArtifactStore, ARTIFACT_KEY, DEFAULT_MAX_ARTIFACT_BYTES, type ArtifactStore } from './artifacts.ts';
 export { issueSignature, listIssues, parseTriage, createMemoryIssueStore, ISSUE_CATEGORIES, type IssueView, type IssueTriage, type IssueStore, type IssueCategory, type IssueOccurrence } from './issues.ts';
+export { createMemoryRecordingLibrary, type RecordingLibrary, type RecordingSummary, type RecordingListOptions } from './recording-library.ts';

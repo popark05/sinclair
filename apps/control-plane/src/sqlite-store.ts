@@ -5,13 +5,14 @@ import type { IssueStore, IssueTriage } from './issues.ts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { assertCacheKey, parseCacheEntry, type CacheStore, type RunEvent } from '@sinclair/protocol';
+import { assertCacheKey, parseCacheEntry, type CacheEntry, type RunEvent } from '@sinclair/protocol';
+import { selectSummaries, summarize, type RecordingLibrary, type RecordingSummary } from './recording-library.ts';
 import type { EventStore } from './store.ts';
 import { activeDeviceLeases, lastClaimedByDevice, leaseExpired, newLease, pickDevice, type CycleRecord, type CycleStore, type RunRegistration } from './cycle-store.ts';
 import { nextNodeRecord, type FleetStore, type NodeRecord } from './fleet.ts';
 
 /** PRAGMA user_version. 스키마를 바꾸면 올리고 SQLITE_MIGRATIONS 에 단계를 더한다 */
-export const SQLITE_SCHEMA_VERSION = 5;
+export const SQLITE_SCHEMA_VERSION = 6;
 
 /** MIGRATIONS[v] 는 버전 v 에서 v+1 로 가는 SQL. 순서대로 적용된다 */
 export const SQLITE_MIGRATIONS: readonly string[] = [
@@ -52,6 +53,12 @@ export const SQLITE_MIGRATIONS: readonly string[] = [
      key        TEXT PRIMARY KEY,                    -- cacheKey(sha256 16진수)
      entry      TEXT NOT NULL,                       -- CacheEntry JSON
      updated_at TEXT NOT NULL
+   );`,
+  // 5 → 6: 녹화의 바로 앞 모습(recording-edit 02). 쓰기·지우기 때 그때의 항목 — 되돌리기·지운 녹화 되살리기
+  `CREATE TABLE recording_cache_previous (
+     key        TEXT PRIMARY KEY,
+     entry      TEXT NOT NULL,                       -- CacheEntry JSON
+     saved_at   TEXT NOT NULL
    );`,
 ];
 
@@ -257,25 +264,52 @@ export function createSqliteIssueStore(source: string | DatabaseSync): IssueStor
   };
 }
 
-export function createSqliteCacheStore(source: string | DatabaseSync): CacheStore {
+export function createSqliteCacheStore(source: string | DatabaseSync): RecordingLibrary {
   const db = typeof source === 'string' ? openSqlite(source) : source;
   const upsert = db.prepare('INSERT INTO recording_cache (key, entry, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET entry = excluded.entry, updated_at = excluded.updated_at');
   const select = db.prepare('SELECT entry FROM recording_cache WHERE key = ?');
   const remove = db.prepare('DELETE FROM recording_cache WHERE key = ?');
+  const keepPrev = db.prepare('INSERT INTO recording_cache_previous (key, entry, saved_at) SELECT key, entry, ? FROM recording_cache WHERE key = ? ON CONFLICT(key) DO UPDATE SET entry = excluded.entry, saved_at = excluded.saved_at');
+  const selectPrev = db.prepare('SELECT entry FROM recording_cache_previous WHERE key = ?');
+  const removePrev = db.prepare('DELETE FROM recording_cache_previous WHERE key = ?');
+  const upsertPrev = db.prepare('INSERT INTO recording_cache_previous (key, entry, saved_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET entry = excluded.entry, saved_at = excluded.saved_at');
+  const allCurrent = db.prepare('SELECT c.key, c.entry, c.updated_at AS at, (p.key IS NOT NULL) AS prev FROM recording_cache c LEFT JOIN recording_cache_previous p ON p.key = c.key');
+  const deletedOnly = db.prepare('SELECT p.key, p.entry, p.saved_at AS at FROM recording_cache_previous p LEFT JOIN recording_cache c ON c.key = p.key WHERE c.key IS NULL');
+  const parse = (text: string): CacheEntry | undefined => { const r = parseCacheEntry(JSON.parse(text)); return r.ok ? r.value : undefined; }; // 계약이 바뀐 옛 항목은 미스
+  /** 쓰기·지우기·되돌리기는 앞 모습과 한 트랜잭션으로(둘 사이에 다른 쓰기가 끼면 앞 모습이 어긋난다) */
+  const tx = <T>(f: () => T): T => { db.exec('BEGIN IMMEDIATE'); try { const v = f(); db.exec('COMMIT'); return v; } catch (err) { db.exec('ROLLBACK'); throw err; } };
   return {
     async read(key) {
       assertCacheKey(key);
       const row = select.get(key) as { entry: string } | undefined;
-      if (!row) return undefined;
-      const parsed = parseCacheEntry(JSON.parse(row.entry));
-      return parsed.ok ? parsed.value : undefined; // 계약이 바뀐 옛 항목은 미스
+      return row ? parse(row.entry) : undefined;
     },
     async write(key, entry) {
       assertCacheKey(key);
       const parsed = parseCacheEntry(entry);
       if (!parsed.ok) throw new Error(`녹화 캐시 항목이 계약을 통과하지 못함: ${parsed.errors.join('; ')}`);
-      upsert.run(key, JSON.stringify(entry), new Date().toISOString());
+      const at = new Date().toISOString();
+      tx(() => { keepPrev.run(at, key); upsert.run(key, JSON.stringify(entry), at); });
     },
-    async delete(key) { assertCacheKey(key); remove.run(key); },
+    async delete(key) { assertCacheKey(key); tx(() => { keepPrev.run(new Date().toISOString(), key); remove.run(key); }); },
+    async list(opts) {
+      const out: RecordingSummary[] = [];
+      for (const r of allCurrent.all() as Array<{ key: string; entry: string; at: string; prev: number }>) { const e = parse(r.entry); if (e) out.push(summarize(r.key, e, r.at, false, !!r.prev)); }
+      for (const r of deletedOnly.all() as Array<{ key: string; entry: string; at: string }>) { const e = parse(r.entry); if (e) out.push(summarize(r.key, e, r.at, true, true)); }
+      return selectSummaries(out, opts);
+    },
+    async previous(key) { assertCacheKey(key); const row = selectPrev.get(key) as { entry: string } | undefined; return row ? parse(row.entry) : undefined; },
+    async restore(key) {
+      assertCacheKey(key);
+      return tx(() => {
+        const prev = selectPrev.get(key) as { entry: string } | undefined;
+        if (!prev) return 'no-previous' as const;
+        const cur = select.get(key) as { entry: string } | undefined;
+        const at = new Date().toISOString();
+        if (cur) upsertPrev.run(key, cur.entry, at); else removePrev.run(key);
+        upsert.run(key, prev.entry, at);
+        return 'restored' as const;
+      });
+    },
   };
 }
