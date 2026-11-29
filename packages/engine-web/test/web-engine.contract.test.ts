@@ -2,9 +2,12 @@
 // engine-web 이 엔진 계약 스위트를 통과한다(spec 0004) — 실제 Chromium(설치된 Chrome 또는 Playwright Chromium)으로 로그인 웹 페이지.
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import { engineContractSuite, type ContractScenario } from '@sinclair/protocol/testing';
 import { createWebEngine, findBrowser } from '../src/index.ts';
+
+// 계약 스위트는 테스트마다 새 엔진 = 새 Chrome 을 띄운다(한가할 때 1.4초). 전체 스위트가 병렬로 도는 동안은 기동만 5초를 넘어 기본 기한(5초·훅 10초)에 걸렸다
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const url = pathToFileURL(path.resolve(import.meta.dirname, 'fixtures/login.html')).href;
 const scenario: ContractScenario = {

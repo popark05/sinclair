@@ -13,6 +13,8 @@ import * as fs from 'node:fs/promises';
 import { fakeDevice, namedPlatform, openAndroidNode, withPlatformApp, type AndroidNode } from './engines.ts';
 import { defaultDiscoveryFile, publishDeviceRpc, unpublishDeviceRpc } from '@sinclair/device-layer';
 import { runInWorker, type WorkerDevice } from './worker.ts';
+import { DEFAULT_WEB_SLOTS } from './args.ts';
+import { forWebSlot, isWebSlot, probeBrowser, webEngineHandle, webSlots, type BrowserInfo } from './web-node.ts';
 
 export interface DaemonArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> {
   /** 이 노드가 맡겠다고 선언하는 이름 타깃들(문자열 타깃용, 하위 호환). 조건 타깃만 쓰면 비어도 된다 */
@@ -23,6 +25,8 @@ export interface DaemonArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> {
   concurrency?: number;
   /** --engine fake 전용: 보고할 가짜 기기 목록 JSON 파일(Fleet 종단 증명용, device-fleet 06). 없으면 fake-<agent> 한 대 */
   fakeDevices?: string;
+  /** Fleet 에 보고할 브라우저 슬롯 수(spec 0004). 없으면 --engine web 은 DEFAULT_WEB_SLOTS, 그 밖은 0 */
+  webSlots?: number;
 }
 
 export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number; excludeTags?: string[] }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; /** 탐색 Run: 같은 Cycle 의 다른 탐색이 이미 보고한 발견 요약 */ knownFindings?: string[]; warning?: string }
@@ -45,6 +49,8 @@ export interface DaemonDeps extends RunOnceDeps {
   inventoryTimeoutMs?: number;
   /** 디바이스 RPC 발견 파일(Studio 가 읽는다). 기본 OS 데이터 디렉터리/sinclair/device-rpc.json */
   discoveryFile?: string;
+  /** 테스트용: 브라우저 확인(슬롯 보고의 버전). 기본은 이 머신의 브라우저를 한 번 띄워 본다 */
+  probeBrowser?: () => Promise<BrowserInfo | { error: string }>;
 }
 
 export interface DaemonSummary { runs: Array<{ runId: string; targetId: string; exitCode: ExitCode; leaseLost?: boolean; cancelled?: string }>; resumed: number; stoppedBy: 'signal' | 'maxRuns' }
@@ -161,10 +167,29 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
   };
   await ensureNode();
   // 기기 목록 읽기는 한 길로: 주기 보고(풀기 시도 없음)와 클레임 직전 새로 읽기(잠긴 기기 풀기 시도)가 같은 함수를 쓴다
+  // 브라우저 슬롯(spec 0004): 기기 목록 뒤에 붙인다. 브라우저 버전은 처음 한 번 띄워 알고(성공하면 기억), 없으면 슬롯 없이 보고하고 다음 읽기에 다시 본다
+  const slotCount = args.webSlots ?? (args.engine === 'web' ? DEFAULT_WEB_SLOTS : 0);
+  let browser: BrowserInfo | undefined;
+  let lastBrowserError = '';
+  const webList = async (): Promise<NodeDevice[]> => {
+    if (slotCount === 0) return [];
+    if (!browser) {
+      const probed = await (deps.probeBrowser ?? probeBrowser)();
+      if ('error' in probed) {
+        if (probed.error !== lastBrowserError) log(`브라우저 슬롯을 보고하지 않음: ${probed.error}`);
+        lastBrowserError = probed.error;
+        return [];
+      }
+      browser = probed;
+      log(`브라우저 슬롯 ${slotCount}개: ${browser.label} ${browser.version}`);
+    }
+    return webSlots(agentId, slotCount, browser);
+  };
   const readInventory = async (opts: { tryUnlock?: boolean }): Promise<NodeDevice[]> => {
-    if (deps.inventory) return deps.inventory();
-    if (ownsBackend) return (await ensureNode())?.inventory(opts) ?? [];
-    return args.engine === 'fake' ? fakeList.map((d) => ({ ...d })) : [];
+    const devices = deps.inventory ? await deps.inventory()
+      : ownsBackend ? (await (await ensureNode())?.inventory(opts)) ?? []
+      : args.engine === 'fake' ? fakeList.map((d) => ({ ...d })) : [];
+    return [...devices, ...(await webList())];
   };
   // 마지막으로 읽은 기기 목록이 클레임 후보의 바탕이다. 두 길이 겹쳐 읽을 수 있으므로 시작 순서로 번호를 매겨, 나중에 시작한 읽기의 결과만 남긴다
   // (풀기 시도 뒤의 새 결과를 그보다 먼저 시작한 보고의 묵은 결과가 덮지 않게)
@@ -185,7 +210,7 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
   // 뺀 기기는 사유가 바뀔 때만 한 줄, 다시 쓸 수 있게 되거나 빠지면 한 줄
   const excludedReason = new Map<string, string>();
   const namedPlat = namedPlatform(args);
-  if (namedPlat && args.targets.length) log(`이름 타깃(${args.targets.join(', ')})은 ${namedPlat === 'android' ? 'Android' : 'iOS'} 기기로만 받음(${namedPlat === 'android' ? '--app' : '--ios-app'} 만 있음). 다른 플랫폼은 조건 타깃({id, platform})으로`);
+  if (namedPlat && args.targets.length) log(`이름 타깃(${args.targets.join(', ')})은 ${namedPlat === 'web' ? '브라우저 슬롯' : namedPlat === 'android' ? 'Android 기기' : 'iOS 기기'}로만 받음(${namedPlat === 'web' ? '--engine web' : namedPlat === 'android' ? '--app 만 있음' : '--ios-app 만 있음'}). 다른 플랫폼은 조건 타깃({id, platform})으로`);
   let candidateIds: string[] = [];
   const updateCandidates = (): void => {
     const out: string[] = [];
@@ -215,7 +240,11 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
   let announcedNoCandidates = false;
   /** 구버전 control-plane(targetId 없는 클레임을 모름)이면 타깃마다 청한다 */
   let legacyClaims = false;
-  const runDeps: RunOnceDeps = ownsBackend ? { ...deps, createEngine: async (a, l) => { const n = await ensureNode(); if (!n) throw new Error('디바이스 백엔드를 열지 못함'); return n.engineFor(a, l); } } : deps;
+  // 브라우저 슬롯 run 은 엔진 web 인자(forWebSlot)로 오므로 웹 엔진을, 나머지는 소유한 백엔드(mobile) 또는 끼운 엔진을 쓴다
+  const deviceEngine = ownsBackend ? async (a: RunArgs, l: (line: string) => void) => { const n = await ensureNode(); if (!n) throw new Error('디바이스 백엔드를 열지 못함'); return n.engineFor(a, l); } : deps.createEngine;
+  const runDeps: RunOnceDeps = slotCount > 0 || ownsBackend
+    ? { ...deps, createEngine: (a, l) => (a.engine === 'web' ? webEngineHandle(a, l) : deviceEngine ? deviceEngine(a, l) : Promise.reject(new Error('엔진 없음'))) }
+    : deps;
 
   // Fleet 보고: 시작할 때 한 번, 그 뒤 서버 TTL 의 1/3 마다. PUT 이 실패해도 클레임은 계속한다(클레임 후보는 보고가 아니라 읽은 인벤토리다)
   let reportTimer: NodeJS.Timeout | undefined;
@@ -296,8 +325,11 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
         const exploreRun = exploreSpec?.ok ? { ...exploreSpec.value, goal: withKnownFindings(exploreSpec.value.goal, known) } : undefined;
         if (exploreRun) runLog(`run ${run.runId} 탐색: ${exploreRun.goal.slice(0, 120)} (턴 ${exploreRun.budget.maxTurns}, ${Math.round(exploreRun.budget.timeoutMs / 60_000)}분${exploreRun.budget.maxTokens ? `, 토큰 ${exploreRun.budget.maxTokens}` : ''})`);
         const files = exploreRun ? [] : await collectTestFiles(testsDir);
-        const { targets: _targets, pollMs: _poll, concurrency: _c, fakeDevices: _f, ...runArgs } = args; // RunArgs 에 데몬 전용 필드가 섞이지 않게
-        const fullArgs: RunArgs = { ...runArgs, cycle: run.cycleId, target: targetId, run: run.runId, tests: testsDir, ...(retries !== undefined ? { retries } : {}), ...(skipTests.length ? { skipTests } : {}), ...(excludeTags.length ? { excludeTags } : {}), ...(leasedDevice ? { device: leasedDevice } : {}) };
+        const { targets: _targets, pollMs: _poll, concurrency: _c, fakeDevices: _f, webSlots: _ws, ...runArgs } = args; // RunArgs 에 데몬 전용 필드가 섞이지 않게
+        const baseArgs: RunArgs = { ...runArgs, cycle: run.cycleId, target: targetId, run: run.runId, tests: testsDir, ...(retries !== undefined ? { retries } : {}), ...(skipTests.length ? { skipTests } : {}), ...(excludeTags.length ? { excludeTags } : {}), ...(leasedDevice ? { device: leasedDevice } : {}) };
+        // 브라우저 슬롯이면 엔진 web·시작 URL 로(워커도 이 인자로 웹 엔진을 직접 띄운다 — 데몬이 준비할 것이 없다)
+        const webRun = isWebSlot(leasedDevice);
+        const fullArgs: RunArgs = webRun ? forWebSlot(baseArgs) : baseArgs;
         const exploreArgs = (a: RunArgs) => ({ ...a, goal: exploreRun!.goal, budget: exploreRun!.budget });
         if (!workerMode) {
           code = exploreRun
@@ -309,7 +341,7 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
           let device: WorkerDevice | undefined;
           let prepError: unknown;
           let platformArgs = fullArgs;
-          if (node && leasedDevice) {
+          if (node && leasedDevice && !webRun) {
             try {
               const prep = await node.prepare(fullArgs, runLog);
               platformArgs = withPlatformApp(fullArgs, prep.platform);
@@ -324,7 +356,7 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
                 : await executeRun(fullArgs, run, files, { ...deps, log: runLog, signal: canceller.signal, createEngine: async () => { throw prepError; } }))
               : await runInWorker(deps.workerCommand!, { type: 'start', args: platformArgs, run, files, ...(device ? { device } : {}), ...(exploreRun ? { explore: exploreRun } : {}) }, { log: runLog, signal: canceller.signal, ...(deps.onWorkerSpawn ? { onSpawn: (pid: number) => deps.onWorkerSpawn!(run.runId, pid) } : {}) });
           } finally {
-            if (node && leasedDevice) await node.cleanup(leasedDevice, platformArgs.app);
+            if (node && leasedDevice && !webRun) await node.cleanup(leasedDevice, platformArgs.app);
           }
         }
       } catch (err) {

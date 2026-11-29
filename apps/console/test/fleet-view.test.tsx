@@ -14,6 +14,7 @@ const fleet: FleetView = { nodeTtlMs: 60000, nodes: [
     { id: 'R3CN30ABCDXLZW', platform: 'android', model: 'SM-N981N', osVersion: '13', connection: 'device', helper: 'ready', locked: false, state: 'leased', runId: 'r1' },
     { id: 'emulator-5554', platform: 'android', model: 'sdk_gphone', osVersion: '14', connection: 'device', helper: 'ready', locked: true, state: 'untrusted', reason: '화면 잠김' },
     { id: 'OLD123456789', platform: 'android', model: 'Pixel 7', osVersion: '14', connection: 'offline', state: 'offline', reason: '보고에서 빠짐' },
+    { id: 'node-a:web-chromium-2', platform: 'web', model: 'Chromium', osVersion: '158.0.8127.37', connection: 'device', state: 'idle' },
   ] },
   { agentId: 'node-b', reportedAt: '2026-11-09T00:50:00.000Z', online: false, devices: [] },
 ] };
@@ -33,6 +34,8 @@ describe('FleetPage', () => {
     expect(within(rows[0]!).getByRole('link').getAttribute('href')).toBe('/console/runs/r1');
     expect(rows[1]!.textContent).toMatch(/신뢰 안 됨.*화면 잠김.*잠김/);
     expect(rows[2]!.textContent).toMatch(/오프라인.*보고에서 빠짐/);
+    // 브라우저 슬롯(spec 0004): 시리얼이 아니라 슬롯 이름, 플랫폼 Web, 연결은 브라우저
+    expect(rows[3]!.textContent).toMatch(/브라우저 2.*Chromium.*Web 158\.0\.8127\.37.*브라우저.*쓸 수 있음/);
     expect(screen.getByRole('region', { name: '노드 node-b' }).textContent).toMatch(/끊김.*보고한 기기 없음/);
   });
 

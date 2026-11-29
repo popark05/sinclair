@@ -1,6 +1,7 @@
 // 화면 트리(spec 0004): CDP 접근성 트리(역할·이름·값·상태 — 레이블 연결은 브라우저가 계산)와 DOM 스냅샷(위치·속성)을 backendNodeId 로 합쳐
 // SemanticNode 로. 모바일 트리와 같은 모양이라 locate 규칙·에이전트 관찰·녹화 기술자가 그대로 쓴다.
-// 장식·구조 노드(generic·문단·레이블 상자)는 접고 자식을 올린다. 글자(StaticText)는 이름 없는 부모 아래에서만 text 노드가 된다 — 버튼 글자는 버튼 이름으로만.
+// 장식·구조 노드(generic·문단·레이블 상자)는 접고 자식을 올린다. 글자(StaticText)는 이름 없는 부모 아래에서만 text 노드가 된다 — 이름 있는 노드(버튼·제목·링크)는
+// 자기 아래 글자를 text 로 싣는다(Android Button·TextView 의 text 와 같은 뜻이라 getByText 가 플랫폼 사이에서 같게 찾는다).
 import type { SemanticNode } from '@sinclair/protocol';
 
 /** CDP Accessibility.AXNode 중 쓰는 것 */
@@ -45,6 +46,9 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
   doc.layout.nodeIndex.forEach((ni, i) => { const b = doc.nodes.backendNodeId[ni]; if (b !== undefined) bounds.set(b, doc.layout.bounds[i]!); });
   const backendOf = new Map<SemanticNode, number>();
 
+  /** 그 노드 아래 보이는 글자(StaticText 이름을 이어 붙인 것) — Android 의 text(TextView·Button 의 글자)와 같은 뜻 */
+  const textOf = (n: AxNode): string => (n.childIds ?? []).map((id) => byId.get(id)).filter((c): c is AxNode => !!c).map((c) =>
+    c.role?.value === 'StaticText' ? (typeof c.name?.value === 'string' ? c.name.value.trim() : '') : textOf(c)).filter(Boolean).join(' ');
   const prop = (n: AxNode, name: string): unknown => n.properties?.find((p) => p.name === name)?.value?.value;
   const visit = (n: AxNode, underNamed: boolean): SemanticNode[] => {
     const kids = (named: boolean): SemanticNode[] => (n.childIds ?? []).flatMap((id) => { const c = byId.get(id); return c ? visit(c, named) : []; });
@@ -74,6 +78,7 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
       ref: '', role,
       ...(name ? { name } : {}),
       ...(EDITABLE.has(role) && typeof value === 'string' && value !== '' ? { value } : {}),
+      ...(!EDITABLE.has(role) && !states.secure && name ? (() => { const text = textOf(n); return text ? { text } : {}; })() : {}),
       ...(a['data-testid'] ? { testId: a['data-testid'] } : {}),
       ...(a.placeholder ? { placeholder: a.placeholder } : {}),
       ...rectOf(n),

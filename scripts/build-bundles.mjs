@@ -8,7 +8,8 @@
  *   hooks.mjs              node:module resolve 훅: 테스트 파일의 '@sinclair/runner' → runner.mjs
  *   chunk-*.mjs            공유 코드(protocol 등 — 단일 인스턴스라 instanceof 가 어긋나지 않는다)
  *
- * external: `usb`(네이티브, 번들 옆 node_modules 에서 해석; 02 배포본이 넣는다). 그 밖의 의존성은 전부 들어간다.
+ * external: `usb`(네이티브, 번들 옆 node_modules 에서 해석; 02 배포본이 넣는다), `playwright-core`(웹 엔진 — 자기 파일을 경로로 읽고 선택 의존성을 require 해 번들되지 않는다.
+ *   의존성 없는 패키지라 배포본이 node_modules 에 그대로 넣는다; 웹을 쓸 때만 지연 import). 그 밖의 의존성은 전부 들어간다.
  * 가드: 번들에 리포 절대 경로가 남으면 실패한다(소스 트리 경로를 하드코딩한 자산 참조를 잡는다).
  *
  * 사용: node scripts/build-bundles.mjs [--out dist]
@@ -39,7 +40,7 @@ export async function buildBundles(dir = outdir) {
     target: 'node22',
     outExtension: { '.js': '.mjs' },
     chunkNames: 'chunk-[hash]',
-    external: ['usb'],
+    external: ['usb', 'playwright-core'],
     define: { 'process.env.SINCLAIR_BUNDLED': '"1"' },
     logLevel: 'warning',
     metafile: true,

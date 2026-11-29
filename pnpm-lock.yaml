@@ -237,6 +237,9 @@ importers:
       '@sinclair/engine-mobile':
         specifier: workspace:*
         version: link:../../packages/engine-mobile
+      '@sinclair/engine-web':
+        specifier: workspace:*
+        version: link:../../packages/engine-web
       '@sinclair/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

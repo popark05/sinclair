@@ -10,7 +10,7 @@ export interface RunArgs {
   target: string;
   /** `*.sinclair.ts` 를 모을 디렉터리 */
   tests: string;
-  engine: 'fake' | 'mobile';
+  engine: 'fake' | 'mobile' | 'web';
   /** 지정하면 새로 발급하지 않고 이 Run 으로 보고한다 */
   run?: string;
   /** mobile 엔진의 기기 시리얼. 없으면 꽂힌 첫 기기 */
@@ -19,6 +19,8 @@ export interface RunArgs {
   app?: string;
   /** iOS 기기의 세션 앱(번들 id). Android 앱 id 를 iOS 기기에 쓰지 않는다(ios-backend 05) */
   iosApp?: string;
+  /** 웹 슬롯의 시작 URL(spec 0004). --engine web 이면 --app 이 시작 URL 이라 없어도 된다 — 모바일 데몬에 브라우저 슬롯을 더할 때 쓴다 */
+  webApp?: string;
   /** 실패 스냅샷 디렉터리. 없으면 스풀 옆 artifacts/(올린 뒤 지운다) */
   artifacts?: string;
   /** 실패 스냅샷을 control-plane 에 올리는가: on(기본) | off */
@@ -58,7 +60,11 @@ export const defaultSpoolDir = (env: NodeJS.ProcessEnv, platform: NodeJS.Platfor
 
 export class AgentConfigError extends Error {}
 
-const ENGINES = ['fake', 'mobile'] as const;
+/** --engine web 데몬의 기본 브라우저 슬롯 수(동시 브라우저)와 상한 */
+export const DEFAULT_WEB_SLOTS = 2;
+export const MAX_WEB_SLOTS = 8;
+
+const ENGINES = ['fake', 'mobile', 'web'] as const;
 
 interface OptionSpec { readonly name: string; readonly key: string; readonly env: string; readonly required: boolean; readonly help: string }
 
@@ -103,10 +109,11 @@ const OPTIONS = [
   { name: 'cycle', key: 'cycle', env: 'SINCLAIR_AGENT_CYCLE', required: true, help: 'Cycle id' },
   { name: 'target', key: 'target', env: 'SINCLAIR_AGENT_TARGET', required: true, help: '타깃 id (Cycle 의 targets 중 하나)' },
   { name: 'tests', key: 'tests', env: 'SINCLAIR_AGENT_TESTS', required: true, help: '테스트 디렉터리 (*.sinclair.ts, 이름순)' },
-  { name: 'engine', key: 'engine', env: 'SINCLAIR_AGENT_ENGINE', required: false, help: 'fake|mobile (기본 mobile)' },
+  { name: 'engine', key: 'engine', env: 'SINCLAIR_AGENT_ENGINE', required: false, help: 'fake|mobile|web (기본 mobile). web 은 Chromium(설치된 Chrome → SINCLAIR_WEB_BROWSER → Playwright Chromium)' },
   { name: 'run', key: 'run', env: 'SINCLAIR_AGENT_RUN', required: false, help: '이미 등록된 Run id (없으면 발급)' },
   { name: 'device', key: 'device', env: 'SINCLAIR_AGENT_DEVICE', required: false, help: 'mobile: 기기 시리얼 (없으면 첫 기기)' },
-  { name: 'app', key: 'app', env: 'SINCLAIR_AGENT_APP', required: false, help: 'mobile: session.open 이 띄울 앱 id (Android 기기)' },
+  { name: 'app', key: 'app', env: 'SINCLAIR_AGENT_APP', required: false, help: 'mobile: session.open 이 띄울 앱 id (Android 기기). web: 시작 URL' },
+  { name: 'web-app', key: 'webApp', env: 'SINCLAIR_AGENT_WEB_APP', required: false, help: '브라우저 슬롯의 시작 URL (mobile 데몬에 --web-slots 를 줄 때. --engine web 은 --app)' },
   { name: 'ios-app', key: 'iosApp', env: 'SINCLAIR_AGENT_IOS_APP', required: false, help: 'mobile: iOS 기기의 session.open 앱 번들 id (없으면 iOS 기기는 세션 앱 없음 — 테스트가 app.restart(번들 id) 로 연다)' },
   { name: 'artifacts', key: 'artifacts', env: 'SINCLAIR_AGENT_ARTIFACTS', required: false, help: '실패 스냅샷 디렉터리 (기본 스풀 옆 artifacts/ — 올린 뒤 지운다)' },
   { name: 'upload-artifacts', key: 'uploadArtifacts', env: 'SINCLAIR_AGENT_UPLOAD_ARTIFACTS', required: false, help: 'on(기본)|off — 실패 스냅샷(스크린샷·화면 트리)을 control-plane 에 올린다. 스크린샷은 화면 그대로라 개인정보가 보일 수 있다' },
@@ -205,7 +212,8 @@ const DAEMON_OPTIONS: readonly OptionSpec[] = [
   OPTIONS.find((o) => o.name === 'control-plane')!,
   { name: 'targets', key: 'targets', env: 'SINCLAIR_AGENT_TARGETS', required: false, help: '이 노드가 맡는 이름 타깃들, 쉼표 구분. 조건 타깃(플랫폼·모델·OS)은 기기가 맞으면 선언 없이 받는다' },
   { ...OPTIONS.find((o) => o.name === 'tests')!, help: 'Cycle 에 suite 가 없을 때 쓸 기본 테스트 디렉터리' },
-  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'artifacts', 'upload-artifacts', 'timeout', 'retries', 'cache', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'retries', 'cache', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  { name: 'web-slots', key: 'webSlots', env: 'SINCLAIR_AGENT_WEB_SLOTS', required: false, help: `Fleet 에 보고할 브라우저 슬롯 수 0~${MAX_WEB_SLOTS} (--engine web 은 기본 ${DEFAULT_WEB_SLOTS}, 그 밖은 0). mobile 데몬에 주면 기기와 브라우저를 함께 받는다` },
   { name: 'poll', key: 'pollMs', env: 'SINCLAIR_AGENT_POLL', required: false, help: '대기 중인 Run 이 없을 때 다시 묻는 간격 ms (기본 5000, 최소 100)' },
   { name: 'fake-devices', key: 'fakeDevices', env: 'SINCLAIR_AGENT_FAKE_DEVICES', required: false, help: '--engine fake 전용: 보고할 가짜 기기 목록 JSON 파일([{id, platform, model, osVersion, connection, helper?, locked?}]). 없으면 fake-<agent> 한 대' },
   { name: 'concurrency', key: 'concurrency', env: 'SINCLAIR_AGENT_CONCURRENCY', required: false, help: '동시에 돌리는 run 수 상한 (기본: 쓸 수 있는 기기 수, run 마다 워커 프로세스)' },
@@ -218,13 +226,14 @@ ${helpTable(DAEMON_OPTIONS)}
 
 시작할 때 스풀을 이어 보내고, 타깃마다 Run 을 클레임해 실행·보고를 반복한다. SIGTERM/SIGINT 는 진행 중 테스트 하나만 마치고 나머지를 skipped 로 보고(run cancelled)한 뒤 멈춘다. heartbeat 가 not-owner 면 같은 방식으로 run 을 중단한다.
 꽂힌 기기를 control-plane Fleet 에 주기적으로 보고하고, 쓸 수 있는 기기(USB 디버깅 승인·헬퍼 준비·잠금 없음)만 클레임에 내놓는다.
+브라우저 슬롯(--engine web 은 기본 2개, mobile 은 --web-slots)도 기기처럼 보고한다(platform web, model Chromium). 웹 타깃({id, platform: 'web'}) Run 은 슬롯에서 Chromium 으로, 시작 URL 은 --app(--engine web)·--web-app.
 run 은 run 마다 워커 프로세스로 돌고 기기마다 동시에 돈다(--concurrency 로 상한). USB 는 데몬만 잡고 워커는 데몬의 로컬 디바이스 RPC 로 기기를 조작한다.
 화면이 잠긴 기기는 한 번 깨우고 위로 스와이프해 본다(비보안 잠금은 풀린다). 보안 잠금(PIN·패턴)이면 화면을 다시 끄고 사람이 풀 때까지 다시 깨우지 않는다 — 기기 노드의 폰은 잠금 없음 또는 '화면 켜짐 상태 유지'로 두는 것을 권한다.
 종료 코드: 0 모든 run 통과(lease 상실·종료 신호로 중단된 run 은 실패로 세지 않는다), 1 실패·blocked·오류가 있던 run 있음, 3 설정 오류
 
 ${AGENT_ENV_HELP}`;
 
-export interface DaemonCliArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> { targets: string[]; pollMs?: number; concurrency?: number; fakeDevices?: string }
+export interface DaemonCliArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> { targets: string[]; pollMs?: number; concurrency?: number; fakeDevices?: string; webSlots?: number }
 
 export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): DaemonCliArgs | { help: true } {
   const parsed = parseWithTable(DAEMON_OPTIONS, argv, env);
@@ -237,12 +246,13 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   const timeoutMs = positiveInt('timeout', out.timeoutMs);
   const pollMs = positiveInt('poll', out.pollMs, 100); // 100ms 미만은 서버를 두드리기만 한다
   const concurrency = positiveInt('concurrency', out.concurrency, 1);
+  const webSlots = positiveInt('web-slots', out.webSlots, 0, MAX_WEB_SLOTS);
   if (out.fakeDevices !== undefined && engine !== 'fake') throw new AgentConfigError('--fake-devices 는 --engine fake 에서만 쓴다');
   const retries = positiveInt('retries', out.retries, 0, MAX_RETRIES);
-  const { targets: _t, pollMs: _p, timeoutMs: _m, retries: _r, concurrency: _cc, ...rest } = out;
+  const { targets: _t, pollMs: _p, timeoutMs: _m, retries: _r, concurrency: _cc, webSlots: _w, ...rest } = out;
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
   const cache = cacheMode(out.cache);
-  return { ...rest, cache, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}) } as unknown as DaemonCliArgs;
+  return { ...rest, cache, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}), ...(webSlots !== undefined ? { webSlots } : {}) } as unknown as DaemonCliArgs;
 }
 
 /** explore 옵션(spec 0003): run 의 표에서 테스트 전용(tests·timeout·retries·cache)을 빼고 목표·예산을 더한다 */

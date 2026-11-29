@@ -128,6 +128,7 @@ describe.skipIf(!canRun)('호스트 배포본 (동봉 Node 대신 현재 Node �
     expect(fs.existsSync(path.join(install, 'node', TARGETS[hostTarget!]!.exe))).toBe(true);
     expect(fs.readdirSync(path.join(install, 'dist'))).toEqual(expect.arrayContaining(['control-plane.mjs', 'runner-agent.mjs', 'runner.mjs', 'hooks.mjs']));
     expect(fs.existsSync(path.join(install, 'node_modules', 'usb', 'package.json'))).toBe(true);
+    expect(fs.existsSync(path.join(install, 'node_modules', 'playwright-core', 'package.json'))).toBe(true); // 웹 엔진(번들에서 external)
     expect(fs.readdirSync(path.join(install, 'node_modules', '@node-usb'))).toHaveLength(1);
     const apk = fs.readdirSync(path.join(install, 'resources', 'helper')).sort();
     expect(apk).toEqual([helperApkFileName(), `${helperApkFileName()}.sha256`]); // 에이전트가 찾는 이름과 같다(단일 출처)
@@ -211,7 +212,7 @@ describe.skipIf(!fs.existsSync(HELPER_APK))('Windows 타깃 조립(mac 에서 �
       const fakeExe = path.join(out, 'fake-node.exe'); fs.writeFileSync(fakeExe, 'MZ');
       const fakeLicense = path.join(out, 'LICENSE'); fs.writeFileSync(fakeLicense, 'fake');
       const r = await assembleDistributable({ target: 'win-x64', outDir: out, version: '0.0.0-test', nodeBinary: fakeExe, nodeLicense: fakeLicense, zip: false, log: () => {} });
-      expect(r.files).toEqual(expect.arrayContaining(['bin/sinclair-agent.cmd', 'bin/sinclair-control-plane.cmd', 'node/node.exe', 'node/LICENSE', 'node_modules/@node-usb/', 'node_modules/usb/', `resources/helper/${helperApkFileName()}`]));
+      expect(r.files).toEqual(expect.arrayContaining(['bin/sinclair-agent.cmd', 'bin/sinclair-control-plane.cmd', 'node/node.exe', 'node/LICENSE', 'node_modules/@node-usb/', 'node_modules/playwright-core/', 'node_modules/usb/', `resources/helper/${helperApkFileName()}`]));
       expect(fs.existsSync(path.join(r.stageDir, 'node_modules', '@node-usb', 'usb-win32-x64-msvc', 'package.json'))).toBe(true);
       expect(r.files.some((f) => f === 'bin/sinclair-agent')).toBe(false);
       const cmd = fs.readFileSync(path.join(r.stageDir, 'bin', 'sinclair-agent.cmd'), 'utf8');

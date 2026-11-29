@@ -6,6 +6,7 @@
  *   node/node(.exe), node/LICENSE                               고정 버전 Node(SHASUMS256.txt 검증)
  *   dist/*.mjs                                                   build-bundles.mjs 산출물(한 디렉터리)
  *   node_modules/usb, node_modules/@node-usb/usb-<platform>      네이티브 USB(번들에서 external)
+ *   node_modules/playwright-core                               웹 엔진의 브라우저 제어(번들에서 external, 의존성 없음)
  *   resources/helper/sinclair-helper-<V>.apk(+.sha256)          헬퍼 APK(리포 빌드에서 복사, 없으면 실패)
  *   resources/console/                                           Console(웹 대시보드) 정적 빌드 — control-plane 이 /console 에서 서빙
  *   VERSION, README.md
@@ -19,6 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync, readdirSync, copyFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { buildBundles } from './build-bundles.mjs';
 import { spawnSync } from 'node:child_process';
 import { ensureUsbPackage, USB_PACKAGE_DIR, USB_PLATFORM_PACKAGES } from './fetch-usb-binaries.mjs';
@@ -26,6 +28,8 @@ import { ensureUsbPackage, USB_PACKAGE_DIR, USB_PLATFORM_PACKAGES } from './fetc
 import { HELPER_APK_VERSION, helperApkFileName, DEFAULT_REPO_BUILD } from '../apps/runner-agent/src/helper-apk.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/** engine-web 이 쓰는 playwright-core 패키지 디렉터리(pnpm 은 루트에 끌어올리지 않는다 — engine-web 에서 해석) */
+const PLAYWRIGHT_CORE_DIR = path.dirname(createRequire(path.join(root, 'packages/engine-web/package.json')).resolve('playwright-core/package.json'));
 
 /** 동봉 Node. 22.18+ 면 되지만(node:sqlite, 네이티브 타입 스트리핑) 24 LTS 계열로 고정해 호스트 개발 환경과 맞춘다 */
 export const NODE_VERSION = '24.13.0';
@@ -126,7 +130,7 @@ function readme(version, target, sizeMb) {
 - 도움말: 각 명령에 \`--help\`
 
 ## 구성
-bin/(런처) · node/(Node ${NODE_VERSION} + LICENSE) · dist/(앱 번들) · node_modules/(USB 네이티브 모듈) · resources/helper/(Android 헬퍼 APK ${HELPER_APK_VERSION} + sha256) · VERSION
+bin/(런처) · node/(Node ${NODE_VERSION} + LICENSE) · dist/(앱 번들) · node_modules/(USB 네이티브 모듈·playwright-core) · resources/helper/(Android 헬퍼 APK ${HELPER_APK_VERSION} + sha256) · VERSION
 
 ## 설치
 zip 을 원하는 곳에 푼다(예: \`/opt/sinclair/<version>\`, \`C:\\sinclair\\<version>\`). 설치 디렉터리에는 아무것도 쓰지 않으므로 읽기 전용이어도 된다.
@@ -209,6 +213,8 @@ export async function assembleDistributable({ target, outDir = path.join(root, '
   const platformDir = await ensureUsbPackage(target);
   cpSync(USB_PACKAGE_DIR, path.join(stage, 'node_modules', 'usb'), { recursive: true, dereference: true });
   cpSync(platformDir, path.join(stage, 'node_modules', '@node-usb', usbPkg), { recursive: true, dereference: true });
+  // 웹 엔진의 playwright-core(번들에서 external, 의존성 없음 — 브라우저는 동봉하지 않고 설치된 Chrome 을 쓴다)
+  cpSync(PLAYWRIGHT_CORE_DIR, path.join(stage, 'node_modules', 'playwright-core'), { recursive: true, dereference: true });
 
   // 4) 헬퍼 APK + 사이드카
   const apkName = helperApkFileName();

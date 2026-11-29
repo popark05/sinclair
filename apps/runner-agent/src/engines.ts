@@ -1,4 +1,4 @@
-// 엔진 팩토리: fake(로그인 시나리오) 또는 mobile(디바이스 레이어 Android 백엔드 위 engine-mobile). 엔진 수명은 run 하나,
+// 엔진 팩토리: fake(로그인 시나리오), mobile(디바이스 레이어 Android 백엔드 위 engine-mobile) 또는 web(Chromium, web-node.ts). 엔진 수명은 run 하나,
 // 백엔드 수명은 그것을 연 쪽이 정한다(`run` 은 run 하나, 데몬은 데몬 수명 동안 openAndroidNode 로 하나를 연다).
 import type { Engine, NodeDevice } from '@sinclair/protocol';
 // testing/index 는 vitest 계약 스위트를 끌어오므로(vitest 밖에서 import 불가) 파일 단위 export 를 쓴다
@@ -9,6 +9,7 @@ import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
 import type { RunArgs } from './args.ts';
 import { resolveHelperApk } from './helper-apk.ts';
 import { createUnlocker } from './unlock.ts';
+import { webEngineHandle } from './web-node.ts';
 // 기기 준비(깨우기)·정리(앱 종료, 홈) 시퀀스는 packages/runner/test/runner.device.test.ts 와 같다. device-layer 에 prepare/cleanup 헬퍼로 올리는 것은 05(헬퍼 APK) 에서.
 
 export interface EngineHandle {
@@ -230,7 +231,8 @@ function openIos(log: (line: string) => void): DeviceBackend & { close(): Promis
  * 이름 타깃(플랫폼 조건 없음)을 받을 기기의 플랫폼: --app(Android 앱)만 있으면 android, --ios-app 만 있으면 ios, 둘 다·둘 다 없으면 정하지 않는다.
  * 실기기에서 --app 만 준 노드가 이름 타깃 Run 을 함께 꽂힌 iPhone 으로 받아 "설치되지 않은 앱" 으로 막혔다(2026-11-28)
  */
-export function namedPlatform(args: Pick<RunArgs, 'app' | 'iosApp'>): 'android' | 'ios' | undefined {
+export function namedPlatform(args: Pick<RunArgs, 'app' | 'iosApp'> & { engine?: RunArgs['engine'] }): 'android' | 'ios' | 'web' | undefined {
+  if (args.engine === 'web') return 'web'; // 웹 노드의 이름 타깃은 브라우저 슬롯으로(--app 은 시작 URL)
   if (args.app && !args.iosApp) return 'android';
   if (args.iosApp && !args.app) return 'ios';
   return undefined;
@@ -257,6 +259,7 @@ export async function createEngine(args: RunArgs, log: (line: string) => void, o
     // lease 받은 기기로 돈다고 보고한다(run.started.deviceId 가 lease 와 맞아야 Cycle 뷰에 경고가 없다)
     return { engine, dispose: () => engine.dispose(), deviceId: args.device ?? 'fake', deviceLabel: 'fake' };
   }
+  if (args.engine === 'web') return webEngineHandle(args, log);
   const node = await openAndroidNode(args, log, overrides);
   try {
     const handle = await node.engineFor(args, log);

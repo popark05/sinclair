@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-29",
+  "what": "티켓 04 실기 혼합 Cycle: daemon --engine mobile --app com.android.settings --web-slots 1 --web-app <로컬 login.html>, 조건 타깃 android·web",
+  "state": "finished",
+  "verdict": "verified",
+  "matrix": {
+    "앱 첫 화면이 뜬다": {
+      "android": "passed",
+      "chromium": "passed"
+    }
+  },
+  "runs": [
+    {
+      "target": "android",
+      "state": "finished",
+      "device": "…XLZW"
+    },
+    {
+      "target": "chromium",
+      "state": "finished",
+      "device": "…um-1"
+    }
+  ]
+}

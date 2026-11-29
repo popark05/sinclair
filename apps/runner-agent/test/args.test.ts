@@ -29,7 +29,7 @@ describe('parseRunArgs', () => {
   it.each([
     [['--cycle', 'c1', '--target', 't', '--tests', 'd'], /control-plane/],
     [[...required, '--control-plane', 'not a url'], /control-plane.*URL/],
-    [[...required, '--engine', 'web'], /engine/],
+    [[...required, '--engine', 'firefox'], /engine/],
     [[...required, '--bogus'], /모르는 옵션/],
     [[...required, '--timeout', 'fast'], /timeout/],
     [['--control-plane', 'http://x', '--target', 't', '--tests', 'd'], /cycle/],

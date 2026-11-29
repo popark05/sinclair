@@ -13,6 +13,7 @@
     "@sinclair/agent": "workspace:*",
     "@sinclair/device-layer": "workspace:*",
     "@sinclair/engine-mobile": "workspace:*",
+    "@sinclair/engine-web": "workspace:*",
     "@sinclair/protocol": "workspace:*",
     "@sinclair/runner": "workspace:*"
   },
