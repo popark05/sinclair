@@ -1,0 +1,22 @@
+{
+  "skill": "verify-studio",
+  "mode": "live-ios-installed",
+  "at": "2026-11-29T13:14:27.221Z",
+  "ok": true,
+  "checks": [
+    {
+      "name": "iPhone 실시간 화면: macOS 화면 캡처(JPEG)를 canvas 에 그림",
+      "ok": true,
+      "detail": "iPhone11,6 (…) · 영상 592×1280 · 칠한 표본 6615/7811 · 첫 프레임까지 4402ms"
+    },
+    {
+      "name": "프레임이 이어진다(캡처 장치)",
+      "ok": true,
+      "detail": "13.5 fps"
+    },
+    {
+      "name": "스트림이 끊기지 않음(스냅샷으로 돌아가지 않음)",
+      "ok": true
+    }
+  ]
+}

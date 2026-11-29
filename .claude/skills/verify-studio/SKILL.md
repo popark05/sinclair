@@ -43,6 +43,8 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 
 빌드된 Studio 를 데몬 없이 띄워 Android 기기를 고르고: 헬퍼 StreamServer H.264 → 작업 프로세스 로컬 스트림 → WebCodecs → canvas 로 그리는지(첫 프레임까지 시간, 칠한 표본), 정지 화면에서도 프레임이 이어지는지(서버 반복, 약 5fps), 조작 없을 때 반복 프레임 잡음, 패널에서 위로 드래그한 변화가 2초 안에 보이는지(놓음 → 기기 스와이프 → 애니메이션 → 인코드·디코드 — 끝에서 끝), 스트림이 끊기지 않는지. canvas 의 `data-frames` 가 그린 프레임 수. 화면 이미지는 남기지 않는다(개인정보) — 증거 `.scratch/live-stream/evidence/verify-live-android-latest.json`. 웹 기기 라이브는 `verify-web.ts` 가 본다.
 
+`--platform ios [--app <리포 밖 Sinclair Studio.app>]`: iPhone(macOS 화면 캡처 JPEG). 카메라 권한(TCC)은 Studio 에 묻고 에이전트·터미널이 띄운 프로세스는 권한 창을 못 띄우므로 LaunchServices(`open -n -a`)로 띄워 DevTools 포트로 붙는다. 처음 한 번 사람이 이 Mac 의 '카메라 접근' 창에서 허용(개발용 Electron·설치본 각각). 서명 없는 Electron 은 묻지도 않고 거부되어 스크립트가 먼저 ad-hoc 서명한다. 개인 iPhone 은 읽기 전용이라 조작 지연은 재지 않는다(첫 프레임·fps·끊김만). 증거 `verify-live-ios-latest.json`·`verify-live-ios-installed-latest.json`. 설치본은 이 Mac 의 아키텍처로(`--targets mac-x64` 는 Intel).
+
 ## 설치본(studio-packaging 04)
 
 `pnpm dist:studio` 로 만든 .app 을 **리포 밖**(`~/Library/Caches/sinclair-verify-install/run-*` — LaunchServices 는 /private/tmp·/var/folders 아래 앱을 URL 처리기로 고르지 않는다)으로 복사해, PATH 에 node 가 없는 환경에서 Playwright `executablePath` 로 띄운다. 약 1분(빌드 포함 약 2분).
@@ -86,6 +88,7 @@ node --experimental-transform-types --no-warnings .claude/skills/verify-studio/s
 - 2026-11-29: Studio 묶음 2(테스트 탭 편집·실행·멈춤·트레이스) 검사 4개 추가. fake 29/29, 실기 SM-N981N(데몬 경유) 27/27. 이 검증에서 드러난 제품 결함: 테스트 탭 목록을 앱 시작 때 한 번만 읽어 그 뒤 생긴 파일이 안 보임 → 탭이 보일 때마다 다시 읽음. 스크립트 함정: Monaco 문서 끝은 `Meta+ArrowDown`(mac, `Meta+End` 는 줄 끝), Inspector 는 앞 단계가 '속성' 탭에 두므로 '화면 트리' 로 돌려 센다, `계속` 버튼은 Inspector 의 '계속 쇼핑' 과 겹쳐 정확 일치. HTTP 녹화 저장소가 러너로 옮겨져 import 를 고침.
 
 - 2026-11-29: 실시간 화면(live-stream 05) verify-web 24/24(웹 기기 canvas·클릭이 2초 안에 보임), verify-live 실기 SM-N981N 5/5(영상 576×1280, 첫 프레임 266ms, 정지 4.5~5fps, 반복 잡음 0%, 드래그 → 앱 목록 1.26초 끝에서 끝). 처음 측정은 canvas 요소(설정만 와도 생김, 기본 300×150)를 첫 프레임으로 잘못 봤다 → `data-frames`. 체크섬만으로 '바뀜' 을 보면 손실 인코딩의 반복 프레임 잡음일 수 있어 표본 10% 이상 변화로.
+- 2026-11-29: iPhone 실시간 화면(live-stream 06) 실기 iPhone XS Max — 리포 3/3(13 fps, 첫 프레임 4.8초), 리포 밖 설치본 x64 3/3(13.5 fps, 4.4초). 서명 없는 Electron 은 카메라 목록에도 없이 거부(-11852) → ad-hoc 서명. 권한 창 대기 중 15초 끊김 판정이 먼저 끝내던 것 → 도구 표지 줄 동안 5분.
 - 2026-11-29: 녹화 탭(recording-edit 05) verify-web 23/23. 처음 실행에서 (1) 저장 뒤 목록을 다시 읽으며 결과 문구를 지움 → 목록 읽기는 상태 문구를 건드리지 않음, (2) 패널 클릭의 화면 변화 기다림(최대 1초) 중 세션 restart 가 탭을 바꿔 그 클릭이 '닫힌 탭' 오류 → engine-web 이 기다리던 탭이 바뀌거나 닫히면 기다리기만 그만둠.
 - 2026-11-29: 설치본에 웹 확인 둘(설치본 작업 프로세스의 웹 기기 스냅샷 1280×800, 동봉 CLI `--engine web` verified) — 데몬 없이 14/14. 정리 때 업데이트로 다시 뜬 Studio 가 아직 쓰는 임시 폴더에 ENOTEMPTY 가 나 rmSync 재시도.
 - 2026-11-29: 웹 기기(studio-web 04) `verify-web.ts` fake 19/19·실제 모델 19/19, 기존 fake 29/29. 처음 실행에서 (1) 웹 트리 루트에 rect 가 없어 화면 클릭의 노드 hit-test 가 아무것도 못 고름 → 루트 = 뷰포트, (2) 시작 URL 없는 웹 엔진의 session.open() 이 실패해 테스트 탭 실행이 막힘 → 지금 페이지 그대로(모바일이 앱 없이 홈으로 가듯), (3) 가로 화면이 패널 너비를 다 쓰지 못함 → 틀 너비 채움, (4) restart 와 패널 폴링이 겹쳐 닫힌 탭을 읽음 → 한 번 다시.

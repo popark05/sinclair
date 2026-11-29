@@ -22,6 +22,10 @@ export function workerLaunch(i: WorkerLaunchInput): WorkerLaunch {
     node: i.env.SINCLAIR_STUDIO_NODE || node,
     script: path.join(i.resourcesPath, 'worker', 'worker.mjs'),
     execArgv: ['--no-warnings=ExperimentalWarning'],
-    env: i.helperApk && !i.env.SINCLAIR_STUDIO_HELPER_APK ? { SINCLAIR_STUDIO_HELPER_APK: path.join(i.resourcesPath, 'helper', i.helperApk) } : {},
+    env: {
+      ...(i.helperApk && !i.env.SINCLAIR_STUDIO_HELPER_APK ? { SINCLAIR_STUDIO_HELPER_APK: path.join(i.resourcesPath, 'helper', i.helperApk) } : {}),
+      // iPhone 실시간 화면 도구(Resources/ios-screen, 설치본에 동봉 — 리포는 packages/device-layer/ios-screen/build)
+      ...(!i.env.SINCLAIR_IOS_SCREEN ? { SINCLAIR_IOS_SCREEN: path.join(i.resourcesPath, 'ios-screen', 'sinclair-ios-screen') } : {}),
+    },
   };
 }

@@ -54,6 +54,16 @@ describe('GET /stream/:deviceId', () => {
     } finally { await srv.close(); }
   });
 
+  it('첫 프레임 전에 기기 스트림이 실패하면 503 과 사유', async () => {
+    class Failing extends FakeBackend { async stream(): Promise<DeviceStream> { async function* f(): AsyncGenerator<StreamFrame> { throw new Error('카메라 권한이 거부됨'); } return { frames: f(), close: async () => {} }; } }
+    const srv = await serveHttp(createDeviceServer([new Failing()]));
+    try {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/stream/FAKE1`, { headers: { authorization: `Bearer ${srv.token}` } });
+      expect(res.status).toBe(503);
+      expect(await res.text()).toMatch(/카메라 권한/);
+    } finally { await srv.close(); }
+  });
+
   it('형식 확인: 첫 바이트는 설정 프레임', () => {
     expect(encodeStreamFrame({ kind: 'jpeg', data: new Uint8Array([1]) })[0]).toBe(3);
   });

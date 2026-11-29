@@ -6,7 +6,8 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { isBundled, resourcesDir } from './resources.ts';
-import { HELPER_VERSION } from '@sinclair/device-layer';
+// 상수만 있는 모듈로 — 패키지 전체는 배포 스크립트(plain Node)가 불러오지 못한다
+import { HELPER_VERSION } from '@sinclair/device-layer/src/android/helper-version.ts';
 
 /** 에이전트가 기대하는 헬퍼 버전. android-helper 의 versionName 과 같이 올린다(README "릴리스"). 같은 버전 문자열로 재릴리스하면 캐시가 갱신되지 않는다 */
 /** 헬퍼 APK 버전 = device-layer 의 HELPER_VERSION(한 곳 — 온보딩 갱신·파일 이름이 같은 값) */

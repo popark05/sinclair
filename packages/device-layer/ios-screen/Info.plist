@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>dev.sinclair.ios-screen</string>
+  <key>CFBundleName</key><string>sinclair-ios-screen</string>
+  <key>NSCameraUsageDescription</key><string>Sinclair 가 USB 로 연결된 iPhone 화면을 실시간으로 받는다(QuickTime 과 같은 화면 캡처).</string>
+</dict>
+</plist>

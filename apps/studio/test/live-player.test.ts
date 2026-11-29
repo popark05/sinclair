@@ -71,5 +71,9 @@ describe('startLivePlayer', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(pulls - at).toBeLessThanOrEqual(1);
     expect(errors).toHaveLength(2); // stop 은 오류가 아니다
+    // 멈추지 않았는데 스트림이 끝나면(기기 쪽이 끊김) 오류 — 패널이 사유를 보이고 스냅샷으로
+    const ended: string[] = [];
+    await startLivePlayer({ url: 'u', fetch: async () => new Response(body([cfg(), key])), createDecoder: fakeDecoders().create, decodeJpeg: async () => ({}), draw: () => {}, onConfig: () => {}, onError: (e) => ended.push(e) }).done;
+    expect(ended).toEqual([expect.stringMatching(/끝남/)]);
   });
 });

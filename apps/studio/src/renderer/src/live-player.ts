@@ -50,7 +50,7 @@ export function startLivePlayer(o: LivePlayerOptions): { stop(): void; done: Pro
       const parser = createStreamFrameParser();
       for (;;) {
         const { value, done: end } = await reader.read();
-        if (end) return;
+        if (end) { if (!ac.signal.aborted) o.onError('실시간 화면 스트림이 끝남(기기 쪽이 끊김)'); return; }
         for (const f of parser.push(value)) {
           if (f.kind === 'config') {
             closeDecoder();

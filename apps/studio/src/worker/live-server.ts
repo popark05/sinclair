@@ -26,14 +26,20 @@ export async function startLiveServer(deps: { openStream: (deviceId: string) => 
     const finish = (): void => { if (done) return; done = true; open.delete(stream); void stream.close(); };
     req.on('close', finish);
     res.on('close', finish);
-    res.writeHead(200, { ...cors, 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+    // 헤더는 첫 프레임이 온 뒤에: 그 전에 기기 스트림이 실패하면(iPhone 권한·장치 없음 등) 503 과 사유를 렌더러가 받는다
+    let started = false;
     try {
       for await (const f of stream.frames) {
         if (done) break;
+        if (!started) { started = true; res.writeHead(200, { ...cors, 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); }
         if (!res.write(encodeStreamFrame(f))) await new Promise<void>((r) => { const go = () => { res.off('drain', go); res.off('close', go); r(); }; res.on('drain', go); res.on('close', go); });
       }
-    } catch { /* 기기 스트림이 끊김 */ }
+    } catch (err) {
+      if (!started) { finish(); res.writeHead(503, { ...cors, 'content-type': 'text/plain; charset=utf-8' }).end(err instanceof Error ? err.message : String(err)); return; }
+      /* 시작한 뒤 끊김 — 응답을 끝낸다(렌더러가 끝남으로 안다) */
+    }
     finish();
+    if (!started) res.writeHead(503, { ...cors, 'content-type': 'text/plain; charset=utf-8' });
     res.end();
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

@@ -38,10 +38,19 @@ async function readFrames(url: string, n: number, ac: AbortController): Promise<
   const out: StreamFrame[] = [];
   const reader = res.body!.getReader();
   while (out.length < n) { const { value } = await reader.read(); out.push(...parser.push(value!)); }
-  return out;
+  return out.slice(0, n); // 한 덩어리에 여러 프레임이 올 수 있다(부하에서)
 }
 
 describe('Studio 실시간 화면 중계', () => {
+  it('첫 프레임 전에 기기 스트림이 실패하면 503 과 그 사유(헤더를 첫 프레임 뒤에 보낸다)', async () => {
+    async function* failing(): AsyncGenerator<StreamFrame> { throw new Error('iPhone 실시간 화면이 15초 동안 프레임을 내지 않음'); }
+    const live = await startLiveServer({ openStream: async () => ({ frames: failing(), close: async () => {} }) });
+    cleanups.push(() => live.close());
+    const res = await fetch(live.urlFor('X'));
+    expect(res.status).toBe(503);
+    expect(await res.text()).toMatch(/프레임을 내지 않음/);
+  });
+
   for (const mode of ['daemon', 'own'] as const) {
     it(`${mode}: /live/:deviceId 가 기기 스트림을 흘리고, 끊으면 기기 스트림을 닫는다; 토큰이 틀리면 401`, async () => {
       closed = 0;

@@ -50,13 +50,19 @@ async function serveStream(dispatcher: RpcDispatcher, deviceId: string, url: URL
   const finish = (): void => { if (done) return; done = true; void stream.close(); };
   req.on('close', finish);
   res.on('close', finish);
-  res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+  // 헤더는 첫 프레임 뒤에: 그 전에 실패하면(iPhone 권한·장치 없음) 503 과 사유
+  let started = false;
   try {
     for await (const f of stream.frames) {
       if (done) break;
+      if (!started) { started = true; res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }); }
       if (!res.write(encodeStreamFrame(f))) await new Promise<void>((r) => { const go = () => { res.off('drain', go); res.off('close', go); r(); }; res.on('drain', go); res.on('close', go); });
     }
-  } catch { /* 기기 스트림이 끊김 — 응답을 끝낸다 */ }
+  } catch (err) {
+    if (!started) { finish(); res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' }).end(err instanceof Error ? err.message : String(err)); return; }
+    /* 시작한 뒤 끊김 — 응답을 끝낸다 */
+  }
   finish();
+  if (!started) res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
   res.end();
 }

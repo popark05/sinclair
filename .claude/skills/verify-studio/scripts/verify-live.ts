@@ -4,6 +4,7 @@
 //   adb kill-server(시스템 adb 가 USB 를 잡지 않게) 뒤
 //   node --experimental-transform-types --no-warnings .claude/skills/verify-studio/scripts/verify-live.ts [--no-build] [--model SM-N981N]
 import { spawnSync } from 'node:child_process';
+import { signDevElectron } from '../../../../scripts/sign-dev-electron.mjs';
 import { createRequire } from 'node:module';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -12,25 +13,50 @@ import * as path from 'node:path';
 const repo = path.resolve(import.meta.dirname, '../../../..');
 const studioDir = path.join(repo, 'apps/studio');
 const studioRequire = createRequire(path.join(studioDir, 'package.json'));
-const { _electron: electron } = studioRequire('playwright-core') as typeof import('playwright-core');
+const { _electron: electron, chromium } = studioRequire('playwright-core') as typeof import('playwright-core');
 const electronBin = studioRequire('electron') as unknown as string;
 const argv = process.argv.slice(2);
 const model = argv.includes('--model') ? argv[argv.indexOf('--model') + 1] : undefined;
-const evidenceFile = path.join(repo, '.scratch/live-stream/evidence/verify-live-android-latest.json');
+/** --platform ios: iPhone(macOS 화면 캡처, JPEG). 개인 iPhone 은 읽기 전용 — 조작 지연은 재지 않는다 */
+const IOS = argv.includes('--platform') && argv[argv.indexOf('--platform') + 1] === 'ios';
+/** --app <Sinclair Studio.app>: 리포 대신 설치본(리포 밖 복사본)을 띄운다 — --platform ios 와 함께(LaunchServices 로 띄우는 경로) */
+const installedApp = argv.includes('--app') ? path.resolve(argv[argv.indexOf('--app') + 1]!) : undefined;
+const evidenceFile = path.join(repo, '.scratch/live-stream/evidence', IOS ? (installedApp ? 'verify-live-ios-installed-latest.json' : 'verify-live-ios-latest.json') : 'verify-live-android-latest.json');
 const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string): void => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`); };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-live-'));
 
 async function main(): Promise<void> {
-  if (!argv.includes('--no-build')) {
+  if (installedApp && !IOS) throw new Error('--app 은 --platform ios 와 함께 쓴다');
+  if (!argv.includes('--no-build') && !installedApp) {
     const b = spawnSync('pnpm', ['--filter', '@sinclair/studio', 'build'], { cwd: repo, stdio: 'inherit' });
     if (b.status !== 0) throw new Error('Studio 빌드 실패');
   }
   const env: Record<string, string> = { ...(process.env as Record<string, string>), SINCLAIR_STUDIO_USER_DATA: path.join(tmp, 'userdata'), SINCLAIR_DEVICE_RPC_FILE: path.join(tmp, 'no-daemon.json') };
   delete env.ELECTRON_RUN_AS_NODE;
-  const studio = await electron.launch({ executablePath: electronBin, args: [studioDir], cwd: studioDir, env });
+  // iPhone 화면 캡처는 macOS 카메라 권한(TCC)이다: 권한은 '책임 앱' 에 묻는데, 터미널·에이전트 데몬이 띄운 프로세스는 그쪽이 책임 앱이라 창을 못 띄운다.
+  // --platform ios 는 LaunchServices(open)로 Electron 을 띄워 Electron 이 스스로 책임 앱이 되게 하고(권한 창이 Electron 에 뜬다), DevTools 포트로 붙는다
+  let studio: { close(): Promise<void> } ;
+  let win: import('playwright-core').Page;
+  if (IOS) {
+    if (!installedApp) signDevElectron(); // 서명 없는 Electron 은 카메라 권한을 묻지도 않고 거부당한다
+    const port = 9300 + Math.floor(Math.random() * 500);
+    const app = installedApp ?? path.resolve(electronBin, '../../..');
+    const envArgs = Object.entries({ SINCLAIR_STUDIO_USER_DATA: env.SINCLAIR_STUDIO_USER_DATA!, SINCLAIR_DEVICE_RPC_FILE: env.SINCLAIR_DEVICE_RPC_FILE!, PATH: env.PATH ?? '' }).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
+    const opened = spawnSync('open', ['-n', '-a', app, ...envArgs, '--args', `--remote-debugging-port=${port}`, ...(installedApp ? [] : [studioDir])], { encoding: 'utf8' });
+    if (opened.status !== 0) throw new Error(`open 실패: ${opened.stderr}`);
+    let browser: import('playwright-core').Browser | undefined;
+    for (let i = 0; i < 60 && !browser; i++) { browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined); if (!browser) await new Promise((r) => setTimeout(r, 500)); }
+    if (!browser) throw new Error('Studio DevTools 포트에 붙지 못함');
+    const ctx = browser.contexts()[0]!;
+    win = ctx.pages()[0] ?? await ctx.waitForEvent('page');
+    studio = { close: async () => { await win.evaluate(() => window.close()).catch(() => {}); spawnSync('pkill', ['-f', `remote-debugging-port=${port}`]); } };
+  } else {
+    const e = await electron.launch({ executablePath: electronBin, args: [studioDir], cwd: studioDir, env });
+    studio = e;
+    win = await e.firstWindow();
+  }
   try {
-    const win = await studio.firstWindow();
     await win.getByText('직접', { exact: true }).waitFor({ timeout: 60_000 });
     // Android 기기 고르기(툴바 라벨은 모델·끝 4자리)
     const combo = win.getByRole('combobox', { name: '기기' });
@@ -38,16 +64,19 @@ async function main(): Promise<void> {
     const options = win.getByRole('option');
     await options.first().waitFor({ timeout: 60_000 });
     const labels = await options.allInnerTexts();
-    const pick = labels.findIndex((l) => (model ? l.includes(model) : /\(…\w{4}\)/.test(l) && !/iPhone|Chromium/.test(l)));
-    if (pick < 0) throw new Error(`Android 기기가 목록에 없음: ${labels.map((l) => l.replace(/\(…\w{4}\)/, '(…)')).join(' / ')}`);
+    const pick = labels.findIndex((l) => (model ? l.includes(model) : IOS ? /iPhone/.test(l) : /\(…\w{4}\)/.test(l) && !/iPhone|Chromium/.test(l)));
+    if (pick < 0) throw new Error(`${IOS ? 'iPhone' : 'Android'} 기기가 목록에 없음: ${labels.map((l) => l.replace(/\(…\w{4}\)/, '(…)')).join(' / ')}`);
     const label = labels[pick]!.split('\n')[0]!;
     await options.nth(pick).click();
     const t0 = Date.now();
     const canvas = win.getByRole('img', { name: /^실시간 화면/ });
-    await canvas.waitFor({ timeout: 60_000 });
+    await canvas.waitFor({ timeout: 60_000 }).catch(async (err: unknown) => {
+      const why = await win.getByText(/실시간 화면 끔/).first().innerText({ timeout: 1_000 }).catch(() => '(사유 표시 없음)');
+      throw new Error(`실시간 화면이 뜨지 않음: ${why} (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`);
+    });
     // 첫 디코드 프레임이 그려질 때까지(canvas 요소는 설정만 와도 생긴다 — 기본 300×150)
     const framesDrawn = () => canvas.evaluate((el: HTMLCanvasElement) => Number(el.dataset.frames) || 0);
-    await win.waitForFunction(() => Number((document.querySelector('canvas[aria-label^="실시간 화면"]') as HTMLCanvasElement | null)?.dataset.frames) >= 1, undefined, { timeout: 30_000 });
+    await win.waitForFunction(() => Number((document.querySelector('canvas[aria-label^="실시간 화면"]') as HTMLCanvasElement | null)?.dataset.frames) >= 1, undefined, { timeout: IOS ? 120_000 : 30_000 }); // iPhone: 처음엔 macOS 카메라 권한 창
     const firstFrameMs = Date.now() - t0;
     const fingerprint = () => canvas.evaluate((el: HTMLCanvasElement) => {
       const d = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
@@ -56,11 +85,12 @@ async function main(): Promise<void> {
       return { w: el.width, h: el.height, inked, sum, samples: Math.floor(d.length / (4 * 97)) };
     });
     const first = await fingerprint();
-    check('Android 실시간 화면: H.264 를 WebCodecs 로 디코드해 canvas 에 그림', first.w > 0 && first.inked > first.samples * 0.05, `${label.replace(/\(…\w{4}\)/, '(…)')} · 영상 ${first.w}×${first.h} · 칠한 표본 ${first.inked}/${first.samples} · 첫 프레임까지 ${firstFrameMs}ms`);
+    check(IOS ? 'iPhone 실시간 화면: macOS 화면 캡처(JPEG)를 canvas 에 그림' : 'Android 실시간 화면: H.264 를 WebCodecs 로 디코드해 canvas 에 그림', first.w > 0 && first.inked > first.samples * 0.05, `${label.replace(/\(…\w{4}\)/, '(…)')} · 영상 ${first.w}×${first.h} · 칠한 표본 ${first.inked}/${first.samples} · 첫 프레임까지 ${firstFrameMs}ms`);
     const f0 = await framesDrawn();
     await win.waitForTimeout(2_000);
     const fps = ((await framesDrawn()) - f0) / 2;
-    check('정지 화면에서도 프레임이 이어진다(서버가 반복)', fps >= 3, `${fps.toFixed(1)} fps`);
+    check(IOS ? '프레임이 이어진다(캡처 장치)' : '정지 화면에서도 프레임이 이어진다(서버가 반복)', fps >= (IOS ? 1 : 3), `${fps.toFixed(1)} fps`);
+    if (!IOS) {
     // 홈 화면에서 시작(앞 화면에 무엇이 있었든)
     await win.getByRole('button', { name: '홈', exact: true }).click();
     await win.waitForTimeout(1_500);
@@ -95,6 +125,7 @@ async function main(): Promise<void> {
     check('조작 없을 때 반복 프레임의 잡음은 작다(표본 10% 미만)', noise < 0.1, `${(noise * 100).toFixed(1)}%`);
     check('패널 조작(위로 드래그)이 실시간 화면에 곧바로(2초 안)', changed >= 0 && changed < 2_000, changed >= 0 ? `${changed}ms(놓음 → IPC → 기기 스와이프 → 화면 → 인코드 → 디코드 → canvas, 표본 10% 넘게 바뀜)` : '5초 안에 바뀌지 않음');
     await win.getByRole('button', { name: '홈', exact: true }).click(); // 되돌려 둔다
+    }
     const note = await win.getByText(/실시간 화면 끔/).count();
     check('스트림이 끊기지 않음(스냅샷으로 돌아가지 않음)', note === 0);
   } finally {
@@ -107,6 +138,6 @@ try { await main(); } catch (err) { failed = true; check('중단', false, err in
 fs.rmSync(tmp, { recursive: true, force: true });
 const ok = !failed && checks.every((c) => c.ok);
 fs.mkdirSync(path.dirname(evidenceFile), { recursive: true });
-fs.writeFileSync(evidenceFile, JSON.stringify({ skill: 'verify-studio', mode: 'live-android', at: new Date().toISOString(), ok, checks }, null, 2) + '\n');
+fs.writeFileSync(evidenceFile, JSON.stringify({ skill: 'verify-studio', mode: IOS ? (installedApp ? 'live-ios-installed' : 'live-ios') : 'live-android', at: new Date().toISOString(), ok, checks }, null, 2) + '\n');
 console.log(`${ok ? 'OK' : 'FAILED'} ${checks.filter((c) => c.ok).length}/${checks.length} — 증거 ${path.relative(repo, evidenceFile)}`);
 process.exit(ok ? 0 : 1);

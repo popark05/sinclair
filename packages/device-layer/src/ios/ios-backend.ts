@@ -1,6 +1,7 @@
 // iOS DeviceBackend(ios-backend 03): usbmux 로 기기를 알고(lockdown 의 모델·iOS 버전), 기기 안 XCUITest 러너(포트 22087)로 화면·입력·앱을 다룬다.
 // 러너가 답하지 않으면 실행기(기본 xcodebuild test-without-building)로 띄우고 /ping 까지 기다린다 — 상태는 DeviceInfo.helper(ready·pending·unreachable).
 // iOS 에는 하드웨어 뒤로 버튼이 없어 back 은 왼쪽 가장자리 스와이프(시스템 뒤로 제스처)다.
+import { iosScreenBinary, spawnIosScreen } from './ios-screen.ts';
 import { randomBytes } from 'node:crypto';
 import type { DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
 import type { DeviceBackend } from '../backend.ts';
@@ -15,6 +16,8 @@ export interface IosRunnerLauncher {
 }
 export interface IosBackendOptions {
   usbmux?: UsbmuxClient;
+  /** 실시간 화면 도구(ios-live 01). 기본 SINCLAIR_IOS_SCREEN 또는 리포 빌드 */
+  screenBinary?: string;
   launcher?: IosRunnerLauncher;
   /** 러너가 /ping 에 답하기까지 기다리는 상한(xcodebuild 기동은 수십 초) */
   readyTimeoutMs?: number;
@@ -208,6 +211,8 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       const candidates = await opts.installedApps?.(udid).catch(() => undefined);
       return (await (await runner(udid)).foreground(candidates)) ?? undefined;
     },
+    // 실시간 화면(ios-live 01): macOS 화면 캡처(QuickTime 경로) — 러너(XCUITest)와 무관하게 돈다
+    stream: (udid, o) => spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, o ?? {}),
     async close() { for (const udid of tracked.keys()) await drop(udid); },
   };
 }

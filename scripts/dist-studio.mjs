@@ -11,7 +11,8 @@
  *   cli/bin/sinclair-agent, cli/bin/sinclair-control-plane   CLI 런처(studio-packaging 05): 위 node 로 cli/dist/*.mjs, SINCLAIR_RESOURCES_DIR=Resources
  *   cli/dist/*.mjs, cli/node_modules/usb…              CLI 번들(scripts/build-bundles.mjs — zip 설치본과 같은 번들)
  *   console/                                         Console 정적 빌드(CLI control-plane 이 /console 에서 서빙)
- * URL 스킴 sinclair:// 를 Info.plist 에 등록한다(studio-packaging 03). 아이콘 apps/studio/build/icon.icns. zip 과 함께 업데이트 배포 목록 latest-mac.json(studio-update). 서명·공증 없음(identity null).
+ *   ios-screen/sinclair-ios-screen                   iPhone 실시간 화면 도구(Swift, 아키텍처별 빌드·ad-hoc 서명)
+ * URL 스킴 sinclair:// 를 Info.plist 에 등록한다(studio-packaging 03). 아이콘 apps/studio/build/icon.icns. zip 과 함께 업데이트 배포 목록 latest-mac.json(studio-update). 인증서 서명·공증 없음(identity null) — 카메라 권한 때문에 ad-hoc 서명만(adhocSignApp).
  *
  * 사용: node scripts/dist-studio.mjs [--targets mac-arm64,mac-x64] [--out release/studio] [--dir]  (--dir: dmg·zip 대신 .app 폴더만, 빠른 확인용)
  * 사내망이면 NODE_EXTRA_CA_CERTS 로 Node·Electron 다운로드가 된다.
@@ -45,6 +46,12 @@ export function releaseManifest({ version, zips, releasedAt = new Date().toISOSt
   return { product: STUDIO_PRODUCT, version, releasedAt, files: zips.map(({ arch, path: p }) => { const buf = readFileSync(p); return { arch, name: path.basename(p), sha256: sha256(buf), size: buf.length }; }) };
 }
 
+/** iPhone 실시간 화면 도구(packages/device-layer/ios-screen/build.sh) — 아키텍처별로 outDir/sinclair-ios-screen */
+function buildIosScreen(arch, outDir) {
+  const r = spawnSync('bash', [path.join(root, 'packages/device-layer/ios-screen/build.sh'), '--arch', arch, '--out', outDir], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`sinclair-ios-screen 빌드 실패(${arch}): ${r.stderr}`);
+}
+
 /** electron-vite 빌드(out/) */
 function buildStudioApp(log) {
   const r = spawnSync('pnpm', ['--filter', '@sinclair/studio', 'build'], { cwd: root, encoding: 'utf8' });
@@ -66,9 +73,23 @@ export function builderConfig({ version, appDir, outDir, resDir, electronVersion
     extraResources: [{ from: resDir, to: '.', filter: ['**/*'] }],
     protocols: [{ name: 'Sinclair Studio', schemes: [URL_SCHEME] }],
     artifactName: `Sinclair-Studio-\${version}-mac-${arch}.\${ext}`,
-    mac: { category: 'public.app-category.developer-tools', identity: null, target: ['dmg', 'zip'], icon: STUDIO_ICON },
+    mac: {
+      category: 'public.app-category.developer-tools', identity: null, target: ['dmg', 'zip'], icon: STUDIO_ICON,
+      extendInfo: { NSCameraUsageDescription: 'iPhone 실시간 화면(케이블로 연결된 iPhone 의 화면 캡처)에 쓴다' },
+    },
+    afterPack: adhocSignApp,
     dmg: { title: `Sinclair Studio ${version}`, contents: [{ x: 130, y: 220, type: 'file' }, { x: 410, y: 220, type: 'link', path: '/Applications' }] },
   };
+}
+
+/**
+ * 패킹 뒤 앱을 ad-hoc 서명한다(identity null 이라 electron-builder 는 서명하지 않는다). 서명이 전혀 없는 앱은 macOS 가 카메라 권한을
+ * 묻지도 않고 거부하고 시스템 설정 목록에도 안 뜬다 — iPhone 실시간 화면(ios-screen 도구가 앱의 권한을 쓴다)이 막힌다(실기, 2026-11-29).
+ */
+export async function adhocSignApp(context) {
+  const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+  const r = spawnSync('codesign', ['--force', '--deep', '--sign', '-', app], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`ad-hoc 서명 실패(${app}): ${r.stderr}`);
 }
 
 /**
@@ -127,6 +148,8 @@ export async function stageStudio({ targets, stageDir, version, log = console.lo
     mkdirSync(path.join(dir, 'cli', 'bin'), { recursive: true });
     for (const [bin, app] of Object.entries(STUDIO_CLI_BINS)) { const p = path.join(dir, 'cli', 'bin', bin); writeFileSync(p, studioCliLauncher(app)); chmodSync(p, 0o755); }
     cpSync(consoleDir, path.join(dir, 'console'), { recursive: true });
+    buildIosScreen(STUDIO_TARGETS[target], path.join(dir, 'ios-screen'));
+    log(`[ios-screen] ${target} swiftc`);
     mkdirSync(path.join(dir, 'helper'), { recursive: true });
     writeFileSync(path.join(dir, 'helper', apkName), apk);
     writeFileSync(path.join(dir, 'helper', `${apkName}.sha256`), `${sha256(apk)}  ${apkName}\n`);
