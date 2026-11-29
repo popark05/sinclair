@@ -27,3 +27,15 @@ export function parseExploreRunSpec(input: unknown): { ok: true; value: ExploreR
   }
   return errors.length ? { ok: false, errors } : { ok: true, value: input as unknown as ExploreRunSpec };
 }
+
+/** 클레임 응답의 이미 보고된 발견(버그 배시 후속 ⑥): 개수·한 줄 길이 상한 — 목표가 끝없이 길어지지 않게 */
+export const KNOWN_FINDINGS_LIMITS = { count: 20, each: 200 } as const;
+
+/**
+ * 목표 뒤에 같은 Cycle 의 다른 탐색이 이미 보고한 발견을 붙인다(다시 기록하지 않게). 실기 버그 배시에서 탐색 9개가 모두 같은 문구 오류를 보고해 턴을 썼다.
+ * 에이전트(데몬)가 클레임 응답의 knownFindings 로 부른다. 없으면 목표 그대로
+ */
+export function withKnownFindings(goal: string, known: readonly string[]): string {
+  const items = known.filter((k) => k.trim()).slice(0, KNOWN_FINDINGS_LIMITS.count).map((k) => `- ${k.trim().slice(0, KNOWN_FINDINGS_LIMITS.each)}`);
+  return items.length ? `${goal}\n\n이미 보고된 발견(다시 기록하지 않는다):\n${items.join('\n')}` : goal;
+}

@@ -117,6 +117,20 @@ describe('Cycle 집계', () => {
 describe('클레임', () => {
   const claim = async (body: Record<string, unknown>) => { const r = await post('/runs/claim', { agentId: 'n', ...body }); return r.status === 200 ? ((await r.json()) as { run: RunRegistration }) : undefined; };
 
+  // 반복 보고 줄이기(버그 배시 후속 ⑥): 9개 탐색이 모두 같은 '결재하기' 를 보고했다 — 클레임할 때 같은 Cycle 의 다른 탐색이 이미 보고한 발견을 함께 준다
+  it('탐색 Run 클레임 응답에 같은 Cycle 의 다른 탐색이 이미 보고한 발견 요약(knownFindings, 같은 것은 하나)이 실린다; 없으면 없다', async () => {
+    const c = cid();
+    await post('/cycles', { cycleId: c, build: 'b', targets: ['android'] });
+    await post(`/cycles/${c}/runs`, { targetId: 'android', kind: 'explore', explore, runId: `${c}-a` });
+    await post(`/cycles/${c}/runs`, { targetId: 'android', kind: 'explore', explore, runId: `${c}-b` });
+    await post(`/cycles/${c}/runs`, { targetId: 'android', kind: 'explore', explore, runId: `${c}-c` });
+    const first = (await (await post('/runs/claim', { agentId: 'n1', targetId: 'android', kinds: ['explore'] })).json()) as { run: RunRegistration; knownFindings?: string[] };
+    expect(first.knownFindings).toBeUndefined();
+    await post('/ingest', exploreEvents(first.run.runId, c)); // 요약 f1('요약 f1' 두 번 — 같은 findingId 재전송)·f2
+    const second = (await (await post('/runs/claim', { agentId: 'n2', targetId: 'android', kinds: ['explore'] })).json()) as { knownFindings?: string[] };
+    expect(second.knownFindings).toEqual(['요약 f1', '요약 f2']);
+  });
+
   it('탐색 Run 은 kinds 에 explore 를 밝힌 에이전트에게만 — 옛 에이전트(kinds 없음)는 테스트 Run 만 받는다', async () => {
     const c = cid();
     await post('/cycles', { cycleId: c, build: 'b', targets: ['android'] });

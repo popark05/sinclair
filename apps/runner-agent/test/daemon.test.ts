@@ -510,6 +510,16 @@ describe('runDaemon · 탐색 Run', () => {
     expect(v.state).toBe('draft'); // 탐색 Run 은 Cycle 상태에 들지 않는다
   });
 
+  it('클레임 응답의 knownFindings(같은 Cycle 의 다른 탐색이 이미 보고한 발견)를 목표에 붙여 탐색한다', async () => {
+    await post('/cycles', { cycleId: 'ck', build: 'b', targets: ['android'] });
+    await post('/cycles/ck/runs', { targetId: 'android', kind: 'explore', explore, runId: 'ck-a' });
+    await post('/cycles/ck/runs', { targetId: 'android', kind: 'explore', explore, runId: 'ck-b' });
+    const exec = scriptedExecutor((_req, i) => (i % 3 === 2 ? script[2]! : script[i % 3]!));
+    await runDaemon({ controlPlane: url, targets: ['android'], tests: fixtures, engine: 'fake', spool, helperCache: path.join(spool, 'hc'), agent: 'node-k', pollMs: 10 }, deps({ maxRuns: 2, agent: { executor: exec } }));
+    const goals = exec.requests.map((r) => r.goal);
+    expect(goals.some((g) => /이미 보고된 발견[\s\S]*환영 문구에 이름이 없다/.test(g))).toBe(true); // 두 번째 탐색은 첫 탐색의 발견을 안다
+  });
+
   it('같은 Cycle 의 테스트 Run 과 탐색 Run 을 둘 다 처리한다(테스트 Run 은 테스트 파일로)', async () => {
     await post('/cycles', { cycleId: 'cy', build: 'b', targets: ['android'], suite: { tests: path.join(fixtures, 'only-login') } });
     await post('/cycles/cy/runs', { targetId: 'android', runId: 'cy-t' });

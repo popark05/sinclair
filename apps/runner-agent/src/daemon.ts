@@ -7,7 +7,7 @@ import { AgentConfigError } from './args.ts';
 import { ControlPlaneError, type RegisteredRun } from './control-plane-client.ts';
 import { collectTestFiles, executeRun, EXIT, type ExitCode, type RunOnceDeps } from './run-once.ts';
 import { resumeSpool } from './spool.ts';
-import { nodeDeviceProblem, parseExploreRunSpec, parseNodeReport, type ExploreRunSpec, type NodeDevice } from '@sinclair/protocol';
+import { nodeDeviceProblem, parseExploreRunSpec, parseNodeReport, withKnownFindings, type ExploreRunSpec, type NodeDevice } from '@sinclair/protocol';
 import { executeExplore, type ExploreDeps } from './explore.ts';
 import * as fs from 'node:fs/promises';
 import { fakeDevice, namedPlatform, openAndroidNode, withPlatformApp, type AndroidNode } from './engines.ts';
@@ -25,7 +25,7 @@ export interface DaemonArgs extends Omit<RunArgs, 'cycle' | 'target' | 'run'> {
   fakeDevices?: string;
 }
 
-export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number; excludeTags?: string[] }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; warning?: string }
+export interface ClaimedRun { run: RegisteredRun & { lease: { agentId: string; expiresAt: string; deviceId?: string }; /** 탐색 Run(spec 0003) */ kind?: 'explore'; explore?: ExploreRunSpec }; leaseTtlMs: number; suite?: { tests: string; tags?: string[]; retries?: number; excludeTags?: string[] }; /** 대체 Run: 앞 Run 에서 결과가 확정돼 건너뛸 testId */ skipTests?: string[]; /** 탐색 Run: 같은 Cycle 의 다른 탐색이 이미 보고한 발견 요약 */ knownFindings?: string[]; warning?: string }
 
 export interface DaemonDeps extends RunOnceDeps {
   /** 중단 신호. abort 되면 진행 중 run 에 취소를 전파해 진행 중 테스트 하나만 마치고(나머지 skipped, run cancelled) 루프를 나온다 */
@@ -291,7 +291,9 @@ export async function runDaemon(args: DaemonArgs, deps: DaemonDeps = {}): Promis
       const exploreSpec = run.kind === 'explore' ? parseExploreRunSpec(run.explore) : undefined;
       try {
         if (exploreSpec && !exploreSpec.ok) throw new Error(`탐색 Run 의 explore 가 올바르지 않음: ${exploreSpec.errors.join('; ')}`);
-        const exploreRun = exploreSpec?.ok ? exploreSpec.value : undefined;
+        // 같은 Cycle 의 다른 탐색이 이미 보고한 발견을 목표에 붙인다(다시 기록하지 않게 — 버그 배시 후속 ⑥)
+        const known = Array.isArray(claimed.knownFindings) ? claimed.knownFindings.filter((k): k is string => typeof k === 'string') : [];
+        const exploreRun = exploreSpec?.ok ? { ...exploreSpec.value, goal: withKnownFindings(exploreSpec.value.goal, known) } : undefined;
         if (exploreRun) runLog(`run ${run.runId} 탐색: ${exploreRun.goal.slice(0, 120)} (턴 ${exploreRun.budget.maxTurns}, ${Math.round(exploreRun.budget.timeoutMs / 60_000)}분${exploreRun.budget.maxTokens ? `, 토큰 ${exploreRun.budget.maxTokens}` : ''})`);
         const files = exploreRun ? [] : await collectTestFiles(testsDir);
         const { targets: _targets, pollMs: _poll, concurrency: _c, fakeDevices: _f, ...runArgs } = args; // RunArgs 에 데몬 전용 필드가 섞이지 않게

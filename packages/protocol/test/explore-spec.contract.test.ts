@@ -1,6 +1,6 @@
 // 탐색 Run 의 목표·예산(spec 0003 티켓 04): control-plane 등록 검증과 에이전트(클레임 응답)가 같은 닫힌 검증기를 쓴다.
 import { describe, it, expect } from 'vitest';
-import { parseExploreRunSpec, EXPLORE_GOAL_MAX } from '../src/index.ts';
+import { parseExploreRunSpec, EXPLORE_GOAL_MAX, withKnownFindings, KNOWN_FINDINGS_LIMITS } from '../src/index.ts';
 
 describe('parseExploreRunSpec', () => {
   it('목표와 예산(턴·시간, 선택 토큰)을 그대로 돌려준다', () => {
@@ -26,5 +26,17 @@ describe('parseExploreRunSpec', () => {
     const r = parseExploreRunSpec(input);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.join('\n')).toMatch(pattern);
+  });
+});
+
+// 반복 보고 줄이기(버그 배시 후속 ⑥): 같은 Cycle 의 다른 탐색이 이미 보고한 발견을 목표에 붙여 다시 기록하지 않게 한다
+describe('withKnownFindings', () => {
+  it('없으면 목표 그대로, 있으면 목표 뒤에 이미 보고된 발견 목록(상한·한 줄 길이 상한)', () => {
+    expect(withKnownFindings('둘러본다', [])).toBe('둘러본다');
+    const g = withKnownFindings('둘러본다', ['결제 버튼 문구가 "결재하기"', '합계가 수량을 곱하지 않음']);
+    expect(g).toBe('둘러본다\n\n이미 보고된 발견(다시 기록하지 않는다):\n- 결제 버튼 문구가 "결재하기"\n- 합계가 수량을 곱하지 않음');
+    const many = withKnownFindings('g', Array.from({ length: 50 }, (_, i) => `발견 ${i} ${'x'.repeat(500)}`));
+    expect(many.split('\n').filter((l) => l.startsWith('- '))).toHaveLength(KNOWN_FINDINGS_LIMITS.count);
+    expect(Math.max(...many.split('\n').map((l) => l.length))).toBeLessThanOrEqual(KNOWN_FINDINGS_LIMITS.each + 2);
   });
 });

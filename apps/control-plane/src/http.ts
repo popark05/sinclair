@@ -32,6 +32,7 @@ import * as fs from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ingestBatch } from './ingest.ts';
+import { KNOWN_FINDINGS_LIMITS } from '@sinclair/protocol';
 import { projectRun, type RunView } from './projection.ts';
 import type { EventStore } from './store.ts';
 import { createMemoryCycleStore, type CycleStore, type RunRegistration } from './cycle-store.ts';
@@ -137,6 +138,19 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
     return { busy, finished };
   };
   const sweepOpts = () => ({ nowMs: (opts.now ?? Date.now)(), graceMs: opts.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS });
+  /** 같은 Cycle 의 다른 탐색 Run 이 보고한 발견 요약(보고 순, 같은 요약은 하나, KNOWN_FINDINGS_LIMITS.count 개까지) */
+  const knownFindingsFor = async (cycleId: string, exceptRunId: string): Promise<string[]> => {
+    const out: string[] = [];
+    for (const r of await cycles.runsForCycle(cycleId)) {
+      if (r.kind !== 'explore' || r.runId === exceptRunId) continue;
+      for (const e of await store.eventsForRun(r.runId)) {
+        if (e.type !== 'finding.recorded' || out.includes(e.finding.summary)) continue;
+        out.push(e.finding.summary);
+        if (out.length >= KNOWN_FINDINGS_LIMITS.count) return out;
+      }
+    }
+    return out;
+  };
   const json = (res: http.ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   };
@@ -409,7 +423,9 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         // 구버전 에이전트(devices 없음)도 지금처럼 Run 을 받는다. 다만 기기 lease 가 없어 같은 기기를 다른 Run 이 동시에 쓸 수 있음을 알린다
         const warning = devices ? undefined : '기기 없이 클레임함: 기기 lease 가 없어 다른 Run 과 같은 기기를 동시에 쓸 수 있음(에이전트를 올리면 사라진다)';
         // 대체 Run: 앞 Run 에서 결과가 확정된 케이스는 건너뛴다(replacement-remaining 02)
-        return json(res, 200, { run, leaseTtlMs: ttl, ...(cycle?.suite ? { suite: cycle.suite } : {}), ...(run.settled?.length ? { skipTests: run.settled } : {}), ...(warning ? { warning } : {}) });
+        // 탐색 Run: 같은 Cycle 의 다른 탐색이 이미 보고한 발견(같은 요약은 하나) — 에이전트가 목표에 붙여 다시 기록하지 않게(버그 배시 후속 ⑥)
+        const knownFindings = run.kind === 'explore' ? await knownFindingsFor(run.cycleId, run.runId) : [];
+        return json(res, 200, { run, leaseTtlMs: ttl, ...(cycle?.suite ? { suite: cycle.suite } : {}), ...(run.settled?.length ? { skipTests: run.settled } : {}), ...(knownFindings.length ? { knownFindings } : {}), ...(warning ? { warning } : {}) });
       }
       if (req.method === 'POST' && parts[0] === 'runs' && parts.length === 3 && parts[2] === 'heartbeat') {
         const read = await readJson(req, res);
