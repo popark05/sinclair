@@ -2,6 +2,7 @@
 // 워커당 엔진 1개. 테스트마다 session.open, 실패한 테스트 직후 restart. CLI 는 범위 밖(프로그램 방식 호출).
 // test() 레지스트리가 모듈 전역이라 한 프로세스에서 runTests 를 동시에 두 번 돌리면 등록이 섞인다. 그래서 runTests 는 프로세스 안에서 직렬화된다(아래 chain).
 import { randomUUID } from 'node:crypto';
+import { monotonicClock } from './clock.ts';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -191,7 +192,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   const events: RunEvent[] = [];
   const warnings: string[] = [];
   const pending: Promise<void>[] = [];
-  const base = () => ({ schema: 1 as const, eventId: randomUUID(), runId, at: new Date().toISOString() });
+  const clock = monotonicClock(); // run 안에서 늘 증가하는 시각(같은 밀리초 이벤트의 순서를 잃지 않게)
+  const base = () => ({ schema: 1 as const, eventId: randomUUID(), runId, at: clock() });
   // 이 run 에서 secret() 으로 쓴 값들. 러너의 모든 출구(이벤트·테스트 오류·경고·screen-tree)에서 값 일치로 자리표시로 가린다 — 앞 테스트가 입력한 값이 뒤 테스트 화면에 남아도
   const secretBox = new SecretBox();
   const secretStore = options.secrets ?? envSecretStore();

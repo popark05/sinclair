@@ -616,3 +616,13 @@ describe('runTests · excludeTags', () => {
     vexpect(r.excludedByTag ?? []).toEqual([]);
   });
 });
+
+// 같은 밀리초에 난 이벤트는 control-plane 이 시각순으로 맞출 수 없다(시도 순서가 무작위 attemptId 로 갈렸다 — 데몬 대체 Run 테스트가 부하에서 가끔 '둘째·셋째' 순서로 실패)
+describe('이벤트 시각', () => {
+  it('한 run 안의 이벤트 at 은 늘 증가한다(같은 밀리초여도) — 시각순이 곧 실제 순서', async () => {
+    const report = await runTests([fixture('three.sinclair.ts')], { engine: engineWithApps(), timeoutMs: 200 });
+    const ts = report.events.map((e) => Date.parse(e.at));
+    for (let i = 1; i < ts.length; i++) vexpect(ts[i]!, `이벤트 ${i} (${report.events[i]!.type})`).toBeGreaterThan(ts[i - 1]!);
+  });
+});
+

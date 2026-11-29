@@ -4,6 +4,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { monotonicClock } from './clock.ts';
 import { EngineError, type AttemptArtifact, type Engine, type RunEvent } from '@sinclair/protocol';
 import { runExplore, type AgentSetup, type ExploreBudget, type ExploreResult } from '@sinclair/agent';
 import type { Reporter } from './runner.ts';
@@ -43,7 +44,8 @@ export async function runExploreRun(opts: ExploreRunOptions): Promise<ExploreRun
   const runId = opts.runId ?? randomUUID();
   const events: RunEvent[] = [];
   const pending: Array<Promise<void>> = [];
-  const base = () => ({ schema: 1 as const, eventId: randomUUID(), runId, at: new Date().toISOString() });
+  const clock = monotonicClock(); // run 안에서 늘 증가하는 시각(같은 밀리초 이벤트의 순서를 잃지 않게)
+  const base = () => ({ schema: 1 as const, eventId: randomUUID(), runId, at: clock() });
   const emit = (ev: RunEvent): void => {
     events.push(ev);
     if (opts.reporter) pending.push(Promise.resolve().then(() => opts.reporter!.onEvent(ev)).catch(() => undefined));
