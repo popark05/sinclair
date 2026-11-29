@@ -106,9 +106,10 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   if (req.kind === 'test-run-start') {
     if (!req.testsDir || !req.traceDir) throw new Error('테스트 폴더·트레이스 폴더 설정이 없음');
     if (sessions.busy()) throw new Error('에이전트 세션이 도는 중 — 끝난 뒤 실행');
-    return testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: req.file, traceDir: req.traceDir, ...(req.only ? { only: req.only } : {}), ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) });
+    return testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: req.file, traceDir: req.traceDir, ...(req.only ? { only: req.only } : {}), ...(req.stepMode ? { stepMode: true } : {}), ...(req.pauseOnFailure ? { pauseOnFailure: true } : {}), ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) });
   }
   if (req.kind === 'test-run-stop') { testRuns.stop(req.runId); return null; }
+  if (req.kind === 'test-run-resume') { testRuns.resume(req.runId, req.mode); return null; }
   const c = await devices();
   if (req.kind === 'connection') return c.connection;
   switch (req.kind) {

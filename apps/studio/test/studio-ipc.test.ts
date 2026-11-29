@@ -84,4 +84,10 @@ describe('studio IPC 계약', () => {
     expect(parseFromWorker(ev)).toEqual(ev);
     expect(parseFromWorker({ type: 'event', event: { kind: 'test-run', payload: {} } })).toBeUndefined();
   });
+
+  it('멈춤(studio-2 05): start 의 stepMode·pauseOnFailure, test-run-resume(continue|step)', () => {
+    expect(parseStudioRequest({ kind: 'test-run-start', deviceId: 'D', file: 'a.sinclair.ts', stepMode: true, pauseOnFailure: true })).toEqual({ kind: 'test-run-start', deviceId: 'D', file: 'a.sinclair.ts', stepMode: true, pauseOnFailure: true });
+    expect(parseStudioRequest({ kind: 'test-run-resume', runId: 'r1', mode: 'step' })).toEqual({ kind: 'test-run-resume', runId: 'r1', mode: 'step' });
+    for (const bad of [{ kind: 'test-run-resume', runId: 'r1', mode: 'jump' }, { kind: 'test-run-start', deviceId: 'D', file: 'a.sinclair.ts', stepMode: 'yes' }]) expect(parseStudioRequest(bad)).toBeUndefined();
+  });
 });

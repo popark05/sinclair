@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudioApi, StudioEvent, TestRunEvent } from '../../shared/studio-ipc.ts';
 
 export interface RunStepRow { key: string; testId?: string; attemptNo?: number; kind: string; instruction: string; durationMs?: number; failed: boolean; header?: boolean }
-export interface TestRunState { runId?: string; running: boolean; rows: RunStepRow[]; done?: Extract<TestRunEvent, { type: 'done' }>; error?: string }
+export interface TestRunState { runId?: string; running: boolean; rows: RunStepRow[]; done?: Extract<TestRunEvent, { type: 'done' }>; error?: string; /** 멈춤(05): 어디서·왜 */ paused?: Extract<TestRunEvent, { type: 'paused' }> | undefined }
 
 export function useTestRun(api: StudioApi) {
   const [state, setState] = useState<TestRunState>({ running: false, rows: [] });
@@ -14,8 +14,10 @@ export function useTestRun(api: StudioApi) {
 
   const apply = useCallback((payload: TestRunEvent) => {
     setState((s) => {
-      if (payload.type === 'error') return { ...s, running: false, error: payload.message };
-      if (payload.type === 'done') return { ...s, running: false, done: payload };
+      if (payload.type === 'error') return { ...s, running: false, paused: undefined, error: payload.message };
+      if (payload.type === 'done') return { ...s, running: false, paused: undefined, done: payload };
+      if (payload.type === 'paused') return { ...s, paused: payload };
+      if (payload.type === 'resumed') return { ...s, paused: undefined };
       const e = payload.event;
       if (e.type === 'attempt.started') return { ...s, rows: [...s.rows, { key: e.eventId, testId: e.testId, attemptNo: e.attemptNo, kind: 'test', instruction: e.testId, failed: false, header: true }] };
       if (e.type === 'step.recorded') {
@@ -32,7 +34,7 @@ export function useTestRun(api: StudioApi) {
     else if (starting.current) early.current.push(ev);
   })), [api, apply]);
 
-  const start = useCallback(async (input: { deviceId: string; file: string; only?: string[] }): Promise<void> => {
+  const start = useCallback(async (input: { deviceId: string; file: string; only?: string[]; stepMode?: boolean; pauseOnFailure?: boolean }): Promise<void> => {
     starting.current = true;
     early.current = [];
     setState({ running: true, rows: [] });
@@ -47,5 +49,6 @@ export function useTestRun(api: StudioApi) {
   }, [api, apply]);
 
   const stop = useCallback(async (): Promise<void> => { if (current.current) await api.testRun!.stop(current.current); }, [api]);
-  return { state, start, stop };
+  const resume = useCallback(async (mode: 'continue' | 'step'): Promise<void> => { if (current.current) await api.testRun!.resume(current.current, mode); }, [api]);
+  return { state, start, stop, resume };
 }

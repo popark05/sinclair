@@ -62,4 +62,40 @@ describe('createTestRunManager', () => {
   it('테스트 폴더 밖 파일은 거부', async () => {
     await expect(setup().m.start({ deviceId: 'D1', testsDir, file: '../x.sinclair.ts', traceDir })).rejects.toThrow(/폴더 밖/);
   });
+
+  // 05: 멈춤 — 실패에서 멈춤(기본은 호출자가 켠다)·한 스텝씩, 멈춘 동안 기다리고 계속·다음 스텝·중지
+  it('실패에서 멈춤: 실패 스텝에서 paused(failure, 어디서·왜)를 보내고 계속을 기다린다', async () => {
+    const { m, events, finished } = setup();
+    const { runId } = await m.start({ deviceId: 'D1', testsDir, file: 'two.sinclair.ts', traceDir, pauseOnFailure: true });
+    await vi.waitFor(() => expect(events.some((e) => e.ev.type === 'paused')).toBe(true), { timeout: 20_000 });
+    const paused = events.find((e) => e.ev.type === 'paused')!.ev as Extract<TestRunEvent, { type: 'paused' }>;
+    expect(paused).toMatchObject({ reason: 'failure', at: { testId: '없는 문구', kind: 'locator', error: expect.stringMatching(/없는 문구/) } });
+    expect(events.some((e) => e.ev.type === 'done')).toBe(false); // 기다리는 중
+    m.resume(runId, 'continue');
+    const done = (await finished) as Extract<TestRunEvent, { type: 'done' }>;
+    expect(done.tests.map((t) => t.result)).toEqual(['passed', 'failed']);
+    expect(events.some((e) => e.ev.type === 'resumed')).toBe(true);
+  });
+
+  it('한 스텝씩: 스텝마다 앞에서 멈추고, 다음 스텝은 하나만 나아가며, 계속은 끝까지', async () => {
+    const { m, events, finished } = setup();
+    const { runId } = await m.start({ deviceId: 'D1', testsDir, file: 'two.sinclair.ts', only: ['로그인하면 환영 문구'], traceDir, stepMode: true });
+    const pauses = () => events.filter((e) => e.ev.type === 'paused').map((e) => (e.ev as Extract<TestRunEvent, { type: 'paused' }>).at.stepIndex);
+    await vi.waitFor(() => expect(pauses()).toEqual([0]));
+    m.resume(runId, 'step');
+    await vi.waitFor(() => expect(pauses()).toEqual([0, 1]));
+    m.resume(runId, 'continue');
+    expect(((await finished) as Extract<TestRunEvent, { type: 'done' }>).tests[0]!.result).toBe('passed');
+    expect(pauses()).toEqual([0, 1]);
+  });
+
+  it('멈춘 동안 중지: 그 자리에서 끝(cancelled)', async () => {
+    const { m, events, finished } = setup();
+    const { runId } = await m.start({ deviceId: 'D1', testsDir, file: 'two.sinclair.ts', traceDir, stepMode: true });
+    await vi.waitFor(() => expect(events.some((e) => e.ev.type === 'paused')).toBe(true));
+    m.stop(runId);
+    const done = (await finished) as Extract<TestRunEvent, { type: 'done' }>;
+    expect(done.cancelled).toBe(true);
+    expect(done.tests.map((t) => [t.result, t.errorCode])).toEqual([['skipped', 'stopped'], ['skipped', 'cancelled']]);
+  });
 });

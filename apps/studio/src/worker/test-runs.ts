@@ -1,5 +1,6 @@
 // Studio 실행 관리자(studio-2 04): 테스트 폴더의 파일을 지금 기기의 엔진으로 runTests — 러너 이벤트를 화면으로 흘리고, 끝나면 테스트별 결과·트레이스 폴더를 알린다.
 // 트레이스는 늘 켠다(디버깅 맥락). 중지는 다음 스텝 앞의 디버그 게이트에서(DebugStop) — 진행 중 스텝은 끝까지 간다.
+// 멈춤(05): 한 스텝씩(스텝 앞)·실패에서(실패 직후) paused 를 보내고 계속·다음 스텝·중지를 기다린다.
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import type { Engine, RunEvent } from '@sinclair/protocol';
@@ -16,10 +17,19 @@ export interface TestRunDeps {
   agent(): Promise<SessionAgent>;
   emit(runId: string, ev: TestRunEvent): void;
 }
-export interface TestRunStart { deviceId: string; testsDir: string; file: string; only?: string[]; traceDir: string; controlPlane?: string }
+export interface TestRunStart { deviceId: string; testsDir: string; file: string; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean }
 
 export function createTestRunManager(deps: TestRunDeps) {
-  const runs = new Map<string, { stop: boolean; ac: AbortController }>();
+  interface RunState { stop: boolean; ac: AbortController; stepMode: boolean; release?: (() => void) | undefined }
+  const runs = new Map<string, RunState>();
+  /** 멈춤: 알리고 계속·다음 스텝·중지를 기다린다. 중지면 DebugStop */
+  const pause = async (runId: string, state: RunState, ev: Extract<TestRunEvent, { type: 'paused' }>): Promise<void> => {
+    deps.emit(runId, ev);
+    await new Promise<void>((r) => { state.release = r; });
+    state.release = undefined;
+    if (state.stop) throw new DebugStop('Studio 에서 중지');
+    deps.emit(runId, { type: 'resumed' });
+  };
   return {
     async list(testsDir: string, file: string): Promise<Array<{ name: string; skip: boolean }>> {
       return (await collectTests([await resolveInside(testsDir, file)])).map(({ name, skip }) => ({ name, skip }));
@@ -30,7 +40,7 @@ export function createTestRunManager(deps: TestRunDeps) {
       const engine = await deps.engineFor(input.deviceId);
       const agent = await deps.agent().catch(() => undefined);
       const runId = randomUUID();
-      const state = { stop: false, ac: new AbortController() };
+      const state: RunState = { stop: false, ac: new AbortController(), stepMode: input.stepMode === true };
       runs.set(runId, state);
       const options: RunOptions = {
         engine, runId, deviceId: input.deviceId,
@@ -40,7 +50,16 @@ export function createTestRunManager(deps: TestRunDeps) {
         trace: { dir: input.traceDir, mode: 'on' },
         signal: state.ac.signal,
         reporter: { onEvent: (event: RunEvent) => { deps.emit(runId, { type: 'event', event }); } },
-        debug: { beforeStep: async () => { if (state.stop) throw new DebugStop('Studio 에서 중지'); } },
+        debug: {
+          beforeStep: async (st) => {
+            if (state.stop) throw new DebugStop('Studio 에서 중지');
+            if (state.stepMode) await pause(runId, state, { type: 'paused', reason: 'step', at: { testId: st.testId, attemptNo: st.attemptNo, stepIndex: st.stepIndex, kind: st.kind, instruction: st.instruction } });
+          },
+          ...(input.pauseOnFailure ? { onFailure: async (f) => {
+            if (state.stop) return;
+            await pause(runId, state, { type: 'paused', reason: 'failure', at: { testId: f.testId, attemptNo: f.attemptNo, error: f.error.slice(0, 2000), ...(f.stepIndex !== undefined ? { stepIndex: f.stepIndex } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(f.instruction ? { instruction: f.instruction } : {}) } });
+          } } : {}),
+        },
       };
       void runTests([file], options).then((report) => {
         deps.emit(runId, {
@@ -58,6 +77,14 @@ export function createTestRunManager(deps: TestRunDeps) {
       if (!r) return;
       r.stop = true;
       r.ac.abort(new Error('Studio 에서 중지'));
+      r.release?.(); // 멈춰 있으면 그 자리에서 끝낸다
+    },
+    /** 멈춘 실행: continue 면 한 스텝씩을 끄고 끝까지, step 이면 다음 스텝 앞에서 다시 멈춘다 */
+    resume(runId: string, mode: 'continue' | 'step'): void {
+      const r = runs.get(runId);
+      if (!r?.release) return;
+      r.stepMode = mode === 'step';
+      r.release();
     },
     busy(): boolean { return runs.size > 0; },
   };

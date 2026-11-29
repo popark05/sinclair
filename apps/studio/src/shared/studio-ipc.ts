@@ -69,7 +69,8 @@ export type StudioRequest =
   | { kind: 'save-recording'; controlPlane: string; testId: string; goal: string; app: string; recording: ActRecording }
   // Studio 실행(studio-2 04): 렌더러는 파일(테스트 폴더 기준 상대 경로)·테스트 이름·기기만. testsDir·controlPlane·traceDir 는 메인이 설정에서 넣는다
   | { kind: 'test-list'; file: string; testsDir?: string }
-  | { kind: 'test-run-start'; deviceId: string; file: string; only?: string[]; testsDir?: string; controlPlane?: string; traceDir?: string }
+  | { kind: 'test-run-start'; deviceId: string; file: string; only?: string[]; stepMode?: boolean; pauseOnFailure?: boolean; testsDir?: string; controlPlane?: string; traceDir?: string }
+  | { kind: 'test-run-resume'; runId: string; mode: 'continue' | 'step' }
   | { kind: 'test-run-stop'; runId: string };
 
 /** 에이전트를 쓸 수 있는가(자격 증명·API 연결 — 과금 없는 점검). 못 쓰면 사유 */
@@ -94,7 +95,10 @@ export interface TestRunResultView { name: string; result: 'passed' | 'failed' |
 export type TestRunEvent =
   | { type: 'event'; event: RunEvent }
   | { type: 'done'; tests: TestRunResultView[]; summary: Record<'passed' | 'failed' | 'blocked' | 'skipped', number>; cancelled: boolean; /** 이 실행의 트레이스 폴더(<traceDir>/<runId>) */ traceDir?: string; warnings?: string[] }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** 멈춤(studio-2 05): 한 스텝씩(step — 그 스텝 앞) 또는 실패에서(failure — 실패 직후, 시도를 끝내기 전). 기기는 그 순간 그대로 */
+  | { type: 'paused'; reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; stepIndex?: number; kind?: string; instruction?: string; error?: string } }
+  | { type: 'resumed' };
 export type StudioEvent = { kind: 'session'; sessionId: string; payload: SessionEvent } | { kind: 'test-run'; runId: string; payload: TestRunEvent };
 export interface JudgeView { pass: boolean; reason: string }
 /** 세션의 판정 하나: 문장(agent.assert, 모델) 또는 요소(expect, 결정적) */
@@ -122,7 +126,7 @@ export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다�
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null;
-  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null }
+  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
 export interface WorkerStatus {
@@ -187,11 +191,13 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   // 파일 경로 자체는 작업 프로세스가 테스트 폴더 안인지 다시 본다(resolveInside). 여기선 모양만
   const testFile = (f: unknown): f is string => typeof f === 'string' && f.length > 0 && f.length <= 300 && f.endsWith('.sinclair.ts');
   if (v.kind === 'test-list') return testFile(v.file) ? { kind: 'test-list', file: v.file } : undefined;
+  if (v.kind === 'test-run-resume') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) && (v.mode === 'continue' || v.mode === 'step') ? { kind: 'test-run-resume', runId: v.runId, mode: v.mode } : undefined;
   if (v.kind === 'test-run-stop') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) ? { kind: 'test-run-stop', runId: v.runId } : undefined;
   if (v.kind === 'test-run-start') {
     if (typeof v.deviceId !== 'string' || !v.deviceId || !testFile(v.file)) return undefined;
     if (v.only !== undefined && !(Array.isArray(v.only) && v.only.length <= 50 && v.only.every((n) => typeof n === 'string' && n.length > 0 && n.length <= 500))) return undefined;
-    return { kind: 'test-run-start', deviceId: v.deviceId, file: v.file, ...(v.only !== undefined ? { only: v.only as string[] } : {}) };
+    if ((v.stepMode !== undefined && typeof v.stepMode !== 'boolean') || (v.pauseOnFailure !== undefined && typeof v.pauseOnFailure !== 'boolean')) return undefined;
+    return { kind: 'test-run-start', deviceId: v.deviceId, file: v.file, ...(v.only !== undefined ? { only: v.only as string[] } : {}), ...(v.stepMode ? { stepMode: true } : {}), ...(v.pauseOnFailure ? { pauseOnFailure: true } : {}) };
   }
   if (typeof v.deviceId !== 'string' || !v.deviceId) return undefined;
   const deviceId = v.deviceId;
@@ -246,8 +252,10 @@ export interface StudioApi {
   /** Studio 실행(studio-2 04): 지금 기기에서 테스트 파일(또는 그 안의 테스트들)을 돌린다. 진행·끝은 onEvent 의 test-run. 선택 — 없으면 실행 버튼이 없다 */
   testRun?: {
     list(file: string): Promise<Array<{ name: string; skip: boolean }>>;
-    start(input: { deviceId: string; file: string; only?: string[] }): Promise<{ runId: string }>;
+    start(input: { deviceId: string; file: string; only?: string[]; stepMode?: boolean; pauseOnFailure?: boolean }): Promise<{ runId: string }>;
     stop(runId: string): Promise<void>;
+    /** 멈춘 실행을 계속(continue)하거나 한 스텝만(step) */
+    resume(runId: string, mode: 'continue' | 'step'): Promise<void>;
   };
   /** 테스트 탭(studio-2 03): 테스트 폴더 기준 상대 경로('/' 구분). 선택 — 없으면 테스트 탭이 없다 */
   tests?: {

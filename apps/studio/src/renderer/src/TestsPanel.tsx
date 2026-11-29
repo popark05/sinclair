@@ -8,6 +8,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Text } from '@astryxdesign/core/Text';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Selector } from '@astryxdesign/core/Selector';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useTestRun } from './useTestRun.ts';
 import { RunPanel } from './RunPanel.tsx';
 import type { StudioApi } from '../../shared/studio-ipc.ts';
@@ -25,6 +26,9 @@ test('새 테스트', async ({ app, screen, expect, agent }) => {
 `;
 /** 사람이 친 이름 → 테스트 파일 경로(확장자 붙임, 앞뒤 공백·슬래시 정리) */
 export const toTestPath = (name: string): string => { const n = name.trim().replace(/^\/+|\/+$/g, ''); return n.endsWith(SUFFIX) ? n : `${n}${SUFFIX}`; };
+/** 멈춤 안내: 어디서(테스트·스텝)·왜(다음 스텝 앞 / 실패와 사유) — 그동안 기기 화면·Inspector 는 그 순간 */
+export const pausedText = (p: { reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; instruction?: string; error?: string } }): string =>
+  `⏸ ${p.reason === 'step' ? '다음 스텝 앞' : '실패'} · ${p.at.testId}${p.at.attemptNo > 1 ? ` (시도 ${p.at.attemptNo})` : ''}${p.at.instruction ? ` · ${p.at.instruction}` : ''}${p.at.error ? ` — ${p.at.error}` : ''} · 기기 화면·Inspector 로 지금 화면을 볼 수 있음`;
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioApi; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void }) {
@@ -42,7 +46,11 @@ export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioAp
   const run = useTestRun(api);
   const [testNames, setTestNames] = useState<string[]>([]);
   const [pick, setPick] = useState('');
-  useEffect(() => { onBusyChange?.(run.state.running); }, [run.state.running, onBusyChange]);
+  const [stepMode, setStepMode] = useState(false);
+  const [pauseOnFailure, setPauseOnFailure] = useState(true);
+  // 멈춘 동안은 기기를 놓는다: 화면 폴링이 다시 돌아 기기 화면·Inspector 가 그 순간을 보인다(05)
+  const busy = run.state.running && !run.state.paused;
+  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
   // 연 파일의 테스트 목록('이 테스트 실행' 선택지). 저장한 내용 기준(작업 프로세스가 파일을 불러 본다)
   useEffect(() => {
     if (!open?.file || !api.testRun) { setTestNames([]); return; }
@@ -64,7 +72,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioAp
   const startRun = (only?: string[]): Promise<void> => attempt(async () => {
     if (!open || !deviceId) return;
     if (dirty) await saveNow();
-    await run.start({ deviceId, file: open.file, ...(only ? { only } : {}) });
+    await run.start({ deviceId, file: open.file, ...(only ? { only } : {}), ...(stepMode ? { stepMode: true } : {}), ...(pauseOnFailure ? { pauseOnFailure: true } : {}) });
   });
   const create = (): Promise<void> => attempt(async () => { const file = toTestPath(newName); await tests.create(file, NEW_TEST_TEMPLATE); setNewName(''); await refresh(); await openFile(file); });
   const rename = (): Promise<void> => attempt(async () => {
@@ -99,6 +107,8 @@ export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioAp
               <Stack direction="vertical" gap={1} padding={1}>
                 <Stack direction="horizontal" gap={1}>
                   <Button label="파일 실행" size="sm" variant="primary" isDisabled={!deviceId || run.state.running} onClick={() => void startRun()} />
+                  <CheckboxInput label="한 스텝씩" size="sm" value={stepMode} onChange={setStepMode} isDisabled={run.state.running} />
+                  <CheckboxInput label="실패에서 멈춤" size="sm" value={pauseOnFailure} onChange={setPauseOnFailure} isDisabled={run.state.running} />
                   {run.state.running ? <Button label="중지" size="sm" variant="secondary" onClick={() => void run.stop()} /> : null}
                   {!deviceId ? <Text type="supporting" color="secondary">기기를 고르면 실행할 수 있음</Text> : null}
                 </Stack>
@@ -109,6 +119,15 @@ export function TestsPanel({ api, deviceId = '', onBusyChange }: { api: StudioAp
                   </StackItem>
                   <Button label="이 테스트 실행" size="sm" variant="secondary" isDisabled={!deviceId || !pick || run.state.running} onClick={() => void startRun([pick])} />
                 </Stack>
+                {run.state.paused ? (
+                  <Stack direction="vertical" gap={1}>
+                    <Text role="status" aria-label="멈춤" type="supporting" maxLines={3}>{pausedText(run.state.paused)}</Text>
+                    <Stack direction="horizontal" gap={1}>
+                      <Button label="다음 스텝" size="sm" variant="secondary" onClick={() => void run.resume('step')} />
+                      <Button label="계속" size="sm" variant="primary" onClick={() => void run.resume('continue')} />
+                    </Stack>
+                  </Stack>
+                ) : null}
               </Stack>
             ) : null}
             <Stack direction="horizontal" gap={1} padding={1}>

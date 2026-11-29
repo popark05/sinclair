@@ -28,6 +28,7 @@ function setup(deviceId = 'D1') {
       list: async () => [{ name: '로그인', skip: false }, { name: '검색', skip: false }],
       start: async (i: unknown) => { calls.push(['start', i]); return { runId: 'r1' }; },
       stop: async (id: string) => { calls.push(['stop', id]); },
+      resume: async (id: string, mode: string) => { calls.push(['resume', id, mode]); },
     },
     onEvent: (cb: (e: StudioEvent) => void) => { push = cb; return () => {}; },
   } as unknown as StudioApi;
@@ -45,7 +46,7 @@ describe('TestsPanel · 실행', () => {
     await openFile();
     fireEvent.change(screen.getByLabelText('편집기 a.sinclair.ts'), { target: { value: '// 고침' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '파일 실행' })); });
-    expect(calls).toEqual([['write', 'a.sinclair.ts', '// 고침'], ['start', { deviceId: 'D1', file: 'a.sinclair.ts' }]]);
+    expect(calls).toEqual([['write', 'a.sinclair.ts', '// 고침'], ['start', { deviceId: 'D1', file: 'a.sinclair.ts', pauseOnFailure: true }]]);
     expect(busy.at(-1)).toBe(true);
     ev({ type: 'event', event: { ...base, eventId: 'e1', type: 'attempt.started', attemptId: 'a1', testId: '로그인', attemptNo: 1 } });
     ev({ type: 'event', event: { ...base, eventId: 'e2', type: 'step.recorded', attemptId: 'a1', stepIndex: 0, kind: 'locator', instruction: 'tap { role="button" }', modelCalls: 0, durationMs: 812 } });
@@ -64,7 +65,7 @@ describe('TestsPanel · 실행', () => {
     await act(async () => { fireEvent.click(await screen.findByRole('combobox', { name: '실행할 테스트' })); });
     await act(async () => { fireEvent.click(await screen.findByRole('option', { name: '검색' })); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '이 테스트 실행' })); });
-    expect(calls).toContainEqual(['start', { deviceId: 'D1', file: 'a.sinclair.ts', only: ['검색'] }]);
+    expect(calls).toContainEqual(['start', { deviceId: 'D1', file: 'a.sinclair.ts', only: ['검색'], pauseOnFailure: true }]);
     ev({ type: 'done', tests: [], summary: { passed: 0, failed: 0, blocked: 0, skipped: 0 }, cancelled: false }, 'other');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '중지' })); });
     expect(calls).toContainEqual(['stop', 'r1']);
@@ -75,5 +76,27 @@ describe('TestsPanel · 실행', () => {
     await openFile();
     expect((screen.getByRole('button', { name: '파일 실행' }) as HTMLButtonElement).disabled || screen.getByRole('button', { name: '파일 실행' }).getAttribute('aria-disabled') === 'true').toBe(true);
     await waitFor(() => expect(screen.getByText(/기기를 고르면/)).toBeTruthy());
+  });
+
+  // 05: 멈춤 — 실패에서 멈춤(기본 켬)·한 스텝씩, 멈춘 동안 폴링을 다시 켠다(busy false) — Inspector 로 그 순간을 본다
+  it('한 스텝씩을 켜고 실행, 멈추면 어디서·왜와 다음 스텝·계속·중지, 멈춘 동안 busy 가 풀린다', async () => {
+    const { calls, ev, busy } = setup();
+    await openFile();
+    fireEvent.click(screen.getByLabelText('한 스텝씩'));
+    fireEvent.click(screen.getByLabelText('실패에서 멈춤')); // 끔
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '파일 실행' })); });
+    expect(calls).toContainEqual(['start', { deviceId: 'D1', file: 'a.sinclair.ts', stepMode: true }]);
+    ev({ type: 'paused', reason: 'step', at: { testId: '로그인', attemptNo: 1, stepIndex: 0, kind: 'locator', instruction: 'tap { testId="open_cart" }' } });
+    expect(screen.getByRole('status', { name: '멈춤' }).textContent).toMatch(/다음 스텝 앞.*로그인.*tap \{ testId="open_cart" \}/);
+    expect(busy.at(-1)).toBe(false);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '다음 스텝' })); });
+    expect(calls).toContainEqual(['resume', 'r1', 'step']);
+    ev({ type: 'resumed' });
+    expect(screen.queryByRole('status', { name: '멈춤' })).toBeNull();
+    expect(busy.at(-1)).toBe(true);
+    ev({ type: 'paused', reason: 'failure', at: { testId: '로그인', attemptNo: 1, stepIndex: 1, kind: 'assert', instruction: 'expect …', error: '실제: "결재하기"' } });
+    expect(screen.getByRole('status', { name: '멈춤' }).textContent).toMatch(/실패.*결재하기/);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '계속' })); });
+    expect(calls).toContainEqual(['resume', 'r1', 'continue']);
   });
 });
