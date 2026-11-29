@@ -70,6 +70,17 @@ export function runClaimSuite(name: string, makeStore: () => Promise<CycleStore>
       expect((await store.runsForCycle('c1')).map((r) => r.lease?.agentId)).toEqual(['agent-1', 'agent-1', 'agent-2']);
     });
 
+    it('등록한 에이전트가 직접 도는 Run(ownedBy)은 이벤트가 오기 전에도 클레임하지 않는다', async () => {
+      await store.createCycle(cycle('c2'));
+      await store.registerRun({ runId: 'own', cycleId: 'c2', targetId: 'android', createdAt: 'x', ownedBy: 'cli-agent' });
+      await store.registerRun({ runId: 'free', cycleId: 'c2', targetId: 'android', createdAt: 'x' });
+      const ids: Array<string | undefined> = [];
+      for (let i = 0; i < 4; i++) ids.push((await store.claimRun('android', 'daemon', T0 + i, TTL, noEvents))?.runId);
+      expect(ids.filter(Boolean)).toEqual(['r1', 'r3', 'free']);
+      expect((await store.runsForCycle('c2')).find((r) => r.runId === 'own')).toMatchObject({ ownedBy: 'cli-agent' });
+      expect((await store.runsForCycle('c2')).find((r) => r.runId === 'own')?.lease).toBeUndefined();
+    });
+
     it('이미 이벤트가 있는 Run 은 건너뛴다', async () => {
       const hasEvents = async (runId: string) => runId === 'r1';
       expect((await store.claimRun('android', 'a', T0, TTL, hasEvents))?.runId).toBe('r3');

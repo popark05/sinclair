@@ -164,6 +164,16 @@ describe('Cycle API', () => {
     expect((await post('/cycles', { build: 'b', targets: ['android'], suite: { tests: 't', retries: '1' } })).status).toBe(400);
   });
 
+  it('POST /cycles/:id/runs 의 agentId 는 그 에이전트가 직접 도는 Run(ownedBy): 데몬 클레임에 나오지 않는다(등록 뒤 첫 이벤트 전에도). 빈 agentId 는 400', async () => {
+    await post('/cycles', { cycleId: 'own', build: 'b', targets: ['android'] });
+    const reg = await post('/cycles/own/runs', { targetId: 'android', runId: 'r-own', agentId: 'cli-node' });
+    expect(reg.status).toBe(201);
+    expect(await reg.json()).toMatchObject({ runId: 'r-own', ownedBy: 'cli-node' });
+    const claim = await post('/runs/claim', { agentId: 'daemon', targetId: 'android' });
+    expect(claim.status).toBe(204);
+    expect((await post('/cycles/own/runs', { targetId: 'android', agentId: '' })).status).toBe(400);
+  });
+
   it('POST /runs/claim 은 대기 중인 Run 을 lease 와 suite 와 함께 주고(200), 없으면 204; heartbeat 는 소유자만(409), 모르는 Run 은 404; lease 가 Cycle 뷰에 보인다', async () => {
     await post('/cycles', { cycleId: 'cl', build: 'b', targets: ['android', 'ios'], suite: { tests: 'tests/all' } });
     await post('/cycles/cl/runs', { targetId: 'android', runId: 'r-a' });

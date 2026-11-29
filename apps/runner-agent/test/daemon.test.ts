@@ -545,3 +545,26 @@ describe('runDaemon · suite.excludeTags', () => {
     expect(logs.join('\n')).toMatch(/태그로 건너뜀 1/);
   });
 });
+
+// verify-web(spec 0004 티켓 07)에서 드러남: `run` 이 등록한 Run 을 엔진 준비(브라우저·USB 기동) 사이에 같은 타깃의 데몬이 클레임해
+// 두 에이전트가 한 Run 에 보고했다(결함판 실패가 수정판 통과와 섞여 passed-flaky). `run` 의 Run 은 등록한 에이전트 것이다
+describe('runDaemon · run 명령이 등록한 Run', () => {
+  it('run 이 엔진을 준비하는 동안 데몬은 그 Run 을 클레임하지 않는다', async () => {
+    const { runOnce } = await import('../src/index.ts');
+    await post('/cycles', { cycleId: 'co', build: 'b', targets: ['android'], suite: { tests: path.join(fixtures, 'only-login') } });
+    const aborter = new AbortController();
+    const daemonEngines: string[] = [];
+    const daemon = runDaemon({ controlPlane: url, targets: ['android'], tests: fixtures, engine: 'fake', spool, helperCache: path.join(spool, 'hc'), agent: 'node-daemon', pollMs: 10 },
+      deps({ signal: aborter.signal, createEngine: async (a) => { daemonEngines.push(a.run ?? ''); return fakeEngine(a); } }));
+    const code = await runOnce({ controlPlane: url, cycle: 'co', target: 'android', tests: path.join(fixtures, 'only-login'), engine: 'fake', spool, helperCache: path.join(spool, 'hc'), agent: 'node-cli' },
+      { log: (l) => logs.push(l), createEngine: async (a) => { await new Promise((r) => setTimeout(r, 800)); return fakeEngine(a); } }); // 엔진 준비가 느리다(첫 이벤트 전)
+    aborter.abort();
+    const summary = await daemon;
+    expect(code).toBe(EXIT.ok);
+    expect(summary.runs).toEqual([]);
+    expect(daemonEngines).toEqual([]);
+    const v = await view('co');
+    expect(v.runs).toHaveLength(1);
+    expect(v.matrix['로그인 버튼을 누르면 환영 문구가 보인다']!.android).toMatchObject({ verdict: 'passed' });
+  });
+});
