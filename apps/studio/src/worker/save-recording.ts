@@ -13,12 +13,13 @@ export async function saveRecording(input: SaveRecordingInput, doFetch: typeof f
   // 이번 실행의 값(화면에서 읽은 코드·날짜)을 입력한 세션은 그 앞까지만 저장한다 — 옛 값이 재생되지 않게(러너와 같은 규칙, recording-cache 08)
   const rec = cacheableRecording(input.recording);
   if (!rec) throw new Error('녹화 캐시에 저장할 앞부분이 없음: 첫 입력부터 이번 실행의 값(화면에서 읽은 값·날짜)이라 재생할 액션이 없다');
-  const entry: CacheEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { agentId: 'studio' }, start: input.app ? { app: input.app } : {}, actions: rec.actions, end: rec.end, ...(rec.gap ? { gap: rec.gap } : {}) };
+  // 키를 만든 값(엔진 이름은 내보낸 테스트를 도는 runner-agent 의 엔진과 같아야 키가 맞는다: 앱이 웹 origin(세션 startApp — studio-web)이면 web, 아니면 mobile)
+  const web = webOriginOf(input.app);
+  const about = { testId: input.testId, engine: web ? 'web' : 'mobile', app: web ?? input.app, instruction: input.goal, callIndex: 0 };
+  const entry: CacheEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { agentId: 'studio' }, start: input.app ? { app: input.app } : {}, actions: rec.actions, end: rec.end, ...(rec.gap ? { gap: rec.gap } : {}), about };
   const parsed = parseCacheEntry(entry);
   if (!parsed.ok) throw new Error(`녹화가 계약을 통과하지 못함: ${parsed.errors.join('; ')}`);
-  // 엔진 이름은 내보낸 테스트를 도는 runner-agent 의 엔진과 같아야 키가 맞는다: 앱이 웹 origin(세션 startApp — studio-web)이면 web, 아니면 mobile
-  const web = webOriginOf(input.app);
-  const key = cacheKey({ testId: input.testId, engine: web ? 'web' : 'mobile', app: web ?? input.app, instruction: input.goal, callIndex: 0 });
+  const key = cacheKey(about);
   let res: Response;
   try {
     res = await doFetch(`${input.controlPlane.replace(/\/+$/, '')}/cache/${key}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(entry) });

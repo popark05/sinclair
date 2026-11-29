@@ -40,6 +40,10 @@ describe('runTests · 녹화 캐시 기록', () => {
     vexpect(parseCacheEntry(entry).ok).toBe(true);
     vexpect(entry!.actions.map((a) => [a.tool, a.target?.label ?? a.target?.placeholder])).toEqual([['type', '아이디'], ['tap', '로그인']]);
     vexpect(report.tests[0]!.cache).toEqual({ saved: 1, unconfirmed: 0, evicted: 0 });
+    // 찾기 정보(recording-edit 01): 키를 만든 값 그대로 — 그 값으로 다시 만든 키가 저장 키와 같다
+    const about = { testId: '에이전트가 로그인한다', engine: 'fake', app: 'com.app', instruction: '아이디 qa 로 로그인해줘', callIndex: 0 };
+    vexpect(entry!.about).toEqual(about);
+    vexpect(cacheKey(entry!.about!)).toBe(key);
   });
 
   // 웹(spec 0004): 화면 트리에 앱 패키지가 없다 — 앱은 지금 위치의 origin. 같은 사이트에서만 재생되고, 경로·질의가 달라도 같은 녹화

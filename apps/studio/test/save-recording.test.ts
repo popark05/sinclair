@@ -19,6 +19,7 @@ describe('saveRecording', () => {
     expect(r).toEqual({ key });
     const got = await (await fetch(`${url}/cache/${key}`)).json() as { start: { app: string }; actions: unknown[]; recordedBy: { agentId: string } };
     expect(got).toMatchObject({ start: { app: 'com.google.android.youtube' }, actions: recording.actions, recordedBy: { agentId: 'studio' } });
+    expect(got).toMatchObject({ about: { testId: 'YouTube 검색', engine: 'mobile', app: 'com.google.android.youtube', instruction: 'YouTube 에서 검색', callIndex: 0 } }); // 찾기 정보(recording-edit 01)
   });
 
   it('웹(studio-web 03): 앱이 웹 origin 이면 엔진 web 키 — 러너가 웹 엔진으로 같은 테스트를 돌릴 때의 키', async () => {

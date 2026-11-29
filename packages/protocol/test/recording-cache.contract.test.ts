@@ -102,3 +102,22 @@ describe('parseCacheEntry · end.gone(recording-cache 09)', () => {
     expect(parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), end: { anchors: [], gone: [{ role: 'button', label: '삭제' }] }, gap: { reason: 'date' } })).toMatchObject({ ok: false, errors: [expect.stringMatching(/gap.*gone/)] });
   });
 });
+
+// 녹화 편집(recording-edit 01): 찾기 정보 about(키를 만든 값)과 손으로 고친 이력 edits. 둘 다 없어도 된다(옛 항목·노드의 새 녹화)
+describe('parseCacheEntry · about·edits', () => {
+  const about = { testId: '로그인', engine: 'mobile', app: 'com.app', instruction: '로그인 버튼을 누른다', callIndex: 0 };
+  const edit = { at: '2026-11-29T01:00:00.000Z', by: 'qa-kim', reason: '버튼 문구가 바뀜' };
+  const with_ = (patch: Record<string, unknown>) => ({ ...structuredClone(SAMPLE_ENTRY), ...patch });
+  it('about·edits 가 있는 항목은 통과', () => {
+    expect(parseCacheEntry(with_({ about, edits: [edit] }))).toMatchObject({ ok: true, value: { about, edits: [edit] } });
+  });
+  it('닫힌 검사: about 의 모르는 필드·빠진 필드·음수 callIndex, edits 의 모르는 필드·빈 사유·상한(20) 초과를 거부', () => {
+    const errs = (patch: Record<string, unknown>) => { const r = parseCacheEntry(with_(patch)); return r.ok ? [] : r.errors; };
+    expect(errs({ about: { ...about, extra: 1 } })).toEqual([expect.stringMatching(/about\.extra/)]);
+    expect(errs({ about: { ...about, testId: undefined } })).toEqual([expect.stringMatching(/about\.testId/)]);
+    expect(errs({ about: { ...about, callIndex: -1 } })).toEqual([expect.stringMatching(/about\.callIndex/)]);
+    expect(errs({ edits: [{ ...edit, extra: 1 }] })).toEqual([expect.stringMatching(/edits\[0\]\.extra/)]);
+    expect(errs({ edits: [{ ...edit, reason: '' }] })).toEqual([expect.stringMatching(/edits\[0\]\.reason/)]);
+    expect(errs({ edits: Array.from({ length: CACHE_LIMITS.edits + 1 }, () => edit) })).toEqual([expect.stringMatching(/edits/)]);
+  });
+});

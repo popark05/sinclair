@@ -4,7 +4,7 @@
 export const CACHE_SCHEMA = 'rc-1';
 /** 저장소 키: 키 필드의 canonical JSON sha256(64자 소문자 16진수). 파일 이름·URL 경로로 그대로 쓴다 */
 export const CACHE_KEY = /^[0-9a-f]{64}$/;
-export const CACHE_LIMITS = { actions: 50, text: 4096, label: 300, summary: 300, anchors: 8, bytes: 64 * 1024 } as const;
+export const CACHE_LIMITS = { actions: 50, text: 4096, label: 300, summary: 300, anchors: 8, bytes: 64 * 1024, edits: 20 } as const;
 export const CACHE_TOOLS = ['tap', 'type', 'clear', 'submit', 'scroll', 'back', 'enter_secret'] as const;
 /** enter_secret 의 글자: 비밀값 자리표시 하나뿐(실제 값이 녹화에 들어가지 않게) */
 export const SECRET_PLACEHOLDER_ONLY = /^\{\{secret:[A-Z][A-Z0-9_]{0,63}\}\}$/;
@@ -55,7 +55,15 @@ export interface CacheEntry {
    * 재생은 actions 를 하고 이어받는다(끝 확인 없음). 앞 액션 ≥1, end.anchors 비어 있음.
    */
   gap?: { reason: CacheGapReason };
+  /** 찾기 정보(recording-edit 01): 키를 만든 값 그대로. 키(sha256)에서는 되찾을 수 없어 사람이 녹화를 찾으려면 필요하다. 옛 항목에는 없다 */
+  about?: CacheAbout;
+  /** 손으로 고친 이력(Studio, 최근 CACHE_LIMITS.edits 개). 노드의 새 녹화에는 없다 */
+  edits?: CacheEdit[];
 }
+
+export interface CacheAbout { testId: string; engine: string; app: string; instruction: string; callIndex: number }
+/** by 는 자기 신고 이름(control-plane 은 인증이 없다) */
+export interface CacheEdit { at: string; by: string; reason: string }
 
 /** 교체 가능한 저장소. read 는 계약을 통과한 항목만(못 읽거나 깨졌으면 undefined — 미스). 키 모양이 틀리면 던진다 */
 export interface CacheStore {
@@ -83,7 +91,25 @@ function checkTarget(t: unknown, at: string, errors: string[]): void {
 export function parseCacheEntry(input: unknown): CacheEntryParse {
   if (!isRecord(input)) return { ok: false, errors: ['항목은 객체여야 함'] };
   const errors: string[] = [];
-  for (const k of Object.keys(input)) if (!['schema', 'createdAt', 'recordedBy', 'start', 'actions', 'end', 'gap'].includes(k)) errors.push(`${k}: 모르는 필드`);
+  for (const k of Object.keys(input)) if (!['schema', 'createdAt', 'recordedBy', 'start', 'actions', 'end', 'gap', 'about', 'edits'].includes(k)) errors.push(`${k}: 모르는 필드`);
+  if (input.about !== undefined) {
+    if (!isRecord(input.about)) errors.push('about: 객체여야 함');
+    else {
+      for (const k of Object.keys(input.about)) if (!['testId', 'engine', 'app', 'instruction', 'callIndex'].includes(k)) errors.push(`about.${k}: 모르는 필드`);
+      for (const k of ['testId', 'engine', 'instruction'] as const) if (!str(input.about[k], CACHE_LIMITS.text) || !(input.about[k] as string).length) errors.push(`about.${k}: 비어 있지 않은 문자열이어야 함`);
+      if (!str(input.about.app, CACHE_LIMITS.label)) errors.push('about.app: 문자열이어야 함'); // 앱을 모르면 빈 문자열(키도 그렇다)
+      if (!Number.isInteger(input.about.callIndex) || (input.about.callIndex as number) < 0) errors.push('about.callIndex: 0 이상의 정수여야 함');
+    }
+  }
+  if (input.edits !== undefined) {
+    if (!Array.isArray(input.edits)) errors.push('edits: 배열이어야 함');
+    else if (input.edits.length > CACHE_LIMITS.edits) errors.push(`edits: ${CACHE_LIMITS.edits}개 이하여야 함`);
+    else input.edits.forEach((e: unknown, i: number) => {
+      if (!isRecord(e)) { errors.push(`edits[${i}]: 객체여야 함`); return; }
+      for (const k of Object.keys(e)) if (!['at', 'by', 'reason'].includes(k)) errors.push(`edits[${i}].${k}: 모르는 필드`);
+      for (const k of ['at', 'by', 'reason'] as const) if (!str(e[k], CACHE_LIMITS.label) || !(e[k] as string).trim()) errors.push(`edits[${i}].${k}: 비어 있지 않은 문자열이어야 함`);
+    });
+  }
   if (input.schema !== CACHE_SCHEMA) errors.push(`schema: ${CACHE_SCHEMA} 이어야 함`);
   if (typeof input.createdAt !== 'string') errors.push('createdAt: 문자열이어야 함');
   if (!isRecord(input.recordedBy)) errors.push('recordedBy: 객체여야 함');

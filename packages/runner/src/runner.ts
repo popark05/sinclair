@@ -466,11 +466,14 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           callIndexes.set(norm, callIndex + 1);
           // 녹화 캐시: 키는 act 시작 화면의 앱으로. 첫 시도만 재생한다(재시도는 녹화를 의심할 이유가 있다 — 라이브로 돌고 기록만)
           let key: string | undefined;
+          /** 키를 만든 값 — 항목의 찾기 정보(recording-edit 01)로도 싣는다 */
+          let about: CacheEntry['about'];
           let handOff: string | undefined;
           let prefix: { entry: CacheEntry; done: string[]; total: number; reason: string; startRoot?: SemanticNode; gap?: CacheGapReason } | undefined;
           const brief = (t: string) => (t.length > 200 ? `${t.slice(0, 200)}…` : t);
           if (cacheOn) {
-            key = cacheKey({ testId: tc.name, engine: engine.name, app: appOf(await engine.observe()) ?? '', instruction: goal, callIndex }); // 앱: 웹은 origin, 모바일은 트리의 패키지(appOf)
+            about = { testId: tc.name, engine: engine.name, app: appOf(await engine.observe()) ?? '', instruction: goal, callIndex }; // 앱: 웹은 origin, 모바일은 트리의 패키지(appOf)
+            key = cacheKey(about);
             let entry: CacheEntry | undefined;
             // strict 는 모든 시도에서 재생한다(녹화와 맞는지가 곧 판정)
             if (attemptNo === 1 || cacheMode === 'strict') {
@@ -539,7 +542,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
               const start = prefix ? prefix.entry.start : { ...(r.startApp ? { app: r.startApp } : {}) };
               if (actions.length === 0) notRecordedReason = r.recording.gap ? 'first-gap' : 'no-action';
               else if (actions.length > CACHE_LIMITS.actions) notRecordedReason = 'too-many-actions';
-              else plannedEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { ...(options.agentId ? { agentId: options.agentId } : {}) }, start, actions, end, ...(gap ? { gap } : {}) };
+              else plannedEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { ...(options.agentId ? { agentId: options.agentId } : {}) }, start, actions, end, ...(gap ? { gap } : {}), ...(about ? { about } : {}) };
             }
           }
           const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
