@@ -7,5 +7,6 @@ export { postIngestBatch, type IngestOutcome } from './ingest-client.ts';
 export type { ExtractType, ExtractValue } from '@sinclair/agent';
 export { cacheKey, normalizeInstruction, createFileCacheStore, CACHE_POLICY, CACHE_MODES, type CacheMode, type CacheKeyFields } from './recording-cache.ts';
 export { runExploreRun, type ExploreRunOptions, type ExploreRunReport } from './explore-run.ts';
-export { parseTrace, TRACE_SCHEMA, TRACE_LIMITS, type Trace, type TraceStep, type TraceTurn, type TraceRect } from './trace.ts';
+// 트레이스 형식은 protocol(console-trace 01) — 러너 사용자를 위해 다시 내보낸다
+export { parseTrace, TRACE_SCHEMA, TRACE_LIMITS, type Trace, type TraceStep, type TraceTurn, type TraceRect } from '@sinclair/protocol';
 export { createHttpCacheStore } from './http-cache-store.ts';

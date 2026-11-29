@@ -1,6 +1,7 @@
-// 트레이스 형식(studio-2 02): 시도 하나의 스텝·스텝 뒤 화면·act 턴. 러너가 쓰고 Studio Trace Viewer 가 읽는다(같은 닫힌 검증기).
+// 트레이스 형식(studio-2 02, protocol 로 옮김 console-trace 01): 시도 하나의 스텝·스텝 뒤 화면·act 턴. 러너가 쓰고 Studio Trace Viewer·Console 이 읽는다(같은 닫힌 검증기).
 // 파일: <dir>/<runId>/<attemptId>/trace.json + NNN.png(스크린샷) + NNN.tree.json(가린 트리 { root, atomic }).
-import { ATTEMPT_RESULTS, STEP_KINDS, type AttemptResult, type StepKind } from '@sinclair/protocol';
+import { ATTEMPT_RESULTS, type AttemptResult } from './status.ts';
+import { STEP_KINDS, type StepKind } from './events.ts';
 
 export const TRACE_SCHEMA = 1;
 /** 한 스텝의 act 턴 상한·글자 상한(트레이스가 끝없이 커지지 않게) */
@@ -81,4 +82,17 @@ export function parseTrace(input: unknown): { ok: true; value: Trace } | { ok: f
     });
   }
   return errors.length ? { ok: false, errors } : { ok: true, value: input as unknown as Trace };
+}
+
+/** control-plane 에 올리는 트레이스 파일의 아티팩트 키(console-trace 01): `<attemptId>.<파일>` — 키에 `/` 가 없어 시도 폴더를 앞붙이로 */
+export function traceArtifactKey(attemptId: string, file: string): string {
+  if (!fileName(file) || !/^[\w-]{1,64}$/.test(attemptId)) throw new Error(`트레이스 파일 키로 쓸 수 없음: ${attemptId} / ${file}`);
+  return `${attemptId}.${file}`;
+}
+/** 키 → 시도·파일. 트레이스 키 모양이 아니면 undefined */
+export function traceFileOfKey(key: string): { attemptId: string; file: string } | undefined {
+  const i = key.indexOf('.');
+  if (i <= 0) return undefined;
+  const attemptId = key.slice(0, i), file = key.slice(i + 1);
+  return /^[\w-]{1,64}$/.test(attemptId) && fileName(file) ? { attemptId, file } : undefined;
 }

@@ -6,4 +6,6 @@
 
 **Blocked by:** 없음
 
-**Status:** ready-for-agent
+**Status:** done (2026-11-29)
+
+**결과:** `packages/protocol/src/trace.ts`(러너는 다시 내보냄)·계약 테스트 `trace.contract.test.ts`, `traceArtifactKey`·`traceFileOfKey`. 러너가 남길 트레이스의 파일을 attempt.finished 에 kind trace 로 신고(신고 = 실제 파일, 버린 시도는 없음).

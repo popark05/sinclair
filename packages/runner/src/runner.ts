@@ -10,7 +10,7 @@ import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judg
 import { hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
-import { TRACE_SCHEMA, TRACE_LIMITS, type Trace, type TraceStep, type TraceTurn } from './trace.ts';
+import { TRACE_SCHEMA, TRACE_LIMITS, traceArtifactKey, type Trace, type TraceStep, type TraceTurn } from '@sinclair/protocol';
 import { expect as makeExpect, AssertionError } from './expect.ts';
 import { drainRegistry, type Fixtures, type TestCase } from './test.ts';
 
@@ -311,9 +311,18 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const attemptWarnings: string[] = [];
     const started = Date.now();
     emit({ ...base(), type: 'attempt.started', attemptId, testId: tc.name, attemptNo });
+    // 트레이스(studio-2 02): 이 시도의 폴더·스텝. 시도 끝(finish)이 남길지 정해 아티팩트로 신고한다
+    const traceDir = options.trace ? path.join(options.trace.dir, runId, attemptId) : undefined;
+    const traceSteps: TraceStep[] = [];
+    const keepTrace = (result: AttemptResult): boolean => options.trace?.mode === 'on' || result === 'failed' || result === 'blocked';
 
     const finish = (result: AttemptResult, error?: Error, cache?: TestResult['cache']): TestResult => {
       const errorCode = cancelledSkip ? CANCELLED_CODE : error instanceof DebugStop ? STOPPED_CODE : error instanceof EngineError ? error.code : error instanceof AssertionError ? 'assertion' : error instanceof CacheReplayError ? error.code : error instanceof AgentBlockedError ? AGENT_BLOCKED_CODE : error instanceof AgentActError ? 'agent' : error instanceof ModelConfigError ? AGENT_CONFIG_CODE : error instanceof SecretMissingError ? SECRET_MISSING_CODE : error ? 'error' : undefined;
+      // 남길 트레이스(on, on-failure 의 실패)는 그 파일들을 kind trace 아티팩트로 신고한다(console-trace 01) — 파일은 end() 가 쓴다(trace.json)·이미 썼다(스텝 화면)
+      if (traceDir && keepTrace(result)) {
+        for (const t of traceSteps) for (const f of [t.screenshot, t.tree]) if (f) artifacts.push({ kind: 'trace', key: traceArtifactKey(attemptId, f) });
+        artifacts.push({ kind: 'trace', key: traceArtifactKey(attemptId, 'trace.json') });
+      }
       emit({ ...base(), type: 'attempt.finished', attemptId, result, ...(errorCode ? { errorCode } : {}), artifacts });
       return {
         name: tc.name, file, result, attempts: attemptNo, durationMs: Date.now() - started, steps, artifacts,
@@ -349,8 +358,6 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       lastFailed = step.error ? { stepIndex: ev.stepIndex, kind: ev.kind, instruction: hide(step.instruction) } : undefined;
     };
     // 트레이스: 스텝마다 그 뒤 화면을 잡는다. 캡처는 다음 스텝의 게이트·시도 끝이 기다린다(다음 액션과 엔진 호출이 섞이지 않게)
-    const traceDir = options.trace ? path.join(options.trace.dir, runId, attemptId) : undefined;
-    const traceSteps: TraceStep[] = [];
     let traceChain: Promise<void> = Promise.resolve();
     const traceIdle = (): Promise<void> => traceChain;
     const traceStep = (ev: StepRecorded, step: StepEvent): void => {
@@ -371,7 +378,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const end = async (r: TestResult): Promise<TestResult> => {
       if (!traceDir) return r;
       await traceChain;
-      const keep = options.trace!.mode === 'on' || r.result === 'failed' || r.result === 'blocked';
+      const keep = keepTrace(r.result);
       try {
         if (!keep) { await fs.rm(traceDir, { recursive: true, force: true }); return r; }
         await fs.mkdir(traceDir, { recursive: true });

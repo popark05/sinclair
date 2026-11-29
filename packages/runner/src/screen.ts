@@ -3,7 +3,7 @@
 import { EngineError, type Engine, type LocatorQuery, type NodeAction, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
 import { summarize } from './summary.ts';
 import { tapKeys as tapKeysOn } from '@sinclair/agent';
-import type { TraceRect, TraceTurn } from './trace.ts';
+import type { TraceRect, TraceTurn } from '@sinclair/protocol';
 
 export interface ScreenOptions {
   /** 액션·읽기가 요소를 기다리는 상한(ms). 기본 10초: 모바일 화면 전환은 보통 1~3초, 콜드 스타트·네트워크 로딩은 그 이상 */

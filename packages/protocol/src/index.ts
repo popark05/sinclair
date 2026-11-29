@@ -8,3 +8,4 @@ export * from './targets.ts';
 export * from './recording-cache.ts';
 export * from './explore.ts';
 export * from './tags.ts';
+export * from './trace.ts';

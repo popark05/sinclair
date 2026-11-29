@@ -4,7 +4,7 @@ import { describe, it, expect as vexpect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { SemanticNode } from '@sinclair/protocol';
+import { traceArtifactKey, type SemanticNode } from '@sinclair/protocol';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing';
 import { scriptedExecutor, createPiiFilter, type ToolCall } from '@sinclair/agent';
 import { runTests, parseTrace, TRACE_SCHEMA, type Trace } from '../src/index.ts';
@@ -50,6 +50,26 @@ describe('runTests · trace', () => {
     vexpect(traces().map((t) => t.trace.result)).toEqual(['failed']);
   });
 
+  it('남긴 트레이스는 시도 끝(attempt.finished)에 kind trace 아티팩트 <attemptId>.<파일> 로 신고한다 — 신고 = 실제 파일, 버린 시도는 신고 없음(console-trace 01)', async () => {
+    const report = await runTests([fixture('mixed.sinclair.ts')], { engine: login(), timeoutMs: 200, trace: { dir, mode: 'on-failure' } });
+    const finished = report.events.filter((e) => e.type === 'attempt.finished');
+    const withTrace = finished.filter((e) => e.type === 'attempt.finished' && e.artifacts.some((a) => a.kind === 'trace'));
+    vexpect(withTrace).toHaveLength(1);
+    const { trace, at } = traces()[0]!;
+    const ev = withTrace[0]! as Extract<typeof withTrace[number], { type: 'attempt.finished' }>;
+    vexpect(ev.attemptId).toBe(trace.attemptId);
+    const declared = ev.artifacts.filter((a) => a.kind === 'trace').map((a) => a.key).sort();
+    vexpect(declared).toEqual(fs.readdirSync(at).map((f) => traceArtifactKey(trace.attemptId, f)).sort());
+    vexpect(declared).toContain(traceArtifactKey(trace.attemptId, 'trace.json'));
+    // 결과(TestResult.artifacts)도 같은 신고
+    vexpect(report.tests.find((t) => t.result === 'failed')!.artifacts.filter((a) => a.kind === 'trace').map((a) => a.key).sort()).toEqual(declared);
+  });
+
+  it('trace 옵션이 없으면 trace 아티팩트도 없다', async () => {
+    const report = await runTests([fixture('mixed.sinclair.ts')], { engine: login(), timeoutMs: 200 });
+    vexpect(report.events.some((e) => e.type === 'attempt.finished' && e.artifacts.some((a) => a.kind === 'trace'))).toBe(false);
+  });
+
   it('act 스텝에 턴(툴·대상·결과·화면 변화)을 남기고, 입력한 글자는 남기지 않는다', async () => {
     const script: ToolCall[] = [{ name: 'type', input: { ref: '@e2', text: 'qa-secret-ish' } }, { name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '환영' } }];
     await runTests([fixture('agent-login.sinclair.ts')], { engine: login(), timeoutMs: 500, agent: { executor: scriptedExecutor(script) }, trace: { dir, mode: 'on' } });
@@ -80,15 +100,5 @@ describe('runTests · trace 와 app.*', () => {
     e.session!.back = async () => { order.push('back'); return back(); };
     await runTests([fixture('tap-then-back.sinclair.ts')], { engine: e, timeoutMs: 300, trace: { dir, mode: 'on' } });
     vexpect(order.slice(0, 3)).toEqual(['capture-start', 'capture-end', 'back']);
-  });
-});
-
-describe('parseTrace', () => {
-  const ok: Trace = { schema: TRACE_SCHEMA, runId: 'r', attemptId: 'a', testId: 't', attemptNo: 1, startedAt: '2026-11-29T00:00:00.000Z', result: 'passed', steps: [{ index: 0, kind: 'locator', instruction: 'tap', durationMs: 5, modelCalls: 0, screenshot: '000.png', tree: '000.tree.json' }] };
-  it('올바른 형식은 통과, 모르는 필드·다른 버전·파일 이름이 경로를 벗어나면 거부', () => {
-    vexpect(parseTrace(ok)).toEqual({ ok: true, value: ok });
-    vexpect(parseTrace({ ...ok, extra: 1 }).ok).toBe(false);
-    vexpect(parseTrace({ ...ok, schema: 99 }).ok).toBe(false);
-    vexpect(parseTrace({ ...ok, steps: [{ ...ok.steps[0]!, screenshot: '../../etc/passwd' }] }).ok).toBe(false);
   });
 });
