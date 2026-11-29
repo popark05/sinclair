@@ -1,0 +1,164 @@
+{
+  "at": "2026-11-29T08:52:07.997Z",
+  "ok": true,
+  "browser": "Google Chrome 158.0.8127.37",
+  "model": "claude-sonnet-5-5(기본)",
+  "results": [
+    {
+      "name": "cycle-1",
+      "ok": true,
+      "checks": [
+        {
+          "text": "verified, 케이스 8개 통과",
+          "found": true
+        },
+        {
+          "text": "기기 lease 가 브라우저 슬롯",
+          "found": true
+        },
+        {
+          "text": "자연어 act 는 live(모델 호출)",
+          "found": true
+        }
+      ],
+      "act": {
+        "cache": "live",
+        "modelCalls": 6
+      }
+    },
+    {
+      "name": "cycle-2-replay",
+      "ok": true,
+      "checks": [
+        {
+          "text": "verified",
+          "found": true
+        },
+        {
+          "text": "자연어 act 재생 모델 0회",
+          "found": true
+        }
+      ],
+      "act": {
+        "cache": "replayed",
+        "modelCalls": 0
+      }
+    },
+    {
+      "name": "cycle-defects",
+      "ok": true,
+      "checks": [
+        {
+          "text": "W1~W5 실패·대조 2개 통과(exit 1)",
+          "found": true
+        }
+      ]
+    },
+    {
+      "name": "console-cycle",
+      "ok": true,
+      "checks": [
+        {
+          "text": "chromium",
+          "found": true
+        },
+        {
+          "text": "class=\"cell cell-passed\"><a",
+          "found": true
+        },
+        {
+          "text": "verify-web",
+          "found": true
+        },
+        {
+          "text": "없음: class=\"cell cell-failed\"><a",
+          "found": true
+        }
+      ],
+      "path": "/console/cycles/web-2-<t>",
+      "screenshot": ".e2e/verify-web/cycle.png"
+    },
+    {
+      "name": "console-cycle-defects",
+      "ok": true,
+      "checks": [
+        {
+          "text": "chromium",
+          "found": true
+        },
+        {
+          "text": "class=\"cell cell-failed\"><a",
+          "found": true
+        },
+        {
+          "text": "class=\"cell cell-passed\"><a",
+          "found": true
+        }
+      ],
+      "path": "/console/cycles/web-defects-<t>",
+      "screenshot": ".e2e/verify-web/cycle-defects.png"
+    },
+    {
+      "name": "console-case-defect",
+      "ok": true,
+      "checks": [
+        {
+          "text": "시도 1",
+          "found": true
+        },
+        {
+          "text": "결재하기",
+          "found": true
+        },
+        {
+          "text": "→ 실패",
+          "found": true
+        }
+      ],
+      "path": "/console/cycles/web-defects-<t>/cases/%EC%83%98%ED%94%8C%20%EC%9B%B9%20%EC%83%81%EC%A0%90%20%EC%A0%95%EB%8B%B5%20%3E%20W1%20%EA%B2%B0%EC%A0%9C%20%EB%B2%84%ED%8A%BC%20%EB%AC%B8%EA%B5%AC%EB%8A%94%20%22%EA%B2%B0%EC%A0%9C%ED%95%98%EA%B8%B0%22%20%EB%8B%A4/chromium",
+      "screenshot": ".e2e/verify-web/case-defect.png"
+    },
+    {
+      "name": "console-fleet",
+      "ok": true,
+      "checks": [
+        {
+          "text": "verify-web",
+          "found": true
+        },
+        {
+          "text": "온라인",
+          "found": true
+        },
+        {
+          "text": "브라우저 1",
+          "found": true
+        },
+        {
+          "text": "브라우저 2",
+          "found": true
+        },
+        {
+          "text": "Chromium",
+          "found": true
+        },
+        {
+          "text": "Web ",
+          "found": true
+        }
+      ],
+      "path": "/console/fleet",
+      "screenshot": ".e2e/verify-web/fleet.png"
+    },
+    {
+      "name": "daemon-stop",
+      "ok": true,
+      "checks": [
+        {
+          "text": "SIGTERM 뒤 \"데몬 종료\"",
+          "found": true
+        }
+      ]
+    }
+  ]
+}

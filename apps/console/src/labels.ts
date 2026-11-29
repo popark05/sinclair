@@ -14,7 +14,12 @@ export type CellKind = CaseVerdict | 'pending';
 export const CELL_LABEL: Record<CellKind, string> = { passed: '통과', 'passed-flaky': '통과(흔들림)', failed: '실패', blocked: '막힘', skipped: '건너뜀', waived: '면제', pending: '대기' };
 export const CELL_ORDER: CellKind[] = ['passed', 'passed-flaky', 'failed', 'blocked', 'skipped', 'waived', 'pending'];
 /** 기기 id 는 시리얼이라 화면에서도 끝 4자리만(증거 마스킹 규칙과 같게) */
-export const maskDevice = (id: string | undefined): string => (id ? `…${id.slice(-4)}` : '—');
+/** 기기 표기: 시리얼은 끝 4자리만. 브라우저 슬롯(spec 0004, `<agent>:web-chromium-<n>`)은 시리얼이 아니라 '브라우저 N' */
+export const maskDevice = (id: string | undefined): string => {
+  if (!id) return '—';
+  const slot = /(?:^|:)web-chromium-(\d+)$/.exec(id);
+  return slot ? `브라우저 ${slot[1]}` : `…${id.slice(-4)}`;
+};
 
 import type { ExploreFinished, Finding } from '@sinclair/protocol';
 /** 탐색의 끝(spec 0003) */

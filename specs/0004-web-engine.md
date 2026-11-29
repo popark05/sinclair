@@ -1,6 +1,6 @@
 # 0004. 웹 엔진 (engine-web, Chromium 데스크톱)
 
-- 상태: 승인
+- 상태: 구현됨(2026-11-29, 티켓 01~07)
 - 관련: intent/0003-web-platform.md, specs/0002-engine-contract.md(엔진 계약 — 바꾸지 않는다), 티켓 `.scratch/web-engine/issues/`
 
 ## 결정 (2026-11-29, 사용자)

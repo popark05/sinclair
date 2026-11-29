@@ -11,8 +11,6 @@ export const FLEET_REFRESH_MS = 10_000;
 type Device = FleetView['nodes'][number]['devices'][number];
 const STATE: Record<Device['state'], [string, Tone]> = { idle: ['쓸 수 있음', 'good'], leased: ['사용 중', 'info'], untrusted: ['신뢰 안 됨', 'warn'], offline: ['오프라인', 'neutral'] };
 const PLATFORM: Record<string, string> = { android: 'Android', ios: 'iOS', web: 'Web' };
-/** 브라우저 슬롯(spec 0004, `<agent>:web-chromium-<n>`)은 시리얼이 아니라 감출 것이 없다: 슬롯 이름으로 보인다 */
-const deviceName = (d: Device): string => (d.platform === 'web' ? `브라우저 ${/(\d+)$/.exec(d.id)?.[1] ?? ''}`.trim() : maskDevice(d.id));
 
 export function FleetPage({ api, confirm = (m) => window.confirm(m) }: { api: Api; confirm?: (message: string) => boolean }) {
   const load = usePolling(() => api.fleet(), [api], FLEET_REFRESH_MS, () => true);
@@ -47,7 +45,7 @@ export function FleetPage({ api, confirm = (m) => window.confirm(m) }: { api: Ap
                   const [label, tone] = STATE[d.state];
                   return (
                     <tr key={d.id}>
-                      <td className="mono">{deviceName(d)}</td>
+                      <td className="mono">{maskDevice(d.id)}</td>
                       <td>{d.model}</td>
                       <td>{PLATFORM[d.platform] ?? d.platform} {d.osVersion}</td>
                       <td>{d.platform === 'web' ? '브라우저' : d.connection}</td>
