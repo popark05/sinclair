@@ -15,6 +15,7 @@ import { snapshotIntervalFor, useDeviceInUse, useOpenRequests, useSnapshot, useW
 import type { SelectRequest } from './Toolbar.tsx';
 import { Inspector } from './Inspector.tsx';
 import { SessionPanel, type JudgeTarget } from './SessionPanel.tsx';
+import { TestsPanel } from './TestsPanel.tsx';
 import { findNode, locatorCandidates } from '../../shared/locators.ts';
 import { parseLocatorQuery } from '../../shared/expect-judge.ts';
 
@@ -23,6 +24,7 @@ const styles: Record<string, CSSProperties> = {
   terminalWrapper: { minHeight: 0, overflow: 'auto', display: 'grid' },
   tabListPadding: { paddingTop: 'var(--spacing-2)' },
   editorArea: { overflow: 'auto', minHeight: 0 },
+  hidden: { display: 'none' },
   terminalPanel: { flexShrink: 0, overflow: 'hidden' },
 };
 
@@ -117,8 +119,15 @@ export function Workspace({ api }: { api: StudioApi }) {
                       <Stack direction="vertical" style={styles.contentFill}>
                         <TabList value={centerTab} onChange={setCenterTab} size="sm" style={styles.tabListPadding}>
                           <Tab label="세션" value="session" />
+                          {api.tests ? <Tab label="테스트" value="tests" /> : null}
                         </TabList>
-                        <StackItem size="fill" style={styles.editorArea}>
+                        {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
+                        {api.tests ? (
+                          <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
+                            <TestsPanel api={api} />
+                          </StackItem>
+                        ) : null}
+                        <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
                           <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(target ? { target } : {})} />
                         </StackItem>
                         <ResizeHandle direction="vertical" hasDivider isReversed isAlwaysVisible={false} resizable={bottomPanel.props} label="로그 드로어 크기 조절" />

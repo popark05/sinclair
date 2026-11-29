@@ -46,6 +46,13 @@ const api: StudioApi = {
   installUpdate: () => ipcRenderer.invoke(STUDIO_CHANNELS.updateInstall) as Promise<UpdateStatus>,
   setSettings: (settings) => ipcRenderer.invoke(STUDIO_CHANNELS.setSettings, settings),
   saveRecording: (input) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'save-recording', ...input }) as Promise<{ key: string }>,
+  tests: {
+    list: () => ipcRenderer.invoke(STUDIO_CHANNELS.testsList) as Promise<{ dir: string; files: string[] }>,
+    read: (file) => ipcRenderer.invoke(STUDIO_CHANNELS.testsRead, file) as Promise<string>,
+    write: (file, content) => ipcRenderer.invoke(STUDIO_CHANNELS.testsWrite, file, content) as Promise<void>,
+    create: (file, content) => ipcRenderer.invoke(STUDIO_CHANNELS.testsCreate, file, content) as Promise<void>,
+    rename: (from, to) => ipcRenderer.invoke(STUDIO_CHANNELS.testsRename, from, to) as Promise<void>,
+  },
   saveTestFile: (suggestedName, content) => ipcRenderer.invoke(STUDIO_CHANNELS.saveTestFile, suggestedName, content) as Promise<string | null>,
   onEvent: (cb) => {
     const listener = (_e: unknown, ev: StudioEvent) => cb(ev);

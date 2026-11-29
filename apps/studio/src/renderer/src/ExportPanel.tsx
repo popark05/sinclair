@@ -13,6 +13,9 @@ import type { SessionRecord } from './SessionPanel.tsx';
 
 const defaultName = (goal: string): string => (goal.length > 60 ? `${goal.slice(0, 60)}…` : goal) || 'Studio 세션';
 
+/** 테스트 이름 → 파일 이름(경로 구분자·특수문자는 _, 비면 studio-test) */
+export const testFileName = (name: string): string => name.trim().replace(/[^\p{L}\p{N} ._-]/gu, '_').slice(0, 80) || 'studio-test';
+
 export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api: StudioApi; record: SessionRecord; appId?: string; deviceId?: string; deviceLabel?: string }) {
   const [style, setStyle] = useState<'natural' | 'deterministic'>('natural');
   const [name, setName] = useState(() => defaultName(record.goal));
@@ -67,6 +70,7 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api
       <Stack direction="horizontal" gap={2}>
         <Button label="복사" size="sm" variant="secondary" onClick={() => void run('복사', async () => { await navigator.clipboard.writeText(code); return '클립보드에 복사함'; })} />
         <Button label="파일로 저장" size="sm" variant="secondary" onClick={() => void run('저장', async () => { const p = await api.saveTestFile(name.trim() || 'studio-test', code); return p ? `저장함: ${p}` : '저장 취소'; })} />
+        {api.tests ? <Button label="테스트 폴더에 저장" size="sm" variant="secondary" onClick={() => void run('저장', async () => { const file = `${testFileName(name)}.sinclair.ts`; await api.tests!.create(file, code); return `테스트 폴더에 저장함: ${file} — 테스트 탭에서 열어 고치고 돌린다`; })} /> : null}
         {style === 'natural' && recording ? (
           <>
             <Button label="녹화 캐시에 저장" size="sm" variant="secondary" onClick={() => void run('녹화 저장', async () => {

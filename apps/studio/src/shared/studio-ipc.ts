@@ -31,6 +31,12 @@ export const STUDIO_CHANNELS = {
   updateStatusChanged: 'studio:update-status-changed',
   updateCheck: 'studio:update-check',
   updateInstall: 'studio:update-install',
+  /** 테스트 탭(studio-2 03): 설정의 테스트 폴더 안 *.sinclair.ts 만(메인 프로세스, 경로 탈출 거부) */
+  testsList: 'studio:tests-list',
+  testsRead: 'studio:tests-read',
+  testsWrite: 'studio:tests-write',
+  testsCreate: 'studio:tests-create',
+  testsRename: 'studio:tests-rename',
 } as const;
 
 /** 내보낸 코드 상한(파일 저장 요청 검사) */
@@ -216,6 +222,14 @@ export interface StudioApi {
   /** sinclair://open 링크가 열릴 때마다(요청 id). 선택 — 없으면 폴링만. 돌려준 함수로 구독 해제(studio-packaging 03) */
   onOpenLink?(cb: (requestId: string) => void): () => void;
   getSettings(): Promise<StudioSettings>;
+  /** 테스트 탭(studio-2 03): 테스트 폴더 기준 상대 경로('/' 구분). 선택 — 없으면 테스트 탭이 없다 */
+  tests?: {
+    list(): Promise<{ dir: string; files: string[] }>;
+    read(file: string): Promise<string>;
+    write(file: string, content: string): Promise<void>;
+    create(file: string, content: string): Promise<void>;
+    rename(from: string, to: string): Promise<void>;
+  };
   /** 자동 업데이트(studio-update 03). 선택 — 없으면 툴바에 업데이트 표시가 없다 */
   getUpdateStatus?(): Promise<UpdateStatus>;
   onUpdateStatus?(cb: (s: UpdateStatus) => void): () => void;

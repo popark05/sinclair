@@ -24,6 +24,7 @@ function setup(rec: SessionRecord = record) {
     runAsCycle: async (input: unknown) => { calls.push(['cycle', input]); return { cycleId: 'studio-1', consoleUrl: 'http://10.0.0.5:4780/console/cycles/studio-1' }; },
     cycleStatus: async (id: string) => { calls.push(['status', id]); return { state: 'finished', verdict: 'verified', runState: 'finished' }; },
     openConsole: async (u: string) => { calls.push(['open', u]); },
+    tests: { create: async (f: string, c: string) => { calls.push(['tests-create', f, c.includes('test(')]); } },
   } as unknown as StudioApi;
   render(<ExportPanel api={api} record={rec} appId="com.google.android.youtube" deviceId="R3CN30ABCDXLZW" deviceLabel="SM-N981N (…XLZW)" />);
   return { calls };
@@ -90,5 +91,13 @@ describe('ExportPanel', () => {
     expect(await screen.findByText(/끝 · verified/)).toBeTruthy();
     await act(async () => { screen.getByRole('button', { name: 'Console 에서 보기' }).click(); });
     expect(calls.at(-1)).toEqual(['open', 'http://10.0.0.5:4780/console/cycles/studio-1']);
+  });
+
+  it('테스트 폴더에 저장(studio-2 03): 이름을 파일 이름으로(위험한 글자는 _), 테스트 탭에서 열 수 있다', async () => {
+    const { calls } = setup();
+    fireEvent.change(screen.getByLabelText('테스트 이름'), { target: { value: 'YouTube 검색/결과?' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '테스트 폴더에 저장' })); });
+    expect(calls).toContainEqual(['tests-create', 'YouTube 검색_결과_.sinclair.ts', true]);
+    expect(await screen.findByText(/테스트 탭에서/)).toBeTruthy();
   });
 });

@@ -9,6 +9,7 @@ import { createWorkerHost } from './worker-host.ts';
 import { workerLaunch } from './worker-launch.ts';
 import { ENV_FILE_DEFAULT, workerEnv } from './env-file.ts';
 import { createSettingsStore } from './settings-store.ts';
+import { createTest, listTests, readTest, renameTest, writeTest } from './test-files.ts';
 import { isConsoleUrl } from '../shared/console-link.ts';
 import { parseStudioLink, STUDIO_URL_SCHEME } from '../shared/studio-link.ts';
 import * as os from 'node:os';
@@ -83,6 +84,14 @@ ipcMain.handle(STUDIO_CHANNELS.saveTestFile, async (_e, suggested: unknown, cont
   await writeFile(r.filePath, content, 'utf8');
   return r.filePath;
 });
+
+// 테스트 탭(studio-2 03): 설정의 테스트 폴더 안 *.sinclair.ts 만. 경로 검사는 test-files 가 한다(렌더러 경로를 믿지 않는다)
+const testsDir = async (): Promise<string> => (await settings.get()).testsDir;
+ipcMain.handle(STUDIO_CHANNELS.testsList, async () => { const dir = await testsDir(); return { dir, files: await listTests(dir) }; });
+ipcMain.handle(STUDIO_CHANNELS.testsRead, async (_e, file: unknown) => readTest(await testsDir(), String(file)));
+ipcMain.handle(STUDIO_CHANNELS.testsWrite, async (_e, file: unknown, content: unknown) => writeTest(await testsDir(), String(file), content as string));
+ipcMain.handle(STUDIO_CHANNELS.testsCreate, async (_e, file: unknown, content: unknown) => createTest(await testsDir(), String(file), String(content ?? '')));
+ipcMain.handle(STUDIO_CHANNELS.testsRename, async (_e, from: unknown, to: unknown) => renameTest(await testsDir(), String(from), String(to)));
 
 // URL 스킴(studio-packaging 03): sinclair://open?request=<id>. mac 은 open-url(앱이 꺼져 있었으면 ready 전에 온다), 그 밖은 두 번째 인스턴스의 argv.
 // 창을 앞으로 가져오고 렌더러에 요청 id 를 알린다(렌더러가 곧바로 열기 요청을 받는다). 창이 아직 없거나 그리는 중이면 그린 뒤에 보낸다

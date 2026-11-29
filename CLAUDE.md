@@ -108,6 +108,7 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 - **Android 홈 화면 런처를 앱으로 쓰지 않는다.** 홈에서 Studio '현재 앱' 이 `com.sec.android.app.launcher` 를 앱 id 로 채워, 세션·내보내기가 `app.restart(런처)` 로 시작하고 Cycle 은 monkey 실행 실패(device-error)로 끝났다(실기 SM-N981N, 2026-11-15). iOS 러너는 springboard 를 앱 없음으로 돌려주는데 Android 기기는 런처를 그대로 알린다 — Studio 가 `isLauncherPackage` 로 거른다. 앱 id 는 플랫폼마다 달라 툴바는 플랫폼이 다른 기기로 바꾸면 앱 id 를 비운다.
 - **XCUITest 러너의 화면 크기는 `UIScreen.main.bounds` 가 아니다.** 런치 스크린 없는 테스트 러너 앱은 호환 모드라 320x480 이 나온다 — springboard 프레임을 쓴다.
 
+- **Monaco `onMount` 에 등록한 단축키는 첫 렌더의 콜백을 쥔다.** Studio 테스트 탭의 ⌘S 가 열 때의 내용(바뀌기 전)을 저장해 '저장 안 됨' 이 사라지지 않았다 — 편집기를 텍스트 칸으로 바꾼 컴포넌트 테스트는 못 잡고 실제 Electron 스모크에서 드러났다. 단축키 콜백은 ref 로 늘 최신을 부른다(`CodeEditor.tsx`). 2026-11-29.
 - **경쟁(race)용 타임아웃 타이머는 경쟁이 끝나면 지운다.** `Promise.race([일, new Promise(r => setTimeout(r, N))])` 의 타이머가 남아, 데몬이 "데몬 종료" 를 찍고도 N 만큼 살아 있었다(데몬의 승인 대기 60초, 실기기). 기본값(1.5초)으로 도는 단위 테스트는 못 잡는다 — 데몬이 쓰는 값으로, 갱신 *이전*의 `process.getActiveResourcesInfo()` 타이머 수를 기준으로 비교한다. 2026-11-28.
 - **종료 신호 핸들러를 `process.once` 로 받지 않는다.** 런처가 신호를 전달하고 `pkill -f` 가 런처·데몬 둘에 보내면 데몬이 둘째 SIGTERM 에 정리 없이 즉사해 iOS 러너(`xcodebuild`)가 아이폰에 남았다. 첫 신호 = 우아하게, 같은 순간(1초)의 중복 = 무시, 그 뒤 = 강제(`signals.ts`). 자식 프로세스를 띄우는 코드는 stop() 없이 끝나는 경로(`process.exit`·잡히지 않은 예외)에도 닫히게 한다(`killLiveRunners`). 2026-11-28.
 
