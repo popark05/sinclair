@@ -27,6 +27,19 @@ describe('runExplore · 툴과 요청', () => {
     expect(executor.requests[0]!.mode).toBe('explore');
   });
 
+  // 실기 버그 배시: '재시작 뒤 상태' 관점을 탐색기가 실행할 수 없어(뒤로만 있음) 재시작 뒤 장바구니 유실을 아무 탐색도 덮지 못했다
+  it('restart_app: 탐색에만 있고(act 에는 없다) 앱을 처음 화면으로 다시 띄우며, 재현 단계에 남는다', async () => {
+    expect(exploreToolSchemas().map((t) => t.name)).toContain('restart_app');
+    expect(toolSchemas().map((t) => t.name)).not.toContain('restart_app');
+    const engine = new FakeEngine({ root: LOGIN_SCREEN, onTap: (n) => (n.name === '로그인' ? HOME_SCREEN : undefined), screens: { 'com.app': LOGIN_SCREEN } });
+    await engine.session!.open('com.app');
+    const executor = scriptedExecutor([{ name: 'tap', input: { ref: '@e4' } }, { name: 'restart_app', input: {} }, finding('다시 열면 로그인이 풀린다'), end()]);
+    const r = await runExplore(engine, '다시 열었을 때 상태를 본다', { executor, budget });
+    expect(executor.requests[2]!.observation).toMatch(/로그인/); // 홈에서 처음 화면으로
+    expect(engine.sessionCalls).toContain('restart');
+    expect(r.findings[0]!.steps).toEqual(['tap button "로그인"', 'restart_app']);
+  });
+
   it('done 은 탐색에 없는 툴이라 거부되고 탐색은 계속된다', async () => {
     const { executor, result } = run([{ name: 'done', input: { summary: 'x' } }, end()]);
     const r = await result;

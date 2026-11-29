@@ -59,7 +59,7 @@ export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): 
 ```
 
 - 실행기 요청에 `mode: 'explore'` — Claude 실행기는 탐색용 system(act 공통 규칙 + 탐색 규칙, done 줄 없음)을 쓴다.
-- 닫힌 툴 = act 의 툴에서 `done` 을 빼고 `report_finding { kind, severity, summary, expected }` 와 `end_exploration { assessment }`(terminal) 를 더한다. `blocked` 는 탐색을 끝내지 않고(그 영역을 건너뜀) 평가에 남긴다. 단일 action spec 에서 툴 스키마를 만들고 계약 테스트가 지킨다.
+- 닫힌 툴 = act 의 툴에서 `done` 을 빼고 `report_finding { kind, severity, summary, expected }`, `restart_app`(앱 종료 후 다시 실행 — 재시작 뒤 상태 관점), `end_exploration { assessment }`(terminal) 를 더한다. `blocked` 는 탐색을 끝내지 않고(그 영역을 건너뜀) 평가에 남긴다. 단일 action spec 에서 툴 스키마를 만들고 계약 테스트가 지킨다.
 - 실패한 스텝(error·rejected·안전망)은 탐색을 끝내지 않는다. 반복 고리 Incident 는 알림 뒤에도 계속되면 `endedBy: blocked`.
 - `steps` 는 루프가 실행한 액션의 요약(녹화 캐시 `actionSummary`)에서 만든다 — 모델이 쓴 재현 단계를 믿지 않는다.
 - 탐색은 녹화 캐시에 쓰지 않는다.
@@ -120,3 +120,8 @@ intent 0002 그대로: 샘플 앱에서 심은 결함의 과반을 재현 테스
 - 탐색을 테스트 파일 안에서도 쓸지(`agent.explore`) — 1~7 뒤에 쓰임새를 보고.
 - 화면 지도 자동 생성(영역 목록 없이) — 다음 단계.
 - iOS 샘플 앱 — Android 샘플로 먼저 기준을 재고, iPhone 은 공개 앱(설정)으로 탐색만 확인할지 정한다.
+- 앞 탐색의 발견을 다음 charter 에 알릴지(같은 결함을 여러 탐색이 반복 보고 — 실측 9개 중 7개). 지금은 거르기 단계에서 사람이 합친다.
+
+## 실측 (2026-11-29, Android 1대)
+
+정답을 모르는 에이전트가 스킬만으로: 심은 결함 5/6 확정, 오탐 0, 심지 않은 실제 결함 1 확정. 놓친 재시작 결함 때문에 탐색 전용 툴 `restart_app` 을 더했다(재시작 관점 charter 로 찾음 확인). 다기기(Android 2 + iPhone 1) 측정은 남음. 증거 `.scratch/explore/evidence/bugbash-2026-11-29.json`.

@@ -7,7 +7,11 @@ import { enterSecret } from './secret-entry.ts';
 export interface ParamSpec { type: 'string'; description: string; enum?: readonly string[] }
 
 /** 실행에 필요한 것 중 모델이 주지 않는 것: 비밀값의 실제 값(루프·재생이 허용된 이름만 준다) */
-export interface ActionContext { secret?(name: string): string | undefined }
+export interface ActionContext {
+  secret?(name: string): string | undefined;
+  /** 이 루프의 앱(첫 화면의 패키지). restart_app 이 다시 띄울 대상 — 없으면 엔진의 기본 앱 */
+  app?: string;
+}
 
 export interface ActionSpec {
   description: string;
@@ -81,8 +85,8 @@ export const ACTIONS = {
 export type ActionName = keyof typeof ACTIONS;
 
 /**
- * 탐색(spec 0003)에만 있는 툴. 탐색 툴 표 = act 툴 − done + 이것들. 화면을 건드리지 않는다.
- * report_finding 은 루프가 발견으로 기록하고(재현 단계는 루프가 실행한 액션 요약을 붙인다), end_exploration 은 탐색을 끝낸다
+ * 탐색(spec 0003)에만 있는 툴. 탐색 툴 표 = act 툴 − done + 이것들. restart_app 말고는 화면을 건드리지 않는다.
+ * report_finding 은 루프가 발견으로 기록하고(재현 단계는 루프가 실행한 액션 요약을 붙인다), restart_app 은 앱을 다시 띄우며, end_exploration 은 탐색을 끝낸다
  */
 export const EXPLORE_ONLY_ACTIONS = {
   report_finding: {
@@ -94,6 +98,15 @@ export const EXPLORE_ONLY_ACTIONS = {
       expected: { type: 'string', description: '기대 동작(300자 이내)' },
     },
     run: async () => {},
+  },
+  // 실기 버그 배시: 뒤로만 있으면 '재시작 뒤 상태' 관점(다시 열어도 장바구니가 남는가)을 아무 탐색도 덮지 못했다
+  restart_app: {
+    description: '앱을 종료하고 다시 띄운다(처음 화면부터). 앱을 다시 열었을 때 상태(담은 것·입력·설정)가 남는지 볼 때 쓴다. 앱 밖으로 나가는 동작이 아니다.',
+    params: {},
+    run: async (engine, _input, ctx) => {
+      if (!engine.session) throw new EngineError('unsupported-action', `엔진 ${engine.name} 은 앱 다시 띄우기(session) 를 지원하지 않는다`);
+      await engine.session.restart(ctx?.app);
+    },
   },
   end_exploration: {
     description: '목표를 다 덮었을 때 탐색을 끝낸다. 무엇을 덮었고 무엇을 못 봤는지(금지돼 하지 않은 동작 포함) assessment 에 쓴다.',

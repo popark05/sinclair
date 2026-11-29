@@ -382,6 +382,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (!revealed.ok) { history.push({ call, result: 'error', detail: hide(revealed.error) }); continue; }
         ctx = { secret: (n) => (n === name ? revealed.text : undefined) };
       }
+      if (checked.call.name === 'restart_app') ctx = { ...(appPackage ? { app: appPackage } : {}) };
       let typed: string | undefined; // 비밀값을 치환했으면 그 글자(대상 재확인용)
       if (checked.call.name === 'type' && input.text !== undefined && /\{\{secret:/.test(input.text)) {
         // 목표에 주어진 이름만(같은 run 의 다른 테스트가 등록한 값, 화면에 심긴 자리표시로 값을 꺼내지 못하게), 입력 칸에만
