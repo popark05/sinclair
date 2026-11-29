@@ -5,6 +5,8 @@ import type { OpenRequestView, StudioApi, StudioSnapshot } from '../../shared/st
 
 /** 초당 2장 남짓: 헬퍼의 원자 스냅샷 한 번이 수백 ms 라 그보다 자주 물어도 쌓이기만 한다 */
 export const SNAPSHOT_INTERVAL_MS = 500;
+/** 실시간 화면이 돌 때(live-stream 04): 그림은 스트림이라 트리만 이만큼 — 조작 뒤에는 곧바로 다시 받는다 */
+export const SNAPSHOT_LIVE_INTERVAL_MS = 2_000;
 /** 창이 보이지만 포커스가 없을 때: 곁눈질용으로 느리게. 같은 기기의 데몬 실행(Run)이 Studio 스냅샷과 기기 줄을 다투지 않게 */
 export const SNAPSHOT_BACKGROUND_INTERVAL_MS = 3_000;
 
@@ -32,8 +34,8 @@ export const SNAPSHOT_IN_USE_INTERVAL_MS = 10_000;
 export const DEVICE_IN_USE_POLL_MS = 1_500;
 
 /** 창 상태(와 Run 사용 여부) → 폴링 간격(undefined 면 멈춤) */
-export const snapshotIntervalFor = (a: WindowActivity, inUse = false): number | undefined =>
-  a === 'hidden' ? undefined : inUse ? SNAPSHOT_IN_USE_INTERVAL_MS : a === 'active' ? SNAPSHOT_INTERVAL_MS : SNAPSHOT_BACKGROUND_INTERVAL_MS;
+export const snapshotIntervalFor = (a: WindowActivity, inUse = false, live = false): number | undefined =>
+  a === 'hidden' ? undefined : inUse ? SNAPSHOT_IN_USE_INTERVAL_MS : live ? Math.max(SNAPSHOT_LIVE_INTERVAL_MS, a === 'active' ? 0 : SNAPSHOT_BACKGROUND_INTERVAL_MS) : a === 'active' ? SNAPSHOT_INTERVAL_MS : SNAPSHOT_BACKGROUND_INTERVAL_MS;
 
 /** 그 기기를 데몬의 Run 이 쓰는 중인가(기기 목록을 주기적으로 물어) */
 export function useDeviceInUse(api: StudioApi, deviceId: string): boolean {

@@ -71,7 +71,9 @@ export function Workspace({ api }: { api: StudioApi }) {
   const activity = useWindowActivity();
   // 데몬의 Run 이 이 기기를 쓰는 중이면 화면을 10초마다만 받고 세션을 막는다(같은 기기 줄 경합)
   const deviceInUse = useDeviceInUse(api, deviceId);
-  const interval = snapshotIntervalFor(activity, deviceInUse);
+  // 실시간 화면(live-stream 04)이 돌면 트리만 느리게
+  const [liveOn, setLiveOn] = useState(false);
+  const interval = snapshotIntervalFor(activity, deviceInUse, liveOn);
   const screen = useSnapshot(api, deviceId, { paused: deviceBusy || interval === undefined, ...(interval ? { intervalMs: interval } : {}) });
   const refreshScreen = screen.refresh;
   const onTurn = useCallback(() => refreshScreen(), [refreshScreen]);
@@ -115,7 +117,7 @@ export function Workspace({ api }: { api: StudioApi }) {
               <>
                 {!startPanel.isCollapsed && (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
-                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} paused={deviceBusy} inUse={deviceInUse} />
+                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} paused={deviceBusy} inUse={deviceInUse} onLiveChange={setLiveOn} />
                   </LayoutPanel>
                 )}
                 <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} resizable={startPanel.props} label="기기 패널 크기 조절" />

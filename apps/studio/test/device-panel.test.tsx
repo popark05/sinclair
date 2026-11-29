@@ -132,3 +132,31 @@ describe('DevicePanel · 웹 기기(studio-web 02)', () => {
     expect(screen.getByRole('button', { name: '홈' })).toBeTruthy();
   });
 });
+
+describe('DevicePanel · 실시간 화면(live-stream 04)', () => {
+  it('liveUrl 이 있으면 재생기를 열고, 설정이 오면 canvas 로 — 클릭은 설정의 기기 크기로 바꿔 탭, 라이브 상태를 알린다', async () => {
+    const calls: string[] = [];
+    const liveChanges: boolean[] = [];
+    let feed: { config: (c: object) => void; error: (m: string) => void } | undefined;
+    const api = { tap: async (d: string, x: number, y: number) => { calls.push(`tap ${d} ${x},${y}`); }, liveUrl: async () => 'http://127.0.0.1:1/live/SER1?token=t' } as unknown as StudioApi;
+    const player = (o: { url: string; onConfig: (c: object) => void; onError: (m: string) => void }) => { calls.push(`play ${o.url}`); feed = { config: o.onConfig, error: o.onError }; return { stop: () => calls.push('stop'), done: new Promise<void>(() => {}) }; };
+    const view = render(<DevicePanel api={api} deviceId="SER1" snapshot={snap} onLiveChange={(on) => liveChanges.push(on)} livePlayer={player as never} />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(calls).toEqual(['play http://127.0.0.1:1/live/SER1?token=t']);
+    await act(async () => { feed!.config({ codec: 'h264', width: 540, height: 1200, deviceWidth: 1080, deviceHeight: 2400 }); });
+    const canvas = screen.getByRole('img', { name: /실시간 화면/ }) as HTMLCanvasElement;
+    expect(screen.queryByRole('img', { name: /^기기 화면/ })).toBeNull();
+    expect(liveChanges).toEqual([true]);
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+    // 400×600 안에 1080×2400(비율) — 높이 600 기준 폭 270, 가로 여백 65. (65+135, 300) → 기기 (540, 1200)
+    fireEvent.pointerDown(canvas, { clientX: 200, clientY: 300 });
+    await act(async () => { fireEvent.pointerUp(canvas, { clientX: 200, clientY: 300 }); });
+    expect(calls).toContain('tap SER1 540,1200');
+    await act(async () => { feed!.error('디코더 오류'); });
+    expect(screen.getByRole('img', { name: /^기기 화면/ })).toBeTruthy(); // 스냅샷으로 돌아감
+    expect(liveChanges).toEqual([true, false]);
+    expect(screen.getByText(/실시간 화면 끔.*디코더 오류/)).toBeTruthy();
+    view.unmount();
+    expect(calls.at(-1)).toBe('stop');
+  });
+});

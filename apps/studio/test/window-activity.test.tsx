@@ -3,7 +3,7 @@
 // 기기 줄을 다퉈 재생 act 가 7초 → 11~14초로 느려졌다(실기 2026-11-14) — 보지 않는 Studio 는 기기를 양보한다.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
-import { useWindowActivity, useDeviceInUse, useOpenRequests, OPEN_REQUEST_POLL_MS, snapshotIntervalFor, SNAPSHOT_INTERVAL_MS, SNAPSHOT_BACKGROUND_INTERVAL_MS, SNAPSHOT_IN_USE_INTERVAL_MS, DEVICE_IN_USE_POLL_MS } from '../src/renderer/src/useSnapshot.ts';
+import { useWindowActivity, useDeviceInUse, useOpenRequests, OPEN_REQUEST_POLL_MS, snapshotIntervalFor, SNAPSHOT_INTERVAL_MS, SNAPSHOT_BACKGROUND_INTERVAL_MS, SNAPSHOT_IN_USE_INTERVAL_MS, SNAPSHOT_LIVE_INTERVAL_MS, DEVICE_IN_USE_POLL_MS } from '../src/renderer/src/useSnapshot.ts';
 import type { StudioApi } from '../src/shared/studio-ipc.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -35,6 +35,10 @@ describe('useWindowActivity', () => {
     expect(snapshotIntervalFor('active', true)).toBe(SNAPSHOT_IN_USE_INTERVAL_MS);
     expect(snapshotIntervalFor('visible', true)).toBe(SNAPSHOT_IN_USE_INTERVAL_MS);
     expect(snapshotIntervalFor('hidden', true)).toBeUndefined();
+    // 실시간 화면(live-stream 04): 그림은 스트림이라 트리만 — 2초마다(활성 창), 숨으면 멈춤, Run 이 쓰면 그 간격
+    expect(snapshotIntervalFor('active', false, true)).toBe(SNAPSHOT_LIVE_INTERVAL_MS);
+    expect(snapshotIntervalFor('hidden', false, true)).toBeUndefined();
+    expect(snapshotIntervalFor('active', true, true)).toBe(SNAPSHOT_IN_USE_INTERVAL_MS);
   });
 });
 

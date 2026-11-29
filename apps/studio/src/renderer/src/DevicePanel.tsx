@@ -13,6 +13,7 @@ import { WEB_DEVICE_ID, type StudioApi, type StudioKey, type StudioSnapshot } fr
 import { fitRect, toDevicePoint, type Point } from './device-coords.ts';
 import { HIGHLIGHT_BOX } from './highlight.ts';
 import { findNode, nodeAt } from './inspector-model.ts';
+import { liveDeps, startLivePlayer, type LivePlayerOptions } from './live-player.ts';
 
 /** 이만큼 덜 움직였으면 탭(손 떨림), 넘으면 스와이프 */
 const TAP_SLOP_PX = 10;
@@ -47,10 +48,53 @@ export interface DevicePanelProps {
   paused?: boolean;
   /** 데몬의 Run 이 이 기기를 쓰는 중 */
   inUse?: boolean;
+  /** 실시간 화면이 켜지고 꺼질 때(live-stream 04 — 그동안 트리 폴링을 늦춘다) */
+  onLiveChange?: (on: boolean) => void;
+  /** 재생기(테스트에서 바꿔 끼운다). 기본 WebCodecs 재생기 */
+  livePlayer?: (o: LivePlayerOptions) => { stop(): void; done: Promise<void> };
 }
 
-export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, error, selectedRef, onSelectNode, paused, inUse }: DevicePanelProps) {
+export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, error, selectedRef, onSelectNode, paused, inUse, onLiveChange, livePlayer }: DevicePanelProps) {
   const img = useRef<HTMLImageElement>(null);
+  // 실시간 화면(live-stream 04): 설정이 오면 canvas 로 그린다. 좌표·하이라이트는 설정의 기기 크기로(영상이 줄어 있어도). 끊기면 스냅샷으로
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [live, setLive] = useState<{ w: number; h: number }>();
+  const [liveNote, setLiveNote] = useState('');
+  const liveOn = useRef(false);
+  const liveChange = useRef(onLiveChange);
+  liveChange.current = onLiveChange;
+  useEffect(() => {
+    if (!api.liveUrl || !deviceId) return;
+    let player: { stop(): void } | undefined;
+    let alive = true;
+    const set = (on: boolean): void => { if (liveOn.current !== on) { liveOn.current = on; liveChange.current?.(on); } };
+    const draw = (frame: unknown): void => {
+      const f = frame as { displayWidth?: number; displayHeight?: number; width?: number; height?: number; close?: () => void };
+      const el = canvas.current;
+      const ctx = el?.getContext('2d');
+      if (el && ctx) {
+        const w = f.displayWidth ?? f.width ?? 0, h = f.displayHeight ?? f.height ?? 0;
+        if (w && h && (el.width !== w || el.height !== h)) { el.width = w; el.height = h; }
+        ctx.drawImage(frame as CanvasImageSource, 0, 0);
+      }
+      f.close?.();
+    };
+    void api.liveUrl(deviceId).then((url) => {
+      if (!alive) return;
+      player = (livePlayer ?? startLivePlayer)({
+        url, ...liveDeps(), draw,
+        onConfig: (c) => { setLive({ w: c.deviceWidth, h: c.deviceHeight }); setLiveNote(''); set(true); },
+        onError: (m) => { setLive(undefined); setLiveNote(`실시간 화면 끔(스냅샷으로): ${m}`); set(false); },
+      });
+    }, (e: unknown) => { if (alive) setLiveNote(`실시간 화면 끔(스냅샷으로): ${e instanceof Error ? e.message : String(e)}`); });
+    return () => { alive = false; player?.stop(); setLive(undefined); set(false); };
+  }, [api, deviceId, livePlayer]);
+  /** 지금 그리는 화면 요소와 그 원본(기기 픽셀) 크기 */
+  const screenOf = (): { el: HTMLElement; w: number; h: number } | undefined => {
+    if (live && canvas.current) return { el: canvas.current, w: live.w, h: live.h };
+    const el = img.current;
+    return el && el.naturalWidth ? { el, w: el.naturalWidth, h: el.naturalHeight } : undefined;
+  };
   const down = useRef<{ p: Point; at: number }>(undefined);
   const buffer = useRef('');
   const flushTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -74,37 +118,39 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
   // 고른 노드의 rect(기기 픽셀)를 표시 좌표로: 그림이 들어간 사각형(여백 제외)과 배율로
   useLayoutEffect(() => {
     const place = (): void => {
-      const el = img.current;
+      const sc = screenOf();
       const node = snapshot && selectedRef ? findNode(snapshot.root, selectedRef) : undefined;
-      if (!el || !node?.rect || !el.naturalWidth) { setHighlight(undefined); return; }
-      const r = el.getBoundingClientRect();
-      const fit = fitRect({ width: r.width, height: r.height }, { width: el.naturalWidth, height: el.naturalHeight });
-      const k = fit.width / el.naturalWidth;
+      if (!sc || !node?.rect) { setHighlight(undefined); return; }
+      const r = sc.el.getBoundingClientRect();
+      const fit = fitRect({ width: r.width, height: r.height }, { width: sc.w, height: sc.h });
+      const k = fit.width / sc.w;
       setHighlight({ left: Math.round(fit.x + node.rect.x * k), top: Math.round(fit.y + node.rect.y * k), width: Math.round(node.rect.width * k), height: Math.round(node.rect.height * k) });
     };
     place();
-    if (typeof ResizeObserver === 'undefined' || !img.current) return;
+    const target = live ? canvas.current : img.current;
+    if (typeof ResizeObserver === 'undefined' || !target) return;
     const ro = new ResizeObserver(place);
-    ro.observe(img.current);
+    ro.observe(target);
     return () => ro.disconnect();
-  }, [snapshot, selectedRef, loaded]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, selectedRef, loaded, live]);
 
   const send = async (f: () => Promise<void>): Promise<void> => {
     try { await f(); setProblem(''); onInput?.(); } catch (err) { setProblem(err instanceof Error ? err.message : String(err)); }
   };
   /** 요소 안 표시 좌표 → 기기 픽셀(여백이면 undefined) */
   const devicePoint = (clientX: number, clientY: number): Point | undefined => {
-    const el = img.current;
-    if (!el || !el.naturalWidth) return undefined;
-    const r = el.getBoundingClientRect();
-    return toDevicePoint({ x: clientX - r.left, y: clientY - r.top }, { width: r.width, height: r.height }, { width: el.naturalWidth, height: el.naturalHeight });
+    const sc = screenOf();
+    if (!sc) return undefined;
+    const r = sc.el.getBoundingClientRect();
+    return toDevicePoint({ x: clientX - r.left, y: clientY - r.top }, { width: r.width, height: r.height }, { width: sc.w, height: sc.h });
   };
 
-  const onPointerDown = (e: PointerEvent<HTMLImageElement>): void => {
+  const onPointerDown = (e: PointerEvent<HTMLElement>): void => {
     down.current = { p: { x: e.clientX, y: e.clientY }, at: Date.now() };
     e.currentTarget.focus();
   };
-  const onPointerUp = (e: PointerEvent<HTMLImageElement>): void => {
+  const onPointerUp = (e: PointerEvent<HTMLElement>): void => {
     const start = down.current;
     down.current = undefined;
     if (!start) return;
@@ -129,7 +175,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
     buffer.current = '';
     if (text) void send(() => api.text(deviceId, text));
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLImageElement>): void => {
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     const key = KEY_MAP[e.key];
     if (key) { e.preventDefault(); flushText(); void send(() => api.key(deviceId, key)); return; }
     if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
@@ -156,11 +202,22 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
           <Button label="이동" size="sm" variant="secondary" isDisabled={!address.trim()} onClick={go} />
         </Stack>
       ) : null}
-      {snapshot ? (
+      {live || snapshot ? (
         <Stack direction="vertical" style={styles.frame}>
-        <img
+        {live ? (
+          <canvas
+            ref={canvas}
+            role="img"
+            aria-label={`실시간 화면${deviceLabel ? ` ${deviceLabel}` : ''}`}
+            tabIndex={0}
+            style={styles.screen}
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
+            onKeyDown={onKeyDown}
+          />
+        ) : snapshot ? <img
           ref={img}
-          src={`data:image/png;base64,${snapshot.png}`}
+          src={`data:image/png;base64,${snapshot!.png}`}
           alt={`기기 화면${deviceLabel ? ` ${deviceLabel}` : ''}`}
           tabIndex={0}
           draggable={false}
@@ -169,7 +226,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
           onPointerUp={onPointerUp}
           onKeyDown={onKeyDown}
           onLoad={() => setLoaded((n) => n + 1)}
-        />
+        /> : null}
           {highlight ? <Stack aria-label="선택한 노드 영역" style={{ ...styles.highlight, left: highlight.left, top: highlight.top, width: highlight.width, height: highlight.height }} /> : null}
         </Stack>
       ) : (
@@ -186,6 +243,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
         <Button label={isWeb ? '처음 페이지' : '홈'} size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'home'))} />
       </Stack>
       {problem || (snapshot && error) ? <Text type="supporting" color="secondary">{problem || error}</Text> : null}
+      {liveNote ? <Text type="supporting" color="secondary" maxLines={2}>{liveNote}</Text> : null}
     </Stack>
   );
 }
