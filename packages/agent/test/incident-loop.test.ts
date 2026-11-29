@@ -101,6 +101,15 @@ describe('Incident · 같은 호출이 화면을 바꾸지 않음', () => {
     expect(exec.requests[2]!.incident).toMatch(/목표가 그 동작 자체.*done/);
   });
 
+  // 실기 버그 배시: "− 를 두 번 누른다" 처럼 같은 탭을 두 번 하는 목표가 흔한데, 두 번째 뒤 바로 나온 안내가 모델을 흔들어 막혔다 — 탭은 세 번째에 알린다(스크롤은 그대로 두 번째, 멈춤은 네 번째)
+  it('탭은 세 번째 무변화에 알린다(두 번 누르기 목표를 흔들지 않게)', async () => {
+    const tap: ToolCall = { name: 'tap', input: { ref: '@a2' } };
+    const exec = scriptedExecutor([tap, tap, tap, done]);
+    await runAct(new FakeEngine({ root: APP }), '결제 버튼을 세 번 누른다', { executor: exec });
+    expect(exec.requests[2]!.incident ?? '').not.toMatch(/화면을 바꾸지/);
+    expect(exec.requests[3]!.incident).toMatch(/같은 호출\(tap @a2\).*세 번 연달아 화면을 바꾸지 않음/);
+  });
+
   // 실기 샘플 상점: 담기 탭은 '장바구니 (0)' → '(1)' 처럼 숫자만 바꾼다 — 숫자를 무시한 비교가 이를 헛탭으로 봐 진척 없음을 세고 녹화에서 뺐다
   it('숫자만 바뀌어도(개수·수량) 화면을 바꾼 것이다: 진척 없음을 세지 않고 녹화에 남긴다', async () => {
     let n = 0;

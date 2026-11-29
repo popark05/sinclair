@@ -31,6 +31,8 @@ const SAME_CALL_FAILS_NOTE = 2;
 /** 같은 호출이 성공했지만 화면을 바꾸지 않음(진척 없음): 이만큼 연달아면 모델에게 알리고, NO_CHANGE_STOP 이면 act 를 멈춘다.
  *  실기기 지도 앱에서 13px 카드 손잡이를 17번 스크롤해 턴 한도까지 갔다(2026-11-14) — 끝까지 내린 목록처럼 정당한 반복도 있어 바로 멈추지 않는다 */
 const NO_CHANGE_NOTE = 2;
+/** 탭은 한 번 늦게 알린다: "두 번 누르기" 처럼 같은 탭을 두 번 하는 목표가 흔한데, 두 번째 뒤 바로 나온 안내가 모델을 흔들어 막혔다(실기 버그 배시) */
+const NO_CHANGE_NOTE_TAP = 3;
 /** 화면을 바꾸지 못했으면 녹화에서 빼는 동작(입력·확정·비밀값은 값이 바뀌므로 남긴다) */
 const NO_EFFECT_DROPPABLE = new Set(['tap', 'long_press', 'scroll']);
 const NO_CHANGE_STOP = 4;
@@ -309,7 +311,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (prevTurn.result === 'ok' && !moved && !recoveredThisTurn) { noChangeInRow = key === lastNoChangeCall ? noChangeInRow + 1 : 1; lastNoChangeCall = key; }
         else { noChangeInRow = 0; lastNoChangeCall = undefined; }
         if (noChangeInRow >= NO_CHANGE_STOP) return fail(`Incident: 같은 호출(${hide(key)})이 네 번 연달아 화면을 바꾸지 않음 — 진척 없음`);
-        if (noChangeInRow === NO_CHANGE_NOTE) { addNote(`Incident: 같은 호출(${hide(key)})이 두 번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
+        const noteAt = prevTurn.call.name === 'tap' ? NO_CHANGE_NOTE_TAP : NO_CHANGE_NOTE;
+        if (noChangeInRow === noteAt) { addNote(`Incident: 같은 호출(${hide(key)})이 ${noteAt === 3 ? '세' : '두'} 번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
       }
       prevShown = shown;
       const observation = renderObservation(shown);
