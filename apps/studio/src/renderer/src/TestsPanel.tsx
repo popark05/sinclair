@@ -11,6 +11,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useTestRun } from './useTestRun.ts';
 import { RunPanel } from './RunPanel.tsx';
+import { ipcErrorMessage as message } from './labels.ts';
 import type { StudioApi } from '../../shared/studio-ipc.ts';
 // Monaco 는 크다(TS 워커 12MB): 파일을 처음 열 때 불러온다
 const CodeEditor = lazy(() => import('./CodeEditor.tsx').then((m) => ({ default: m.CodeEditor })));
@@ -29,7 +30,6 @@ export const toTestPath = (name: string): string => { const n = name.trim().repl
 /** 멈춤 안내: 어디서(테스트·스텝)·왜(다음 스텝 앞 / 실패와 사유) — 그동안 기기 화면·Inspector 는 그 순간 */
 export const pausedText = (p: { reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; instruction?: string; error?: string } }): string =>
   `⏸ ${p.reason === 'step' ? '다음 스텝 앞' : '실패'} · ${p.at.testId}${p.at.attemptNo > 1 ? ` (시도 ${p.at.attemptNo})` : ''}${p.at.instruction ? ` · ${p.at.instruction}` : ''}${p.at.error ? ` — ${p.at.error}` : ''} · 기기 화면·Inspector 로 지금 화면을 볼 수 있음`;
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 export function TestsPanel({ api, deviceId = '', onBusyChange, onOpenTrace, active }: { api: StudioApi; /** 탭이 보이는가 — 다시 보일 때 목록을 새로 읽는다(그 사이 'Cycle 로 실행'·밖에서 만든 파일) */ active?: boolean; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void; /** 끝난 실행의 트레이스 열기(06) */ onOpenTrace?: (runId: string) => void }) {
   const tests = api.tests!;

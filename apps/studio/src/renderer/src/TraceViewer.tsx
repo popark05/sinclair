@@ -9,10 +9,10 @@ import { Text } from '@astryxdesign/core/Text';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import type { StudioApi, StudioSnapshot, TraceLoad } from '../../shared/studio-ipc.ts';
 import { HIGHLIGHT_BOX } from './highlight.ts';
+import { RESULT_LABEL, ipcErrorMessage as message } from './labels.ts';
 
 type Attempt = TraceLoad['attempts'][number];
 type Step = Attempt['trace']['steps'][number];
-const RESULT: Record<string, string> = { passed: '통과', failed: '실패', blocked: '막힘', skipped: '건너뜀' };
 const CACHE: Record<string, string> = { replayed: '재생', 'handed-off': '이어받음' };
 const secs = (ms: number): string => `${(ms / 1000).toFixed(1)}초`;
 const styles = {
@@ -21,7 +21,6 @@ const styles = {
   box: HIGHLIGHT_BOX,
 };
 const stepLabel = (s: Step): string => `${s.error ? '✗' : '✓'} ${s.index + 1}. ${s.kind} ${s.instruction}`;
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 export function TraceViewer({ api, runId, onStepView }: { api: StudioApi; /** 열 Studio 실행(없으면 폴더 열기로) */ runId?: string | undefined; onStepView?: (s: StudioSnapshot | undefined) => void }) {
   const [loaded, setLoaded] = useState<TraceLoad | undefined>();
@@ -70,7 +69,7 @@ export function TraceViewer({ api, runId, onStepView }: { api: StudioApi; /** �
         {loaded?.attempts.length ? (
           <StackItem size="fill">
             <Selector label="시도" isLabelHidden size="sm" variant="secondary" value={attemptId}
-              options={loaded.attempts.map((a) => ({ value: a.attemptId, label: `${a.trace.testId}${a.trace.attemptNo > 1 ? ` (시도 ${a.trace.attemptNo})` : ''} — ${RESULT[a.trace.result] ?? a.trace.result}${a.trace.errorCode ? ` ${a.trace.errorCode}` : ''}` }))}
+              options={loaded.attempts.map((a) => ({ value: a.attemptId, label: `${a.trace.testId}${a.trace.attemptNo > 1 ? ` (시도 ${a.trace.attemptNo})` : ''} — ${RESULT_LABEL[a.trace.result] ?? a.trace.result}${a.trace.errorCode ? ` ${a.trace.errorCode}` : ''}` }))}
               onChange={(v) => { if (v) { setAttemptId(v); setStepIndex(undefined); setShot(undefined); onStepView?.(undefined); } }} />
           </StackItem>
         ) : null}

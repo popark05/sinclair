@@ -4,8 +4,8 @@ import { Stack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import type { TestRunState } from './useTestRun.ts';
+import { RESULT_LABEL } from './labels.ts';
 
-const RESULT: Record<string, string> = { passed: '통과', failed: '실패', blocked: '막힘', skipped: '건너뜀' };
 const secs = (ms?: number): string => (ms === undefined ? '' : `${(ms / 1000).toFixed(1)}초`);
 
 export function statusText(s: TestRunState): string {
@@ -33,7 +33,7 @@ export function RunPanel({ state, onOpenTrace }: { state: TestRunState; /** 끝�
       </List>
       {state.done?.tests.length ? (
         <List aria-label="실행 결과">
-          {state.done.tests.map((t) => <ListItem key={t.name} label={`${t.name} — ${RESULT[t.result] ?? t.result}${t.errorCode ? ` (${t.errorCode})` : ''}`} description={t.error ?? ''} />)}
+          {state.done.tests.map((t) => <ListItem key={t.name} label={`${t.name} — ${RESULT_LABEL[t.result] ?? t.result}${t.errorCode ? ` (${t.errorCode})` : ''}`} description={t.error ?? ''} />)}
         </List>
       ) : null}
     </Stack>

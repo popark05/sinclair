@@ -1,6 +1,6 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { RunEvent, SemanticNode } from '@sinclair/protocol';
+import type { AttemptResult, RunEvent, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
 import type { Trace } from '@sinclair/runner';
 import type { StudioSettings } from './settings.ts';
@@ -99,11 +99,11 @@ export type SessionEvent = { type: 'turn'; index: number; turn: TurnView } | { t
 export interface TraceLoad { handle: string; attempts: Array<{ attemptId: string; trace: Trace }>; problems: string[] }
 export type TraceFileView = { kind: 'png'; data: string } | { kind: 'tree'; root: SemanticNode };
 /** Studio 실행의 테스트 하나 결과 */
-export interface TestRunResultView { name: string; result: 'passed' | 'failed' | 'blocked' | 'skipped'; attempts: number; durationMs: number; errorCode?: string; error?: string }
+export interface TestRunResultView { name: string; result: AttemptResult; attempts: number; durationMs: number; errorCode?: string; error?: string }
 /** Studio 실행 이벤트: 러너 이벤트 그대로, 끝(결과·트레이스 폴더), 시작 뒤 오류 */
 export type TestRunEvent =
   | { type: 'event'; event: RunEvent }
-  | { type: 'done'; tests: TestRunResultView[]; summary: Record<'passed' | 'failed' | 'blocked' | 'skipped', number>; cancelled: boolean; /** 이 실행의 트레이스 폴더(<traceDir>/<runId>) */ traceDir?: string; warnings?: string[] }
+  | { type: 'done'; tests: TestRunResultView[]; summary: Record<AttemptResult, number>; cancelled: boolean; /** 이 실행의 트레이스 폴더(<traceDir>/<runId>) */ traceDir?: string; warnings?: string[] }
   | { type: 'error'; message: string }
   /** 멈춤(studio-2 05): 한 스텝씩(step — 그 스텝 앞) 또는 실패에서(failure — 실패 직후, 시도를 끝내기 전). 기기는 그 순간 그대로 */
   | { type: 'paused'; reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; stepIndex?: number; kind?: string; instruction?: string; error?: string } }
@@ -157,6 +157,8 @@ export type FromWorker =
   | { type: 'response'; id: string; ok: false; error: string }
   | { type: 'event'; event: StudioEvent };
 
+/** 실행 id(러너 runId — UUID) */
+const isRunId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** 화면 좌표: 0~20000 의 유한한 수 → 정수 */
 const coord = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20_000 ? Math.round(v) : undefined);
@@ -200,13 +202,13 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   // 파일 경로 자체는 작업 프로세스가 테스트 폴더 안인지 다시 본다(resolveInside). 여기선 모양만
   const testFile = (f: unknown): f is string => typeof f === 'string' && f.length > 0 && f.length <= 300 && f.endsWith('.sinclair.ts');
   if (v.kind === 'test-list') return testFile(v.file) ? { kind: 'test-list', file: v.file } : undefined;
-  if (v.kind === 'trace-load') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) ? { kind: 'trace-load', runId: v.runId } : undefined;
+  if (v.kind === 'trace-load') return isRunId(v.runId) ? { kind: 'trace-load', runId: v.runId } : undefined;
   if (v.kind === 'trace-file') {
     const id = (x: unknown): x is string => typeof x === 'string' && /^[\w.-]{1,128}$/.test(x) && !x.startsWith('.');
     return id(v.handle) && id(v.attemptId) && id(v.file) ? { kind: 'trace-file', handle: v.handle, attemptId: v.attemptId, file: v.file } : undefined;
   }
-  if (v.kind === 'test-run-resume') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) && (v.mode === 'continue' || v.mode === 'step') ? { kind: 'test-run-resume', runId: v.runId, mode: v.mode } : undefined;
-  if (v.kind === 'test-run-stop') return typeof v.runId === 'string' && /^[\w-]{1,64}$/.test(v.runId) ? { kind: 'test-run-stop', runId: v.runId } : undefined;
+  if (v.kind === 'test-run-resume') return isRunId(v.runId) && (v.mode === 'continue' || v.mode === 'step') ? { kind: 'test-run-resume', runId: v.runId, mode: v.mode } : undefined;
+  if (v.kind === 'test-run-stop') return isRunId(v.runId) ? { kind: 'test-run-stop', runId: v.runId } : undefined;
   if (v.kind === 'test-run-start') {
     if (typeof v.deviceId !== 'string' || !v.deviceId || !testFile(v.file)) return undefined;
     if (v.only !== undefined && !(Array.isArray(v.only) && v.only.length <= 50 && v.only.every((n) => typeof n === 'string' && n.length > 0 && n.length <= 500))) return undefined;

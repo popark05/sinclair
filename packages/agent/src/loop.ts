@@ -312,7 +312,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         else { noChangeInRow = 0; lastNoChangeCall = undefined; }
         if (noChangeInRow >= NO_CHANGE_STOP) return fail(`Incident: 같은 호출(${hide(key)})이 네 번 연달아 화면을 바꾸지 않음 — 진척 없음`);
         const noteAt = prevTurn.call.name === 'tap' ? NO_CHANGE_NOTE_TAP : NO_CHANGE_NOTE;
-        if (noChangeInRow === noteAt) { addNote(`Incident: 같은 호출(${hide(key)})이 ${noteAt === 3 ? '세' : '두'} 번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
+        if (noChangeInRow === noteAt) { addNote(`Incident: 같은 호출(${hide(key)})이 ${noteAt}번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
       }
       prevShown = shown;
       const observation = renderObservation(shown);

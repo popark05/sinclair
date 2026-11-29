@@ -89,7 +89,7 @@ describe('Incident · 같은 호출이 화면을 바꾸지 않음', () => {
     const exec = scriptedExecutor([scroll, scroll, scroll, scroll, scroll, done]);
     const r = await runAct(engine, '목록에서 찾기', { executor: exec });
     expect(exec.requests[1]!.incident ?? '').not.toMatch(/화면을 바꾸지/);
-    expect(exec.requests[2]!.incident).toMatch(/같은 호출\(scroll @a2\).*두 번 연달아 화면을 바꾸지 않음/);
+    expect(exec.requests[2]!.incident).toMatch(/같은 호출\(scroll @a2\).*2번 연달아 화면을 바꾸지 않음/);
     expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/Incident: 같은 호출\(scroll @a2\)이 네 번 연달아 화면을 바꾸지 않음/) });
     expect(exec.requests).toHaveLength(4);
   });
@@ -107,7 +107,7 @@ describe('Incident · 같은 호출이 화면을 바꾸지 않음', () => {
     const exec = scriptedExecutor([tap, tap, tap, done]);
     await runAct(new FakeEngine({ root: APP }), '결제 버튼을 세 번 누른다', { executor: exec });
     expect(exec.requests[2]!.incident ?? '').not.toMatch(/화면을 바꾸지/);
-    expect(exec.requests[3]!.incident).toMatch(/같은 호출\(tap @a2\).*세 번 연달아 화면을 바꾸지 않음/);
+    expect(exec.requests[3]!.incident).toMatch(/같은 호출\(tap @a2\).*3번 연달아 화면을 바꾸지 않음/);
   });
 
   // 실기 샘플 상점: 담기 탭은 '장바구니 (0)' → '(1)' 처럼 숫자만 바꾼다 — 숫자를 무시한 비교가 이를 헛탭으로 봐 진척 없음을 세고 녹화에서 뺐다

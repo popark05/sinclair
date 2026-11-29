@@ -188,6 +188,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   /** 디버그 훅이 DebugStop 을 던졌다(Studio [중지]) — 취소 신호와 같이 남은 것을 돌지 않는다 */
   let stopped = false;
   const halted = (): boolean => stopped || options.signal?.aborted === true;
+  /** 디버그 중지: 남은 재시도·테스트를 돌지 않는다(취소 경로) */
+  const halt = (): void => { stopped = true; cutShort = true; };
   if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) throw new RangeError(`retries 는 0~${MAX_RETRIES} 의 정수여야 함: ${retries}`);
   const events: RunEvent[] = [];
   const warnings: string[] = [];
@@ -331,6 +333,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const consumed: Array<{ stepIndex: number; key: string }> = [];
     let lastVerified = -1;
     const callIndexes = new Map<string, number>();
+    /** 마지막 스텝이 실패했으면 그 스텝(디버그 실패 훅이 '어디서' 로 쓴다 — 기록 문구의 실패 접미사를 다시 파싱하지 않게) */
+    let lastFailed: Pick<DebugStepInfo, 'stepIndex' | 'kind' | 'instruction'> | undefined;
     const onStep = (step: StepEvent): void => {
       // 결과(TestResult.steps)와 이벤트가 같은 가린 객체를 쓴다
       const ev: StepRecorded = hideEvent({
@@ -342,6 +346,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       steps.push(ev);
       emit(ev);
       traceStep(ev, step);
+      lastFailed = step.error ? { stepIndex: ev.stepIndex, kind: ev.kind, instruction: hide(step.instruction) } : undefined;
     };
     // 트레이스: 스텝마다 그 뒤 화면을 잡는다. 캡처는 다음 스텝의 게이트·시도 끝이 기다린다(다음 액션과 엔진 호출이 섞이지 않게)
     const traceDir = options.trace ? path.join(options.trace.dir, runId, attemptId) : undefined;
@@ -350,8 +355,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const traceIdle = (): Promise<void> => traceChain;
     const traceStep = (ev: StepRecorded, step: StepEvent): void => {
       if (!traceDir) return;
-      const t: TraceStep = { index: ev.stepIndex, kind: ev.kind, instruction: (ev.instruction ?? '').split(' → 실패: ')[0]!, durationMs: ev.durationMs, modelCalls: ev.modelCalls,
-        ...(step.error ? { error: hide(step.error).slice(0, 2000) } : {}), ...(ev.cache ? { cache: ev.cache } : {}), ...(step.target ? { target: step.target } : {}), ...(step.turns ? { turns: step.turns } : {}) };
+      const t: TraceStep = { index: ev.stepIndex, kind: ev.kind, instruction: hide(step.instruction), durationMs: ev.durationMs, modelCalls: ev.modelCalls,
+        ...(step.error ? { error: hide(step.error).slice(0, TRACE_LIMITS.error) } : {}), ...(ev.cache ? { cache: ev.cache } : {}), ...(step.target ? { target: step.target } : {}), ...(step.turns ? { turns: step.turns } : {}) };
       traceSteps.push(t);
       const name = String(ev.stepIndex).padStart(3, '0');
       traceChain = traceChain.then(async () => {
@@ -568,12 +573,10 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       const error = e instanceof Error ? e : new Error(String(e));
       // 스텝 앞에서 중지(Studio): 그 시도는 돌지 않은 것 — skipped(stopped). 앱 상태는 사람이 보던 그대로 둔다
       await traceIdle(); // 실패한 스텝의 화면 캡처가 끝난 뒤에 멈추고·아티팩트를 남긴다(엔진 호출이 섞이지 않게)
-      if (error instanceof DebugStop) { stopped = true; cutShort = true; return end(finish('skipped', error, await settleCache())); }
+      if (error instanceof DebugStop) { halt(); return end(finish('skipped', error, await settleCache())); }
       // 실패에서 멈춤(Studio): 기기가 실패한 그 화면일 때(아티팩트·restart 전). 여기서 중지하면 결과는 failed 그대로, 남은 것은 돌지 않는다
       if (options.debug?.onFailure) {
-        const last = steps.at(-1);
-        const at = last?.instruction?.includes(' → 실패: ') ? { stepIndex: last.stepIndex, kind: last.kind, instruction: last.instruction.split(' → 실패: ')[0]! } : {};
-        try { await options.debug.onFailure({ testId: tc.name, attemptNo, error: hide(error.message), ...at }); } catch (stop) { if (stop instanceof DebugStop) { stopped = true; cutShort = true; } else attemptWarnings.push(`디버그 실패 훅 오류: ${errorMessage(stop)}`); }
+        try { await options.debug.onFailure({ testId: tc.name, attemptNo, error: hide(error.message), ...(lastFailed ?? {}) }); } catch (stop) { if (stop instanceof DebugStop) halt(); else attemptWarnings.push(`디버그 실패 훅 오류: ${errorMessage(stop)}`); }
       }
       // 기기가 없거나 모델 실행기 설정이 틀렸으면 테스트 판정이 아니다(재시도해도 같다)
       const deviceGone = error instanceof EngineError && error.code === 'device-unavailable';

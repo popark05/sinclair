@@ -1,10 +1,10 @@
 // 트레이스 형식(studio-2 02): 시도 하나의 스텝·스텝 뒤 화면·act 턴. 러너가 쓰고 Studio Trace Viewer 가 읽는다(같은 닫힌 검증기).
 // 파일: <dir>/<runId>/<attemptId>/trace.json + NNN.png(스크린샷) + NNN.tree.json(가린 트리 { root, atomic }).
-import type { AttemptResult, StepKind } from '@sinclair/protocol';
+import { ATTEMPT_RESULTS, STEP_KINDS, type AttemptResult, type StepKind } from '@sinclair/protocol';
 
 export const TRACE_SCHEMA = 1;
 /** 한 스텝의 act 턴 상한·글자 상한(트레이스가 끝없이 커지지 않게) */
-export const TRACE_LIMITS = { turns: 60, text: 300 } as const;
+export const TRACE_LIMITS = { turns: 60, text: 300, error: 2000 } as const;
 
 export interface TraceRect { x: number; y: number; width: number; height: number }
 export interface TraceTurn {
@@ -51,7 +51,6 @@ const str = (v: unknown) => typeof v === 'string';
 const int = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
 /** 이 폴더 안의 파일 이름만(경로 탈출 금지) */
 const fileName = (v: unknown) => typeof v === 'string' && /^[\w.-]{1,64}$/.test(v) && !v.startsWith('.');
-const RESULTS = ['passed', 'failed', 'blocked', 'skipped'];
 
 function closed(v: unknown, rules: Record<string, [boolean, (x: unknown) => boolean]>, at: string, errors: string[]): v is Record<string, unknown> {
   if (!isRecord(v)) { errors.push(`${at}: 객체여야 함`); return false; }
@@ -68,11 +67,11 @@ export function parseTrace(input: unknown): { ok: true; value: Trace } | { ok: f
   const errors: string[] = [];
   if (closed(input, {
     schema: [true, (v) => v === TRACE_SCHEMA], runId: [true, str], attemptId: [true, str], testId: [true, str], attemptNo: [true, (v) => int(v) && (v as number) >= 1],
-    startedAt: [true, str], result: [true, (v) => RESULTS.includes(v as string)], errorCode: [false, str], steps: [true, Array.isArray],
+    startedAt: [true, str], result: [true, (v) => (ATTEMPT_RESULTS as readonly unknown[]).includes(v)], errorCode: [false, str], steps: [true, Array.isArray],
   }, 'trace', errors) && Array.isArray(input.steps)) {
     input.steps.forEach((s, i) => {
       if (!closed(s, {
-        index: [true, int], kind: [true, str], instruction: [true, str], durationMs: [true, int], modelCalls: [true, int], error: [false, str], cache: [false, str],
+        index: [true, int], kind: [true, (v) => (STEP_KINDS as readonly unknown[]).includes(v)], instruction: [true, str], durationMs: [true, int], modelCalls: [true, int], error: [false, str], cache: [false, str],
         screenshot: [false, fileName], tree: [false, fileName], target: [false, rect], turns: [false, Array.isArray],
       }, `steps[${i}]`, errors)) return;
       if (Array.isArray(s.turns)) s.turns.forEach((t, j) => closed(t, {

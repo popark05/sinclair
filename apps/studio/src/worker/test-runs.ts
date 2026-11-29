@@ -19,6 +19,9 @@ export interface TestRunDeps {
 }
 export interface TestRunStart { deviceId: string; testsDir: string; file: string; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean }
 
+/** 화면으로 보내는 오류 글자 상한(러너 트레이스와 같은 값) */
+const ERROR_MAX = 2000;
+
 export function createTestRunManager(deps: TestRunDeps) {
   interface RunState { stop: boolean; ac: AbortController; stepMode: boolean; release?: (() => void) | undefined }
   const runs = new Map<string, RunState>();
@@ -64,14 +67,14 @@ export function createTestRunManager(deps: TestRunDeps) {
           },
           ...(input.pauseOnFailure ? { onFailure: async (f) => {
             if (state.stop) return;
-            await pause(runId, state, { type: 'paused', reason: 'failure', at: { testId: f.testId, attemptNo: f.attemptNo, error: f.error.slice(0, 2000), ...(f.stepIndex !== undefined ? { stepIndex: f.stepIndex } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(f.instruction ? { instruction: f.instruction } : {}) } });
+            await pause(runId, state, { type: 'paused', reason: 'failure', at: { testId: f.testId, attemptNo: f.attemptNo, error: f.error.slice(0, ERROR_MAX), ...(f.stepIndex !== undefined ? { stepIndex: f.stepIndex } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(f.instruction ? { instruction: f.instruction } : {}) } });
           } } : {}),
         },
       };
       void runTests([file], options).then((report) => {
         deps.emit(runId, {
           type: 'done', cancelled: report.cancelled !== undefined, summary: report.summary, traceDir: path.join(input.traceDir, runId),
-          tests: report.tests.map((t) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.error ? { error: t.error.slice(0, 2000) } : {}) })),
+          tests: report.tests.map((t) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}) })),
           ...(report.warnings?.length ? { warnings: report.warnings } : {}),
         });
       }, (err: unknown) => { deps.emit(runId, { type: 'error', message: err instanceof Error ? err.message : String(err) }); })

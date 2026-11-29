@@ -5,9 +5,9 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseTrace, type Trace } from '@sinclair/runner';
 import type { SemanticNode } from '@sinclair/protocol';
+import type { TraceFileView as TraceFile } from '../shared/studio-ipc.ts';
 
 export interface TraceAttemptView { attemptId: string; trace: Trace }
-export type TraceFile = { kind: 'png'; data: string } | { kind: 'tree'; root: SemanticNode };
 const NAME = /^[\w.-]{1,128}$/;
 /** 기억하는 손잡이 수: 트레이스를 열 때마다 늘지 않게 최근 것만(코드 리뷰 c4) — 화면은 한 번에 하나를 본다 */
 export const TRACE_HANDLES = 5;
