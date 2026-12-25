@@ -56,6 +56,16 @@ describe('runTests', () => {
     vexpect(report.events.at(-1)).toMatchObject({ type: 'run.finished', state: 'finished' });
   });
 
+  it('app.reset·setPermissions 는 엔진으로 가고, 권한을 못 맞추는 엔진은 unsupported-action 으로 실패', async () => {
+    const engine = engineWithApps();
+    const ok = await runTests([fixture('app-state.sinclair.ts')], { engine, timeoutMs: 200 });
+    vexpect(ok.tests[0]).toMatchObject({ result: 'passed' });
+    vexpect(engine.sessionCalls).toEqual(['open', 'reset {"camera":"allow"}', 'setPermissions {"location":"deny"}']);
+    const without = engineWithApps();
+    delete (without.session as NonNullable<Engine['session']>).setPermissions;
+    vexpect((await runTests([fixture('app-state.sinclair.ts')], { engine: without, timeoutMs: 200 })).tests[0]).toMatchObject({ result: 'failed', errorCode: 'unsupported-action' });
+  });
+
   it('실패한 시도에 앱 로그·크래시를 붙인다: restart 전에 읽고, 사유는 오류·이벤트에, 전문은 가려서 파일로', async () => {
     const engine = engineWithApps();
     const order: string[] = [];

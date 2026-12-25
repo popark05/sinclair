@@ -38,7 +38,7 @@ export function rpcOverDispatcher(dispatcher: RpcDispatcher): DeviceRpc {
 const HTTP_TIMEOUT_MS = 30_000;
 /** 앱 실행·종료·URL 은 기기 준비(iOS 러너 기동 최대 120초)를 기다릴 수 있다. 그보다 길게 두어 디바이스 레이어의 구체적인 오류가 먼저 온다 */
 const APP_TIMEOUT_MS = 130_000;
-const APP_METHODS: ReadonlySet<string> = new Set<DeviceRpcMethod>(['device.apps.launch', 'device.apps.terminate', 'device.url']);
+const APP_METHODS: ReadonlySet<string> = new Set<DeviceRpcMethod>(['device.apps.launch', 'device.apps.terminate', 'device.apps.clear', 'device.apps.permissions', 'device.url']);
 export const httpTimeoutMs = (method: DeviceRpcMethod): number => (APP_METHODS.has(method) ? APP_TIMEOUT_MS : HTTP_TIMEOUT_MS);
 
 export function rpcOverHttp(options: { port: number; token: string; host?: string; /** 메서드별 상한(테스트용). 기본 httpTimeoutMs */ timeoutMs?: (method: DeviceRpcMethod) => number }): DeviceRpc {

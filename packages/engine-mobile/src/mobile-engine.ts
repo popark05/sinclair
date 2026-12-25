@@ -4,7 +4,7 @@ import {
   CHECKABLE_ROLES, describeSystemAlert, EngineError, findNodeByRef, isChecked, isInSystemAlert, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES, systemAlertOf,
   type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
 } from '@sinclair/protocol';
-import type { DeviceLogsResult } from '@sinclair/protocol';
+import type { DeviceLogsResult, DeviceRpcParams } from '@sinclair/protocol';
 import { RPC_ERRORS } from '@sinclair/device-layer';
 import { DeviceRpcError, DeviceRpcTransportError, type DeviceRpc } from './rpc.ts';
 
@@ -293,6 +293,27 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
   /** 앱 실행 뒤: 스플래시·로딩을 지나 잠잠해질 때까지 */
   const settleLaunch = (before: SemanticNode) => settleAfter(before, { changeMs: Math.min(LAUNCH_CHANGE_MS, launchSettleMs), totalMs: launchSettleMs, quietMs: LAUNCH_QUIET_MS });
 
+  const appOrThrow = (target: string | undefined, what: string): string => {
+    const appId = target ?? options.appId;
+    if (!appId) throw new EngineError('unsupported-action', `${what} 에는 appId 가 필요하다`);
+    lastApp = appId;
+    return appId;
+  };
+  /** 종료된 앱을 띄운다. 종료 뒤 화면(런처 등)을 기준으로: 다시 띄운 앱이 종료 전 화면과 같아도 변화를 놓치지 않는다 */
+  const relaunch = async (appId: string): Promise<void> => {
+    const before = await dump();
+    await call('device.apps.launch', { deviceId, appId });
+    await settleLaunch(before);
+  };
+  /** 앱 데이터·권한 바꾸기: 그 기기·앱에서 안 되는 요청(파라미터 거부·미구현)은 기기 고장이 아니라 unsupported-action */
+  const changeApp = async <M extends 'device.apps.clear' | 'device.apps.permissions'>(method: M, params: DeviceRpcParams[M]): Promise<void> => {
+    try { await call(method, params); } catch (e) {
+      const code = e instanceof EngineError ? e.details?.rpcCode : undefined;
+      if (e instanceof EngineError && (code === RPC_ERRORS.invalidParams || code === RPC_ERRORS.methodNotFound)) throw new EngineError('unsupported-action', e.message, e.details);
+      throw e;
+    }
+  };
+
   /** 새 dump 에서 ref 의 노드를 찾는다. 같은 ref 가 같은 기술자를 가리키면 그것, 아니면 기술자로 재탐색 */
   function resolveIn(root: SemanticNode, ref: string, desc: Descriptor | undefined): SemanticNode | undefined {
     const direct = findNodeByRef(root, ref);
@@ -564,13 +585,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       back: async () => { assertOpen(); const before = await dump(); assertUncovered(before); await button('back'); await settleAfter(before); },
       restart: async (target) => {
         assertOpen();
-        const appId = target ?? options.appId;
-        if (!appId) throw new EngineError('unsupported-action', 'restart 에는 appId 가 필요하다');
-        lastApp = appId;
+        const appId = appOrThrow(target, 'restart');
         await call('device.apps.terminate', { deviceId, appId });
-        const before = await dump(); // 종료 뒤 화면(런처 등)을 기준으로: 다시 띄운 앱이 종료 전 화면과 같아도 변화를 놓치지 않는다
-        await call('device.apps.launch', { deviceId, appId });
-        await settleLaunch(before);
+        await relaunch(appId);
       },
       openUrl: async (url) => {
         assertOpen();
@@ -583,9 +600,20 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         }
         await settleLaunch(before);
       },
-      reset: async () => {
+      reset: async (target, o) => {
         assertOpen();
-        throw new EngineError('unsupported-action', 'reset(앱 데이터 삭제)은 범위 밖이다. 필요하면 device.apps.clear 가 구현된 뒤 연결한다');
+        const appId = appOrThrow(target, 'reset');
+        await changeApp('device.apps.clear', { deviceId, appId });
+        if (o?.permissions) await changeApp('device.apps.permissions', { deviceId, appId, permissions: o.permissions });
+        await relaunch(appId);
+      },
+      setPermissions: async (permissions, target) => {
+        assertOpen();
+        const appId = appOrThrow(target, 'setPermissions');
+        // 떠 있는 앱은 새 권한을 모르거나(허용) 시스템이 죽인다(거부): 종료한 채 바꾸고 처음 화면부터
+        await call('device.apps.terminate', { deviceId, appId });
+        await changeApp('device.apps.permissions', { deviceId, appId, permissions });
+        await relaunch(appId);
       },
     },
 

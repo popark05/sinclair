@@ -11,7 +11,7 @@ struct RunnerError: Error {
 }
 
 final class Runner {
-  static let version = "0.3.0"
+  static let version = "0.4.0"
   private let token: String
   /// XCTest 실패 기록을 요청 오류로 바꾸기 위한 고리(RunnerTests.record 가 채운다)
   private let takeIssue: () -> String?
@@ -114,6 +114,10 @@ final class Runner {
     case "terminate":
       if a.state != .runningForeground { a.activate() }
       a.terminate(); known.removeAll { $0 == id }
+    // 권한 하나를 '아직 답하지 않음' 으로(mobai-adoption 05). 미리 허용·거부하는 공개 API 는 없다
+    case "reset-permission":
+      guard let name = b["resource"] as? String, let resource = Runner.resources[name] else { throw RunnerError("모르는 권한: \(b["resource"] ?? "")") }
+      a.resetAuthorizationStatus(for: resource)
     default: throw RunnerError("모르는 app action: \(b["action"] ?? "")")
     }
   }
@@ -133,6 +137,9 @@ final class Runner {
     return app(springboard).coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y))
   }
 
+  private static let resources: [String: XCUIProtectedResource] = [
+    "camera": .camera, "microphone": .microphone, "location": .location, "contacts": .contacts, "calendar": .calendar, "photos": .photos, "bluetooth": .bluetooth,
+  ]
   private static let keys: [String: String] = [
     "return": "\n", "delete": XCUIKeyboardKey.delete.rawValue, "forwardDelete": XCUIKeyboardKey.forwardDelete.rawValue,
     "tab": "\t", "escape": XCUIKeyboardKey.escape.rawValue, "space": " ",

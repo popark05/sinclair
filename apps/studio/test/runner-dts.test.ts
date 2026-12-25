@@ -10,7 +10,7 @@ import { RUNNER_DTS } from '../src/shared/runner-dts.ts';
 
 const fixtures = { app: 1, screen: 1, expect: 1, secret: 1, agent: 1, attemptNo: 1 } satisfies Record<keyof Fixtures, 1>;
 const locator = { within: 1, nth: 1, first: 1, count: 1, isVisible: 1, probe: 0, text: 1, value: 1, tap: 1, longPress: 1, type: 1, clear: 1, press: 1, select: 1, check: 1, uncheck: 1, scrollIntoView: 1, resolve: 0, describe: 1 } satisfies Record<keyof Locator, 0 | 1>;
-const app = { open: 1, back: 1, restart: 1, openUrl: 1 } satisfies Record<keyof Fixtures['app'], 1>;
+const app = { open: 1, back: 1, restart: 1, openUrl: 1, reset: 1, setPermissions: 1 } satisfies Record<keyof Fixtures['app'], 1>;
 const screen = { getByRole: 1, getByText: 1, getByTestId: 1, getByPlaceholder: 1, getByLabel: 1, tapKeys: 1 } satisfies Record<keyof Screen, 1>;
 const assertions = { not: 1, toBeVisible: 1, toBeHidden: 1, toHaveText: 1, toContainText: 1, toHaveValue: 1, toBeChecked: 1, toBeDisabled: 1, toHaveCount: 1 } satisfies Record<keyof LocatorAssertions, 1>;
 

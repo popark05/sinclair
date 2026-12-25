@@ -46,6 +46,8 @@ export class IosRunnerClient {
   /** 하드웨어 버튼: home·volume_up·volume_down(XCUIDevice.Button) */
   async button(name: 'home' | 'volume_up' | 'volume_down'): Promise<void> { await this.request('POST', '/action', { action: 'button', button: name }); }
   async app(action: 'launch' | 'terminate' | 'activate', bundleId: string): Promise<void> { await this.request('POST', '/app', { action, bundleId }); }
+  /** 앱의 권한 하나를 '아직 답하지 않음' 으로 되돌린다(러너 0.4.0) */
+  async resetPermission(bundleId: string, resource: string): Promise<void> { await this.request('POST', '/app', { action: 'reset-permission', bundleId, resource }); }
   /** URL 을 맡은 앱으로 연다(iOS 16.4+). 맡은 앱이 없으면 러너가 400 */
   async openUrl(url: string): Promise<void> { await this.request('POST', '/url', { url }); }
   /** 앞 화면 앱. candidates(설치 앱 목록)를 주면 러너가 띄우지 않은 앱(사람이 연 앱)도 그중에서 찾는다 */

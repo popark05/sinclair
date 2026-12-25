@@ -22,6 +22,7 @@ export const DEVICE_RPC_METHODS = [
   'device.apps.install',
   'device.apps.uninstall',
   'device.apps.clear',
+  'device.apps.permissions',
   'device.apps.foreground',
   'device.logs',
   'device.screenrecord',
@@ -107,6 +108,14 @@ export interface TextParams extends DeviceParams { text: string }
 export interface KeysParams extends DeviceParams { keys: string[] }
 export interface ButtonParams extends DeviceParams { button: DeviceButton }
 export interface AppParams extends DeviceParams { appId: string }
+/** 두 플랫폼에서 같은 이름으로 부르는 권한. 기기 층이 플랫폼의 이름으로 바꾼다 */
+export const APP_PERMISSIONS = ['camera', 'microphone', 'location', 'contacts', 'calendar', 'photos', 'bluetooth', 'notifications', 'phone'] as const;
+export type AppPermission = (typeof APP_PERMISSIONS)[number];
+/** allow: 이미 허용됨 · deny: 이미 거부됨(앱이 물어도 창이 뜨지 않음) · ask: 아직 답하지 않음(앱이 물으면 창이 뜸) */
+export const APP_PERMISSION_STATES = ['allow', 'deny', 'ask'] as const;
+export type AppPermissionState = (typeof APP_PERMISSION_STATES)[number];
+export type AppPermissions = Partial<Record<AppPermission, AppPermissionState>>;
+export interface AppPermissionsParams extends AppParams { permissions: AppPermissions }
 export interface UrlParams extends DeviceParams { url: string }
 /** sinceMs: 지금부터 얼마 전까지(ms). 시각이 아니라 길이로 준다: 기기와 호스트의 시계가 달라도 구간이 어긋나지 않게 */
 export interface LogsParams extends DeviceParams { appId: string; sinceMs: number }
@@ -128,6 +137,8 @@ export interface DeviceRpcParams {
   'device.io.keyboard': DeviceParams;
   'device.apps.launch': AppParams;
   'device.apps.terminate': AppParams;
+  'device.apps.clear': AppParams;
+  'device.apps.permissions': AppPermissionsParams;
   'device.apps.foreground': DeviceParams;
   'device.url': UrlParams;
   'device.logs': LogsParams;

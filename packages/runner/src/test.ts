@@ -1,12 +1,17 @@
 // `test()` API: 테스트 파일이 import 해서 등록하고, runTests 가 파일을 불러들여 모아 실행한다(e2e 방식, ADR 0001).
 import type { ExtractType, ExtractValue } from '@sinclair/agent';
+import type { AppPermissions } from '@sinclair/protocol';
 import type { Screen } from './screen.ts';
 import type { LocatorAssertions, ExpectOptions } from './expect.ts';
 import type { Locator } from './screen.ts';
 
 /** 테스트 fn 이 받는 fixture. app 은 엔진의 session capability, expect 는 스텝이 기록되는 판정 */
 export interface Fixtures {
-  app: { open(target?: string): Promise<void>; back(): Promise<void>; /** 앱(없으면 엔진의 기본 앱)을 종료하고 다시 띄워 처음 화면에서 시작 */ restart(target?: string): Promise<void>; /** URL·딥링크로 화면을 연다(엔진이 못 열면 unsupported-action — iOS 실기는 아직) */ openUrl(url: string): Promise<void> };
+  app: { open(target?: string): Promise<void>; back(): Promise<void>; /** 앱(없으면 엔진의 기본 앱)을 종료하고 다시 띄워 처음 화면에서 시작 */ restart(target?: string): Promise<void>; /** URL·딥링크로 화면을 연다(엔진이 못 열면 unsupported-action) */ openUrl(url: string): Promise<void>;
+    /** 앱 데이터를 지우고 처음 설치한 상태로 다시 띄운다. permissions 는 띄우기 전에 맞춘다. 되돌릴 수 없으니 테스트용 앱에만. iPhone 실기는 unsupported-action */
+    reset(target?: string, options?: { permissions?: AppPermissions }): Promise<void>;
+    /** 데이터는 두고 권한만 맞춘 뒤 다시 띄운다. iPhone 실기는 'ask' 만 */
+    setPermissions(permissions: AppPermissions, target?: string): Promise<void> };
   screen: Screen;
   expect: (locator: Locator, options?: ExpectOptions) => LocatorAssertions;
   /** 비밀값 자리표시({{secret:이름}})를 돌려준다. 값은 agent.act 목표나 screen 의 type 에 넣으면 러너가 입력 순간에만 바꾼다.

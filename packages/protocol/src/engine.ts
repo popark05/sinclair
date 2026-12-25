@@ -1,5 +1,5 @@
 // 러너 ↔ 엔진 계약. 구현한 선택 메서드로 capability가 결정된다 (e2e 방식 참고).
-import type { DeviceLogsResult } from './device-rpc.ts';
+import type { AppPermissions, DeviceLogsResult } from './device-rpc.ts';
 
 export interface SemanticNode {
   ref: string;
@@ -103,7 +103,11 @@ export interface Engine {
     /** 화면 키보드가 떠 있는가(선택). 모르는 엔진은 구현하지 않는다 — 에이전트는 그러면 키보드를 내리는 복구를 하지 않는다(모바일의 dismiss 는 뒤로 버튼이라 키보드가 없으면 화면을 떠난다) */
     shown?(): Promise<boolean>;
   };
-  session?: { open(target?: string): Promise<void>; back(): Promise<void>; /** target(앱 id) 을 종료하고 다시 띄운다. 없으면 엔진의 기본 앱 */ restart(target?: string): Promise<void>; reset(): Promise<void>;
+  session?: { open(target?: string): Promise<void>; back(): Promise<void>; /** target(앱 id) 을 종료하고 다시 띄운다. 없으면 엔진의 기본 앱 */ restart(target?: string): Promise<void>;
+    /** 앱 데이터를 지우고 처음 설치한 상태로 다시 띄운다(target 이 없으면 엔진의 기본 앱). permissions 는 띄우기 전에 맞춘다. 데이터를 지울 수 없는 기기면 아무것도 바꾸지 않고 unsupported-action */
+    reset(target?: string, options?: { permissions?: AppPermissions }): Promise<void>;
+    /** 앱을 종료하고 권한을 맞춘 뒤 다시 띄운다(선택). 데이터는 그대로. 못 맞추는 권한·상태는 unsupported-action */
+    setPermissions?(permissions: AppPermissions, target?: string): Promise<void>;
     /** URL·딥링크를 연다(선택). 스킴이 없거나 그 기기가 못 열면 unsupported-action */
     openUrl?(url: string): Promise<void> };
   /** 실패를 설명할 앱 로그·크래시(선택). 이 엔진이 마지막으로 연 앱의 것을 sinceMs 전부터. 연 앱을 모르면 undefined */

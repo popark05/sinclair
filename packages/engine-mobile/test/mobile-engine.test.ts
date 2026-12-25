@@ -193,7 +193,28 @@ describe('createMobileEngine', () => {
       'swipe 540,2160->540,240 300', 'keys KEYCODE_ENTER', 'text abc', 'keys KEYCODE_BACK', 'button back',
       'launch com.example.app', 'terminate com.example.app', 'launch com.example.app',
     ]);
-    await expect(engine.session!.reset()).rejects.toMatchObject({ code: 'unsupported-action' });
+  });
+
+  it('reset 은 지우고 → 권한을 맞추고 → 한 번 띄운다. setPermissions 는 데이터를 두고 종료·변경·실행', async () => {
+    const { backend, engine } = setup();
+    await engine.session!.reset(undefined, { permissions: { camera: 'deny' } });
+    await engine.session!.setPermissions!({ location: 'ask' }, 'com.other');
+    expect(backend.calls).toEqual([
+      'clear com.example.app', 'permissions com.example.app {"camera":"deny"}', 'launch com.example.app',
+      'terminate com.other', 'permissions com.other {"location":"ask"}', 'launch com.other',
+    ]);
+  });
+
+  it('기기가 못 하는 요청은 unsupported-action 이고 앱을 다시 띄우지 않는다. 그 밖의 실패는 device-error', async () => {
+    const { backend, engine } = setup();
+    backend.clearApp = async () => { throw new RpcError(RPC_ERRORS.invalidParams, 'iPhone 에서는 앱 데이터를 지울 수 없음'); };
+    await expect(engine.session!.reset()).rejects.toMatchObject({ code: 'unsupported-action', message: expect.stringContaining('지울 수 없음') });
+    expect(backend.calls).toEqual([]);
+    backend.clearApp = async () => { throw new RpcError(RPC_ERRORS.internal, '설치 안 됨'); };
+    await expect(engine.session!.reset()).rejects.toMatchObject({ code: 'device-error' });
+    delete backend.setPermissions;
+    await expect(engine.session!.setPermissions!({ camera: 'allow' })).rejects.toMatchObject({ code: 'unsupported-action' });
+    await expect(createMobileEngine(rpcOverDispatcher(createDeviceServer([backend])), { deviceId: 'PHONE1' }).session!.reset()).rejects.toMatchObject({ code: 'unsupported-action', message: expect.stringContaining('appId') });
   });
 
   it('session.restart(target) 는 그 앱을 종료하고 다시 띄운다(엔진의 기본 appId 가 아니라) — Studio 가 내보낸 테스트는 세션의 앱을 처음 상태로 시작한다', async () => {

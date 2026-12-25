@@ -294,7 +294,13 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
       },
       async openUrl(url: string) { assertOpen(); await goto(targetUrl(url)); await dump(); },
       /** 새 브라우저 컨텍스트(쿠키·저장소를 지움) */
-      async reset() { assertOpen(); await context.close().catch(() => {}); await newContext(); if (opts.startUrl) { await goto(opts.startUrl); await dump(); } },
+      async reset(target?: string, o?: { permissions?: object }) {
+        assertOpen();
+        if (o?.permissions) throw new EngineError('unsupported-action', '웹에서는 권한을 미리 맞출 수 없음');
+        const next = target ?? opts.startUrl ? targetUrl(target) : undefined;
+        await context.close().catch(() => {}); await newContext();
+        if (next) { await goto(next); await dump(); }
+      },
     },
 
     async screencast(onFrame) {

@@ -47,6 +47,8 @@ export function routeBackends(backends: readonly DeviceBackend[], opts: RouteBac
     async launchApp(id, a) { return (await owner(id)).launchApp(id, a); },
     async terminateApp(id, a) { return (await owner(id)).terminateApp(id, a); },
     async openUrl(id, u) { return (await owner(id)).openUrl(id, u); },
+    async clearApp(id, a) { const b = await owner(id); if (!b.clearApp) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 앱 데이터를 지울 수 없음`); return b.clearApp(id, a); },
+    async setPermissions(id, a, p) { const b = await owner(id); if (!b.setPermissions) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 앱 권한을 바꿀 수 없음`); return b.setPermissions(id, a, p); },
     async logs(id, a, ms) { const b = await owner(id); if (!b.logs) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 앱 로그를 읽을 수 없음`); return b.logs(id, a, ms); },
   };
 }

@@ -130,5 +130,7 @@ export class ScenarioBackend implements DeviceBackend {
     this.screen = structuredClone(LOGIN_SCREEN);
   }
   async terminateApp(_: string, a: string) { this.calls.push(`terminate ${a}`); this.screen = undefined; }
+  async clearApp(_: string, a: string) { this.calls.push(`clear ${a}`); this.screen = undefined; }
+  setPermissions?: NonNullable<DeviceBackend['setPermissions']> = async (_, a, p) => { this.calls.push(`permissions ${a} ${JSON.stringify(p)}`); };
   async openUrl(_: string, u: string) { this.calls.push(`url ${u}`); }
 }

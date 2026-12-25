@@ -13,7 +13,7 @@ const UDID = '00008020-000B289011E2002E';
 
 /** 기기 안 러너 흉내: 실행기가 띄워야(토큰을 받아야) 답한다 */
 function fakeRunner() {
-  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, alert: undefined as unknown, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
+  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, oldApp: false, alert: undefined as unknown, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
   const tree = { type: 'Application', frame: { x: 0, y: 0, width: 414, height: 896 }, enabled: true, selected: false, children: [{ type: 'Button', label: '설정', identifier: 'settings', frame: { x: 10, y: 10, width: 100, height: 44 }, enabled: true, selected: false, children: [] }] };
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -33,6 +33,7 @@ function fakeRunner() {
       if (req.url === '/action' && state.alert && ['type', 'key'].includes((body as { action: string }).action)) return send(409, { error: '시스템 알림창이 떠 있음' });
       if (req.url === '/action') { state.actions.push(body); return send(200, { ok: true }); }
       if (req.url === '/url') { state.urls.push((body as { url: string }).url); return send(state.urlStatus, state.urlStatus === 200 ? { ok: true } : { error: '열 앱이 없음' }); }
+      if (req.url === '/app' && (body as { action: string }).action === 'reset-permission' && state.oldApp) return send(400, { error: '모르는 app action: reset-permission' });
       if (req.url === '/app') { state.apps.push(body); return send(200, { ok: true }); }
       return send(404, {});
     });
@@ -94,6 +95,18 @@ describe('createIosBackend', () => {
     await expect(backend.text(UDID, 'qa')).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
     await expect(backend.keys(UDID, ['KEYCODE_ENTER'])).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
     expect(runner.state.actions).toEqual([]);
+  });
+
+  it('권한은 ask 만 되돌리고, 못 하는 것이 하나라도 있으면 아무것도 바꾸지 않는다. 데이터는 지울 수 없다', async () => {
+    const { backend, runner } = await setup();
+    await expect(backend.clearApp!(UDID, 'com.shop')).rejects.toMatchObject({ code: -32602 });
+    await expect(backend.setPermissions!(UDID, 'com.shop', { camera: 'ask', location: 'allow' })).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/미리 허용할 수 없음\(location\)/) });
+    await expect(backend.setPermissions!(UDID, 'com.shop', { camera: 'ask', notifications: 'ask' })).rejects.toMatchObject({ code: -32602, message: expect.stringContaining('notifications') });
+    expect(runner.state.apps).toEqual([]);
+    await backend.setPermissions!(UDID, 'com.shop', { camera: 'ask' });
+    expect(runner.state.apps).toEqual([{ action: 'reset-permission', bundleId: 'com.shop', resource: 'camera' }]);
+    runner.state.oldApp = true;
+    await expect(backend.setPermissions!(UDID, 'com.shop', { camera: 'ask' })).rejects.toThrow(/옛 빌드/);
   });
 
   it('logs: 앱이 앞 화면에서 사라졌으면 크래시 기록이 쓰이기를 기다리고, 앞에 있으면 기다리지 않는다. 못 읽으면 이유', async () => {

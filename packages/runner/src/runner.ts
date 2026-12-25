@@ -513,6 +513,13 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         back: () => session('back'),
         restart: (target?: string) => session('restart', target),
         openUrl: (url) => session('openUrl', url),
+        reset: async (target, o) => { await traceIdle(); await sessionOf(engine).reset(target, o); },
+        setPermissions: async (permissions, target) => {
+          await traceIdle();
+          const s = sessionOf(engine);
+          if (!s.setPermissions) throw new EngineError('unsupported-action', `엔진 ${engine.name} 은 권한을 맞출 수 없다`);
+          await s.setPermissions(permissions, target);
+        },
       },
       screen,
       expect: (locator, o) => makeExpect(locator, { timeoutMs: timeoutMs / 2, ...o, onStep, beforeStep: gate }),
@@ -693,16 +700,16 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     async function session(kind: 'open' | 'back' | 'restart' | 'openUrl', target?: string, on: Engine = engine): Promise<void> {
       // app.* 는 스텝이 아니라 게이트를 거치지 않는다 — 앞 스텝의 트레이스 화면 캡처가 이 동작과 섞이지 않게 여기서 기다린다
       await traceIdle();
-      if (!on.session) throw new EngineError('unsupported-action', `엔진 ${on.name} 은 session capability 가 없다`);
-      if (kind === 'open') await on.session.open(target);
-      else if (kind === 'back') await on.session.back();
+      const s = sessionOf(on);
+      if (kind === 'open') await s.open(target);
+      else if (kind === 'back') await s.back();
       else if (kind === 'openUrl') {
-        if (!on.session.openUrl) throw new EngineError('unsupported-action', `엔진 ${on.name} 은 URL 을 열 수 없다`);
-        await on.session.openUrl(target!);
+        if (!s.openUrl) throw new EngineError('unsupported-action', `엔진 ${on.name} 은 URL 을 열 수 없다`);
+        await s.openUrl(target!);
       }
-      else await on.session.restart(target).catch((err: unknown) => {
+      else await s.restart(target).catch((err: unknown) => {
         // appId 없는 엔진은 restart 가 unsupported-action: 처음 화면을 다시 여는 것으로 대신한다
-        if (err instanceof EngineError && err.code === 'unsupported-action') return on.session!.open(target);
+        if (err instanceof EngineError && err.code === 'unsupported-action') return s.open(target);
         throw err;
       });
     }
@@ -736,6 +743,11 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       }
     }
   }
+}
+
+function sessionOf(on: Engine): NonNullable<Engine['session']> {
+  if (!on.session) throw new EngineError('unsupported-action', `엔진 ${on.name} 은 session capability 가 없다`);
+  return on.session;
 }
 
 function abortReason(signal: AbortSignal): string {

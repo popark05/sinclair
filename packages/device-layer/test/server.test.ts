@@ -116,6 +116,23 @@ describe('device.logs', () => {
   });
 });
 
+describe('device.apps.clear · device.apps.permissions', () => {
+  it('백엔드에 넘기고, 모르는 권한·상태는 invalidParams, 못 하는 백엔드는 methodNotFound', async () => {
+    const b = new FakeBackend();
+    const d = createDeviceServer([b]);
+    const app = { deviceId: 'FAKE1', appId: 'com.shop' };
+    expect((await d.handle(req('device.apps.clear', app))).error?.code).toBe(-32601);
+    expect((await d.handle(req('device.apps.permissions', { ...app, permissions: { camera: 'allow' } }))).error?.code).toBe(-32601);
+    const seen: unknown[] = [];
+    Object.assign(b, { clearApp: async (...a: unknown[]) => { seen.push(a); }, setPermissions: async (...a: unknown[]) => { seen.push(a); } });
+    expect((await d.handle(req('device.apps.clear', app))).result).toBeNull();
+    expect((await d.handle(req('device.apps.permissions', { ...app, permissions: { camera: 'allow' } }))).result).toBeNull();
+    expect(seen).toEqual([['FAKE1', 'com.shop'], ['FAKE1', 'com.shop', { camera: 'allow' }]]);
+    for (const permissions of [{ camara: 'allow' }, { camera: 'yes' }, ['camera'], undefined]) expect((await d.handle(req('device.apps.permissions', { ...app, permissions }))).error?.code).toBe(-32602);
+    expect(seen).toHaveLength(2);
+  });
+});
+
 describe('device.io.keyboard', () => {
   it('백엔드가 알면 { shown }, 모르면(구현 없음·undefined) { shown: null }', async () => {
     const b = new FakeBackend();

@@ -6,6 +6,7 @@ import type { DeviceButton, HelperInfo, SemanticNode, SnapshotResult } from '@si
 import type { DeviceBackend, ScreenState, DeviceInfo, DeviceStream, DeviceStreamOptions } from '../backend.ts';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
 import { randomBytes } from 'node:crypto';
+import { clearAndroidApp, setAndroidPermissions } from './app-state.ts';
 import { readAndroidLogs } from './app-logs.ts';
 import { HELPER_PACKAGE, HELPER_SERVICE, HELPER_VERSION, HelperHttpError, HelperSession, type HelperAction } from './helper-client.ts';
 import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
@@ -65,6 +66,9 @@ export function parseForegroundApp(out: string): string | undefined {
 }
 
 /** 셸 인자 하나를 작은따옴표로 감싼다. */
+/** 권한 요청 창을 띄우는 시스템 앱(옛 버전은 packageinstaller) */
+const PERMISSION_UI = /\.(permissioncontroller|packageinstaller)$/;
+
 function shellQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
@@ -465,7 +469,17 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     return r.allOutput;
   }
 
+  const foreground = async (id: string): Promise<string | undefined> => {
+    const sh = async (cmd: string) => (await dadbFor(id).shell(cmd)).output;
+    return parseForegroundApp(await sh('dumpsys activity activities | grep -m1 -E "topResumedActivity=|mResumedActivity:"')) ?? parseForegroundApp(await sh('dumpsys window | grep -m1 mCurrentFocus='));
+  };
   const runVoid = (deviceId: string, command: string) => run(deviceId, command).then(() => undefined);
+  const stopApp = async (id: string, appId: string): Promise<void> => {
+    await runVoid(id, `am force-stop ${shellQuote(appId)}`);
+    // 앱이 띄운 권한 요청 창은 다른 앱(권한 관리자)의 화면이라 남아서, 다시 띄운 앱을 덮는다(실기 Android 17)
+    const front = await foreground(id).catch(() => undefined);
+    if (front && PERMISSION_UI.test(front)) await runVoid(id, `am force-stop ${shellQuote(front)}`);
+  };
   const input = (deviceId: string, args: string) => runVoid(deviceId, `input ${args}`);
 
   function reportInput(event: InputRouteEvent): void {
@@ -585,10 +599,7 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
       return m ? m[1] === 'true' : undefined;
     },
     // 앞 화면 앱: resumed 액티비티(안드로이드 10+ topResumedActivity, 그 전 mResumedActivity), 없으면 포커스 창. 출력이 커서 grep 으로 줄만
-    foregroundApp: async (id) => {
-      const sh = async (cmd: string) => (await dadbFor(id).shell(cmd)).output;
-      return parseForegroundApp(await sh('dumpsys activity activities | grep -m1 -E "topResumedActivity=|mResumedActivity:"')) ?? parseForegroundApp(await sh('dumpsys window | grep -m1 mCurrentFocus='));
-    },
+    foregroundApp: (id) => foreground(id),
     screenState: async (id) => {
       const sh = async (cmd: string) => (await dadbFor(id).shell(cmd)).output;
       // dumpsys window 전체는 수백 KB 라 grep 으로 줄만 뽑는다
@@ -596,8 +607,10 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     },
     // appId 만 받으므로 액티비티 이름이 필요한 `am start -n` 대신 런처 카테고리로 여는 monkey 를 쓴다.
     launchApp: (id, appId) => runActivityManager(id, `monkey -p ${shellQuote(appId)} -c android.intent.category.LAUNCHER 1`),
-    terminateApp: (id, appId) => runVoid(id, `am force-stop ${shellQuote(appId)}`),
+    terminateApp: (id, appId) => stopApp(id, appId),
     openUrl: (id, url) => runActivityManager(id, `am start -W -a android.intent.action.VIEW -d ${shellQuote(url)}`),
+    clearApp: async (id, appId) => { await clearAndroidApp((c) => dadbFor(id).shell(c), appId); await stopApp(id, appId); },
+    setPermissions: (id, appId, permissions) => setAndroidPermissions((c) => dadbFor(id).shell(c), appId, permissions),
     logs: (id, appId, sinceMs) => readAndroidLogs(async (c) => (await dadbFor(id).shell(c)).output, appId, sinceMs),
     invalidate(): void {
       lastList = undefined;

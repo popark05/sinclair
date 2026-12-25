@@ -1,5 +1,5 @@
 // 백엔드들을 디스패처에 연결한다. 메서드 파라미터 검증은 여기서 한다.
-import { DEVICE_BUTTONS, type DeviceButton, type DeviceInfo, type Point, type ScreenshotResult } from '@sinclair/protocol';
+import { APP_PERMISSIONS, APP_PERMISSION_STATES, DEVICE_BUTTONS, type AppPermissions, type DeviceButton, type DeviceInfo, type Point, type ScreenshotResult } from '@sinclair/protocol';
 import type { DeviceBackend } from './backend.ts';
 import { RpcDispatcher, RpcError, RPC_ERRORS } from './rpc.ts';
 
@@ -77,6 +77,26 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
   });
   d.register('device.apps.launch', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).launchApp(id, str(p, 'appId')); return null; });
   d.register('device.apps.terminate', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).terminateApp(id, str(p, 'appId')); return null; });
+  d.register('device.apps.clear', async (p) => {
+    const id = str(p, 'deviceId'), appId = str(p, 'appId');
+    const b = await find(id);
+    if (!b.clearApp) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 앱 데이터를 지울 수 없음`);
+    await b.clearApp(id, appId);
+    return null;
+  });
+  d.register('device.apps.permissions', async (p) => {
+    const id = str(p, 'deviceId'), appId = str(p, 'appId');
+    const permissions = p['permissions'];
+    if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) throw new RpcError(RPC_ERRORS.invalidParams, 'permissions 는 { 권한: 상태 } 여야 합니다');
+    for (const [name, state] of Object.entries(permissions)) {
+      if (!(APP_PERMISSIONS as readonly string[]).includes(name)) throw new RpcError(RPC_ERRORS.invalidParams, `모르는 권한 ${name}: ${APP_PERMISSIONS.join('|')} 중 하나여야 합니다`);
+      if (!(APP_PERMISSION_STATES as readonly unknown[]).includes(state)) throw new RpcError(RPC_ERRORS.invalidParams, `${name} 의 상태는 ${APP_PERMISSION_STATES.join('|')} 중 하나여야 합니다`);
+    }
+    const b = await find(id);
+    if (!b.setPermissions) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 앱 권한을 바꿀 수 없음`);
+    await b.setPermissions(id, appId, permissions as AppPermissions);
+    return null;
+  });
   // 실시간 화면(live-stream 02): HTTP 전송이 바이너리로 흘린다. 기기 RPC 줄(직렬화)을 쓰지 않는다 — 별도 adb 스트림
   d.openStream = async (id, streamOpts) => {
     const b = await find(id);

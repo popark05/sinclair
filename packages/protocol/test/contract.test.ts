@@ -1,7 +1,7 @@
 // 계약 테스트: 상수 목록과 타입이 어긋나지 않는지, 명명 규칙이 지켜지는지 고정한다.
 import { describe, it, expect } from 'vitest';
 import {
-  APP_CRASH_KINDS, type DeviceLogsResult, RUN_EVENT_TYPES, DEVICE_RPC_METHODS, ATTEMPT_RESULTS, CACHE_DECISIONS, NETWORK_MODES,
+  APP_CRASH_KINDS, APP_PERMISSIONS, APP_PERMISSION_STATES, type DeviceLogsResult, RUN_EVENT_TYPES, DEVICE_RPC_METHODS, ATTEMPT_RESULTS, CACHE_DECISIONS, NETWORK_MODES,
   capabilitiesOf, type Engine, type RunEvent, type ForegroundAppResult,
   DEVICE_CONNECTION_STATES, DEVICE_PLATFORMS, DEVICE_BUTTONS, HELPER_STATES, type DeviceInfo, type DeviceRpcParams, type SnapshotResult,
 } from '../src/index.ts';
@@ -97,6 +97,16 @@ describe('device.apps.foreground 계약', () => {
     const known: ForegroundAppResult = { appId: 'com.google.android.apps.maps' };
     const unknown: ForegroundAppResult = { appId: null };
     expect([p.deviceId, known.appId, unknown.appId]).toEqual(['D', 'com.google.android.apps.maps', null]);
+  });
+});
+
+describe('앱 사전 상태 계약 (데이터 지우기·권한)', () => {
+  it('권한은 플랫폼 공통 이름, 상태는 allow·deny·ask', () => {
+    expect(DEVICE_RPC_METHODS).toEqual(expect.arrayContaining(['device.apps.clear', 'device.apps.permissions']));
+    expect(APP_PERMISSION_STATES).toEqual(['allow', 'deny', 'ask']);
+    expect(APP_PERMISSIONS).toEqual(['camera', 'microphone', 'location', 'contacts', 'calendar', 'photos', 'bluetooth', 'notifications', 'phone']);
+    const p: DeviceRpcParams['device.apps.permissions'] = { deviceId: 'D', appId: 'com.shop', permissions: { camera: 'allow' } };
+    expect(p.permissions).toEqual({ camera: 'allow' });
   });
 });
 

@@ -24,6 +24,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Sinclair Runner
+        INFOPLIST_KEY_NSCameraUsageDescription: 권한 창 확인용
   SinclairRunnerUITests:
     type: bundle.ui-testing
     platform: iOS

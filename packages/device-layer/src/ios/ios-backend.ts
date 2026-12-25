@@ -42,6 +42,8 @@ export interface IosBackendOptions {
 /** 러너 재시도 간격: xcodebuild 기동이 수십 초라 Android 헬퍼(10초)보다 길게 시작해 두 배씩, 잠긴 채 둔 기기를 5분마다만 두드린다 */
 const RUNNER_RETRY_BACKOFF_MS = 30_000;
 const RUNNER_RETRY_MAX_MS = 5 * 60_000;
+/** XCUITest 가 되돌릴 수 있는 권한(알림은 없다) */
+const IOS_PERMISSIONS: ReadonlySet<string> = new Set(['camera', 'microphone', 'location', 'contacts', 'calendar', 'photos', 'bluetooth']);
 const CRASH_WAIT_MS = 6_000;
 const CRASH_POLL_MS = 500;
 const RECONNECT_GRACE_MS = 2_000;
@@ -317,6 +319,20 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     async foregroundApp(udid) {
       const candidates = await opts.installedApps?.(udid).catch(() => undefined);
       return (await repeatable(udid, (r) => r.foreground(candidates))) ?? undefined;
+    },
+    async clearApp() { throw new RpcError(RPC_ERRORS.invalidParams, 'iPhone 에서는 앱 데이터를 지울 수 없음(앱을 지우고 다시 설치해야 함)'); },
+    async setPermissions(udid, appId, permissions) {
+      const wanted = Object.entries(permissions);
+      for (const [name, state] of wanted) {
+        if (!IOS_PERMISSIONS.has(name)) throw new RpcError(RPC_ERRORS.invalidParams, `iPhone 에서 되돌릴 수 없는 권한: ${name}(${[...IOS_PERMISSIONS].join('|')} 만)`);
+        if (state !== 'ask') throw new RpcError(RPC_ERRORS.invalidParams, `iPhone 에서는 권한을 미리 ${state === 'allow' ? '허용' : '거부'}할 수 없음(${name}): 'ask' 로 되돌린 뒤 뜨는 창에 답한다`);
+      }
+      if ((await opts.appInstalled?.(udid, appId)) === false) throw new RpcError(RPC_ERRORS.internal, `설치되지 않은 앱: ${appId}`);
+      for (const [name] of wanted) {
+        await repeatable(udid, (r) => r.resetPermission(appId, name)).catch((err: unknown) => {
+          throw /모르는 app action/.test(err instanceof Error ? err.message : '') ? new RpcError(RPC_ERRORS.internal, `러너가 옛 빌드라 권한을 되돌릴 수 없음 — ${REBUILD_HINT}`) : err;
+        });
+      }
     },
     async logs(udid, appId, sinceMs) {
       const until = Date.now() + (opts.crashWaitMs ?? CRASH_WAIT_MS);

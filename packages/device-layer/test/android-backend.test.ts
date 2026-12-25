@@ -264,10 +264,21 @@ describe('AndroidBackend 앱·URL·스크린샷 (adb shell 경로)', () => {
     phone.packages.add('com.example.app');
     await backend.launchApp('PHONE1', 'com.example.app');
     await backend.terminateApp('PHONE1', 'com.example.app');
-    expect(phone.shellCommands).toEqual([
+    expect(phone.shellCommands.filter((c) => !c.startsWith('dumpsys'))).toEqual([
       "monkey -p 'com.example.app' -c android.intent.category.LAUNCHER 1",
       "am force-stop 'com.example.app'",
     ]);
+  });
+
+  it('terminateApp 은 그 앱이 띄운 권한 요청 창도 치운다: 남으면 다시 띄운 앱을 덮는다(실기 Android 17)', async () => {
+    const { backend, phone } = await ready();
+    const stops = () => phone.shellCommands.filter((c) => c.startsWith('am force-stop'));
+    phone.resumed = 'com.google.android.permissioncontroller';
+    await backend.terminateApp('PHONE1', 'com.example.app');
+    expect(stops()).toEqual(["am force-stop 'com.example.app'", "am force-stop 'com.google.android.permissioncontroller'"]);
+    phone.shellCommands.length = 0; phone.resumed = 'com.other';
+    await backend.terminateApp('PHONE1', 'com.example.app');
+    expect(stops()).toEqual(["am force-stop 'com.example.app'"]); // 사람이 쓰던 다른 앱은 건드리지 않는다
   });
 
   it('설치되지 않은 앱 실행은 monkey 출력으로 판정해 오류를 낸다', async () => {

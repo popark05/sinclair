@@ -1,5 +1,6 @@
 // 메모리 SemanticNode 트리로 동작하는 Engine. 러너·엔진 테스트의 기준 구현이며 계약 스위트를 통과한다.
 import { CHECKABLE_ROLES, EngineError, findNodeByRef, isChecked, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type SemanticNode } from '../engine.ts';
+import type { AppPermissions } from '../device-rpc.ts';
 
 export interface FakeEngineOptions {
   root: SemanticNode;
@@ -144,7 +145,12 @@ export class FakeEngine implements Engine {
       if (!/^[a-z][\w+.-]*:/i.test(url)) throw new EngineError('unsupported-action', `스킴이 없는 URL: ${url}`);
       this.sessionCalls.push(`openUrl ${url}`); this.sessionTarget = url; this.root = this.screenFor(url);
     },
-    reset: async (): Promise<void> => { this.assertOpen(); this.sessionCalls.push('reset'); this.root = this.screenFor(this.sessionTarget); },
+    setPermissions: async (permissions: AppPermissions, target?: string): Promise<void> => {
+      this.assertOpen(); this.sessionCalls.push(`setPermissions ${JSON.stringify(permissions)}`);
+      if (target !== undefined) this.sessionTarget = target;
+      this.root = this.screenFor(this.sessionTarget);
+    },
+    reset: async (target?: string, options?: { permissions?: AppPermissions }): Promise<void> => { this.assertOpen(); this.sessionCalls.push(`reset${options?.permissions ? ` ${JSON.stringify(options.permissions)}` : ''}`); if (target !== undefined) this.sessionTarget = target; this.root = this.screenFor(this.sessionTarget); },
   };
 
   async dispose(): Promise<void> {
