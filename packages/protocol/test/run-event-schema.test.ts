@@ -10,6 +10,7 @@ const VALID: RunEvent[] = [
   { ...base, type: 'attempt.started', attemptId: 'a1', testId: '설정 앱 > 열면 "설정" 제목이 보인다', attemptNo: 1 },
   { ...base, type: 'step.recorded', attemptId: 'a1', stepIndex: 0, kind: 'assert', instruction: 'expect { text="설정" } toBeVisible', modelCalls: 0, durationMs: 82 },
   { ...base, type: 'step.recorded', attemptId: 'a1', stepIndex: 1, kind: 'act', cache: 'replayed', modelCalls: 0, durationMs: 10 },
+  { ...base, type: 'attempt.finished', attemptId: 'a1', result: 'failed', errorCode: 'not-found', appCrash: '앱이 죽음(com.shop): NPE', artifacts: [{ kind: 'device-log', key: 'a1.device-log.txt' }] },
   { ...base, type: 'attempt.finished', attemptId: 'a1', result: 'failed', errorCode: 'not-found', artifacts: [{ kind: 'screenshot', key: 'a1.screenshot.png' }] },
   { ...base, type: 'run.finished', state: 'infra-failed' },
   // 모델 스텝의 토큰 사용량(Console 비용). 캐시 필드는 적중·기록이 있을 때만
@@ -48,6 +49,7 @@ describe('parseRunEvent', () => {
     ['모르는 type', { ...base, type: 'run.paused' }, /type/],
     ['schema 버전 불일치', { ...base, schema: 2, type: 'run.finished', state: 'finished' }, /schema/],
     ['필수 필드 누락 (attempt.finished 의 result)', { ...base, type: 'attempt.finished', attemptId: 'a1', artifacts: [] }, /result/],
+    ['상한을 넘는 appCrash', { ...base, type: 'attempt.finished', attemptId: 'a1', result: 'failed', appCrash: 'x'.repeat(501), artifacts: [] }, /appCrash/],
     ['상수 밖의 result', { ...base, type: 'attempt.finished', attemptId: 'a1', result: 'ok', artifacts: [] }, /result/],
     ['상수 밖의 step kind', { ...base, type: 'step.recorded', attemptId: 'a1', stepIndex: 0, kind: 'click', modelCalls: 0, durationMs: 1 }, /kind/],
     ['상수 밖의 run.finished state', { ...base, type: 'run.finished', state: 'done' }, /state/],

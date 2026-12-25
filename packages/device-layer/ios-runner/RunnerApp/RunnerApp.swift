@@ -14,6 +14,8 @@ struct RunnerApp: App {
         // 알림창은 화면 가운데에 뜬다: 덮이는 버튼과 눌린 횟수로 '가려진 탭' 을 확인한다
         Button("가려질 버튼") { taps += 1 }
         Text("눌림 \(taps)")
+        // 크래시 기록 확인용(ios-crash.device.test.ts)
+        Button("앱 죽이기") { fatalError("일부러 죽음") }
       }
     }
   }

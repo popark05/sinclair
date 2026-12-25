@@ -6,6 +6,7 @@ import type { DeviceButton, HelperInfo, SemanticNode, SnapshotResult } from '@si
 import type { DeviceBackend, ScreenState, DeviceInfo, DeviceStream, DeviceStreamOptions } from '../backend.ts';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
 import { randomBytes } from 'node:crypto';
+import { readAndroidLogs } from './app-logs.ts';
 import { HELPER_PACKAGE, HELPER_SERVICE, HELPER_VERSION, HelperHttpError, HelperSession, type HelperAction } from './helper-client.ts';
 import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
@@ -597,6 +598,7 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     launchApp: (id, appId) => runActivityManager(id, `monkey -p ${shellQuote(appId)} -c android.intent.category.LAUNCHER 1`),
     terminateApp: (id, appId) => runVoid(id, `am force-stop ${shellQuote(appId)}`),
     openUrl: (id, url) => runActivityManager(id, `am start -W -a android.intent.action.VIEW -d ${shellQuote(url)}`),
+    logs: (id, appId, sinceMs) => readAndroidLogs(async (c) => (await dadbFor(id).shell(c)).output, appId, sinceMs),
     invalidate(): void {
       lastList = undefined;
     },

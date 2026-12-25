@@ -84,6 +84,15 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
     return b.stream(id, streamOpts);
   };
   d.register('device.url', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).openUrl(id, str(p, 'url')); return null; });
+  d.register('device.logs', async (p) => {
+    const id = str(p, 'deviceId');
+    const appId = str(p, 'appId');
+    const sinceMs = p['sinceMs'];
+    if (typeof sinceMs !== 'number' || !Number.isFinite(sinceMs) || sinceMs < 0) throw new RpcError(RPC_ERRORS.invalidParams, 'sinceMs 는 0 이상의 숫자여야 합니다');
+    const b = await find(id);
+    if (!b.logs) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 앱 로그를 읽을 수 없음`);
+    return b.logs(id, appId, sinceMs);
+  });
 
   return d;
 }

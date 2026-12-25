@@ -12,7 +12,7 @@ export const RUN: RunEvent[] = [
   { ...base('e4', 4), type: 'attempt.finished', attemptId: 'a1', result: 'passed', artifacts: [] },
   { ...base('e5', 5), type: 'attempt.started', attemptId: 'a2', testId: '검색', attemptNo: 1 },
   { ...base('e6', 6), type: 'step.recorded', attemptId: 'a2', stepIndex: 0, kind: 'locator', instruction: 'tap 없음 → 실패', modelCalls: 0, durationMs: 200 },
-  { ...base('e7', 7), type: 'attempt.finished', attemptId: 'a2', result: 'failed', errorCode: 'not-found', artifacts: [{ kind: 'screenshot', key: 'a2.png' }] },
+  { ...base('e7', 7), type: 'attempt.finished', attemptId: 'a2', result: 'failed', errorCode: 'not-found', appCrash: '앱이 죽음', artifacts: [{ kind: 'screenshot', key: 'a2.png' }] },
   { ...base('e8', 8), type: 'run.finished', state: 'finished' },
 ];
 

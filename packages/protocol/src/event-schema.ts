@@ -1,6 +1,6 @@
 // RunEvent 런타임 검증기. 러너 Reporter 와 control-plane Ingest 가 같은 검증을 쓴다.
 // 닫힌 스키마: 모르는 type·키, 빠진 필수 필드, 상수 밖의 값은 모두 거부한다. 오류는 모아서 한 번에 돌려준다.
-import { ARTIFACT_KINDS, EVENT_SCHEMA_VERSION, EXPLORE_ACTIONS_LIMITS, EXPLORE_ASSESSMENT_MAX, EXPLORE_END_REASONS, FINDING_KINDS, FINDING_LIMITS, FINDING_SEVERITIES, RUN_FINISHED_STATES, RUN_KINDS, STEP_KINDS, type ExploreFinished, type Finding, type FindingRecorded, type AttemptFinished, type AttemptStarted, type RunEvent, type RunEventType, type RunFinished, type RunStarted, type StepRecorded, type StepUsage, type TokenUsage } from './events.ts';
+import { APP_CRASH_MAX, ARTIFACT_KINDS, EVENT_SCHEMA_VERSION, EXPLORE_ACTIONS_LIMITS, EXPLORE_ASSESSMENT_MAX, EXPLORE_END_REASONS, FINDING_KINDS, FINDING_LIMITS, FINDING_SEVERITIES, RUN_FINISHED_STATES, RUN_KINDS, STEP_KINDS, type ExploreFinished, type Finding, type FindingRecorded, type AttemptFinished, type AttemptStarted, type RunEvent, type RunEventType, type RunFinished, type RunStarted, type StepRecorded, type StepUsage, type TokenUsage } from './events.ts';
 import { ATTEMPT_RESULTS, CACHE_DECISIONS } from './status.ts';
 
 export type ParseResult = { ok: true; event: RunEvent } | { ok: false; errors: string[] };
@@ -87,7 +87,7 @@ const BY_TYPE: Record<RunEventType, Record<string, FieldRule>> = {
     instruction: { required: false, check: (v) => (typeof v === 'string' ? undefined : '문자열이어야 함') }, cache: { required: false, check: oneOf(CACHE_DECISIONS) },
     modelCalls: { required: true, check: int }, durationMs: { required: true, check: int }, usage: { required: false, check: usage },
   } satisfies Rules<StepRecorded>,
-  'attempt.finished': { attemptId: { required: true, check: str }, result: { required: true, check: oneOf(ATTEMPT_RESULTS) }, errorCode: { required: false, check: str }, artifacts: { required: true, check: artifacts } } satisfies Rules<AttemptFinished>,
+  'attempt.finished': { attemptId: { required: true, check: str }, result: { required: true, check: oneOf(ATTEMPT_RESULTS) }, errorCode: { required: false, check: str }, appCrash: { required: false, check: strMax(APP_CRASH_MAX) }, artifacts: { required: true, check: artifacts } } satisfies Rules<AttemptFinished>,
   'run.finished': { state: { required: true, check: oneOf(RUN_FINISHED_STATES) } } satisfies Rules<RunFinished>,
   'finding.recorded': { finding: { required: true, check: (v) => closed(v, FINDING) } } satisfies Rules<FindingRecorded>,
   'explore.finished': {

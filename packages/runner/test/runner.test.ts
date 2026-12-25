@@ -56,6 +56,35 @@ describe('runTests', () => {
     vexpect(report.events.at(-1)).toMatchObject({ type: 'run.finished', state: 'finished' });
   });
 
+  it('실패한 시도에 앱 로그·크래시를 붙인다: restart 전에 읽고, 사유는 오류·이벤트에, 전문은 가려서 파일로', async () => {
+    const engine = engineWithApps();
+    const order: string[] = [];
+    const restart = engine.session.restart.bind(engine.session);
+    engine.session.restart = async (t) => { order.push('restart'); await restart(t); };
+    const asked: number[] = [];
+    (engine as Engine).diagnostics = async ({ sinceMs }) => { order.push('logs'); asked.push(sinceMs); return { appId: 'com.shop', crashes: [{ kind: 'crash', summary: 'NPE qa@example.com', detail: 'at Cart.java:3' }], text: '로그인 010-1234-5678', truncated: false }; };
+    const report = await runTests([fixture('mixed.sinclair.ts')], { engine, artifactsDir, timeoutMs: 200 });
+    vexpect(order).toEqual(['logs', 'restart']); // 통과·skip 한 테스트에서는 읽지 않는다
+    vexpect(asked[0]).toBeGreaterThanOrEqual(200);
+    const failed = report.tests[1]!;
+    vexpect(failed.error).toMatch(/없는 문구[\s\S]*앱이 죽음\(com\.shop\): NPE <이메일>/);
+    vexpect(report.events.filter((e) => e.type === 'attempt.finished' && e.appCrash)).toHaveLength(1);
+    const text = fs.readFileSync(path.join(artifactsDir, failed.artifacts.find((a) => a.kind === 'device-log')!.key), 'utf8');
+    vexpect(text).toMatch(/Cart\.java:3[\s\S]*로그인 <전화번호>/);
+  });
+
+  it('앱 로그를 못 읽거나 남길 것이 없으면 결과는 그대로: 경고만, 또는 아무것도 없음', async () => {
+    const engine = engineWithApps();
+    (engine as Engine).diagnostics = async () => { throw new Error('logcat 없음'); };
+    const broken = (await runTests([fixture('mixed.sinclair.ts')], { engine, artifactsDir, timeoutMs: 200 })).tests[1]!;
+    vexpect([broken.result, broken.errorCode, broken.appCrash]).toEqual(['failed', 'not-found', undefined]);
+    vexpect(broken.warnings?.join()).toContain('앱 로그를 읽지 못함: logcat 없음');
+    (engine as Engine).diagnostics = async () => ({ appId: 'com.shop', crashes: [], text: '', truncated: false });
+    const empty = (await runTests([fixture('mixed.sinclair.ts')], { engine, artifactsDir, timeoutMs: 200 })).tests[1]!;
+    vexpect(empty.artifacts.map((a) => a.kind).sort()).toEqual(['screen-tree', 'screenshot']);
+    vexpect(empty.warnings).toBeUndefined();
+  });
+
   it('이벤트 스트림은 protocol 의 RunEvent 모양이고 run.started → attempt.* → run.finished 순서다', async () => {
     const engine = engineWithApps();
     const report = await runTests([fixture('mixed.sinclair.ts')], { engine, artifactsDir, timeoutMs: 200 });

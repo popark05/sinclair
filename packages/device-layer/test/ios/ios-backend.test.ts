@@ -46,9 +46,10 @@ async function setup(launcherOk = true) {
   cleanups.push(() => fake.close());
   const starts: string[] = [];
   const launcher: IosRunnerLauncher = { async start(udid, token) { starts.push(udid); if (launcherOk) runner.state.token = token; else throw new Error('xcodebuild 없음'); return { stop: async () => { runner.state.token = ''; } }; } };
-  const backend = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher, readyTimeoutMs: 2_000 });
+  const usbmux = createUsbmuxClient({ socketPath: fake.socketPath });
+  const backend = createIosBackend({ usbmux, launcher, readyTimeoutMs: 2_000 });
   cleanups.push(() => backend.close());
-  return { backend, runner, starts };
+  return { backend, runner, starts, launcher, usbmux };
 }
 
 describe('createIosBackend', () => {
@@ -93,6 +94,26 @@ describe('createIosBackend', () => {
     await expect(backend.text(UDID, 'qa')).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
     await expect(backend.keys(UDID, ['KEYCODE_ENTER'])).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
     expect(runner.state.actions).toEqual([]);
+  });
+
+  it('logs: 앱이 앞 화면에서 사라졌으면 크래시 기록이 쓰이기를 기다리고, 앞에 있으면 기다리지 않는다. 못 읽으면 이유', async () => {
+    const { runner, launcher, usbmux } = await setup();
+    const crash = { kind: 'crash' as const, summary: 'SIGABRT', detail: 'x' };
+    let reads = 0;
+    let answer: (n: number) => Array<typeof crash> | undefined = (n) => (n >= 2 ? [crash] : []);
+    const backend = createIosBackend({ usbmux, launcher, readyTimeoutMs: 2_000, crashWaitMs: 3_000, crashes: async () => answer(++reads) });
+    cleanups.push(() => backend.close());
+    expect(await backend.logs!(UDID, 'com.shop', 1000)).toMatchObject({ crashes: [] }); // 러너가 뜨기 전: 앞 화면을 모르니 한 번만 본다
+    expect(reads).toBe(1);
+    await backend.dumpUi(UDID);
+    reads = 0;
+    expect(await backend.logs!(UDID, 'com.shop', 1000)).toMatchObject({ appId: 'com.shop', crashes: [crash], text: '' });
+    expect(reads).toBe(2);
+    runner.state.userApp = 'com.shop'; reads = 0; answer = () => [];
+    expect((await backend.logs!(UDID, 'com.shop', 1000)).crashes).toEqual([]);
+    expect(reads).toBe(1);
+    answer = () => undefined;
+    expect((await backend.logs!(UDID, 'com.shop', 1000)).detail).toMatch(/크래시 기록을 읽지 못함/);
   });
 
   it('openUrl 은 러너가 열고, 못 열면(맡은 앱 없음·옛 러너) invalidParams — 기기 고장이 아니다', async () => {

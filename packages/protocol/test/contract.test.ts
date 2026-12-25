@@ -1,7 +1,7 @@
 // 계약 테스트: 상수 목록과 타입이 어긋나지 않는지, 명명 규칙이 지켜지는지 고정한다.
 import { describe, it, expect } from 'vitest';
 import {
-  RUN_EVENT_TYPES, DEVICE_RPC_METHODS, ATTEMPT_RESULTS, CACHE_DECISIONS, NETWORK_MODES,
+  APP_CRASH_KINDS, type DeviceLogsResult, RUN_EVENT_TYPES, DEVICE_RPC_METHODS, ATTEMPT_RESULTS, CACHE_DECISIONS, NETWORK_MODES,
   capabilitiesOf, type Engine, type RunEvent, type ForegroundAppResult,
   DEVICE_CONNECTION_STATES, DEVICE_PLATFORMS, DEVICE_BUTTONS, HELPER_STATES, type DeviceInfo, type DeviceRpcParams, type SnapshotResult,
 } from '../src/index.ts';
@@ -97,6 +97,17 @@ describe('device.apps.foreground 계약', () => {
     const known: ForegroundAppResult = { appId: 'com.google.android.apps.maps' };
     const unknown: ForegroundAppResult = { appId: null };
     expect([p.deviceId, known.appId, unknown.appId]).toEqual(['D', 'com.google.android.apps.maps', null]);
+  });
+});
+
+describe('device.logs 계약 (실패를 설명하는 앱 로그·크래시)', () => {
+  it('구간은 시각이 아니라 길이(sinceMs)이고, 결과는 그 앱의 크래시와 로그다', () => {
+    expect(DEVICE_RPC_METHODS).toContain('device.logs');
+    const p: DeviceRpcParams['device.logs'] = { deviceId: 'D', appId: 'com.shop', sinceMs: 5000 };
+    const r: DeviceLogsResult = { appId: 'com.shop', crashes: [{ kind: 'crash', summary: 'NPE', detail: 'stack' }], text: '', truncated: false };
+    expect(Object.keys(p).sort()).toEqual(['appId', 'deviceId', 'sinceMs']);
+    expect(APP_CRASH_KINDS).toEqual(['crash', 'anr']);
+    expect(Object.keys(r).sort()).toEqual(['appId', 'crashes', 'text', 'truncated']);
   });
 });
 

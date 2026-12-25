@@ -11,6 +11,8 @@ export class ScenarioBackend implements DeviceBackend {
   readonly calls: string[] = [];
   /** 화면 키보드 표시 여부(테스트가 넣는다). 없으면 모름 */
   keyboardShown?: (deviceId: string) => Promise<boolean | undefined>;
+  /** 앱 로그(테스트가 넣는다) */
+  logs?: NonNullable<DeviceBackend['logs']>;
   /** 앱이 실행 중이 아니면 빈 화면(root 만). */
   private screen: SemanticNode | undefined = structuredClone(LOGIN_SCREEN);
   private focused: string | undefined;

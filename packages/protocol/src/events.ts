@@ -102,8 +102,11 @@ export interface AttemptFinished extends Base {
   attemptId: string;
   result: AttemptResult;
   errorCode?: string;
+  /** 실패한 시도 동안 앱이 죽었거나 응답이 없었다: 한 줄 사유(APP_CRASH_MAX 자 이하). 전체 기록은 device-log 아티팩트 */
+  appCrash?: string;
   artifacts: AttemptArtifact[];
 }
+export const APP_CRASH_MAX = 500;
 
 export interface RunFinished extends Base {
   type: 'run.finished';

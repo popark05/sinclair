@@ -49,6 +49,13 @@
 
 `session.openUrl?(url)` 은 session 안의 선택 메서드다(딥링크·주소). 스킴 없는 주소는 거부한다.
 
+`diagnostics?({ sinceMs })` 는 실패를 설명할 앱 로그·크래시를 준다(선택). 대상은 엔진이 마지막으로 연 앱이고, 연 앱이 없으면 undefined. 러너는 **실패한** 시도에서만 restart 전에 부르고(막힘·건너뜀 제외, 상한 20초), 전문을 가려서 `device-log` 아티팩트로, 마지막 크래시 한 줄을 `attempt.finished.appCrash` 와 테스트 오류에 남긴다. 읽지 못해도 결과는 바뀌지 않는다(경고만). 구간은 시각이 아니라 길이(`sinceMs`)라 Android 는 기기 시계를 기준으로 센다.
+
+| | 앱 로그 | 크래시 | 응답 없음 |
+| --- | --- | --- | --- |
+| Android | logcat 을 앱 uid 로 거름(최근 256KB) | 크래시 버퍼(자바·네이티브) | `am_anr` |
+| iOS | 없음(호스트에서 읽을 길이 없다) | `devicectl` 의 크래시 기록. 앱이 앞 화면에 없으면 최대 6초 기다림 | 없음 |
+
 구현한 선택 메서드로 결정(`capabilitiesOf`): `performAt` → pointer, `keyboard` → keyboard, `session` → session. 광고한 capability 는 호출이 되어야 한다.
 
 ## 러너 locator 의 정책 (`packages/runner` `screen`)

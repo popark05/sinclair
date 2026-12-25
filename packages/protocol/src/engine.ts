@@ -1,4 +1,5 @@
 // 러너 ↔ 엔진 계약. 구현한 선택 메서드로 capability가 결정된다 (e2e 방식 참고).
+import type { DeviceLogsResult } from './device-rpc.ts';
 
 export interface SemanticNode {
   ref: string;
@@ -105,6 +106,8 @@ export interface Engine {
   session?: { open(target?: string): Promise<void>; back(): Promise<void>; /** target(앱 id) 을 종료하고 다시 띄운다. 없으면 엔진의 기본 앱 */ restart(target?: string): Promise<void>; reset(): Promise<void>;
     /** URL·딥링크를 연다(선택). 스킴이 없거나 그 기기가 못 열면 unsupported-action */
     openUrl?(url: string): Promise<void> };
+  /** 실패를 설명할 앱 로그·크래시(선택). 이 엔진이 마지막으로 연 앱의 것을 sinceMs 전부터. 연 앱을 모르면 undefined */
+  diagnostics?(options: { sinceMs: number }): Promise<DeviceLogsResult | undefined>;
   dispose?(): Promise<void>;
 }
 

@@ -73,6 +73,7 @@ function AttemptPanel({ a, api, issueId }: { a: Attempt; api: Api; issueId?: str
         {issueId ? <> <Link to={`${href('/issues')}#${issueId}`}>같은 원인의 Issue</Link></> : null}
         {/* 트레이스(console-trace 03): 스텝마다 뒤 화면·트리·act 턴 — 파일 목록 대신 화면 하나로 */}
         {a.attemptId && a.artifacts.some((x) => x.kind === 'trace' && x.key === traceArtifactKey(a.attemptId!, 'trace.json')) ? <> <Link to={traceHref(a.runId, a.attemptId)}>트레이스 보기</Link></> : null}</h2>
+      {a.appCrash ? <p className="app-crash">{a.appCrash}</p> : null}
       {a.steps.length ? (
         <table className="table steps">
           <thead><tr><th>#</th><th>종류</th><th>지시</th><th>시간</th><th>모델</th><th>토큰 입력 / 출력 / 캐시 읽기</th></tr></thead>

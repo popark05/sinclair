@@ -19,7 +19,7 @@ const cycle: CycleViewWithWarnings = {
 const runs: Record<string, RunView> = {
   'r-old': { runId: 'r-old', state: 'infra-failed', targetId: 'android', attempts: [{ attemptId: 'a0', testId: T, attemptNo: 1, startedAt: '2026-11-09T01:00:00.000Z', artifacts: [], steps: [] }] },
   r1: { runId: 'r1', state: 'finished', targetId: 'android', deviceId: 'R3CN30ABCDXLZW', attempts: [
-    { attemptId: 'a1', testId: T, attemptNo: 1, startedAt: '2026-11-09T01:05:00.000Z', finishedAt: '2026-11-09T01:05:12.000Z', result: 'failed', errorCode: 'agent', artifacts: [{ kind: 'screenshot', key: 'a1.screenshot.png' }, { kind: 'screen-tree', key: 'a1.screen-tree.json' }], steps: [
+    { attemptId: 'a1', testId: T, attemptNo: 1, startedAt: '2026-11-09T01:05:00.000Z', finishedAt: '2026-11-09T01:05:12.000Z', result: 'failed', errorCode: 'agent', appCrash: '앱이 죽음(com.shop): NPE', artifacts: [{ kind: 'screenshot', key: 'a1.screenshot.png' }, { kind: 'screen-tree', key: 'a1.screen-tree.json' }, { kind: 'device-log', key: 'a1.device-log.txt' }], steps: [
       { stepIndex: 0, kind: 'act', instruction: 'act "로그인" → tap @e4(안전망: 사라짐), tap @e4→@e9(다시 찾음), done (3턴) [Incident: permission→앱 사용 중에만 허용 ×1] → 실패: 턴 한도 3', modelCalls: 3, durationMs: 9000, usage: { inputTokens: 3000, outputTokens: 200, cacheReadTokens: 6000 } },
     ] },
     { attemptId: 'a2', testId: T, attemptNo: 2, startedAt: '2026-11-09T01:06:00.000Z', finishedAt: '2026-11-09T01:06:04.000Z', result: 'passed', artifacts: [], steps: [
@@ -119,7 +119,9 @@ describe('CaseView', () => {
     expect(within(step).getByText('안전망 1')).toBeTruthy();
     expect(within(step).getByText('다시 찾음 1')).toBeTruthy();
     expect(within(step).getByText('Incident')).toBeTruthy();
+    expect(within(failed).getByText('앱이 죽음(com.shop): NPE')).toBeTruthy();
     const arts = within(failed).getByRole('list', { name: '아티팩트' });
+    expect(within(arts).getByRole('link', { name: 'a1.device-log.txt' }).getAttribute('href')).toBe('/artifacts/r1/a1.device-log.txt');
     expect(arts.textContent).toMatch(/screenshot.*a1\.screenshot\.png.*screen-tree/);
     // 스크린샷은 그림으로, 화면 트리는 링크로(control-plane 의 /artifacts/:runId/:key)
     expect(within(arts).getByRole('img', { name: /시도 1 의 마지막 화면/ }).getAttribute('src')).toBe('/artifacts/r1/a1.screenshot.png');

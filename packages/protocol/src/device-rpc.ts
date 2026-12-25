@@ -108,6 +108,8 @@ export interface KeysParams extends DeviceParams { keys: string[] }
 export interface ButtonParams extends DeviceParams { button: DeviceButton }
 export interface AppParams extends DeviceParams { appId: string }
 export interface UrlParams extends DeviceParams { url: string }
+/** sinceMs: 지금부터 얼마 전까지(ms). 시각이 아니라 길이로 준다: 기기와 호스트의 시계가 달라도 구간이 어긋나지 않게 */
+export interface LogsParams extends DeviceParams { appId: string; sinceMs: number }
 
 /** 메서드 → 파라미터. 목록에 있지만 아직 파라미터가 정해지지 않은 메서드는 포함하지 않는다. */
 export interface DeviceRpcParams {
@@ -128,6 +130,30 @@ export interface DeviceRpcParams {
   'device.apps.terminate': AppParams;
   'device.apps.foreground': DeviceParams;
   'device.url': UrlParams;
+  'device.logs': LogsParams;
+}
+
+export const APP_CRASH_KINDS = ['crash', 'anr'] as const;
+/** 앱이 죽었거나(crash) 응답이 없던(anr) 기록 하나 */
+export interface AppCrash {
+  kind: (typeof APP_CRASH_KINDS)[number];
+  /** 기기가 적은 시각 그대로(형식은 플랫폼마다 다르다) */
+  at?: string;
+  /** 한 줄 사유: 예외 이름과 메시지, 또는 신호 */
+  summary: string;
+  /** 스택 등 전체 기록 */
+  detail: string;
+}
+
+/** `device.logs` 결과: 그 앱의 로그와 크래시. 다른 앱의 로그는 싣지 않는다 */
+export interface DeviceLogsResult {
+  appId: string;
+  crashes: AppCrash[];
+  /** 앱 로그(오래된 것부터). 상한을 넘으면 뒤쪽만 남기고 truncated */
+  text: string;
+  truncated: boolean;
+  /** 일부를 읽지 못한 이유(예: iOS 는 앱 로그를 주지 않음) */
+  detail?: string;
 }
 
 /** `device.apps.foreground` 결과: 앞 화면(resumed) 앱의 패키지. null 이면 기기가 알려 주지 않음 */

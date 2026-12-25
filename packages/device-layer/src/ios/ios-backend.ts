@@ -3,7 +3,7 @@
 // iOS 에는 하드웨어 뒤로 버튼이 없어 back 은 왼쪽 가장자리 스와이프(시스템 뒤로 제스처)다.
 import { iosScreenBinary, spawnIosScreen } from './ios-screen.ts';
 import { randomBytes } from 'node:crypto';
-import type { DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import type { AppCrash, DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
 import type { DeviceBackend } from '../backend.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
 import { createUsbmuxClient, forwardPort, readLockdownValues, type UsbmuxClient } from './usbmux.ts';
@@ -27,6 +27,10 @@ export interface IosBackendOptions {
   appInstalled?: (udid: string, bundleId: string) => Promise<boolean | undefined>;
   /** 화면이 잠겨 있는가(모름 undefined). 잠긴 iPhone 에서는 러너를 띄우지 않고 바로 사유를 낸다. 기본: 확인 안 함(앱은 devicectlLocked 를 넘긴다) */
   locked?: (udid: string) => Promise<boolean | undefined>;
+  /** since(호스트 시각 ms) 뒤에 죽은 그 앱의 크래시 기록. 못 읽으면 undefined. 기본: 없음(앱은 devicectlCrashes 를 넘긴다) */
+  crashes?: (udid: string, bundleId: string, since: number) => Promise<AppCrash[] | undefined>;
+  /** 앱이 앞 화면에 없는데 기록이 아직 없으면 기다리는 상한(기본 6초). iOS 는 앱이 죽고 몇 초 뒤에 기록을 쓴다 */
+  crashWaitMs?: number;
   /** 설치 앱 목록(앞 화면 앱 후보). 있으면 러너가 띄우지 않은 앱(사람이 연 앱)도 앞 화면 앱으로 안다 — 기기 안에서는 앱 목록을 알 수 없다 */
   installedApps?: (udid: string) => Promise<string[] | undefined>;
   /** 목록에서 사라진 기기가 다시 붙기를 기다리는 시간(기본 2초). 실시간 화면을 켜고 끌 때 iPhone 은 USB 를 잠깐 끊었다 새 기기 번호로 붙는다 */
@@ -38,6 +42,8 @@ export interface IosBackendOptions {
 /** 러너 재시도 간격: xcodebuild 기동이 수십 초라 Android 헬퍼(10초)보다 길게 시작해 두 배씩, 잠긴 채 둔 기기를 5분마다만 두드린다 */
 const RUNNER_RETRY_BACKOFF_MS = 30_000;
 const RUNNER_RETRY_MAX_MS = 5 * 60_000;
+const CRASH_WAIT_MS = 6_000;
+const CRASH_POLL_MS = 500;
 const RECONNECT_GRACE_MS = 2_000;
 const RECONNECT_POLL_MS = 100;
 /** 띄우는 중에 USB 가 다시 붙었을 때 처음부터 다시 하는 횟수 */
@@ -311,6 +317,17 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     async foregroundApp(udid) {
       const candidates = await opts.installedApps?.(udid).catch(() => undefined);
       return (await repeatable(udid, (r) => r.foreground(candidates))) ?? undefined;
+    },
+    async logs(udid, appId, sinceMs) {
+      const until = Date.now() + (opts.crashWaitMs ?? CRASH_WAIT_MS);
+      const since = Date.now() - sinceMs;
+      const read = async (): Promise<AppCrash[] | undefined> => opts.crashes?.(udid, appId, since).catch(() => undefined);
+      let found = await read();
+      // 앱이 앞 화면에 있으면 죽지 않았다: 기다리지 않는다. 러너가 없거나 답하지 않으면 알 수 없으니 역시 기다리지 않는다
+      const client = found?.length === 0 ? tracked.get(udid)?.client : undefined;
+      const gone = client ? await client.foreground([appId]).then((a) => a !== appId, () => false) : false;
+      while (gone && found?.length === 0 && Date.now() < until) { await new Promise((r) => setTimeout(r, CRASH_POLL_MS)); found = await read(); }
+      return { appId, crashes: found ?? [], text: '', truncated: false, detail: found ? 'iOS 는 앱 로그를 주지 않아 크래시 기록만 봄' : '크래시 기록을 읽지 못함(iOS 는 앱 로그도 주지 않음)' };
     },
     // 실시간 화면(ios-live 01): macOS 화면 캡처(QuickTime 경로) — 러너(XCUITest)와 무관하게 돈다
     stream: (udid, o) => spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, o ?? {}),

@@ -47,5 +47,6 @@ export function routeBackends(backends: readonly DeviceBackend[], opts: RouteBac
     async launchApp(id, a) { return (await owner(id)).launchApp(id, a); },
     async terminateApp(id, a) { return (await owner(id)).terminateApp(id, a); },
     async openUrl(id, u) { return (await owner(id)).openUrl(id, u); },
+    async logs(id, a, ms) { const b = await owner(id); if (!b.logs) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 앱 로그를 읽을 수 없음`); return b.logs(id, a, ms); },
   };
 }

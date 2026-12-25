@@ -1,5 +1,5 @@
 // 플랫폼 백엔드 인터페이스. Android/iOS/페이크가 이 계약을 구현하고, JSON-RPC 서버는 이것만 안다.
-import type { DeviceButton, DeviceInfo, Point, SemanticNode, SnapshotResult, StreamFrame } from '@sinclair/protocol';
+import type { DeviceButton, DeviceInfo, DeviceLogsResult, Point, SemanticNode, SnapshotResult, StreamFrame } from '@sinclair/protocol';
 
 /** 실시간 화면(live-stream 01): 프레임이 오는 동안 돈다. close 는 기기 쪽 서버까지 정리한다(멱등) */
 export interface DeviceStream { frames: AsyncIterable<StreamFrame>; close(): Promise<void> }
@@ -36,4 +36,6 @@ export interface DeviceBackend {
   launchApp(deviceId: string, appId: string): Promise<void>;
   terminateApp(deviceId: string, appId: string): Promise<void>;
   openUrl(deviceId: string, url: string): Promise<void>;
+  /** 앱 하나의 로그와 크래시(선택). sinceMs 전부터 지금까지 */
+  logs?(deviceId: string, appId: string, sinceMs: number): Promise<DeviceLogsResult>;
 }

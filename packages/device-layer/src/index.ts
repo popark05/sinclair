@@ -11,4 +11,4 @@ export { createUsbmuxClient, readLockdownValues, forwardPort, type UsbmuxClient,
 export { IosRunnerClient, IOS_RUNNER_PORT } from './ios/runner-client.ts';
 export { routeBackends, type RoutedBackend, type RouteBackendsOptions } from './route-backends.ts';
 export { resolveXctestrun, iosLauncherFromEnv, runnerProfileExpiry, REPO_IOS_RUNNER_PRODUCTS, REBUILD_HINT } from './ios/xctestrun.ts';
-export { devicectlApps, devicectlAppInstalled, devicectlLocked, type DevicectlOptions } from './ios/devicectl.ts';
+export { devicectlApps, devicectlAppInstalled, devicectlCrashes, devicectlLocked, type DevicectlOptions } from './ios/devicectl.ts';

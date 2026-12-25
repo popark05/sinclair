@@ -100,6 +100,22 @@ describe('device.apps.foreground', () => {
   });
 });
 
+describe('device.logs', () => {
+  it('앱·구간을 백엔드에 넘기고, 로그가 없는 백엔드는 methodNotFound, 틀린 구간은 invalidParams', async () => {
+    const b = new FakeBackend();
+    const d = createDeviceServer([b]);
+    const p = { deviceId: 'FAKE1', appId: 'com.shop', sinceMs: 1500 };
+    expect((await d.handle(req('device.logs', p))).error?.code).toBe(-32601);
+    const result = { appId: 'com.shop', crashes: [], text: '', truncated: false };
+    const seen: unknown[] = [];
+    (b as unknown as { logs: (...a: unknown[]) => Promise<unknown> }).logs = async (...a) => { seen.push(a); return result; };
+    expect((await d.handle(req('device.logs', p))).result).toEqual(result);
+    expect(seen).toEqual([['FAKE1', 'com.shop', 1500]]);
+    expect((await d.handle(req('device.logs', { ...p, sinceMs: -1 }))).error?.code).toBe(-32602);
+    expect((await d.handle(req('device.logs', { ...p, sinceMs: '1' }))).error?.code).toBe(-32602);
+  });
+});
+
 describe('device.io.keyboard', () => {
   it('백엔드가 알면 { shown }, 모르면(구현 없음·undefined) { shown: null }', async () => {
     const b = new FakeBackend();

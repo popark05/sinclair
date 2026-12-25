@@ -19,7 +19,7 @@ describe('projectRun', () => {
           { stepIndex: 0, kind: 'locator', instruction: 'tap 로그인', modelCalls: 0, durationMs: 10 },
           { stepIndex: 1, kind: 'assert', instruction: 'expect 환영', modelCalls: 0, durationMs: 5 },
         ] },
-        { attemptId: 'a2', testId: '검색', attemptNo: 1, startedAt: at(5), finishedAt: at(7), result: 'failed', errorCode: 'not-found', artifacts: [{ kind: 'screenshot', key: 'a2.png' }], steps: [
+        { attemptId: 'a2', testId: '검색', attemptNo: 1, startedAt: at(5), finishedAt: at(7), result: 'failed', errorCode: 'not-found', appCrash: '앱이 죽음', artifacts: [{ kind: 'screenshot', key: 'a2.png' }], steps: [
           { stepIndex: 0, kind: 'locator', instruction: 'tap 없음 → 실패', modelCalls: 0, durationMs: 200 },
         ] },
       ],
@@ -64,7 +64,7 @@ describe('projectRun', () => {
 
   it('attempt.started 없이 스텝·종료만 온 attempt 도 attemptId 로 모은다 (testId 는 비어 있음)', () => {
     const view = projectRun([RUN[0]!, RUN[6]!, RUN[7]!]);
-    expect(view.attempts).toEqual([{ attemptId: 'a2', finishedAt: at(7), result: 'failed', errorCode: 'not-found', artifacts: [{ kind: 'screenshot', key: 'a2.png' }], steps: [expect.objectContaining({ stepIndex: 0 })] }]);
+    expect(view.attempts).toEqual([{ attemptId: 'a2', finishedAt: at(7), result: 'failed', errorCode: 'not-found', appCrash: '앱이 죽음', artifacts: [{ kind: 'screenshot', key: 'a2.png' }], steps: [expect.objectContaining({ stepIndex: 0 })] }]);
   });
 
   it('infra-failed 로 끝난 run 은 그 상태를 그대로 가진다', () => {

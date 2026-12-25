@@ -4,6 +4,7 @@ import {
   CHECKABLE_ROLES, describeSystemAlert, EngineError, findNodeByRef, isChecked, isInSystemAlert, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES, systemAlertOf,
   type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
 } from '@sinclair/protocol';
+import type { DeviceLogsResult } from '@sinclair/protocol';
 import { RPC_ERRORS } from '@sinclair/device-layer';
 import { DeviceRpcError, DeviceRpcTransportError, type DeviceRpc } from './rpc.ts';
 
@@ -226,6 +227,8 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
   const swipeMs = options.swipeMs ?? DEFAULT_SWIPE_MS;
   const descriptors = new Map<string, Descriptor>();
   let closed = false;
+  /** 마지막으로 연 앱: 실패했을 때 그 앱의 로그를 본다(열리다 죽을 수 있어 실행 전에 적는다) */
+  let lastApp: string | undefined;
 
   function assertOpen(): void {
     if (closed) throw new EngineError('engine-closed', `엔진이 dispose 됐다(${deviceId})`);
@@ -552,6 +555,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       open: async (target) => {
         assertOpen();
         const appId = target ?? options.appId;
+        lastApp = appId;
         const before = await dump();
         // 이미 그 앱이 화면을 차지하고 있으면 실행해도 화면이 안 바뀐다: 변화 대기 상한만큼 늦어지지 않게 건너뛴다
         if (appId) { await call('device.apps.launch', { deviceId, appId }); if (foregroundPackage(before) !== appId) await settleLaunch(before); }
@@ -562,6 +566,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         assertOpen();
         const appId = target ?? options.appId;
         if (!appId) throw new EngineError('unsupported-action', 'restart 에는 appId 가 필요하다');
+        lastApp = appId;
         await call('device.apps.terminate', { deviceId, appId });
         const before = await dump(); // 종료 뒤 화면(런처 등)을 기준으로: 다시 띄운 앱이 종료 전 화면과 같아도 변화를 놓치지 않는다
         await call('device.apps.launch', { deviceId, appId });
@@ -582,6 +587,11 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         assertOpen();
         throw new EngineError('unsupported-action', 'reset(앱 데이터 삭제)은 범위 밖이다. 필요하면 device.apps.clear 가 구현된 뒤 연결한다');
       },
+    },
+
+    diagnostics: async ({ sinceMs }) => {
+      assertOpen();
+      return lastApp ? ((await call('device.logs', { deviceId, appId: lastApp, sinceMs })) as DeviceLogsResult) : undefined;
     },
 
     async dispose() {

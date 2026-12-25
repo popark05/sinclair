@@ -4,11 +4,12 @@
 import { randomUUID } from 'node:crypto';
 import { attemptEngine } from './attempt-engine.ts';
 import { monotonicClock } from './clock.ts';
+import { crashLine, formatDeviceLog, readDeviceLog } from './device-log.ts';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type AppNotes, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
-import { hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
+import { APP_CRASH_MAX, hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
 import { TRACE_SCHEMA, TRACE_LIMITS, traceArtifactKey, type Trace, type TraceStep, type TraceTurn } from '@sinclair/protocol';
@@ -103,6 +104,8 @@ export interface TestResult {
   error?: string;
   /** 실패 시 EngineError 코드 또는 'assertion' */
   errorCode?: string;
+  /** 실패한 시도 동안 앱이 죽었거나 응답이 없던 사유(error 에도 덧붙는다) */
+  appCrash?: string;
   /** 결과에 영향 없는 경고(아티팩트 저장 실패 등) */
   warnings?: string[];
   /** 녹화 캐시 기록(쓰기 모드일 때만): 커밋한 act 수, 뒤에 검증이 없어 버린 act 수, 실패와 함께라 지운 녹화 수 */
@@ -363,6 +366,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const steps: StepRecorded[] = [];
     const artifacts: AttemptFinished['artifacts'] = [];
     const attemptWarnings: string[] = [];
+    let appCrash: string | undefined;
     const started = Date.now();
     emit({ ...base(), type: 'attempt.started', attemptId, testId: tc.name, attemptNo });
     // 트레이스(studio-2 02): 이 시도의 폴더·스텝. 시도 끝(finish)이 남길지 정해 아티팩트로 신고한다
@@ -377,10 +381,10 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         for (const t of traceSteps) for (const f of [t.screenshot, t.tree]) if (f) artifacts.push({ kind: 'trace', key: traceArtifactKey(attemptId, f) });
         artifacts.push({ kind: 'trace', key: traceArtifactKey(attemptId, 'trace.json') });
       }
-      emit({ ...base(), type: 'attempt.finished', attemptId, result, ...(errorCode ? { errorCode } : {}), artifacts });
+      emit({ ...base(), type: 'attempt.finished', attemptId, result, ...(errorCode ? { errorCode } : {}), ...(appCrash ? { appCrash } : {}), artifacts });
       return {
         name: tc.name, file, result, attempts: attemptNo, durationMs: Date.now() - started, steps, artifacts,
-        ...(error ? { error: hide(error.message) } : {}), ...(errorCode ? { errorCode } : {}), ...(attemptWarnings.length ? { warnings: attemptWarnings.map(hide) } : {}), ...(cache ? { cache } : {}),
+        ...(error ? { error: hide(error.message) + (appCrash ? `\n${appCrash}` : '') } : {}), ...(errorCode ? { errorCode } : {}), ...(appCrash ? { appCrash } : {}), ...(attemptWarnings.length ? { warnings: attemptWarnings.map(hide) } : {}), ...(cache ? { cache } : {}),
       };
     };
 
@@ -678,6 +682,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       const deviceGone = error instanceof EngineError && error.code === 'device-unavailable';
       const blocked = deviceGone || error instanceof ModelConfigError || error instanceof SecretMissingError || error instanceof AgentBlockedError;
       await capture(attemptId).catch((err: unknown) => attemptWarnings.push(`아티팩트 저장 실패: ${errorMessage(err)}`));
+      // restart 가 앱을 다시 띄우기 전에. 기기·설정 문제로 막힌 시도는 앱 탓이 아니니 읽지 않는다
+      if (!blocked) await captureLog(attemptId).catch((err: unknown) => attemptWarnings.push(`앱 로그를 읽지 못함: ${errorMessage(err)}`));
       // 실패한 시도가 남긴 앱 상태를 바로 버린다(재시도·다음 테스트·마지막 테스트 모두). 기기가 없으면 restart 도 안 되므로 건너뛴다
       if (!deviceGone) await session('restart', undefined, options.engine).catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
       const cache = await settleCache(error);
@@ -699,6 +705,20 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         if (err instanceof EngineError && err.code === 'unsupported-action') return on.session!.open(target);
         throw err;
       });
+    }
+
+    async function captureLog(id: string): Promise<void> {
+      const log = await readDeviceLog(options.engine, Date.now() - started);
+      if (!log) return;
+      appCrash = crashLine(log);
+      if (appCrash) appCrash = hide(appCrash).slice(0, APP_CRASH_MAX);
+      const text = options.artifactsDir ? formatDeviceLog(log) : undefined;
+      if (!text) return;
+      const key = `${id}.device-log.txt`;
+      await fs.mkdir(options.artifactsDir!, { recursive: true });
+      // 앱이 로그에 찍은 비밀값·개인정보도 다른 기록과 같은 규칙으로 가린다
+      await fs.writeFile(path.join(options.artifactsDir!, key), hide(text));
+      artifacts.push({ kind: 'device-log', key });
     }
 
     async function capture(id: string): Promise<void> {

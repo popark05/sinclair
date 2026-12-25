@@ -13,6 +13,18 @@ function setup(opts: { stabilityTimeoutMs?: number; stabilityPollMs?: number; se
 }
 
 describe('createMobileEngine', () => {
+  it('diagnostics 는 마지막으로 연 앱의 로그를 묻는다(열다 죽은 앱 포함). 아무 앱도 안 열었으면 묻지 않는다', async () => {
+    const { backend, engine } = setup();
+    const asked: unknown[] = [];
+    backend.logs = async (_id, appId, sinceMs) => { asked.push([appId, sinceMs]); return { appId, crashes: [], text: '', truncated: false }; };
+    expect(await engine.diagnostics!({ sinceMs: 10 })).toBeUndefined();
+    await engine.session!.open();
+    await engine.diagnostics!({ sinceMs: 20 });
+    await engine.session!.restart('com.other');
+    await engine.diagnostics!({ sinceMs: 30 });
+    expect(asked).toEqual([['com.example.app', 20], ['com.other', 30]]);
+  });
+
   it('observe 는 기본적으로 dump.ui 만 쓰고, pixels 를 요청하면 snapshot 으로 atomic 을 함께 준다', async () => {
     const { backend, engine } = setup();
     const plain = await engine.observe();

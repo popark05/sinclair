@@ -25,6 +25,8 @@ export interface AttemptView {
   /** attempt.finished 가 아직 없으면 비어 있다 */
   result?: AttemptResult;
   errorCode?: string;
+  /** 실패한 시도 동안 앱이 죽었거나 응답이 없던 사유 */
+  appCrash?: string;
   artifacts: Array<{ kind: ArtifactKind; key: string }>;
   steps: StepView[];
 }
@@ -86,7 +88,7 @@ export function projectRun(events: RunEvent[]): RunView {
     });
     return defined<AttemptView>({
       attemptId, testId: s?.testId, attemptNo: s?.attemptNo, startedAt: s?.at, finishedAt: f?.at,
-      result: f?.result, errorCode: f?.errorCode, artifacts: f?.artifacts ?? [], steps,
+      result: f?.result, errorCode: f?.errorCode, appCrash: f?.appCrash, artifacts: f?.artifacts ?? [], steps,
     });
   });
   attempts.sort((x, y) => {

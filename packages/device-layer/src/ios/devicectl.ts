@@ -3,6 +3,8 @@
 // 화면 잠금도 같은 도구로 본다(devicectlLocked): 잠긴 iPhone 에서는 러너가 뜨지 않는다.
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import type { AppCrash } from '@sinclair/protocol';
+import { parseIosCrash } from './crash-report.ts';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -63,5 +65,35 @@ export function devicectlLocked(opts: Pick<DevicectlOptions, 'run'> = {}): (udid
   return async (udid) => {
     const r = await info(opts.run ?? xcrun, 'lockState', udid, ['--timeout', String(LOCK_TIMEOUT_S)]) as { passcodeRequired?: unknown } | undefined;
     return typeof r?.passcodeRequired === 'boolean' ? r.passcodeRequired : undefined;
+  };
+}
+
+/** 크래시 기록 읽기 한 번의 상한(실기: 목록 2초, 파일 0.5초) */
+const CRASH_TIMEOUT_S = 8;
+const CRASHES_MAX = 5;
+/** bug_type 309 = 앱 크래시(감시 종료 포함). 그 밖은 자원 사용·분석 보고다 */
+const CRASH_BUG_TYPE = '309';
+/** (udid, bundleId, since) → 그 시각 뒤에 죽은 그 앱의 기록(오래된 것부터). 못 읽으면 undefined. 기록은 앱이 죽고 약 4초 뒤에 생긴다(실기 iOS 18) */
+export function devicectlCrashes(opts: Pick<DevicectlOptions, 'run'> = {}): (udid: string, bundleId: string, since: number) => Promise<AppCrash[] | undefined> {
+  const run = opts.run ?? xcrun;
+  const limit = ['--timeout', String(CRASH_TIMEOUT_S)];
+  return async (udid, bundleId, since) => {
+    const r = await info(run, 'files', udid, ['--domain-type', 'systemCrashLogs', ...limit]) as { files?: Array<{ relativePath?: string; metadata?: { lastModDate?: string; extendedAttributes?: Record<string, string> } }> } | undefined;
+    if (!r) return undefined;
+    // 파일은 죽은 뒤에 쓰인다: 고친 시각이 since 앞이면 볼 것 없다. 정확한 구간은 기록 안의 시각으로 다시 거른다
+    const recent = (r.files ?? []).filter((f) => f.relativePath && Date.parse(f.metadata?.lastModDate ?? '') >= since - 1000 && f.metadata?.extendedAttributes?.['bug_type'] === CRASH_BUG_TYPE)
+      .sort((a, b) => Date.parse(a.metadata!.lastModDate!) - Date.parse(b.metadata!.lastModDate!)).slice(-CRASHES_MAX);
+    const out: AppCrash[] = [];
+    for (const f of recent) {
+      // 다른 앱의 기록일 수 있다: 임시 폴더에 받아 앱을 확인하고 바로 지운다
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'sinclair-crash-'));
+      try {
+        const file = path.join(dir, 'report.ips');
+        await run(['devicectl', 'device', 'copy', 'from', '--device', udid, '--domain-type', 'systemCrashLogs', '--source', f.relativePath!, '--destination', file, ...limit, '--quiet']);
+        const c = parseIosCrash(readFileSync(file, 'utf8'));
+        if (c?.bundleId === bundleId && !(c.time < since)) out.push(c.crash);
+      } catch { /* 하나를 못 읽어도 나머지는 본다 */ } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+    return out;
   };
 }
