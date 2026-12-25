@@ -170,6 +170,20 @@ describe('near: 같은 모양이 여럿일 때 같은 행의 글자로 좁힌다
     expect(findNear(list([row('1', '배'), row('2', '배')]), '@b2', ['@b1'])).toBeUndefined();
   });
 
+  it('findNear: 행 자체가 대상과 같은 역할(누를 수 있는 셀 안의 버튼)이어도 그 행을 묶음으로 본다. 행 전체의 이름보다 안의 글자를 먼저', () => {
+    const wrap = (i: string, name: string, children: SemanticNode[]): SemanticNode => ({ ref: `@w${i}`, role: 'button', name, children });
+    const title = (i: string, t: string): SemanticNode => ({ ref: `@t${i}`, role: 'text', text: t });
+    // 카드 안에 버튼만 있고 글자는 겉 버튼의 이름에만 있다(iOS App Store '앱' 탭)
+    const cards = list([wrap('1', '카드 가', [wrap('3', '사과, 과일', [add('@b1')])]), wrap('2', '카드 나', [wrap('4', '배, 과일', [add('@b2')])])]);
+    expect(findNear(cards, '@b2', ['@b1'])).toEqual({ label: '배, 과일', up: 1 });
+    expect(locateInTree(cards, { role: 'button', name: '담기', near: { label: '배, 과일', up: 1 } }).map((n) => n.ref)).toEqual(['@b2']);
+    const rows = list([wrap('1', '사과, 오늘 12시까지', [title('1', '사과'), add('@b1')]), wrap('2', '배, 오늘 12시까지', [title('2', '배'), add('@b2')])]);
+    expect(findNear(rows, '@b2', ['@b1'])).toEqual({ label: '배', up: 1 });
+    // 겉 버튼 안에 같은 역할이 또 있으면 어느 것의 글자인지 모르므로 행으로 보지 않는다
+    const two = list([wrap('1', '묶음 하나', [add('@b1'), add('@b2')])]);
+    expect(findNear(two, '@b2', ['@b1'])).toBeUndefined();
+  });
+
   describe('행 묶음이 없는 납작한 목록', () => {
     const flat = (children: SemanticNode[]): SemanticNode => ({ ref: '@r', role: 'root', children });
     const text = (ref: string, t: string, y?: number): SemanticNode => ({ ref, role: 'text', text: t, ...(y !== undefined ? { rect: { x: 0, y, width: 100, height: 40 } } : {}) });

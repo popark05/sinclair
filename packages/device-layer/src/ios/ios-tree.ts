@@ -29,6 +29,13 @@ const ROLE: Record<string, string> = {
 const TEXT_TYPES = new Set(['StaticText']);
 const EDITABLE = new Set(['TextField', 'SearchField', 'TextView', 'SecureTextField']);
 
+/** 자리·속성·안의 내용까지 똑같은 원소인가 */
+const identical = (a: IosElement, b: IosElement): boolean =>
+  a.type === b.type && a.label === b.label && a.identifier === b.identifier && a.value === b.value && a.placeholderValue === b.placeholderValue
+  && a.enabled === b.enabled && a.selected === b.selected && !!a.hasFocus === !!b.hasFocus
+  && a.frame.x === b.frame.x && a.frame.y === b.frame.y && a.frame.width === b.frame.width && a.frame.height === b.frame.height
+  && a.children.length === b.children.length && a.children.every((c, i) => identical(c, b.children[i]!));
+
 const px = (v: number, scale: number): number => Math.round(v * scale);
 
 /** 알림창에서 추릴 역할: 실기 알림 권한 창은 노드 40여 개 중 글자 둘·버튼 둘만 뜻이 있고 나머지는 빈 묶음·스크롤 막대다 */
@@ -38,7 +45,8 @@ const ALERT_ROLES = new Set(['text', 'button', 'textbox', 'switch', 'image']);
 export function toSemanticTree(root: IosElement, scale: number, alert?: IosElement): SemanticNode {
   let n = 0;
   const conv = (e: IosElement): SemanticNode | undefined => {
-    const children = e.children.map(conv).filter((c): c is SemanticNode => !!c);
+    // XCUITest 는 한 버튼을 형제로 두 번 주기도 한다(App Store 의 받기, 실기 iOS 18). 그대로 두면 locator 도 녹화도 '여럿' 으로 본다
+    const children = e.children.filter((c, i) => !e.children.slice(0, i).some((p) => identical(p, c))).map(conv).filter((c): c is SemanticNode => !!c);
     if (e.type !== 'Application' && e.frame.width <= 0 && e.frame.height <= 0 && !children.length) return undefined;
     // 이름 있는 셀(목록 행)은 탭하는 단위 — Android 의 클릭 가능한 행처럼 button. 스냅샷에 탭 가능 여부가 없어 이름으로 가른다
     const role = e.type === 'Cell' && e.label?.trim() ? 'button' : ROLE[e.type] ?? 'view';

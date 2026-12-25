@@ -36,6 +36,16 @@ describe('toSemanticTree', () => {
     expect(refs).toEqual(refs.map((_, i) => `@e${i}`));
   });
 
+  it('같은 자리에 똑같이 두 번 나오는 형제는 하나만 싣는다(App Store 의 받기 버튼, 실기 iOS 18); 자리·상태·안의 내용이 하나라도 다르면 둘 다', () => {
+    const get = (x: number, extra: Partial<IosElement> = {}, icon = '구름'): IosElement => el('Button', { label: '받기', identifier: 'offer', frame: { x, y: 0, width: 74, height: 62 }, ...extra }, [el('Image', { label: icon })]);
+    const kids = (...c: IosElement[]) => toSemanticTree(el('Application', {}, [el('Cell', { label: '앱' }, c)]), 3).children![0]!.children!;
+    expect(kids(get(320), get(320))).toHaveLength(1);
+    expect(kids(get(320), el('StaticText', { label: '앱' }), get(320))).toHaveLength(2);
+    expect(kids(get(320), get(100))).toHaveLength(2);
+    expect(kids(get(320), get(320, { enabled: false }))).toHaveLength(2);
+    expect(kids(get(320), get(320, {}, '화살표'))).toHaveLength(2);
+  });
+
   it('이름 있는 셀(목록 행)은 button — 탭하는 단위라 Android 의 클릭 가능한 행과 같은 역할; 이름 없는 셀은 group(설정 앱 행이 group 이라 getByRole(button) 에 안 걸렸다, 실기)', () => {
     const t = toSemanticTree(el('Application', {}, [el('Table', {}, [el('Cell', { label: '일반', identifier: 'General' }, [el('StaticText', { label: '일반' })]), el('Cell', {}, [el('StaticText', { label: '머리말' })])])]), 1);
     const [row, plain] = t.children![0]!.children!;

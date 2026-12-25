@@ -295,12 +295,16 @@ export function findNear(root: SemanticNode, ref: string, rivals: readonly strin
   const target = path.at(-1)!;
   const usable = (l: string): boolean => opts.usable?.(l) ?? true;
   const unique = (near: NearLabel): boolean => !rivals.some((r) => isNear(root, r, near));
-  const hasRole = (n: SemanticNode): boolean => n !== target && (n.role === target.role || (n.children ?? []).some(hasRole));
+  const onPath = new Set(path);
+  // 대상을 감싼 노드는 역할이 같아도 경쟁자가 아니다(누를 수 있는 셀 안의 버튼)
+  const hasRole = (n: SemanticNode): boolean => (!onPath.has(n) && n.role === target.role) || (n.children ?? []).some(hasRole);
   for (let up = 1; up <= Math.min(MAX_NEAR_UP, path.length - 1) && !crossesScroll(path, up); up++) {
     const group = path[path.length - 1 - up]!;
     // 같은 역할이 하나뿐인 묶음 = 행. 둘 이상이면 납작한 목록일 수 있어 자리(offset)까지 본다
     if (isRow(path, up) && !hasRole(group)) {
-      const labels = labelsIn(group, target).map((l) => l.label).filter(usable);
+      // 감싼 노드의 이름은 안의 글자를 이어 붙인 것이라(시각·부제가 섞임) 뒤로 미룬다
+      const found = labelsIn(group, target).filter((l) => usable(l.label));
+      const labels = [...found.filter((l) => !onPath.has(l.node)), ...found.filter((l) => onPath.has(l.node)).toReversed()].map((l) => l.label);
       const label = [...labels.filter((l) => opts.prefer?.(l)), ...labels].find((l) => unique({ label: l, up }));
       if (label !== undefined) return { label, up };
       continue;
