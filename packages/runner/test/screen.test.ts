@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { EngineError, type SemanticNode } from '@sinclair/protocol';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN, loginScenario } from '@sinclair/protocol/testing';
-import { createScreen } from '../src/index.ts';
+import { createScreen, expect as expectOn } from '../src/index.ts';
 
 /** 테스트 기한: 페이크는 즉시 답하므로 짧게. 실패 경로는 150ms(대기 시간이 메시지에 남는지 볼 만큼), 대기 성공 경로는 2초 */
 const QUICK_MS = 500, FAIL_MS = 150, WAIT_MS = 2_000, POLL_MS = 20, APPEAR_AFTER_MS = 150;
@@ -245,5 +245,24 @@ describe('scrollIntoView 는 화면 밖을 스크롤해 찾는다', () => {
   it('찾는 것이 둘이면 ambiguous', async () => {
     const { screen } = feed(['가', '나', '다', '담기', '담기', '담기']);
     expect((await failure(screen.getByRole('button', { name: '담기' }).scrollIntoView())).code).toBe('ambiguous');
+  });
+});
+
+describe('시스템 알림창이 떠 있으면 실패 사유에 적는다', () => {
+  const alert: SemanticNode = { ref: '@s1', role: 'dialog', testId: 'system-alert', name: '저전력 모드', children: [{ ref: '@s2', role: 'button', name: '닫기' }, { ref: '@s3', role: 'button', name: '로그인' }] };
+  const covered = () => new FakeEngine({ root: { ...LOGIN_SCREEN, children: [alert, ...(LOGIN_SCREEN.children ?? [])] } });
+  const WHY = /시스템 알림창이 떠 있음: "저전력 모드"\(버튼: 닫기, 로그인\)/;
+
+  it('찾지 못함·둘 이상·스크롤로 찾지 못함', async () => {
+    const screen = createScreen(covered(), { timeoutMs: FAIL_MS, pollMs: POLL_MS });
+    expect(await failure(screen.getByText('환영합니다').tap())).toMatchObject({ code: 'not-found', message: expect.stringMatching(WHY) });
+    expect(await failure(screen.getByRole('button', { name: '로그인' }).tap())).toMatchObject({ code: 'ambiguous', message: expect.stringMatching(WHY) });
+    expect(await failure(screen.getByText('환영합니다').scrollIntoView({ maxScrolls: 1 }))).toMatchObject({ code: 'not-found', message: expect.stringMatching(WHY) });
+  });
+
+  it('expect 의 실패에도 적고, 알림창이 없으면 적지 않는다', async () => {
+    const o = { timeoutMs: FAIL_MS, pollMs: POLL_MS };
+    await expect(expectOn(createScreen(covered(), o).getByText('환영합니다'), o).toBeVisible()).rejects.toThrow(WHY);
+    await expect(expectOn(createScreen(loginScenario(), o).getByText('환영합니다'), o).toBeVisible()).rejects.toThrow(/^(?!.*시스템 알림창)/);
   });
 });

@@ -1,6 +1,6 @@
 // 판정: `await expect(locator).toHaveText('…')`. 기한 안에 재관찰하며 통과하는 순간 끝난다. 화면을 바꾸지 않는다(locate 만).
 import { EngineError, isChecked, type SemanticNode } from '@sinclair/protocol';
-import type { Locator, StepEvent } from './screen.ts';
+import { alertHintFor, type Locator, type StepEvent } from './screen.ts';
 import { summarize } from './summary.ts';
 
 export interface ExpectOptions {
@@ -96,7 +96,7 @@ export function expect(locator: Locator, options: ExpectOptions = {}): LocatorAs
       const waited = Date.now() - started;
       const want = `${negated ? 'not.' : ''}${name}(${expected === undefined ? '' : expected instanceof RegExp ? String(expected) : JSON.stringify(expected)})`;
       throw new AssertionError(name, expected, check.actual,
-        `${locator.describe()} 가 ${want} 를 ${waited}ms 안에 만족하지 않음. 실제: ${JSON.stringify(check.actual)}. 마지막 관찰: ${summarize(nodes)}`);
+        `${locator.describe()} 가 ${want} 를 ${waited}ms 안에 만족하지 않음. 실제: ${JSON.stringify(check.actual)}. 마지막 관찰: ${summarize(nodes)}${await alertHintFor(locator)}`);
     }
 
     /** 노드가 정확히 하나일 때만 읽는 판정. secure 노드의 내용 읽기는 거부 */

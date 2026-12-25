@@ -43,6 +43,10 @@
 
 ## capability
 
+### 시스템 알림창
+
+앱 위에 뜬 시스템 알림창(iOS 권한·소프트웨어 업데이트·저전력)은 루트의 첫 자식 `dialog`(testId `system-alert`, `systemAlertOf`)로 온다. 떠 있는 동안 앱은 입력을 받지 못하므로, 엔진은 창 밖의 노드에 대한 액션과 뒤로·키 입력을 `not-actionable`("시스템 알림창이 가림: …")로 거부한다. 창 안의 버튼은 누를 수 있다. 어느 층도 스스로 누르지 않는다: 버튼이 기기를 바꿀 수 있다("지금 설치"). 러너는 `not-found`·`ambiguous`·판정 실패의 메시지에 떠 있는 창을 덧붙이고, 가려진 앱 노드도 `locate`·`expect` 에는 그대로 보인다.
+
 `session.openUrl?(url)` 은 session 안의 선택 메서드다(딥링크·주소). 스킴 없는 주소는 거부한다.
 
 구현한 선택 메서드로 결정(`capabilitiesOf`): `performAt` → pointer, `keyboard` → keyboard, `session` → session. 광고한 capability 는 호출이 되어야 한다.

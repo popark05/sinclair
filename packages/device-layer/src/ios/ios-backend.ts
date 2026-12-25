@@ -222,6 +222,15 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     }
   };
 
+  /** 글자·키 입력. 시스템 알림창이 떠 있으면 러너가 409 로 거부한다: 그대로 입력하면 XCUITest 가 알림창의 버튼을 스스로 누른다. 기기 고장이 아니다 */
+  const typing = async (udid: string, call: (r: IosRunnerClient) => Promise<void>): Promise<void> => {
+    const r = await runner(udid);
+    try { await call(r); } catch (err) {
+      if (/HTTP 409/.test(err instanceof Error ? err.message : '')) throw new RpcError(RPC_ERRORS.invalidParams, '시스템 알림창이 앱을 가려 입력하지 않음 — 알림창을 먼저 치워야 한다');
+      throw err;
+    }
+  };
+
   /** 화면 크기(픽셀): 러너 ping 의 포인트 × 배율 */
   const screenPx = async (udid: string): Promise<{ w: number; h: number }> => {
     const t = await find(udid);
@@ -246,7 +255,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     async tap(udid, p: Point) { await (await runner(udid)).tap(p); },
     async longPress(udid, p: Point, durationMs: number) { await (await runner(udid)).longPress(p, durationMs); },
     async swipe(udid, a: Point, b: Point, durationMs: number) { await (await runner(udid)).swipe(a, b, durationMs); },
-    async text(udid, text: string) { await (await runner(udid)).type(text); },
+    async text(udid, text: string) { await typing(udid, (r) => r.type(text)); },
     async keys(udid, keys: string[]) {
       for (const k of keys) {
         if (k === 'KEYCODE_BACK') { await back(udid); continue; }
@@ -255,7 +264,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
         if (k === 'KEYCODE_MOVE_END') continue;
         const key = KEYS[k];
         if (!key) throw new RpcError(RPC_ERRORS.invalidParams, `iOS 에서 지원하지 않는 키: ${k}`);
-        await (await runner(udid)).key(key);
+        await typing(udid, (r) => r.key(key));
       }
     },
     async button(udid, name: DeviceButton) {

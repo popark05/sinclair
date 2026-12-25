@@ -44,6 +44,18 @@ describe('toSemanticTree', () => {
     expect(plain!.name).toBeUndefined();
   });
 
+  it('시스템 알림창은 루트의 첫 자식 dialog 로, 글자·버튼만 추려 붙인다(실기 알림 권한 창은 빈 묶음·스크롤 막대가 대부분이다)', () => {
+    const alert = el('Alert', { label: '알림을 보내고자 합니다', frame: { x: 72, y: 364, width: 270, height: 178 } }, [
+      el('Other', {}, [el('ScrollView', {}, [el('StaticText', { label: '알림을 보내고자 합니다' }), el('Other', { label: '수직 스크롤 막대, 1페이지' })]), el('Button', { label: '허용 안 함' }), el('Button', { label: '허용', frame: { x: 207, y: 498, width: 135, height: 44 } })]),
+    ]);
+    const root = toSemanticTree(el('Application', {}, [el('Button', { label: '일반' })]), 2, alert);
+    expect(root.children).toMatchObject([
+      { ref: '@e1', role: 'dialog', testId: 'system-alert', name: '알림을 보내고자 합니다', rect: { x: 144, y: 728, width: 540, height: 356 }, children: [{ role: 'text', text: '알림을 보내고자 합니다' }, { role: 'button', name: '허용 안 함' }, { role: 'button', name: '허용', rect: { x: 414, y: 996 } }] },
+      { ref: '@e5', role: 'button', name: '일반' },
+    ]);
+    expect(root.children![0]!.children).toHaveLength(3);
+  });
+
   it('크기 0 이고 자식도 없는 노드(화면 밖 자리표시)는 뺀다', () => {
     const root = toSemanticTree(el('Application', {}, [el('Other', { frame: { x: 0, y: 0, width: 0, height: 0 } }), el('Button', { label: 'OK' })]), 2);
     expect(root.children!.map((c) => c.role)).toEqual(['button']);

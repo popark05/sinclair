@@ -395,4 +395,32 @@ describe('느린 스크롤·URL·같은 기술자', () => {
     await engine.perform(third.ref, 'tap');
     expect(backend.calls.at(-1)).toBe('tap 50,990');
   });
+
+  describe('시스템 알림창이 앱을 덮으면', () => {
+    const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+    const covered: SemanticNode = { ref: '@e0', role: 'root', rect: box(0, 0, 1000, 2000), children: [
+      { ref: '@e1', role: 'dialog', testId: 'system-alert', name: '소프트웨어 업데이트', rect: box(200, 800, 600, 400), children: [{ ref: '@e2', role: 'button', name: '지금 설치', rect: box(200, 1100, 300, 100) }, { ref: '@e3', role: 'button', name: '나중에', rect: box(500, 1100, 300, 100) }] },
+      { ref: '@e4', role: 'button', name: '일반', rect: box(0, 900, 1000, 100) },
+      { ref: '@e5', role: 'list', rect: box(0, 0, 1000, 2000) },
+    ] };
+
+    it('덮인 노드는 누르지도 밀지도 않고 알림창을 사유로 알린다(실기: 가려진 탭이 성공으로 끝나고 다음 스텝이 "노드가 없음" 으로 실패했다)', async () => {
+      const { backend, engine } = setup();
+      backend.setScreen(covered);
+      await engine.observe();
+      for (const [ref, action] of [['@e4', 'tap'], ['@e5', 'scroll'], ['@e4', 'press']] as const) {
+        await expect(engine.perform(ref, action)).rejects.toMatchObject({ code: 'not-actionable', message: expect.stringMatching(/시스템 알림창이 가림: "소프트웨어 업데이트"\(버튼: 지금 설치, 나중에\)/) });
+      }
+      await expect(engine.session!.back()).rejects.toMatchObject({ code: 'not-actionable', message: expect.stringMatching(/시스템 알림창이 가림/) });
+      expect(backend.calls).toEqual([]);
+    });
+
+    it('알림창의 버튼은 누를 수 있다', async () => {
+      const { backend, engine } = setup();
+      backend.setScreen(covered);
+      const [later] = await engine.locate({ role: 'button', name: '나중에' });
+      await engine.perform(later!.ref, 'tap');
+      expect(backend.calls).toEqual(['tap 650,1150']);
+    });
+  });
 });

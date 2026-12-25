@@ -6,11 +6,12 @@ import XCTest
 
 struct RunnerError: Error {
   let message: String
-  init(_ message: String) { self.message = message }
+  let status: Int
+  init(_ message: String, status: Int = 400) { self.message = message; self.status = status }
 }
 
 final class Runner {
-  static let version = "0.2.0"
+  static let version = "0.3.0"
   private let token: String
   /// XCTest 실패 기록을 요청 오류로 바꾸기 위한 고리(RunnerTests.record 가 채운다)
   private let takeIssue: () -> String?
@@ -31,7 +32,7 @@ final class Runner {
       if let issue = takeIssue() { return .json(["error": issue], status: 400) }
       return res
     } catch let e as RunnerError {
-      return .json(["error": e.message], status: 400)
+      return .json(["error": e.message], status: e.status)
     } catch {
       return .json(["error": "\(error)"], status: 500)
     }
@@ -40,18 +41,18 @@ final class Runner {
   private func route(_ r: HttpRequest) throws -> HttpResponse {
     switch (r.method, r.path) {
     case ("GET", "/ping"): return .json(ping())
-    case ("GET", "/dump"): return .json(["root": try tree(r.query["bundleId"].map(app) ?? foreground())])
+    case ("GET", "/dump"): return .json(try screen(r.query["bundleId"] ?? foregroundId()))
     case ("GET", "/snapshot"):
       let t0 = Date()
       let fgId = foregroundId()
-      let fg = app(fgId)
       let t1 = Date()
-      let root = try tree(fg)
+      var out = try screen(fgId)
       let t2 = Date()
       let png = XCUIScreen.main.screenshot().pngRepresentation
       let t3 = Date()
       if t3.timeIntervalSince(t0) > 3 { NSLog("sinclair-runner: 느린 snapshot 앞화면판정 %.1fs 트리 %.1fs 스크린샷 %.1fs (%@)", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), t3.timeIntervalSince(t2), fgId) }
-      return .json(["root": root, "screenshot": png.base64EncodedString()])
+      out["screenshot"] = png.base64EncodedString()
+      return .json(out)
     case ("GET", "/app/foreground"):
       let id = foregroundId()
       return .json(["bundleId": id == springboard ? NSNull() : (id as Any)])
@@ -149,9 +150,11 @@ final class Runner {
       from.press(forDuration: 0.05, thenDragTo: to, withVelocity: XCUIGestureVelocity(rawValue: v), thenHoldForDuration: 0)
     case "type":
       guard let text = b["text"] as? String else { throw RunnerError("text 가 없음") }
+      try assertNoAlert()
       foreground().typeText(text)
     case "key":
       guard let k = b["key"] as? String, let s = Runner.keys[k] else { throw RunnerError("지원하지 않는 키: \(b["key"] ?? "")") }
+      try assertNoAlert()
       foreground().typeText(s)
     case "button":
       switch b["button"] as? String {
@@ -167,6 +170,11 @@ final class Runner {
     }
   }
 
+  /// 알림창이 떠 있을 때 typeText 를 부르면 XCUITest 가 알림창의 버튼을 스스로 눌러 치운다(실기 iOS 18) — "지금 설치" 일 수도 있어 입력하지 않는다
+  private func assertNoAlert() throws {
+    if app(springboard).alerts.firstMatch.exists { throw RunnerError("시스템 알림창이 떠 있어 입력하지 않음", status: 409) }
+  }
+
   private func body(_ r: HttpRequest) throws -> [String: Any] {
     guard let obj = try? JSONSerialization.jsonObject(with: r.body), let d = obj as? [String: Any] else { throw RunnerError("본문이 JSON 객체가 아님") }
     return d
@@ -174,17 +182,32 @@ final class Runner {
 
   // MARK: - 화면 트리
 
-  private func tree(_ a: XCUIApplication) throws -> [String: Any] {
-    do { return encode(try a.snapshot(), depth: 0) } catch { throw RunnerError("화면 트리를 읽지 못함: \(error.localizedDescription)") }
+  /// 앱 트리(root)와, 그 위에 시스템 알림창이 떠 있으면 alert. 홈 화면에서는 알림창이 springboard 트리에도 있어 root 에서 뺀다
+  private func screen(_ id: String) throws -> [String: Any] {
+    let alert = systemAlert()
+    var out: [String: Any] = ["root": try tree(app(id), skipAlerts: alert != nil && id == springboard)]
+    if let alert { out["alert"] = alert }
+    return out
   }
 
-  private func encode(_ s: XCUIElementSnapshot, depth: Int) -> [String: Any] {
+  /// 앱을 덮는 시스템 알림창(권한·소프트웨어 업데이트·저전력). springboard 가 띄워 앱 트리에는 없다. 조회는 실기에서 약 80ms
+  private func systemAlert() -> [String: Any]? {
+    let a = app(springboard).alerts.firstMatch
+    guard a.exists, let s = try? a.snapshot() else { return nil }
+    return encode(s, depth: 0)
+  }
+
+  private func tree(_ a: XCUIApplication, skipAlerts: Bool = false) throws -> [String: Any] {
+    do { return encode(try a.snapshot(), depth: 0, skipAlerts: skipAlerts) } catch { throw RunnerError("화면 트리를 읽지 못함: \(error.localizedDescription)") }
+  }
+
+  private func encode(_ s: XCUIElementSnapshot, depth: Int, skipAlerts: Bool = false) -> [String: Any] {
     let f = s.frame
     var d: [String: Any] = [
       "type": Runner.typeName(s.elementType),
       "frame": ["x": f.origin.x, "y": f.origin.y, "width": f.size.width, "height": f.size.height],
       "enabled": s.isEnabled, "selected": s.isSelected,
-      "children": depth < 80 ? s.children.map { encode($0, depth: depth + 1) } : [],
+      "children": depth < 80 ? s.children.filter { !skipAlerts || $0.elementType != .alert }.map { encode($0, depth: depth + 1, skipAlerts: skipAlerts) } : [],
     ]
     if !s.identifier.isEmpty { d["identifier"] = s.identifier }
     if !s.label.isEmpty { d["label"] = s.label }

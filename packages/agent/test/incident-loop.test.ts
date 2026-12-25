@@ -191,3 +191,36 @@ describe('Incident 복구 · 리뷰 반영', () => {
     expect(detectIncident(mixed, { appPackage: 'com.shop' })).toMatchObject({ recovery: { ref: '@p2' } });
   });
 });
+
+describe('iOS 시스템 알림창', () => {
+  const screen = (...extra: SemanticNode[]): SemanticNode => ({ ref: '@r', role: 'root', children: [...extra, { ref: '@a1', role: 'button', name: '일반' }] });
+  const update: SemanticNode = { ref: '@s1', role: 'dialog', testId: 'system-alert', name: '소프트웨어 업데이트', children: [{ ref: '@s2', role: 'button', name: '지금 설치' }, { ref: '@s3', role: 'button', name: '나중에' }] };
+  const general: SemanticNode = { ref: '@r', role: 'root', children: [{ ref: '@g1', role: 'text', text: '정보' }] };
+  const tap = (ref: string): ToolCall => ({ name: 'tap', input: { ref } });
+
+  it('스스로 누르지 않고 모델에게 한 번 알린다. 모델이 치운 탭은 녹화하지 않는다 — 재생 때는 그 창이 없다', async () => {
+    const engine = new FakeEngine({ root: screen(update), onTap: (n) => (n.ref === '@s3' ? screen() : n.ref === '@a1' ? general : undefined) });
+    const exec = scriptedExecutor([tap('@s3'), tap('@a1'), done]);
+    const r = await runAct(engine, '일반을 연다', { executor: exec });
+    expect(exec.requests[0]!.incident).toMatch(/시스템 알림창 "소프트웨어 업데이트"\(버튼: 지금 설치, 나중에\)/);
+    expect(exec.requests[1]!.incident).toBeUndefined();
+    expect(engine.performed.map((p) => p.ref)).toEqual(['@s3', '@a1']);
+    expect(r).toMatchObject({ ok: true, incidents: [{ kind: 'system-alert', action: '모델에 알림' }] });
+    expect(r.recording!.actions.map((a) => a.target?.label)).toEqual(['일반']);
+  });
+
+  it('알린 뒤에도 그대로면 그 창을 사유로 실패한다', async () => {
+    const r = await runAct(new FakeEngine({ root: screen(update) }), '일반을 연다', { executor: scriptedExecutor([tap('@a1'), tap('@a1'), done]) });
+    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/복구하지 못함: 시스템 알림창 "소프트웨어 업데이트"/) });
+  });
+
+  it('모델이 고른 뒤 실행 직전에 뜨면 실행하지 않는다', async () => {
+    const engine = new FakeEngine({ root: screen(), onTap: (n) => (n.ref === '@s3' ? screen() : n.ref === '@a1' ? general : undefined) });
+    const inner = scriptedExecutor([tap('@a1'), tap('@s3'), tap('@a1'), done]);
+    let first = true;
+    const exec = { ...inner, next: async (...a: Parameters<typeof inner.next>) => { const c = await inner.next(...a); if (first) { first = false; engine.setRoot(screen(update)); } return c; } };
+    const r = await runAct(engine, '일반을 연다', { executor: exec });
+    expect(engine.performed.map((p) => p.ref)).toEqual(['@s3', '@a1']);
+    expect(r.ok).toBe(true);
+  });
+});

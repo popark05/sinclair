@@ -203,6 +203,32 @@ export function findNodeByRef(root: SemanticNode, ref: string): SemanticNode | u
   return undefined;
 }
 
+// ---- 시스템 알림창 ----
+
+/**
+ * 앱 위에 뜬 시스템 알림창(iOS 권한·소프트웨어 업데이트·저전력)의 표시: 루트의 자식 dialog 의 testId. 이 창이 떠 있는 동안 앱은 탭·입력을 받지 못한다.
+ * 버튼이 기기를 바꿀 수 있어("지금 설치") 어느 층도 스스로 누르지 않는다. Android 의 권한 창은 화면 자체가 바뀌어 여기 해당하지 않는다(에이전트 Incident 가 resource-id 로 안다).
+ */
+export const SYSTEM_ALERT_TEST_ID = 'system-alert';
+
+export function systemAlertOf(root: SemanticNode): SemanticNode | undefined {
+  return root.children?.find((n) => n.role === 'dialog' && n.testId === SYSTEM_ALERT_TEST_ID);
+}
+
+/** ref 가 알림창 자신이나 그 안의 노드인가 */
+export function isInSystemAlert(root: SemanticNode, ref: string): boolean {
+  const alert = systemAlertOf(root);
+  return alert !== undefined && findNodeByRef(alert, ref) !== undefined;
+}
+
+/** 실패 사유·모델 알림용 한 줄: `"제목"(버튼: A, B)` */
+export function describeSystemAlert(alert: SemanticNode): string {
+  const buttons: string[] = [];
+  const visit = (n: SemanticNode): void => { if (n.role === 'button' && (n.name ?? n.text)) buttons.push((n.name ?? n.text)!); for (const c of n.children ?? []) visit(c); };
+  visit(alert);
+  return `${alert.name ? JSON.stringify(alert.name) : '(제목 없음)'}${buttons.length ? `(버튼: ${buttons.join(', ')})` : ''}`;
+}
+
 /**
  * 트리에서 질의에 맞는 노드를 문서 순서(DFS)로 돌려준다. within 은 그 ref 의 자손(자기 자신 제외)으로 제한하고,
  * nth 는 within 적용 뒤의 결과에서 0부터 세는 문서 순서 인덱스다(범위 밖이면 빈 배열).

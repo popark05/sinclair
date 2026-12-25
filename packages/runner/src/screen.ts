@@ -1,6 +1,6 @@
 // 결정적 locator: `screen.getByRole('button', { name: '로그인' }).tap()`. 설계는 e2e 방식(ADR 0001), 규칙은 specs/0002.
 // lazy 질의, 호출마다 재조회, strict(정확히 하나), 기한 내 자동 대기, secure 읽기 거부. 엔진 내부는 보지 않는다.
-import { EngineError, findNodeByRef, locateInTree, redactTree, scrollContainerOf, SCROLL_DIRECTIONS, type Engine, type LocatorQuery, type NodeAction, type ScrollDirection, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
+import { describeSystemAlert, EngineError, findNodeByRef, locateInTree, redactTree, scrollContainerOf, SCROLL_DIRECTIONS, systemAlertOf, type Engine, type LocatorQuery, type NodeAction, type ScrollDirection, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
 import { summarize } from './summary.ts';
 import { tapKeys as tapKeysOn } from '@sinclair/agent';
 import type { TraceRect, TraceTurn } from '@sinclair/protocol';
@@ -107,6 +107,12 @@ interface LocatorSpec { query: LocatorQuery; parent?: LocatorSpec }
 /** 공개 Locator 객체 → 질의. 공개 타입에 비공개 필드를 달지 않기 위해 모듈 밖에서는 보이지 않는 맵으로 둔다 */
 const specs = new WeakMap<Locator, LocatorSpec>();
 
+/** 실패 사유에 덧붙일 말: 앱 위에 시스템 알림창이 떠 있으면 대상이 없거나 둘인 진짜 이유일 때가 많다. 없으면 빈 글 */
+const alertHint = (root: SemanticNode): string => { const a = systemAlertOf(root); return a ? ` 시스템 알림창이 떠 있음: ${describeSystemAlert(a)}` : ''; };
+const alertHints = new WeakMap<Locator, () => Promise<string>>();
+/** 이 locator 의 화면에 대한 alertHint(expect 의 실패 메시지용). 화면을 못 읽으면 빈 글 — 원래 실패를 가리지 않는다 */
+export const alertHintFor = async (locator: Locator): Promise<string> => (await alertHints.get(locator)?.()) ?? '';
+
 export function createScreen(engine: Engine, options: ScreenOptions = {}): Screen {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
@@ -121,6 +127,8 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
       await new Promise((r) => setTimeout(r, pollMs));
     }
   }
+
+  const alertHintNow = async (): Promise<string> => { try { return alertHint((await engine.observe()).root); } catch { return ''; } };
 
   /** 질의를 지금 실행한다(within 부모를 먼저 strict 로 풀되 같은 기한을 쓴다). 대기 없음 */
   async function queryNow(spec: LocatorSpec, deadline: number): Promise<{ query: LocatorQuery; nodes: SemanticNode[] }> {
@@ -147,13 +155,13 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
       last = query;
       if (nodes.length === 1) return nodes[0]!;
       if (nodes.length > 1) {
-        throw new EngineError('ambiguous', `${describeQuery(query)} 에 맞는 노드가 ${nodes.length}개: ${summarize(nodes)}. nth/first/testId/exact 로 좁히세요`, { query: spec.query, candidates: nodes.length });
+        throw new EngineError('ambiguous', `${describeQuery(query)} 에 맞는 노드가 ${nodes.length}개: ${summarize(nodes)}. nth/first/testId/exact 로 좁히세요.${await alertHintNow()}`, { query: spec.query, candidates: nodes.length });
       }
       return undefined;
     }, async (waitedMs) => {
       const related = await relatedNodes(last);
       const hint = related.length > 0 ? ` 마지막 화면의 관련 노드: ${summarize(related)}` : ' 마지막 화면에 관련 노드 없음';
-      throw new EngineError('not-found', `${describeQuery(last)} 에 맞는 노드가 없음 (${waitedMs}ms 기다림).${hint}`, { query: spec.query, waitedMs });
+      throw new EngineError('not-found', `${describeQuery(last)} 에 맞는 노드가 없음 (${waitedMs}ms 기다림).${hint}${await alertHintNow()}`, { query: spec.query, waitedMs });
     });
   }
 
@@ -212,7 +220,7 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
         const why = !area ? `스크롤할 ${describeQuery(containerSpec!.query)} 가 없음` : atEnd ? `${direction} 으로 ${scrolls}번 밀어 끝까지 봄` : `${direction} 으로 ${scrolls}번 밀어 봄(상한 ${maxScrolls})`;
         const role = spec.query.role;
         const related = role === undefined ? [] : locateInTree(root, { role });
-        throw new EngineError('not-found', `${describeQuery(spec.query)} 를 스크롤로 찾지 못함: ${why}.${related.length ? ` 마지막 화면의 관련 노드: ${summarize(related)}` : ''}`, { query: spec.query, scrolls, atEnd });
+        throw new EngineError('not-found', `${describeQuery(spec.query)} 를 스크롤로 찾지 못함: ${why}.${related.length ? ` 마지막 화면의 관련 노드: ${summarize(related)}` : ''}${alertHint(root)}`, { query: spec.query, scrolls, atEnd });
       }
       if (scrolls === 0 && !atEnd) {
         if (!settled || settled.content !== now) settled = { content: now, since: Date.now() };
@@ -296,6 +304,7 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
       describe: () => describeQuery(spec.query) + (spec.parent ? ` within ${describeQuery(spec.parent.query)}` : ''),
     };
     specs.set(self, spec);
+    alertHints.set(self, alertHintNow);
     return self;
   }
 

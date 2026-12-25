@@ -1,7 +1,7 @@
 // agent.act 툴 루프: 매 턴 화면을 관찰해 실행기(모델)에 다음 툴을 묻고, 닫힌 검사를 통과한 호출만 엔진에 실행한다.
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
-import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason } from '@sinclair/protocol';
+import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, isInSystemAlert, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason } from '@sinclair/protocol';
 import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
@@ -26,7 +26,7 @@ export const DEFAULT_ACT_TIMEOUT_MS = 120_000;
  *  턴을 태우다 agent 실패로 뭉개지 않게(Verdict 에서 blocked 로 보여야 한다) */
 const CORRECTABLE: ReadonlySet<EngineErrorCode> = new Set(['not-found', 'not-actionable', 'unsupported-action', 'ambiguous']);
 /** Incident 종류별 결정적 복구 상한(act 하나): 권한 요청은 카메라·마이크처럼 연달아 뜰 수 있어 3, 그 밖은 두 번 해도 안 되면 다른 원인이라 2 */
-const INCIDENT_LIMIT: Record<Exclude<IncidentKind, 'action-failed'>, number> = { permission: 3, 'app-error': 2, 'left-app': 2, keyboard: 2 };
+const INCIDENT_LIMIT: Record<Exclude<IncidentKind, 'action-failed' | 'system-alert'>, number> = { permission: 3, 'app-error': 2, 'left-app': 2, keyboard: 2 };
 /** 같은 호출의 연속 실패: 이만큼이면 모델에게 알리고, 한 번 더면 act 를 멈춘다. 거부된 턴(실행 안 함)은 끊지 않는다 */
 const SAME_CALL_FAILS_NOTE = 2;
 /** 같은 호출이 성공했지만 화면을 바꾸지 않음(진척 없음): 이만큼 연달아면 모델에게 알리고, NO_CHANGE_STOP 이면 act 를 멈춘다.
@@ -474,7 +474,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         // 모델이 고른 뒤 실행 전에 끼어든 창(권한 요청·앱 오류): 그 창을 누르지 않게 실행하지 않고, 다음 턴의 관찰이 복구한다
         // 모델이 본 화면에 이미 있던 창(모델에게 알려 직접 다루게 한 것)은 끼어든 것이 아니다
         const intruder = detectIncident(fresh.root, incidentCtx());
-        if (intruder && intruder.recovery && intruder.signature !== detectIncident(observed.root, incidentCtx())?.signature) { history.push({ call, result: 'rejected', detail: `실행 직전에 끼어든 창: ${hide(intruder.summary)}. 실행하지 않았다 — 다음 화면에서 다시 골라라` }); continue; }
+        if (intruder && (intruder.recovery || intruder.kind === 'system-alert') && intruder.signature !== detectIncident(observed.root, incidentCtx())?.signature) { history.push({ call, result: 'rejected', detail: `실행 직전에 끼어든 창: ${hide(intruder.summary)}. 실행하지 않았다 — 다음 화면에서 다시 골라라` }); continue; }
         const where = relocate(target, fresh.root);
         const what = hide(`${target.ref} (${target.role}${target.label ? ` "${target.label}"` : ''})`);
         if (where.kind === 'gone' || where.kind === 'ambiguous') {
@@ -559,7 +559,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         const recording: ActRecording | undefined = recordable ? { actions: recorded, end: { anchors: endAnchors(from, observed.root, hide), ...(gone.length ? { gone } : {}) }, ...(gap ? { gap } : {}) } : undefined;
         return result({ ok: true, ...(checked.call.input.summary ? { summary: checked.call.input.summary } : {}), ...(recording ? { recording } : {}), ...(!recording && notRecorded ? { notRecorded } : {}) });
       }
-      if (recordable) {
+      // 시스템 알림창을 치운 탭은 녹화하지 않는다: 재생 때는 그 창이 없다(떠 있으면 엔진이 거부해 에이전트가 이어받는다)
+      if (recordable && !(checked.call.input.ref !== undefined && isInSystemAlert(observed.root, checked.call.input.ref))) {
         const name = checked.call.name as CacheAction['tool'];
         // 기술자는 모델이 본 화면의 그 노드에서(이름 없으면 자식 글자). 그 화면에서 정확히 하나로 정해지지 않으면 재생할 수 없으니 이 act 는 녹화하지 않는다
         const node = checked.call.input.ref !== undefined ? findRef(observed.root, checked.call.input.ref) : undefined;

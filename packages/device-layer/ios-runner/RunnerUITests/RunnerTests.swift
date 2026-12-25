@@ -24,6 +24,8 @@ final class RunnerTests: XCTestCase {
       defer { self.lastIssue = nil }
       return self.lastIssue
     }
+    // 알림창이 입력을 막으면 XCUITest 는 스스로 버튼을 눌러 치운다. 처리했다고 답해 누르지 않게 한다(Runner.assertNoAlert 와 입력 사이에 뜬 창)
+    _ = addUIInterruptionMonitor(withDescription: "시스템 알림창은 누르지 않는다") { _ in true }
     let server = try HttpServer(port: port) { req in DispatchQueue.main.sync { runner.handle(req) } }
     serving = true
     server.start()

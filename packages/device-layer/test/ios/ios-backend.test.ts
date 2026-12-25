@@ -13,7 +13,7 @@ const UDID = '00008020-000B289011E2002E';
 
 /** 기기 안 러너 흉내: 실행기가 띄워야(토큰을 받아야) 답한다 */
 function fakeRunner() {
-  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
+  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, alert: undefined as unknown, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
   const tree = { type: 'Application', frame: { x: 0, y: 0, width: 414, height: 896 }, enabled: true, selected: false, children: [{ type: 'Button', label: '설정', identifier: 'settings', frame: { x: 10, y: 10, width: 100, height: 44 }, enabled: true, selected: false, children: [] }] };
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -24,12 +24,13 @@ function fakeRunner() {
       const body = raw ? JSON.parse(raw) : undefined;
       if (state.drop && req.url !== '/ping') { const cut = state.drop; state.drop = undefined; cut(); req.socket.destroy(); return; }
       if (req.url === '/ping') return send(200, { ok: true, version: '0.1.0', iosVersion: '17.6.1', model: 'iPhone11,6', screen: { width: 414, height: 896 }, scale: 3 });
-      if (req.url?.startsWith('/dump')) return send(200, { root: tree });
-      if (req.url === '/snapshot') return send(200, { root: tree, screenshot: Buffer.from('PNG!').toString('base64') });
+      if (req.url?.startsWith('/dump')) return send(200, { root: tree, ...(state.alert ? { alert: state.alert } : {}) });
+      if (req.url === '/snapshot') return send(200, { root: tree, ...(state.alert ? { alert: state.alert } : {}), screenshot: Buffer.from('PNG!').toString('base64') });
       if (req.url === '/app/foreground') {
         if (req.method === 'POST') { state.candidates = (body as { candidates: string[] }).candidates; return send(200, { bundleId: state.candidates.includes(state.userApp) ? state.userApp : null }); }
         return send(200, { bundleId: state.foreground });
       }
+      if (req.url === '/action' && state.alert && ['type', 'key'].includes((body as { action: string }).action)) return send(409, { error: '시스템 알림창이 떠 있음' });
       if (req.url === '/action') { state.actions.push(body); return send(200, { ok: true }); }
       if (req.url === '/url') { state.urls.push((body as { url: string }).url); return send(state.urlStatus, state.urlStatus === 200 ? { ok: true } : { error: '열 앱이 없음' }); }
       if (req.url === '/app') { state.apps.push(body); return send(200, { ok: true }); }
@@ -81,6 +82,17 @@ describe('createIosBackend', () => {
     ]);
     expect(runner.state.apps).toEqual([{ action: 'launch', bundleId: 'com.apple.Preferences' }, { action: 'terminate', bundleId: 'com.apple.Preferences' }]);
     await expect(backend.keys(UDID, ['KEYCODE_CAMERA'])).rejects.toThrow(/iOS 에서 지원하지 않는 키/);
+  });
+
+  it('앱 위의 시스템 알림창을 트리·스냅샷에 싣고, 떠 있는 동안의 입력 거부(409)는 invalidParams 로 알린다 — XCUITest 가 입력하려고 알림창 버튼을 스스로 누른다', async () => {
+    const { backend, runner } = await setup();
+    runner.state.alert = { type: 'Alert', label: '업데이트', frame: { x: 72, y: 364, width: 270, height: 178 }, enabled: true, selected: false, children: [{ type: 'Button', label: '나중에', frame: { x: 72, y: 498, width: 135, height: 44 }, enabled: true, selected: false, children: [] }] };
+    const shown = { role: 'root', children: [{ role: 'dialog', testId: 'system-alert', name: '업데이트', children: [{ role: 'button', name: '나중에' }] }, { role: 'button', name: '설정' }] };
+    expect(await backend.dumpUi(UDID)).toMatchObject(shown);
+    expect((await backend.snapshot(UDID)).root).toMatchObject(shown);
+    await expect(backend.text(UDID, 'qa')).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
+    await expect(backend.keys(UDID, ['KEYCODE_ENTER'])).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
+    expect(runner.state.actions).toEqual([]);
   });
 
   it('openUrl 은 러너가 열고, 못 열면(맡은 앱 없음·옛 러너) invalidParams — 기기 고장이 아니다', async () => {

@@ -1,5 +1,6 @@
 // iOS 러너 HTTP 클라이언트(ios-backend 02): 기기 안 XCUITest 러너(호스트 포트 포워드 너머)에 Bearer 토큰으로.
 // 계약(Android 헬퍼와 같은 모양): GET /ping·/dump·/snapshot·/app/foreground, POST /action·/app. 러너는 포인트, 호스트는 픽셀 — 여기서 배율로 바꾼다.
+// 앱 위에 시스템 알림창이 떠 있으면 /dump·/snapshot 이 alert 로 따로 주고, type·key 는 409 로 거부한다.
 import * as http from 'node:http';
 import type { Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
 import { toSemanticTree, type IosElement } from './ios-tree.ts';
@@ -24,13 +25,13 @@ export class IosRunnerClient {
 
   async dump(bundleId?: string): Promise<SemanticNode> {
     const scale = await this.ensureScale();
-    const r = await this.request('GET', `/dump${bundleId ? `?bundleId=${encodeURIComponent(bundleId)}` : ''}`) as { root: IosElement };
-    return toSemanticTree(r.root, scale);
+    const r = await this.request('GET', `/dump${bundleId ? `?bundleId=${encodeURIComponent(bundleId)}` : ''}`) as { root: IosElement; alert?: IosElement };
+    return toSemanticTree(r.root, scale, r.alert);
   }
   async snapshot(): Promise<Omit<SnapshotResult, 'capturedAt'>> {
     const scale = await this.ensureScale();
-    const r = await this.request('GET', '/snapshot') as { root: IosElement; screenshot?: string };
-    return { root: toSemanticTree(r.root, scale), ...(r.screenshot ? { screenshot: { format: 'png' as const, base64: r.screenshot }, atomic: true } : { screenshot: { format: 'png' as const, base64: '' }, atomic: false, detail: '러너가 스크린샷 없이 응답함' }) };
+    const r = await this.request('GET', '/snapshot') as { root: IosElement; alert?: IosElement; screenshot?: string };
+    return { root: toSemanticTree(r.root, scale, r.alert), ...(r.screenshot ? { screenshot: { format: 'png' as const, base64: r.screenshot }, atomic: true } : { screenshot: { format: 'png' as const, base64: '' }, atomic: false, detail: '러너가 스크린샷 없이 응답함' }) };
   }
   async tap(p: Point): Promise<void> { const s = await this.ensureScale(); await this.request('POST', '/action', { action: 'tap', ...this.pt(p, s) }); }
   async longPress(p: Point, durationMs: number): Promise<void> { const s = await this.ensureScale(); await this.request('POST', '/action', { action: 'long_press', ...this.pt(p, s), durationMs }); }

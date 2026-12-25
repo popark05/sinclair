@@ -1,7 +1,7 @@
 // 러너 Engine 계약의 모바일 구현. 디바이스 레이어 JSON-RPC(device.dump.ui/snapshot/io.*/apps.*)만 쓴다.
 // 설계: specs/0002-engine-contract.md, 티켓 .scratch/runner-locator/issues/02-*.md
 import {
-  CHECKABLE_ROLES, EngineError, findNodeByRef, isChecked, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES,
+  CHECKABLE_ROLES, describeSystemAlert, EngineError, findNodeByRef, isChecked, isInSystemAlert, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES, systemAlertOf,
   type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
 } from '@sinclair/protocol';
 import { RPC_ERRORS } from '@sinclair/device-layer';
@@ -428,6 +428,12 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     if (!sameDescriptor(was, desc)) throw new EngineError('not-actionable', `탭했지만 포커스가 앞 칸에 남아 있어 입력하지 않음: ${ref}`, { ref, focused: was });
   }
 
+  /** 시스템 알림창(iOS)이 떠 있으면 그 아래 앱은 입력을 받지 못한다: 보내면 아무 일 없이 성공한 것처럼 끝난다. 알림창 안의 노드는 된다 */
+  function assertUncovered(root: SemanticNode, node?: SemanticNode): void {
+    const alert = systemAlertOf(root);
+    if (alert && !(node && isInSystemAlert(root, node.ref))) throw new EngineError('not-actionable', `시스템 알림창이 가림: ${describeSystemAlert(alert)}`, { ...(node ? { ref: node.ref } : {}), systemAlert: alert.name });
+  }
+
   const tapAt = (p: { x: number; y: number }) => call('device.io.tap', { deviceId, x: p.x, y: p.y });
   const longPressAt = (p: { x: number; y: number }) => call('device.io.longpress', { deviceId, x: p.x, y: p.y, durationMs: longPressMs });
   const swipeBetween = (from: { x: number; y: number }, to: { x: number; y: number }, durationMs = swipeMs) =>
@@ -463,6 +469,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       assertOpen();
       if (!MOBILE_ACTIONS.includes(action)) throw new EngineError('unsupported-action', `engine-mobile 은 ${action} 을 지원하지 않는다`, { action });
       let node = await resolveStable(ref, action !== 'press');
+      assertUncovered(lastRoot!, node);
       if (node.states?.disabled) throw new EngineError('not-actionable', `비활성 노드: ${ref}`, { ref });
       // iOS 트리에는 화면 밖 노드도 있다: 그 좌표를 누르면 아무 일 없이 성공한 것처럼 끝난다 → 먼저 화면 안으로
       if (action !== 'press' && action !== 'scroll' && action !== 'scroll_to' && offScreen(lastRoot!, node)) node = await scrollTo(ref, node);
@@ -550,7 +557,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         if (appId) { await call('device.apps.launch', { deviceId, appId }); if (foregroundPackage(before) !== appId) await settleLaunch(before); }
         else { await button('home'); await settleAfter(before); }
       },
-      back: async () => { assertOpen(); const before = await dump(); await button('back'); await settleAfter(before); },
+      back: async () => { assertOpen(); const before = await dump(); assertUncovered(before); await button('back'); await settleAfter(before); },
       restart: async (target) => {
         assertOpen();
         const appId = target ?? options.appId;

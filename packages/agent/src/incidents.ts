@@ -1,9 +1,9 @@
 // Incident 감지·복구 규칙표: 목표와 무관하게 끼어드는 화면(권한 요청·앱 오류 다이얼로그·런처로 튕김)을 트리 특징으로 알아보고 결정적 복구를 고른다.
 // 감지는 Android resource-id(testId, "패키지:id/이름") 에 기댄다 — 문구는 언어·제조사마다 달라 보조로만 쓴다.
 // 키보드·같은 호출의 연속 실패는 화면이 아니라 액션 결과로 알 수 있어 루프(loop.ts)가 다룬다.
-import type { SemanticNode } from '@sinclair/protocol';
+import { describeSystemAlert, systemAlertOf, type SemanticNode } from '@sinclair/protocol';
 
-export type IncidentKind = 'permission' | 'app-error' | 'left-app' | 'keyboard' | 'action-failed';
+export type IncidentKind = 'permission' | 'app-error' | 'system-alert' | 'left-app' | 'keyboard' | 'action-failed';
 export type IncidentRecovery =
   | { kind: 'tap'; ref: string; label: string }
   | { kind: 'tap-then-reopen'; ref: string; label: string }
@@ -58,6 +58,9 @@ const sig = (kind: string, all: SemanticNode[]): string => `${kind}:${all.map((n
 
 export function detectIncident(root: SemanticNode, ctx: IncidentContext): Incident | undefined {
   const all = [...nodes(root)];
+  // iOS 시스템 알림창: 결정적 복구가 없다. 권한인지 업데이트인지 문구로만 알 수 있고, 잘못 누르면 기기가 바뀐다("지금 설치")
+  const alert = systemAlertOf(root);
+  if (alert) { const what = describeSystemAlert(alert); return { kind: 'system-alert', signature: `system-alert:${what}`, summary: `시스템 알림창 ${what} 이 앱을 가림. 목표가 시키지 않는 한 기기를 바꾸는 버튼(설치·업데이트·재시동)은 누르지 말고 나중에·취소·닫기로 치운다. 치울 버튼이 없으면 blocked` }; }
   // 권한 요청: 시스템 권한 창의 패키지
   const permissionNodes = all.filter((n) => PERMISSION_PACKAGES.has(pkgOf(n.testId) ?? ''));
   if (permissionNodes.length) {

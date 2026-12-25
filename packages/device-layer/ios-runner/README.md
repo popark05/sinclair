@@ -4,7 +4,7 @@ iPhone 안에서 화면 트리·스크린샷·입력·앱 실행을 맡는 XCUIT
 
 - `RunnerUITests/RunnerTests.swift`: 끝나지 않는 테스트 하나가 HTTP 서버(포트 `SINCLAIR_PORT`, 기본 22087)를 띄웁니다.
 - `RunnerUITests/Runner.swift`: 계약(Bearer `SINCLAIR_TOKEN`, `GET /ping·/dump·/snapshot·/app/foreground`, `POST /action·/app·/url`). 좌표는 포인트이고, 호스트가 배율로 픽셀과 바꿉니다.
-- `RunnerApp/`: 빈 호스트 앱.
+- `RunnerApp/`: 호스트 앱. 시스템 알림창 확인용 버튼(알림 권한 요청)만 있습니다(`packages/engine-mobile/test/ios-alert.device.test.ts`). XCUITest 가 처음 열 때 설치됩니다.
 
 ## 빌드
 
@@ -37,4 +37,5 @@ node --experimental-transform-types packages/device-layer/scripts/ios-runner-che
 - 이름 있는 셀(목록 행)은 `button` 역할입니다(Android 의 클릭 가능한 행과 같게).
 - `launch` 는 이미 떠 있으면 앞으로만 가져옵니다. 처음부터 시작하려면 호스트가 terminate 뒤 launch 합니다.
 - XCUITest 는 동작마다 앱이 잠잠해지길 기다려 Android 보다 느립니다(앱 실행 수 초, 입력 수 초).
+- 앱 위의 시스템 알림창은 `/dump`·`/snapshot` 의 `alert` 로 따로 줍니다(springboard 조회, 실기 약 80ms). 떠 있는 동안 `type`·`key` 는 409 입니다: 그대로 입력하면 XCUITest 가 알림창의 버튼을 스스로 누릅니다.
 - 볼륨 버튼은 실기기에서만, 전원 버튼과 방향키는 지원하지 않습니다.
