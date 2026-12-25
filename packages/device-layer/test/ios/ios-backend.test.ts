@@ -9,7 +9,7 @@ import { startFakeUsbmuxd, fakeLockdownd, type FakeIosDevice } from './fake-usbm
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => { for (const c of cleanups.splice(0).reverse()) await c(); });
-const UDID = '00008020-000B289011E2002E';
+const UDID = '00008020-000000000000002E';
 
 /** 기기 안 러너 흉내: 실행기가 띄워야(토큰을 받아야) 답한다 */
 function fakeRunner() {

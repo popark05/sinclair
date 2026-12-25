@@ -28,7 +28,7 @@ iPhone XS Max(iPhone11,6, iOS 17.6.1, USB), XCUITest 러너(서명 만료로 `bu
 - [x] r4 gap 항목(첫 탭 뒤에서 끊긴 합성 항목) 재생 → `재생 1/1 뒤 이어받음(이번 실행의 값이 필요함(minted-token))` → 에이전트가 tap 정보 → 통과 → 전체 2액션으로 재녹화. iOS 에서도 Android 와 같은 경로.
 - [ ] gap 을 iPhone 에서 **녹화** 하는 것은 미재현. 시나리오 둘(검색창에 "배터리" 입력, 정보 화면 모델 이름을 검색창에 옮겨 적기)은 실패했다: 이 iPhone 설정 첫 화면에는 검색창이 보이지 않아(당겨야 나타남) 에이전트가 입력을 반복하다 act 시간 한도 120초/반복 고리로 끝났다 — 시나리오 문제. 실패 화면 트리는 129·486노드로 정상(러너 문제 아님).
 - 실기기에서 찾아 고친 결함: `gone` 에 설정 화면의 배지 숫자 `2`·`1` 이 들어감(숫자만 있는 라벨을 못 거름) → 실패 테스트 먼저 → 고침, 정책 `exact/8`.
-- 사전 준비에서 알게 된 것: (1) 무료 팀 프로파일이 7일이라 만료(11/22)되어 `build.sh --team H63LM2BRWQ --device <hardware UDID> --bundle-prefix dev.sinclair.tbrwq` 로 다시 빌드해야 했다. (2) 데몬은 USB(usbmux)만 본다 — devicectl 에 `available` 이어도 연결이 `localNetwork`(Wi-Fi) 면 fleet 에 안 올라온다. (3) 아이폰에 YouTube 가 없어 기본 설정 앱으로 시나리오를 잡았다.
+- 사전 준비에서 알게 된 것: (1) 무료 팀 프로파일이 7일이라 만료(11/22)되어 `build.sh --team <팀 ID> --device <hardware UDID> --bundle-prefix dev.sinclair.tbrwq` 로 다시 빌드해야 했다. (2) 데몬은 USB(usbmux)만 본다 — devicectl 에 `available` 이어도 연결이 `localNetwork`(Wi-Fi) 면 fleet 에 안 올라온다. (3) 아이폰에 YouTube 가 없어 기본 설정 앱으로 시나리오를 잡았다.
 - 데몬 SIGTERM 뒤 `xcodebuild test-without-building`(러너)이 남아 수동으로 종료했다. 데몬이 iOS 러너 자식을 닫지 않는 것으로 보인다 — 고치지 않았고, 원인은 확인하지 않았다.
 
 ## Android gap 실기기 재현 (2026-11-28, 정책 `exact/8`)

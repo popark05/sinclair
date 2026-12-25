@@ -30,9 +30,9 @@ describe('runAsCycle', () => {
   });
 
   it('타깃 플랫폼은 그 기기의 것 — iPhone 을 고르면 ios(늘 android 라 iPhone Cycle 이 어떤 기기와도 맞지 않아 대기에 머물렀다, 실기)', async () => {
-    const r = await runAsCycle({ controlPlane: url, testsDir, testName: '설정 키보드', code, deviceId: '00008020-000B289011E2002E', deviceLabel: 'iPhone11,6 (…002E)', platform: 'ios' });
+    const r = await runAsCycle({ controlPlane: url, testsDir, testName: '설정 키보드', code, deviceId: '00008020-000000000000002E', deviceLabel: 'iPhone11,6 (…002E)', platform: 'ios' });
     const view = await (await fetch(`${url}/cycles/${r.cycleId}`)).json() as { targetSelectors: Record<string, { platform: string }> };
-    expect(Object.values(view.targetSelectors)).toEqual([{ id: 'iPhone11,6 (…002E)', platform: 'ios', deviceId: '00008020-000B289011E2002E' }]);
+    expect(Object.values(view.targetSelectors)).toEqual([{ id: 'iPhone11,6 (…002E)', platform: 'ios', deviceId: '00008020-000000000000002E' }]);
   });
 
   it('웹 기기(studio-web 03): 타깃은 플랫폼 web 만 — Studio 의 웹 기기는 Fleet 에 없어 아무 브라우저 슬롯이 받는다', async () => {
