@@ -1,6 +1,6 @@
 // runner `screen` locator: 사용자 API 로만 검증한다. 관찰 대상은 FakeEngine 의 performed 기록과 오류 코드·메시지.
 import { describe, it, expect } from 'vitest';
-import { EngineError } from '@sinclair/protocol';
+import { EngineError, type SemanticNode } from '@sinclair/protocol';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN, loginScenario } from '@sinclair/protocol/testing';
 import { createScreen } from '../src/index.ts';
 
@@ -60,13 +60,17 @@ describe('screen.getBy* 와 액션', () => {
     expect(engine.performed.map((p) => p.action)).toEqual(['long_press', 'press', 'scroll_to']);
   });
 
-  it('check 는 체크박스를 토글하고 select 는 콤보박스 값을 바꾼다', async () => {
+  it('check·uncheck 는 체크박스를 그 상태로 만들고 select 는 콤보박스 값을 바꾼다', async () => {
     const { engine, screen } = setup();
     await screen.getByRole('checkbox', { name: '자동 로그인' }).check();
     await screen.getByRole('combobox', { name: '언어' }).select('en');
     expect(engine.performed).toEqual([{ ref: '@e6', action: 'check' }, { ref: '@e7', action: 'select', arg: 'en' }]);
     expect((await screen.getByRole('checkbox').resolve()).states?.checked).toBe(true);
     expect(await screen.getByRole('combobox').value()).toBe('en');
+    await screen.getByRole('checkbox').check();
+    expect((await screen.getByRole('checkbox').resolve()).states?.checked).toBe(true);
+    await screen.getByRole('checkbox').uncheck();
+    expect((await screen.getByRole('checkbox').resolve()).states?.checked).toBe(false);
   });
 });
 
@@ -158,5 +162,88 @@ describe('secure 요소', () => {
     expect(e.code).toBe('secure-read');
     await pw.type('hunter3');
     expect(engine.performed.at(-1)).toEqual({ ref: '@e3', action: 'type', arg: 'hunter3' });
+  });
+});
+
+// MobAI 의 scroll(to_element)에서: 화면 밖 노드는 Android 트리에 아예 없어(헬퍼가 안 보이는 노드를 뺀다) 기다리기만 하면 영영 못 찾았다
+describe('scrollIntoView 는 화면 밖을 스크롤해 찾는다', () => {
+  /** 한 화면에 3개씩 보이는 목록(행 0..n-1). scroll 한 번에 2개씩 밀린다 */
+  function feed(rows: string[], opts: { start?: number; timeoutMs?: number; more?: () => string[] } = {}) {
+    let at = opts.start ?? 0;
+    const all = [...rows];
+    const draw = (): SemanticNode => ({ ref: '@r', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [
+      { ref: '@menu', role: 'list', testId: 'menu', rect: { x: 0, y: 0, width: 1000, height: 100 }, children: [{ ref: '@m0', role: 'button', name: '메뉴', rect: { x: 0, y: 0, width: 100, height: 100 } }] },
+      { ref: '@l', role: 'list', testId: 'feed', rect: { x: 0, y: 200, width: 1000, height: 1800 }, children: all.slice(at, at + 3).map((name, i) => ({ ref: `@i${i}`, role: 'button', name, rect: { x: 0, y: 200 + i * 600, width: 1000, height: 600 } })) },
+    ] });
+    const engine = new FakeEngine({ root: draw(), onScroll: (node, arg) => {
+      if (node.testId !== 'feed') return undefined;
+      at = Math.max(0, Math.min(Math.max(0, all.length - 3), at + (arg?.startsWith('up') ? -2 : 2)));
+      return draw();
+    } });
+    const grow = (more: string[]) => { all.push(...more); };
+    /** 밀지 않아도 도착한 내용이 화면에 보인다(로딩 끝) */
+    const arrive = (more: string[]) => { grow(more); engine.setRoot(draw()); };
+    return { engine, grow, arrive, screen: createScreen(engine, { timeoutMs: opts.timeoutMs ?? FAIL_MS, pollMs: POLL_MS }) };
+  }
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => `상품 ${i}`);
+
+  it('목록을 천천히 밀어 찾은 뒤 그 노드를 scroll_to 한다', async () => {
+    const { engine, screen } = feed(rows(12));
+    await screen.getByRole('button', { name: '상품 9', exact: true }).scrollIntoView();
+    expect(engine.performed.at(-1)!.action).toBe('scroll_to');
+    const scrolls = engine.performed.slice(0, -1);
+    expect(scrolls.length).toBeGreaterThan(1);
+    expect(new Set(scrolls.map((p) => `${p.ref} ${p.action} ${p.arg}`))).toEqual(new Set(['@l scroll down:slow']));
+  });
+
+  it('이미 화면에 있으면 밀지 않는다', async () => {
+    const { engine, screen } = feed(rows(12));
+    await screen.getByRole('button', { name: '상품 1', exact: true }).scrollIntoView();
+    expect(engine.performed.map((p) => p.action)).toEqual(['scroll_to']);
+  });
+
+  it('direction up 과 container 를 고를 수 있다', async () => {
+    const { engine, screen } = feed(rows(12), { start: 9 });
+    await screen.getByRole('button', { name: '상품 0', exact: true }).scrollIntoView({ direction: 'up', container: screen.getByTestId('feed') });
+    expect(engine.performed[0]).toEqual({ ref: '@l', action: 'scroll', arg: 'up:slow' });
+  });
+
+  it('끝까지 밀어도 없으면 몇 번 밀었고 끝이었는지 적은 not-found', async () => {
+    const { screen } = feed(rows(6));
+    const e = await failure(screen.getByText('없는 것').scrollIntoView());
+    expect(e.code).toBe('not-found');
+    expect(e.message).toMatch(/3번 .*끝/);
+  });
+
+  it('maxScrolls 를 넘기면 멈춘다', async () => {
+    const { engine, screen } = feed(rows(100));
+    const e = await failure(screen.getByText('없는 것').scrollIntoView({ maxScrolls: 3 }));
+    expect(e.code).toBe('not-found');
+    expect(engine.performed.filter((p) => p.action === 'scroll')).toHaveLength(3);
+  });
+
+  it('끝에서 늦게 붙는 내용(무한 스크롤)은 기한까지 기다렸다가 이어서 찾는다', async () => {
+    const { engine, grow, screen } = feed(rows(4), { timeoutMs: WAIT_MS });
+    setTimeout(() => grow(['추가 0', '추가 1', '추가 2']), APPEAR_AFTER_MS);
+    await screen.getByRole('button', { name: '추가 2' }).scrollIntoView({ maxScrolls: 100 });
+    expect(engine.performed.at(-1)!.action).toBe('scroll_to');
+  });
+
+  it('화면이 뜨는 중이면 밀지 않고 기다린다: 미는 사이 도착한 목록의 앞쪽을 지나치지 않게', async () => {
+    const { engine, arrive, screen } = feed([], { timeoutMs: WAIT_MS });
+    setTimeout(() => arrive(rows(12)), 100);
+    await screen.getByRole('button', { name: '상품 0', exact: true }).scrollIntoView();
+    expect(engine.performed.map((p) => p.action)).toEqual(['scroll_to']);
+  });
+
+  it('위로 찾다 끝에 닿으면 더 밀지 않는다(당겨서 새로고침)', async () => {
+    const { engine, screen } = feed(rows(6), { timeoutMs: 600 });
+    expect((await failure(screen.getByText('없는 것').scrollIntoView({ direction: 'up' }))).message).toMatch(/끝/);
+    expect(engine.performed.filter((p) => p.action === 'scroll')).toHaveLength(1);
+  });
+
+  it('찾는 것이 둘이면 ambiguous', async () => {
+    const { screen } = feed(['가', '나', '다', '담기', '담기', '담기']);
+    expect((await failure(screen.getByRole('button', { name: '담기' }).scrollIntoView())).code).toBe('ambiguous');
   });
 });

@@ -2,11 +2,12 @@
 // 워커당 엔진 1개. 테스트마다 session.open, 실패한 테스트 직후 restart. CLI 는 범위 밖(프로그램 방식 호출).
 // test() 레지스트리가 모듈 전역이라 한 프로세스에서 runTests 를 동시에 두 번 돌리면 등록이 섞인다. 그래서 runTests 는 프로세스 안에서 직렬화된다(아래 chain).
 import { randomUUID } from 'node:crypto';
+import { attemptEngine } from './attempt-engine.ts';
 import { monotonicClock } from './clock.ts';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
+import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type AppNotes, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
 import { hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
@@ -67,13 +68,18 @@ export interface RunOptions {
   /** 취소 신호. abort 되면 진행 중 테스트는 끝까지 가고(러너는 테스트 중간 중단을 지원하지 않는다), 그 테스트의 남은 재시도와 다음 테스트들은 skipped 로 기록되며 run 은 cancelled 로 끝난다 */
   signal?: AbortSignal;
   /** agent.act 의 실행기(모델)와 한도. 없으면 agent.act 는 설정 오류로 실패한다 */
-  agent?: { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter | false };
+  agent?: { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter | false; /** 앱 노트(사람이 쓴 앱별 지식): act 요청에만 참고로 싣는다. 판정(assert·waitFor·extract)에는 싣지 않는다 */ appNotes?: AppNotes };
   /** 녹화 캐시(recording-cache): agent.act 가 한 액션을 기록해 두고 다음 실행에 재생한다. 없거나 mode off 면 끔. 기본 mode read-write */
   cache?: { store: CacheStore; mode?: CacheMode; /** 재생: 대상이 없을 때 기다리는 상한(기본 3초) */ findTimeoutMs?: number; /** 재생: 끝 anchor 를 기다리는 상한(기본 5초) */ endTimeoutMs?: number; /** 재생: 끝난 뒤 화면이 잠잠해지기를 기다리는 상한(기본 4초, 자동재생 화면은 여기까지 간다) */ settleCapMs?: number };
   /** failed 테스트를 다시 돌리는 횟수(기본 0, 최대 5). 시도마다 새 Attempt(attemptNo 2, 3…)로 보고하고 재시도 전에 앱을 다시 띄운다. blocked·skipped 는 재시도하지 않는다 */
   retries?: number;
   /** locator 액션 기한(ms, 기본 10초). 판정(expect) 기한은 그 절반: 판정은 화면이 이미 그 상태여야 하므로 액션보다 짧게 잡아 실패를 빨리 드러낸다 */
   timeoutMs?: number;
+  /** 테스트 시도 하나의 전체 기한(ms, 기본 10분, 0 이면 끔). 넘기면 failed(test-timeout)로 끝내고 앱을 다시 띄워 다음으로 간다 — 멈춘 테스트가 기기를 계속 붙잡지 않게.
+   *  debug 가 있으면 사람이 멈춰 둔 시간이 섞이므로 재지 않는다 */
+  testTimeoutMs?: number;
+  /** 테스트 파일 하나를 불러오는 기한 ms(기본 60초). 최상위 await 가 끝나지 않는 파일이 Run 을 멈추지 않게 */
+  loadTimeoutMs?: number;
   /** 식별자(제어 평면의 Run/Cycle 과 맞출 때). runId 는 없으면 생성, cycleId/deviceId 는 모르면 이벤트에서 생략 */
   runId?: string;
   cycleId?: string;
@@ -131,6 +137,22 @@ export interface RunReport {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** 에이전트 목표 하나의 기본 한도가 2분이라 목표 몇 개와 결정적 스텝이 넉넉히 들어간다 */
+export const DEFAULT_TEST_TIMEOUT_MS = 600_000;
+/** 기한 뒤 진행 중이던 agent.act 가 멈추며 모델 비용을 스텝으로 남길 여유 */
+const TIMEOUT_GRACE_MS = 1_000;
+/** 기한 순간 이미 기기로 간 호출을 기다리는 상한: 디바이스 RPC 한 번의 기한과 같다 */
+const TIMEOUT_IDLE_MS = 135_000; // 앱 실행 RPC 의 HTTP 기한(130초)보다 길게: 늦은 실행이 다음 테스트와 겹치지 않게
+/** setTimeout 이 잴 수 있는 최대 ms. 넘으면 Node 가 1ms 로 바꿔 모든 테스트가 곧바로 기한 초과가 된다 */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
+/** 테스트 파일 하나를 불러오는 기한 */
+const DEFAULT_LOAD_TIMEOUT_MS = 60_000;
+/** 테스트 파일을 불러오지 못함(문법 오류·없는 import·없는 파일) */
+export const LOAD_ERROR_CODE = 'load-error';
+class LoadError extends Error { override name = 'LoadError'; }
+/** 시도가 testTimeoutMs 를 넘김 */
+export const TEST_TIMEOUT_CODE = 'test-timeout';
+class TestTimeoutError extends Error { override name = 'TestTimeoutError'; }
 export const MAX_RETRIES = 5;
 
 /** 모델 실행기 설정 오류(키 없음·잘못된 키·실행기 없음)의 errorCode. 결과는 blocked */
@@ -191,6 +213,9 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   /** 디버그 중지: 남은 재시도·테스트를 돌지 않는다(취소 경로) */
   const halt = (): void => { stopped = true; cutShort = true; };
   if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) throw new RangeError(`retries 는 0~${MAX_RETRIES} 의 정수여야 함: ${retries}`);
+  const testTimeoutMs = options.debug ? 0 : options.testTimeoutMs ?? DEFAULT_TEST_TIMEOUT_MS;
+  if (!(testTimeoutMs >= 0 && testTimeoutMs <= MAX_TIMER_MS)) throw new RangeError(`testTimeoutMs 는 0 이상 ${MAX_TIMER_MS} 이하여야 함: ${testTimeoutMs}`);
+  const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
   const events: RunEvent[] = [];
   const warnings: string[] = [];
   const pending: Promise<void>[] = [];
@@ -249,7 +274,19 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     drainRegistry();
     // ESM 모듈 캐시 때문에 같은 파일을 두 번째 run 에서 다시 평가하지 않으므로, 불러들일 때마다 다른 질의 문자열을 쓴다.
     // runId 는 키가 될 수 없다: 같은 runId 로 다시 돌리면(재보고·테스트) 캐시된 모듈이 돌아와 테스트가 하나도 등록되지 않는다
-    await import(`${pathToFileURL(path.resolve(file)).href}?sinclair-load=${randomUUID()}`);
+    let loadTimer: NodeJS.Timeout | undefined;
+    try {
+      const late = new Promise<never>((_, reject) => { loadTimer = setTimeout(() => reject(new Error(`${loadTimeoutMs}ms 안에 끝나지 않음(최상위 await 확인)`)), loadTimeoutMs); });
+      await Promise.race([import(`${pathToFileURL(path.resolve(file)).href}?sinclair-load=${randomUUID()}`), late]).finally(() => clearTimeout(loadTimer));
+    } catch (err) {
+      // 파일 하나의 오류로 Run 전체를 끊지 않는다: 그 파일을 이름으로 한 실패 하나로 보고한다. 앞서 등록된 테스트는 버린다(파일이 온전하지 않다)
+      drainRegistry();
+      const name = loadName(file);
+      if (settled.has(name)) { skippedSettled.push(name); continue; }
+      const why = new LoadError(`테스트 파일을 불러오지 못함: ${errorMessage(err)}`);
+      tests.push(await runOne({ name, skip: false, fn: () => { throw why; } }, file, why));
+      continue;
+    }
     for (const tc of drainRegistry()) {
       if (settled.has(tc.name)) { skippedSettled.push(tc.name); continue; }
       if (options.only && !options.only.includes(tc.name)) continue;
@@ -267,6 +304,14 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   await flushReporter();
   // flush 기한을 넘긴 Reporter 가 나중에 경고를 더해도 리포트는 바뀌지 않도록 복사한다
   return { runId, tests, summary, events, ...(warnings.length ? { warnings: warnings.map(hide) } : {}), ...(cancelled ? { cancelled } : {}), ...(skippedSettled.length ? { skippedSettled } : {}), ...(excludedByTag.length ? { excludedByTag } : {}) };
+
+  /** 불러오지 못한 파일의 테스트 이름: 돌린 파일들의 공통 폴더 기준 경로(노드마다 폴더 위치가 달라도 같은 이름이 되게) */
+  function loadName(file: string): string {
+    const dirs = files.map((f) => path.dirname(path.resolve(f)).split(path.sep));
+    let n = 0;
+    while (dirs.every((d) => n < d.length && d[n] === dirs[0]![n])) n++;
+    return path.relative(dirs[0]!.slice(0, n).join(path.sep) || path.sep, path.resolve(file)).split(path.sep).join('/');
+  }
 
   async function flushReporter(): Promise<void> {
     if (!options.reporter) return;
@@ -286,9 +331,10 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     warnings.push(...(options.reporter.warnings ?? []));
   }
 
-  async function runOne(tc: TestCase, file: string): Promise<TestResult> {
+  async function runOne(tc: TestCase, file: string, loadError?: LoadError): Promise<TestResult> {
     // 취소된 뒤에는 시작하지 않는다: skipped(errorCode cancelled) attempt 하나로 기록해, 작성자가 건너뛴 test.skip 과 Verdict 가 구분할 수 있게 한다
     if (halted() && !tc.skip) { cutShort = true; return runAttempt(tc, file, 1, true); }
+    if (loadError) return runAttempt(tc, file, 1, false, loadError); // 다시 불러도 같다: 재시도하지 않는다
     let last = await runAttempt(tc, file, 1);
     // failed 만 다시 돈다: blocked 는 기기 문제라 반복해도 같고, skipped 는 attempt 하나(attemptNo 1)로 보고하고 끝난다.
     // strict 녹화 캐시 실패(cache-miss·cache-stale)도 다시 돌지 않는다: 녹화와 테스트가 맞지 않는다는 결정적 판정이다
@@ -304,7 +350,15 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     return warnings.length ? { ...last, warnings } : last;
   }
 
-  async function runAttempt(tc: TestCase, file: string, attemptNo: number, cancelledSkip = false): Promise<TestResult> {
+  async function runAttempt(tc: TestCase, file: string, attemptNo: number, cancelledSkip = false, loadError?: LoadError): Promise<TestResult> {
+    // 테스트 코드는 이 시도에만 유효한 엔진을 쓴다(기한이 지나면 닫힌다). 러너의 정리(캡처·restart)는 원래 엔진으로
+    const guard = testTimeoutMs > 0 ? attemptEngine(options.engine) : undefined;
+    const engine = guard?.engine ?? options.engine;
+    /** 기한이 지나 시도를 끝냈다: 멈추지 못한 테스트 코드가 뒤늦게 내는 스텝을 버린다 */
+    let over = false;
+    /** 기한에 닿으면 진행 중인 agent.act 를 멈춘다 */
+    const expiry = new AbortController();
+    let acting = 0;
     const attemptId = randomUUID();
     const steps: StepRecorded[] = [];
     const artifacts: AttemptFinished['artifacts'] = [];
@@ -317,7 +371,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const keepTrace = (result: AttemptResult): boolean => options.trace?.mode === 'on' || result === 'failed' || result === 'blocked';
 
     const finish = (result: AttemptResult, error?: Error, cache?: TestResult['cache']): TestResult => {
-      const errorCode = cancelledSkip ? CANCELLED_CODE : error instanceof DebugStop ? STOPPED_CODE : error instanceof EngineError ? error.code : error instanceof AssertionError ? 'assertion' : error instanceof CacheReplayError ? error.code : error instanceof AgentBlockedError ? AGENT_BLOCKED_CODE : error instanceof AgentActError ? 'agent' : error instanceof ModelConfigError ? AGENT_CONFIG_CODE : error instanceof SecretMissingError ? SECRET_MISSING_CODE : error ? 'error' : undefined;
+      const errorCode = cancelledSkip ? CANCELLED_CODE : error instanceof DebugStop ? STOPPED_CODE : error instanceof EngineError ? error.code : error instanceof AssertionError ? 'assertion' : error instanceof CacheReplayError ? error.code : error instanceof AgentBlockedError ? AGENT_BLOCKED_CODE : error instanceof AgentActError ? 'agent' : error instanceof ModelConfigError ? AGENT_CONFIG_CODE : error instanceof SecretMissingError ? SECRET_MISSING_CODE : error instanceof LoadError ? LOAD_ERROR_CODE : error instanceof TestTimeoutError ? TEST_TIMEOUT_CODE : error ? 'error' : undefined;
       // 남길 트레이스(on, on-failure 의 실패)는 그 파일들을 kind trace 아티팩트로 신고한다(console-trace 01) — 파일은 end() 가 쓴다(trace.json)·이미 썼다(스텝 화면)
       if (traceDir && keepTrace(result)) {
         for (const t of traceSteps) for (const f of [t.screenshot, t.tree]) if (f) artifacts.push({ kind: 'trace', key: traceArtifactKey(attemptId, f) });
@@ -345,6 +399,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     /** 마지막 스텝이 실패했으면 그 스텝(디버그 실패 훅이 '어디서' 로 쓴다 — 기록 문구의 실패 접미사를 다시 파싱하지 않게) */
     let lastFailed: Pick<DebugStepInfo, 'stepIndex' | 'kind' | 'instruction'> | undefined;
     const onStep = (step: StepEvent): void => {
+      if (over) return;
       // 결과(TestResult.steps)와 이벤트가 같은 가린 객체를 쓴다
       const ev: StepRecorded = hideEvent({
         ...base(), type: 'step.recorded' as const, attemptId, stepIndex: steps.length, kind: step.kind,
@@ -367,7 +422,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       traceSteps.push(t);
       const name = String(ev.stepIndex).padStart(3, '0');
       traceChain = traceChain.then(async () => {
-        const obs = await engine.observe({ pixels: true });
+        const obs = await options.engine.observe({ pixels: true });
         await fs.mkdir(traceDir, { recursive: true });
         await fs.writeFile(path.join(traceDir, `${name}.tree.json`), JSON.stringify({ root: hideDeep(obs.root), atomic: obs.atomic ?? null }));
         t.tree = `${name}.tree.json`;
@@ -453,6 +508,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         open: (target) => session('open', target),
         back: () => session('back'),
         restart: (target?: string) => session('restart', target),
+        openUrl: (url) => session('openUrl', url),
       },
       screen,
       expect: (locator, o) => makeExpect(locator, { timeoutMs: timeoutMs / 2, ...o, onStep, beforeStep: gate }),
@@ -505,14 +561,15 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
             }
           }
           let r;
+          acting++;
           try {
-            r = await runAct(engine, goal, { executor: options.agent.executor, secrets: secretBox, pii: pii ?? false, ...(prefix ? { replayedPrefix: { done: prefix.done, total: prefix.total, reason: prefix.reason, ...(prefix.gap ? { gap: prefix.gap } : {}) }, ...(prefix.startRoot ? { anchorsFrom: prefix.startRoot } : {}) } : {}), ...(options.agent.safetyNet ? { safetyNet: options.agent.safetyNet } : {}), ...(options.agent.incidents ? { incidents: options.agent.incidents } : {}), ...(options.agent.maxTurns !== undefined ? { maxTurns: options.agent.maxTurns } : {}), ...(options.agent.timeoutMs !== undefined ? { timeoutMs: options.agent.timeoutMs } : {}) });
+            r = await runAct(engine, goal, { executor: options.agent.executor, signal: expiry.signal, ...(options.agent.appNotes ? { appNotes: options.agent.appNotes } : {}), secrets: secretBox, pii: pii ?? false, ...(prefix ? { replayedPrefix: { done: prefix.done, total: prefix.total, reason: prefix.reason, ...(prefix.gap ? { gap: prefix.gap } : {}) }, ...(prefix.startRoot ? { anchorsFrom: prefix.startRoot } : {}) } : {}), ...(options.agent.safetyNet ? { safetyNet: options.agent.safetyNet } : {}), ...(options.agent.incidents ? { incidents: options.agent.incidents } : {}), ...(options.agent.maxTurns !== undefined ? { maxTurns: options.agent.maxTurns } : {}), ...(options.agent.timeoutMs !== undefined ? { timeoutMs: options.agent.timeoutMs } : {}) });
           } catch (err) {
             // 관찰 실패·인프라 오류(기기 없음 등)로 루프가 던져도 act 스텝은 남긴다(act 하나 = 스텝 하나). 오류는 그대로 올려 엔진 코드가 errorCode 가 된다
             const p = actProgressOf(err); // 던지기 전까지 쓴 모델 호출·토큰도 비용으로 남긴다
             onStep({ kind: 'act', instruction: `act ${JSON.stringify(goal)}`, durationMs: Date.now() - started, ...(p ? { modelCalls: p.modelCalls, ...(p.usage ? { usage: p.usage } : {}) } : {}), error: err instanceof Error ? err.message : String(err), cache: 'live' });
             throw err;
-          }
+          } finally { acting--; }
           // 툴 요약: 이름과 대상 ref 만(입력한 글자는 남기지 않는다 — 비밀값일 수 있다). ref 는 모델이 쓴 값이라 ref 모양일 때만 싣는다
           const refOf = (input: unknown): string => { const v = (input as { ref?: unknown } | null)?.ref; return typeof v === 'string' && /^@[\w:.-]{1,40}$/.test(v) ? ` ${v}` : ''; };
           // 안전망 개입도 남긴다: 다시 찾은 대상(→ 새 ref), 실행하지 않은 이유(사라짐·애매함·덮임)
@@ -573,10 +630,39 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       },
     };
 
-    try {
+    if (loadError) {
+      onStep({ kind: 'locator', instruction: `테스트 파일 ${tc.name}`, durationMs: 0, error: loadError.message });
+      return end(finish('failed', loadError));
+    }
+    /** 테스트 본문을 기한 안에서 돌린다 */
+    const body = async (): Promise<void> => {
       // 시도마다 처음 화면에서 시작한다(실패 직후 restart 로 앱 상태는 이미 버렸다)
       await session('open');
       await tc.fn(fixtures);
+    };
+    const withinLimit = async (): Promise<void> => {
+      if (!guard) return body();
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<'timeout'>((r) => { timer = setTimeout(() => r('timeout'), testTimeoutMs); });
+      const work = body();
+      try { if ((await Promise.race([work, limit])) !== 'timeout') return; } finally { clearTimeout(timer); }
+      guard.close();
+      expiry.abort(new Error('테스트 기한'));
+      // 기기로 간 조작이 끝나야 act 가 중지를 보고 그때까지의 모델 호출을 기록한다: 먼저 그것을, 그 뒤 기록할 틈을
+      const idle = await guard.idle(TIMEOUT_IDLE_MS);
+      if (acting > 0) {
+        const grace = new Promise<void>((r) => { timer = setTimeout(r, TIMEOUT_GRACE_MS); });
+        await Promise.race([work.catch(() => undefined), grace]);
+        clearTimeout(timer);
+      }
+      over = true;
+      void work.catch(() => undefined); // 뒤늦은 거부는 이미 끝난 시도의 것
+      if (!idle) attemptWarnings.push(`기한 뒤 ${TIMEOUT_IDLE_MS}ms 안에 진행 중이던 기기 호출이 끝나지 않음`);
+      throw new TestTimeoutError(`테스트가 기한 ${testTimeoutMs}ms 안에 끝나지 않음`);
+    };
+
+    try {
+      await withinLimit();
       await traceIdle();
       return end(finish('passed', undefined, await settleCache()));
     } catch (e) {
@@ -593,27 +679,31 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       const blocked = deviceGone || error instanceof ModelConfigError || error instanceof SecretMissingError || error instanceof AgentBlockedError;
       await capture(attemptId).catch((err: unknown) => attemptWarnings.push(`아티팩트 저장 실패: ${errorMessage(err)}`));
       // 실패한 시도가 남긴 앱 상태를 바로 버린다(재시도·다음 테스트·마지막 테스트 모두). 기기가 없으면 restart 도 안 되므로 건너뛴다
-      if (!deviceGone) await session('restart').catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
+      if (!deviceGone) await session('restart', undefined, options.engine).catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
       const cache = await settleCache(error);
       return end(finish(blocked ? 'blocked' : 'failed', error, cache));
     }
 
-    async function session(kind: 'open' | 'back' | 'restart', target?: string): Promise<void> {
+    async function session(kind: 'open' | 'back' | 'restart' | 'openUrl', target?: string, on: Engine = engine): Promise<void> {
       // app.* 는 스텝이 아니라 게이트를 거치지 않는다 — 앞 스텝의 트레이스 화면 캡처가 이 동작과 섞이지 않게 여기서 기다린다
       await traceIdle();
-      if (!engine.session) throw new EngineError('unsupported-action', `엔진 ${engine.name} 은 session capability 가 없다`);
-      if (kind === 'open') await engine.session.open(target);
-      else if (kind === 'back') await engine.session.back();
-      else await engine.session.restart(target).catch((err: unknown) => {
+      if (!on.session) throw new EngineError('unsupported-action', `엔진 ${on.name} 은 session capability 가 없다`);
+      if (kind === 'open') await on.session.open(target);
+      else if (kind === 'back') await on.session.back();
+      else if (kind === 'openUrl') {
+        if (!on.session.openUrl) throw new EngineError('unsupported-action', `엔진 ${on.name} 은 URL 을 열 수 없다`);
+        await on.session.openUrl(target!);
+      }
+      else await on.session.restart(target).catch((err: unknown) => {
         // appId 없는 엔진은 restart 가 unsupported-action: 처음 화면을 다시 여는 것으로 대신한다
-        if (err instanceof EngineError && err.code === 'unsupported-action') return engine.session!.open(target);
+        if (err instanceof EngineError && err.code === 'unsupported-action') return on.session!.open(target);
         throw err;
       });
     }
 
     async function capture(id: string): Promise<void> {
       if (!options.artifactsDir) return;
-      const obs = await engine.observe({ pixels: true });
+      const obs = await options.engine.observe({ pixels: true });
       await fs.mkdir(options.artifactsDir, { recursive: true });
       const treeKey = `${id}.screen-tree.json`;
       // 트리는 값 일치로 가린다(secure 가 아닌 칸에 입력한 비밀값). 스크린샷 픽셀은 가릴 수 없다 — 아티팩트 디렉터리는 비밀로 다룬다

@@ -83,7 +83,7 @@ export async function runExploreRun(opts: ExploreRunOptions): Promise<ExploreRun
       });
     }
     result = await runExplore(opts.engine, opts.goal, {
-      executor: opts.agent.executor, budget: opts.budget,
+      executor: opts.agent.executor, budget: opts.budget, ...(opts.agent.appNotes ? { appNotes: opts.agent.appNotes } : {}),
       ...(pii ? { pii } : {}), ...(opts.agent.incidents ? { incidents: opts.agent.incidents } : {}), ...(opts.agent.safetyNet ? { safetyNet: opts.agent.safetyNet } : {}), ...(opts.signal ? { signal: opts.signal } : {}),
       onFinding: async (f) => {
         const artifacts = await capture().catch(() => []);

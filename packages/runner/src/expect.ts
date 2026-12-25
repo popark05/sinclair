@@ -1,5 +1,5 @@
 // 판정: `await expect(locator).toHaveText('…')`. 기한 안에 재관찰하며 통과하는 순간 끝난다. 화면을 바꾸지 않는다(locate 만).
-import { EngineError, type SemanticNode } from '@sinclair/protocol';
+import { EngineError, isChecked, type SemanticNode } from '@sinclair/protocol';
 import type { Locator, StepEvent } from './screen.ts';
 import { summarize } from './summary.ts';
 
@@ -108,11 +108,11 @@ export function expect(locator: Locator, options: ExpectOptions = {}): LocatorAs
         return { pass: matchText(n[field], expected as string | RegExp, contains), actual: n[field] };
       });
 
-    const state = (name: string, key: 'checked' | 'disabled') =>
+    const state = (name: string, on: (n: SemanticNode) => boolean) =>
       run(name, undefined, (nodes) => {
         if (nodes.length === 0) return { pass: false, actual: '(노드 없음)', evaluable: false };
         const n = single(nodes, locator);
-        return { pass: n.states?.[key] === true, actual: n.states ?? {} };
+        return { pass: on(n), actual: n.states ?? {} };
       });
 
     return {
@@ -122,8 +122,8 @@ export function expect(locator: Locator, options: ExpectOptions = {}): LocatorAs
       toHaveText: (text) => reading('toHaveText', text, 'text', false),
       toContainText: (text) => reading('toContainText', text, 'text', true),
       toHaveValue: (value) => reading('toHaveValue', value, 'value', false),
-      toBeChecked: () => state('toBeChecked', 'checked'),
-      toBeDisabled: () => state('toBeDisabled', 'disabled'),
+      toBeChecked: () => state('toBeChecked', isChecked),
+      toBeDisabled: () => state('toBeDisabled', (n) => n.states?.disabled === true),
       toHaveCount: (count) => run('toHaveCount', count, (nodes) => ({ pass: nodes.length === count, actual: nodes.length })),
     };
   }
