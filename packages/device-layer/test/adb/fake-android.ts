@@ -144,8 +144,8 @@ export class FakeAndroid {
     }
     if (/^am force-stop '[^']+'$/.test(command)) return {};
     if ((m = /^am start -W -a android\.intent\.action\.VIEW -d '([^']+)'$/.exec(command))) {
-      // 실제 am 은 처리할 액티비티가 없어도 종료 코드 0 으로 "Error: ..." 만 출력한다.
-      if (m[1]!.startsWith('nothing://')) return { stdout: 'Starting: Intent { act=android.intent.action.VIEW }\nError: Activity not started, unable to resolve Intent\n' };
+      // 실제 am 은 처리할 액티비티가 없어도 종료 코드 0 으로 "Error: ..." 만 출력한다. Android 17(SM-F956N)은 1 로 끝난다(nothing17).
+      if (/^nothing(17)?:/.test(m[1]!)) return { exit: m[1]!.startsWith('nothing17') ? 1 : 0, stdout: 'Starting: Intent { act=android.intent.action.VIEW }\nError: Activity not started, unable to resolve Intent\n' };
       return { stdout: 'Starting: Intent { act=android.intent.action.VIEW }\nStatus: ok\n' };
     }
     if (command === 'screencap -p') return this.failInput ? { stderr: `${this.failInput}\n`, exit: 1 } : { stdout: this.screenshotPng };

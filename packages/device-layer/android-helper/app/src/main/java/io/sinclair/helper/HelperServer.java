@@ -26,7 +26,8 @@ import java.nio.charset.StandardCharsets;
  */
 final class HelperServer extends Thread {
     /** 호스트는 adb forward 를 거쳐 요청 하나씩 보내므로 동시 연결은 몇 개면 충분하다. 넘치면 커널이 거절한다. */
-    private static final int BACKLOG = 8;
+    /** 넉넉히: 이 앱이 얼어 accept 를 못 하는 동안 대기열이 차면 adbd 가 connect 에서 멈춰 기기의 모든 adb 가 막힌다. */
+    private static final int BACKLOG = 128;
     /** 느린 클라이언트가 워커 스레드를 붙들지 못하게 한다. 루프백 + adb forward 에서 정상 요청은 수 ms 안에 끝난다. */
     private static final int SOCKET_TIMEOUT_MS = 5_000;
     /** 요청 줄·헤더 한 줄의 최대 길이와 헤더 수. 넘기면 400. 메모리 소진 방지. */

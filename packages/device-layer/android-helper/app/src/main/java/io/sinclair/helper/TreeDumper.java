@@ -4,10 +4,14 @@ import android.accessibilityservice.AccessibilityService;
 import android.graphics.Rect;
 import android.os.Build;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 접근성 트리를 packages/protocol 의 SemanticNode 모양으로 직렬화한다.
@@ -35,10 +39,59 @@ final class TreeDumper {
             return empty;
         }
         try {
-            return toNode(root, 0);
+            List<AccessibilityNodeInfo> panes = sideBySide(root);
+            if (panes.size() < 2) return toNode(root, 0);
+            JSONObject screen = new JSONObject();
+            screen.put("ref", "@e" + (nextRef++));
+            screen.put("role", "group");
+            Rect all = new Rect();
+            JSONArray children = new JSONArray();
+            for (AccessibilityNodeInfo pane : panes) {
+                all.union(boundsOf(pane));
+                children.put(toNode(pane, 1));
+                if (pane != root) recycle(pane);
+            }
+            screen.put("rect", rectJson(all));
+            screen.put("children", children);
+            return screen;
         } finally {
             recycle(root);
         }
+    }
+
+    /**
+     * 펼친 폴더블·태블릿은 앱 하나가 창 두 개로 나란히 뜬다(activity embedding: 설정의 목록 | 상세). 활성 창만 읽으면 옆 화면이 통째로 빠진다.
+     * 같은 앱의, 서로 겹치지 않는 앱 창만 왼쪽(위쪽)부터 모은다. 겹치는 창(대화상자 뒤 화면)과 다른 앱(분할 화면)은 넣지 않는다.
+     */
+    private List<AccessibilityNodeInfo> sideBySide(AccessibilityNodeInfo active) {
+        List<AccessibilityNodeInfo> panes = new ArrayList<>();
+        panes.add(active);
+        CharSequence pkg = active.getPackageName();
+        if (pkg == null) return panes;
+        for (AccessibilityWindowInfo w : service.getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || w.getId() == active.getWindowId()) continue;
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r == null) continue;
+            Rect b = boundsOf(r);
+            boolean apart = r.getPackageName() != null && pkg.toString().contentEquals(r.getPackageName()) && !b.isEmpty();
+            for (AccessibilityNodeInfo p : panes) apart = apart && !Rect.intersects(b, boundsOf(p));
+            if (apart) panes.add(r); else recycle(r);
+        }
+        panes.sort((a, b) -> {
+            Rect x = boundsOf(a), y = boundsOf(b);
+            return x.left != y.left ? Integer.compare(x.left, y.left) : Integer.compare(x.top, y.top);
+        });
+        return panes;
+    }
+
+    private static Rect boundsOf(AccessibilityNodeInfo node) {
+        Rect r = new Rect();
+        node.getBoundsInScreen(r);
+        return r;
+    }
+
+    private static JSONObject rectJson(Rect r) throws JSONException {
+        return new JSONObject().put("x", r.left).put("y", r.top).put("width", Math.max(0, r.width())).put("height", Math.max(0, r.height()));
     }
 
     private JSONObject toNode(AccessibilityNodeInfo node, int depth) throws JSONException {
@@ -65,14 +118,7 @@ final class TreeDumper {
         CharSequence hint = node.getHintText();
         if (hint != null && hint.length() > 0) o.put("placeholder", hint.toString());
 
-        Rect r = new Rect();
-        node.getBoundsInScreen(r);
-        JSONObject rect = new JSONObject();
-        rect.put("x", r.left);
-        rect.put("y", r.top);
-        rect.put("width", Math.max(0, r.width()));
-        rect.put("height", Math.max(0, r.height()));
-        o.put("rect", rect);
+        o.put("rect", rectJson(boundsOf(node)));
 
         JSONObject states = new JSONObject();
         if (node.isFocused()) states.put("focused", true);

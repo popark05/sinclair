@@ -73,6 +73,23 @@ describe('AndroidBackend 상태 판정', () => {
     expect(device?.stateDetail).toContain('adb kill-server');
   });
 
+  it('첫 연결이 열자마자 끊기면 한 번 바로 다시 붙는다 — 데몬이 약 6초 offline 으로 보고해 기기를 쓰지 못했다(실기 SM-F956N)', async () => {
+    const { backend, usbDevice } = setup();
+    usbDevice.dropReads = 1;
+    expect((await backend.listDevices())[0]?.state).toBe('device');
+    // 끊긴 뒤 USB 목록에서 잠깐 사라지기도 한다: 다시 나타날 때까지 기다린다
+    const gone = setup('PHONE3');
+    gone.usbDevice.dropReads = 1;
+    const list = gone.usb.getDevices.bind(gone.usb);
+    let hidden = 2;
+    gone.usb.getDevices = async () => (gone.usbDevice.dropReads === 0 && hidden-- > 0 ? [] : list());
+    expect((await gone.backend.listDevices())[0]?.state).toBe('device');
+    const dead = setup('PHONE2');
+    dead.usbDevice.dropReads = 100;
+    expect((await dead.backend.listDevices())[0]?.state).toBe('offline');
+    expect(dead.usbDevice.dropReads).toBeGreaterThanOrEqual(98); // 되풀이하지 않는다
+  });
+
   it('점유가 풀리면 다음 목록 갱신에서 device 로 복구된다', async () => {
     const { backend, usbDevice } = setup();
     backend.invalidate();
@@ -263,6 +280,8 @@ describe('AndroidBackend 앱·URL·스크린샷 (adb shell 경로)', () => {
     await backend.openUrl('PHONE1', 'myapp://home?x=1&y=2');
     expect(phone.shellCommands).toEqual(["am start -W -a android.intent.action.VIEW -d 'myapp://home?x=1&y=2'"]);
     await expect(backend.openUrl('PHONE1', 'nothing://handles-this')).rejects.toThrow(/Error:/);
+    // 열 앱이 없는 URL 은 기기 고장이 아니다: 엔진이 unsupported-action 으로 옮긴다
+    for (const url of ['nothing://handles-this', 'nothing17://exit-1']) await expect(backend.openUrl('PHONE1', url)).rejects.toMatchObject({ code: RPC_ERRORS.invalidParams });
   });
 
   it('screenshot 은 screencap -p 의 바이트를 그대로(PNG 시그니처 포함) 돌려준다', async () => {
@@ -469,6 +488,12 @@ describe('AndroidBackend 헬퍼 온보딩과 device.dump.ui', () => {
     expect(device?.helper?.state).toBe('ready');
     expect(phone.secureSettings.get('enabled_accessibility_services')).toContain(phone.helper.service);
     expect(steps).toEqual([expect.stringMatching(/^헬퍼 설치 중/), '헬퍼 설치됨', '접근성 활성화 재시도 1/3', '접근성 활성화 재시도 2/3', '접근성 서비스 활성화됨', expect.stringMatching(/^헬퍼 준비됨/)]);
+  });
+
+  it('헬퍼를 배터리 최적화에서 뺀다 — Samsung 이 백그라운드 헬퍼를 얼리면 adbd 가 그 포트 연결에서 2분 넘게 멈춰 모든 adb 가 막혔다(실기 SM-F956N)', async () => {
+    const { backend, phone } = helperSetup();
+    expect((await backend.listDevices())[0]?.helper?.state).toBe('ready');
+    expect(phone.shellCommands).toContain(`cmd deviceidle whitelist +${phone.helper.pkg}`);
   });
 
   it('접근성 설정이 먹지 않으면(서비스 안 켜짐) helper 는 disabled 다', async () => {

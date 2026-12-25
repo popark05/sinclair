@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { HELPER_PACKAGE, HELPER_SERVICE, HELPER_VERSION, HelperHttpError, HelperSession, type HelperAction } from './helper-client.ts';
 import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
-import { AdbAuthException, AdbUsbAccessException } from '../adb/errors.ts';
+import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException } from '../adb/errors.ts';
 import type { UsbBackend } from '../adb/transport/usb-discovery.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
 
@@ -67,6 +67,10 @@ export function parseForegroundApp(out: string): string | undefined {
 function shellQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
+
+/** 열자마자 끊긴 연결을 다시 열기까지(ms) */
+const RECONNECT_DELAY_MS = 300;
+const RECONNECT_TRIES = 7;
 
 export interface AndroidBackendOptions {
   /** Dadb 옵션(테스트에서 가짜 키/타임아웃을 줄 때). */
@@ -165,6 +169,18 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     if (!entry.probe) {
       entry.probe = entry.dadb
         .connect()
+        // 새 프로세스의 첫 연결이 열자마자 끊기는 기기가 있다(SM-F956N, macOS kIOReturnNotResponding). 다시 열면 바로 된다
+        .catch(async (e) => {
+          if (!((e as Error).cause instanceof AdbConnectionClosedException)) throw e; // 핸드셰이크 실패로 감싸여 온다. 승인 대기·점유·시간 초과는 다시 하지 않는다
+          for (let left = RECONNECT_TRIES; ; left--) {
+            await new Promise((r) => setTimeout(r, RECONNECT_DELAY_MS));
+            try { return await entry.dadb.connect(); } catch (again) {
+              // 끊긴 기기가 USB 목록에서 잠깐 사라진 동안만 더 기다린다(그 오류에는 cause 가 없다)
+              const absent = again instanceof AdbConnectException && !(again instanceof AdbUsbAccessException) && again.cause === undefined;
+              if (!absent || left <= 1) throw again;
+            }
+          }
+        })
         .then(() => readProps(entry))
         .then(() => {
           entry.state = 'device';
@@ -310,6 +326,9 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
           step('헬퍼 설치됨');
         } else step('헬퍼 이미 설치됨');
       }
+
+      // 배터리 최적화에서 뺀다: Samsung(Freecess)은 백그라운드 앱을 몇 초 만에 얼리고, 언 헬퍼에 연결하려는 adbd 가 멈춰 기기의 모든 adb 가 막힌다. 안 되는 기기에서는 그대로 간다
+      await sh(`cmd deviceidle whitelist +${HELPER_PACKAGE}`).catch(() => '');
 
       // Secure Folder 가 있는 Samsung 은 --user 0 이 없으면 다른 사용자에 쓰여 서비스가 켜지지 않는다.
       let activated = false;
@@ -493,9 +512,16 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
 
   /** am/monkey 는 실패해도 종료 코드 0 으로 "Error: ..." 만 출력하는 경우가 있어 출력으로도 판정한다. */
   async function runActivityManager(deviceId: string, command: string): Promise<void> {
-    const out = await run(deviceId, command);
-    const error = /^(Error:.*|\*\* No activities found.*)$/m.exec(out);
-    if (error) throw new Error(`앱 실행 실패: ${error[0]}`);
+    // 종료 코드보다 출력을 먼저 본다: 같은 오류에 옛 Android 는 0, Android 17 은 1 로 끝난다
+    const r = await dadbFor(deviceId).shell(command);
+    const error = /^(Error:.*|\*\* No activities found.*)$/m.exec(r.allOutput);
+    if (!error) {
+      if (r.exitCode !== 0) throw new Error(`셸 명령 실패(exit ${r.exitCode}): ${command}\n${r.allOutput.trim()}`);
+      return;
+    }
+    // 열 앱이 없는 URL: 기기 고장이 아니라 이 기기에서 할 수 없는 요청
+    if (/unable to resolve Intent/i.test(error[0])) throw new RpcError(RPC_ERRORS.invalidParams, `이 URL 을 열 앱이 없음: ${error[0]}`);
+    throw new Error(`앱 실행 실패: ${error[0]}`);
   }
 
   /** 바이너리 출력을 내는 명령. shell() 은 utf-8 로 디코딩하므로 패킷을 직접 모은다. */

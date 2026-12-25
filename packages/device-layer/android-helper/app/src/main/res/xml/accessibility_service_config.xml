@@ -2,12 +2,12 @@
 <!-- 이벤트는 최소(창 전환)만 받고, 트리는 요청 시 getRootInActiveWindow 로 읽는다.
      flagReportViewIds: resource-id 를 testId 로 쓰기 위해 필요.
      canTakeScreenshot: /snapshot 의 takeScreenshot(API 30+). canPerformGestures: /action 의 dispatchGesture.
-     flagRetrieveInteractiveWindows 는 쓰지 않는다: 트리는 getRootInActiveWindow 로 충분하고, 창 목록이 필요해지면 그때 켠다. -->
+     flagRetrieveInteractiveWindows: 펼친 폴더블에서 나란히 뜬 같은 앱의 창을 함께 읽는다(TreeDumper.sideBySide). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="100"
-    android:accessibilityFlags="flagDefault|flagReportViewIds"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
     android:canPerformGestures="true"

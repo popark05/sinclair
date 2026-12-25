@@ -27,6 +27,8 @@ export class FakeUsbDevice implements UsbDeviceLike {
   claimed = new Set<number>();
   /** claimInterface를 이 오류로 실패시킨다(adb server 점유 흉내). */
   claimError: Error | undefined;
+  /** 이만큼의 읽기가 곧바로 끊긴다(실기 SM-F956N: 새 프로세스의 첫 연결이 0xE00002ED 로 끊기고 다시 열면 된다) */
+  dropReads = 0;
   /** true면 transferOut이 끝나지 않는다(기기 정체). */
   stallWrites = false;
   /** configuration/configurations 접근 시 throw(열 수 없는 기기). */
@@ -147,6 +149,7 @@ export class FakeUsbDevice implements UsbDeviceLike {
   async transferIn(ep: number, length: number, timeout = 1000): Promise<{ data?: DataView; status: string }> {
     this.transferInCalls++;
     this.check(ep === IN_EP, 'transferIn');
+    if (this.dropReads > 0) { this.dropReads--; throw new Error('transferIn error: Unknown(3758097133)'); }
     const rounded = Math.ceil(length / PACKET) * PACKET;
     const deadline = Date.now() + timeout;
     const parts: Buffer[] = [];
