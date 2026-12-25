@@ -108,7 +108,12 @@ async function main(): Promise<void> {
       return moved / ref.length;
     });
     // 패널에서 위로 드래그(홈 화면이면 앱 목록이 열린다 — 화면이 크게 바뀐다). 끝나면 홈으로 되돌린다
-    const box = (await canvas.boundingBox())!;
+    const outer = (await canvas.boundingBox())!;
+    // 화면은 비율을 지켜 가운데 맞춰 그린다: 펼친 폴더블(거의 정사각)은 위아래가 여백이라 그림이 있는 곳만 쓴다
+    const px = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
+    const fit = Math.min(outer.width / px.w, outer.height / px.h);
+    const box = { x: outer.x + (outer.width - px.w * fit) / 2, y: outer.y + (outer.height - px.h * fit) / 2, width: px.w * fit, height: px.h * fit };
+    console.log(`패널 ${Math.round(outer.width)}×${Math.round(outer.height)}, 그림 ${Math.round(box.width)}×${Math.round(box.height)}`);
     await win.mouse.move(box.x + box.width / 2, box.y + box.height * 0.85);
     await win.mouse.down();
     await win.mouse.move(box.x + box.width / 2, box.y + box.height * 0.3, { steps: 8 });

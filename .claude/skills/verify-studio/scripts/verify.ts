@@ -184,10 +184,14 @@ async function main(): Promise<void> {
     await win.getByRole('option', { name: new RegExp(`…${deviceId.slice(-4)}`) }).click();
   }
   // 고른 기기의 화면(alt 에 마스킹 시리얼): --platform 으로 바꿨으면 바뀐 뒤의 화면을 잰다
-  const screen = win.getByRole('img', { name: new RegExp(`^기기 화면.*…${deviceId.slice(-4)}`) });
+  const screen = win.getByRole('img', { name: new RegExp(`^(기기|실시간) 화면.*…${deviceId.slice(-4)}`) });
   await screen.waitFor({ timeout: 30_000 });
-  const natural = await screen.evaluate((el: HTMLImageElement) => ({ w: el.naturalWidth, h: el.naturalHeight }));
-  check('기기 화면 스냅샷을 그림', natural.w > 0 && natural.h > 0, `${natural.w}×${natural.h}, 기동 ${Date.now() - t0}ms`);
+  // 스냅샷은 img, 실시간 화면은 canvas(첫 프레임 전에는 기본 300×150 이라 프레임을 기다린다)
+  type Drawn = HTMLImageElement | HTMLCanvasElement;
+  const size = () => screen.evaluate((el: Drawn) => ('naturalWidth' in el ? { w: el.naturalWidth, h: el.naturalHeight, live: false } : { w: Number(el.dataset.frames) ? el.width : 0, h: el.height, live: true }));
+  let natural = await size();
+  for (const until = Date.now() + 30_000; !natural.w && Date.now() < until; natural = await size()) await sleep(200);
+  check('기기 화면을 그림', natural.w > 0 && natural.h > 0, `${natural.live ? '실시간' : '스냅샷'} ${natural.w}×${natural.h}, 기동 ${Date.now() - t0}ms`);
   // 현재 앱: 기기에 앞 화면 앱을 묻고(fake 는 구현이 없어 화면 트리의 resource-id 로) 버튼 옆에 결과를 보인다
   await win.getByRole('button', { name: '현재 앱' }).click();
   const toolbarStatus = win.getByRole('status', { name: '툴바 상태' });
