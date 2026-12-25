@@ -38,8 +38,17 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
     // 녹화 액션은 성공한 툴 호출(done 제외)과 같은 순서다 — 턴의 locator 와 짝짓는다
     const okTurns = rec.turns.filter((t) => t.result === 'ok' && t.tool && t.tool !== 'done');
     const actions = rec.result?.recording?.actions ?? [];
+    /** 아직 코드로 옮기지 않은 스크롤의 방향: 다음 대상을 찾는 스크롤로 옮긴다 */
+    let scrolled: string | undefined;
+    const scrollNote = (d: string): string => `  // scroll${d ? ` ${d}` : ''}: 결정적 코드로 옮기지 않음 — 다음 대상이 화면 밖이면 scrollIntoView() 를 쓴다`;
     okTurns.forEach((t, i) => {
       const a = actions[i];
+      if (t.tool === 'scroll') { scrolled = a?.direction ?? ''; return; }
+      if (scrolled !== undefined) {
+        if (t.locator) { fixtures.add('screen'); lines.push(`  await ${t.locator}.scrollIntoView(${scrolled && scrolled !== 'down' ? `{ direction: '${scrolled}' }` : ''});`); }
+        else lines.push(scrollNote(scrolled));
+        scrolled = undefined;
+      }
       if (t.tool === 'back') { fixtures.add('app'); lines.push('  await app.back();'); return; }
       // enter_secret(agent-secrets): 입력칸이면 type(secret()), 키패드면 screen.tapKeys(secret()) — 값은 실행 때 비밀값 저장소에서
       if (t.tool === 'enter_secret') {
@@ -50,7 +59,6 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
         else lines.push(`  await screen.tapKeys(secret('${name}'));`);
         return;
       }
-      if (t.tool === 'scroll') { lines.push(`  // scroll${a?.direction ? ` ${a.direction}` : ''}: 결정적 코드로 옮기지 않음 — 다음 대상이 화면 밖이면 scrollIntoView() 를 쓴다`); return; }
       const text = t.tool === 'type' && a?.text !== undefined ? textExpr(a.text) : undefined;
       if (text?.usesSecret) fixtures.add('secret');
       if (!t.locator) {
@@ -66,6 +74,7 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
       else if (t.tool === 'clear') lines.push(`  await ${t.locator}.clear();`);
       else lines.push(`  // ${t.tool}: 결정적 코드로 옮기지 않음`);
     });
+    if (scrolled !== undefined) lines.push(scrollNote(scrolled));
   }
   const call = (j: Judgment): string => (j.kind === 'expect' ? expectCode(locatorCode(j.query), j.matcher, j.expected) : `agent.assert(${jsString(j.statement)})`);
   for (const j of passed) {

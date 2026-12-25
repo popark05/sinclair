@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { agentFromEnv, ModelConfigError, type AgentSetup } from '@sinclair/agent';
+import { agentFromEnv, APP_NOTES_DIR, createAppNotes, ModelConfigError, type AgentSetup } from '@sinclair/agent';
 import { runTests, createHttpCacheStore, type Reporter } from '@sinclair/runner';
 import { traceFileOfKey, type RunEvent } from '@sinclair/protocol';
 import { AgentConfigError, type RunArgs } from './args.ts';
@@ -69,6 +69,12 @@ export async function runOnce(args: RunArgs, deps: RunOnceDeps = {}): Promise<Ex
   return executeRun(args, run, files, deps);
 }
 
+/** 화면에서 앱을 알 수 없을 때 쓸 노트의 앱: 이 실행의 세션 앱(플랫폼이 하나로 정해질 때만 — 다른 플랫폼 앱의 노트를 싣지 않게) */
+export const sessionApp = (args: Pick<RunArgs, 'app' | 'iosApp'>): { defaultApp?: string } => {
+  const only = args.app && args.iosApp && args.app !== args.iosApp ? undefined : args.app ?? args.iosApp;
+  return only ? { defaultApp: only } : {};
+};
+
 /** 등록된 Run 하나를 실행하고 보고한다. 엔진을 못 만들면 run.started + run.finished(infra-failed) 만 보고해 Cycle 에 blocked 가 드러난다 */
 export async function executeRun(args: RunArgs, run: RegisteredRun, files: string[], deps: RunOnceDeps = {}): Promise<ExitCode> {
   const log = deps.log ?? ((line: string) => console.log(line));
@@ -81,6 +87,8 @@ export async function executeRun(args: RunArgs, run: RegisteredRun, files: strin
     // 실행기 설정은 runOnce·데몬 시작 때 이미 검증했다. 그래도 여기서 틀리면(다른 환경으로 불림) 엔진 실패와 같이 Run 을 닫아 lease 만료까지 매달리지 않게 한다
     agent = deps.agent ?? agentFromEnv(deps.env ?? process.env);
     handle = await (deps.createEngine ?? createEngine)(args, log);
+    // 앱 노트: 테스트와 함께 관리하는 사람의 글. iOS 트리에는 앱 id 가 없어 세션 앱의 노트를 쓴다(플랫폼은 기기가 정해져야 안다)
+    agent = { ...agent, appNotes: agent.appNotes ?? createAppNotes(path.resolve(args.appNotes ?? path.join(args.tests, APP_NOTES_DIR)), handle.app ? { defaultApp: handle.app } : sessionApp(args)) };
   } catch (err) {
     log(`${err instanceof ModelConfigError ? '모델 실행기 설정 오류' : err instanceof HelperApkError ? '헬퍼 APK 없음(기기 불가)' : '엔진 준비 실패(기기 불가)'}: ${err instanceof Error ? err.message : String(err)}`);
     const base = () => ({ schema: 1 as const, eventId: randomUUID(), runId: run.runId, at: new Date().toISOString() });
@@ -104,7 +112,7 @@ export async function executeRun(args: RunArgs, run: RegisteredRun, files: strin
       ...(flushBudgetMs !== undefined ? { reporterFlushTimeoutMs: flushBudgetMs } : {}),
       ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir, ...(traceMode !== 'off' ? { trace: { dir: traceDir, mode: traceMode } } : {}), ...(args.excludeTags?.length ? { excludeTags: args.excludeTags } : {}),
       // 녹화 캐시: control-plane 공유 저장. 기본 read-write
-      ...((args.cache ?? 'read-write') !== 'off' ? { cache: { store: createHttpCacheStore(args.controlPlane), mode: args.cache ?? 'read-write' } } : {}), ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}), ...(args.retries !== undefined ? { retries: args.retries } : {}), ...(args.skipTests?.length ? { skipTests: args.skipTests } : {}), ...(deps.signal ? { signal: deps.signal } : {}),
+      ...((args.cache ?? 'read-write') !== 'off' ? { cache: { store: createHttpCacheStore(args.controlPlane), mode: args.cache ?? 'read-write' } } : {}), ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}), ...(args.testTimeoutMs !== undefined ? { testTimeoutMs: args.testTimeoutMs } : {}), ...(args.retries !== undefined ? { retries: args.retries } : {}), ...(args.skipTests?.length ? { skipTests: args.skipTests } : {}), ...(deps.signal ? { signal: deps.signal } : {}),
     });
     const s = report.summary;
     const stats = (reporter as { stats?: { sent: number; accepted: number; duplicate: number; rejected: number; retries: number } }).stats;

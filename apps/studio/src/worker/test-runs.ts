@@ -3,6 +3,7 @@
 // 멈춤(05): 한 스텝씩(스텝 앞)·실패에서(실패 직후) paused 를 보내고 계속·다음 스텝·중지를 기다린다.
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
+import { APP_NOTES_DIR, createAppNotes } from '@sinclair/agent';
 import type { Engine, RunEvent } from '@sinclair/protocol';
 import { collectTests, createHttpCacheStore, runTests, DebugStop, type RunOptions } from '@sinclair/runner';
 import { resolveInside } from '../main/test-files.ts';
@@ -55,7 +56,8 @@ export function createTestRunManager(deps: TestRunDeps) {
       const options: RunOptions = {
         engine, runId, deviceId: input.deviceId,
         ...(input.only?.length ? { only: input.only } : {}),
-        ...(agent ? { agent } : {}),
+        // 앱 노트는 노드에서 돌 때와 같은 자리(테스트 폴더의 app-notes/)에서
+        ...(agent ? { agent: { ...agent, appNotes: createAppNotes(path.join(input.testsDir, APP_NOTES_DIR)) } } : {}),
         ...(input.controlPlane ? { cache: { store: createHttpCacheStore(input.controlPlane) } } : {}),
         trace: { dir: input.traceDir, mode: 'on' },
         signal: state.ac.signal,

@@ -55,8 +55,16 @@ export function treeLabel(n: SemanticNode): string {
   return `${n.role}${label ? ` "${label.length > 40 ? `${label.slice(0, 40)}…` : label}"` : ''}${id ? ` · ${id}` : ''}`;
 }
 
-/** 그 화면에서 정확히 하나로 정해지는 첫 후보(우선순위대로). 없으면 undefined — 결정적 내보내기가 TODO 로 남긴다 */
+/** 이름 없는 행 안에서 탭해도 그 행이 눌리는 글자들: 따로 조작되는 자손(버튼·스위치·입력칸) 안은 뺀다 */
+const PASSIVE_ROLES = new Set(['text', 'image', 'group', 'view']);
+function labelsOf(node: SemanticNode): SemanticNode[] {
+  return (node.children ?? []).filter((c) => PASSIVE_ROLES.has(c.role)).flatMap((c) => [...(c.text ? [c] : []), ...labelsOf(c)]);
+}
+
+/** 그 화면에서 정확히 하나로 정해지는 첫 후보(우선순위대로). 자기 것으로 안 되는 이름 없는 버튼(Android 목록의 행)은 그 안의 글자로. 없으면 undefined — 결정적 내보내기가 TODO 로 남긴다 */
 export function uniqueLocator(root: SemanticNode, ref: string): string | undefined {
   const node = findNode(root, ref);
-  return node ? locatorCandidates(root, node).find((c) => c.count === 1)?.code : undefined;
+  if (!node) return undefined;
+  const sources = node.role === 'button' && !node.name ? [node, ...labelsOf(node)] : [node];
+  return sources.flatMap((n) => locatorCandidates(root, n)).find((c) => c.count === 1)?.code;
 }

@@ -30,6 +30,10 @@ export interface RunArgs {
   timeoutMs?: number;
   /** failed 테스트 재시도 횟수(0~5). 데몬은 Cycle 의 suite.retries 가 있으면 그것을 우선한다 */
   retries?: number;
+  /** 테스트 시도 하나의 전체 기한 ms(없으면 러너 기본 10분, 0 이면 끔) */
+  testTimeoutMs?: number;
+  /** 앱 노트 폴더(없으면 테스트 폴더의 app-notes/) */
+  appNotes?: string;
   /** 돌지 않을 테스트 태그(spec 0003). 데몬은 Cycle 의 suite.excludeTags 를 쓴다 */
   excludeTags?: string[];
   /** 데몬 전용(CLI 옵션 아님): 대체 Run 이 건너뛸, 앞 Run 에서 결과가 확정된 testId(클레임의 skipTests) */
@@ -104,6 +108,8 @@ const positiveInt = (name: string, text: string | undefined, min = 0, max = Infi
   if (!/^\d+$/.test(text) || Number(text) < min || Number(text) > max) throw new AgentConfigError(`--${name} 은 ${min} 이상${Number.isFinite(max) ? ` ${max} 이하` : ''}의 정수여야 함: ${text}`);
   return Number(text);
 };
+/** setTimeout 이 잴 수 있는 최대 ms(러너 MAX_TIMER_MS 와 같은 값) */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 /** 러너 MAX_RETRIES 와 같은 값(test/args.test.ts 가 세 패키지의 상수를 함께 읽어 확인한다) */
 export const MAX_RETRIES = 5;
 
@@ -122,6 +128,8 @@ const OPTIONS = [
   { name: 'upload-artifacts', key: 'uploadArtifacts', env: 'SINCLAIR_AGENT_UPLOAD_ARTIFACTS', required: false, help: 'on(기본)|off — 실패 스냅샷(스크린샷·화면 트리)을 control-plane 에 올린다. 스크린샷은 화면 그대로라 개인정보가 보일 수 있다' },
   { name: 'timeout', key: 'timeoutMs', env: 'SINCLAIR_AGENT_TIMEOUT', required: false, help: 'locator 액션 기한 ms (기본 10000)' },
   { name: 'retries', key: 'retries', env: 'SINCLAIR_AGENT_RETRIES', required: false, help: 'failed 테스트 재시도 횟수 0~5 (기본 0). daemon 은 Cycle 의 suite.retries 가 있으면 그것을 우선' },
+  { name: 'test-timeout', key: 'testTimeoutMs', env: 'SINCLAIR_AGENT_TEST_TIMEOUT', required: false, help: '테스트 시도 하나의 전체 기한 ms (기본 600000, 0 이면 끔). 넘기면 failed(test-timeout)로 끝내고 다음 테스트로 간다' },
+  { name: 'app-notes', key: 'appNotes', env: 'SINCLAIR_AGENT_APP_NOTES', required: false, help: '앱 노트 폴더 (기본 테스트 폴더의 app-notes/). <앱 id 또는 웹 호스트>.md 를 agent.act·탐색에 참고로 싣는다(4000자까지). 비밀값은 적지 않는다' },
   { name: 'exclude-tags', key: 'excludeTags', env: 'SINCLAIR_AGENT_EXCLUDE_TAGS', required: false, help: '돌지 않을 테스트 태그(제목의 @태그), 쉼표 구분 — 예: bugbash. daemon 은 Cycle 의 suite.excludeTags 를 쓴다' },
   { name: 'cache', key: 'cache', env: 'SINCLAIR_AGENT_CACHE', required: false, help: '녹화 캐시 off|read-only|read-write|strict (기본 read-write). agent.act 를 control-plane 에 녹화해 두고 다음부터 모델 없이 재생, 어긋나면 에이전트가 이어받음. strict 는 녹화와 다르면 실패' },
   { name: 'trace', key: 'trace', env: 'SINCLAIR_AGENT_TRACE', required: false, help: 'off|on-failure|on (기본 on-failure) — 스텝마다 뒤 화면·트리·act 턴을 남겨 control-plane 에 올린다(Console 케이스 상세의 트레이스). on-failure 는 실패한 시도만 올리지만 화면은 스텝마다 잡는다(실기 스텝당 약 1~2초). daemon 은 Cycle 의 suite.trace 가 우선' },
@@ -140,6 +148,7 @@ const AGENT_ENV_HELP = `agent.act(모델) 환경변수:
   SINCLAIR_AGENT_MODEL_TIMEOUT_MS   모델 요청 하나의 기한 (기본 60000)
   SINCLAIR_AGENT_MODEL_RETRIES      일시 오류(연결·429·5xx) 재시도 (기본 2)
   SINCLAIR_AGENT_MODEL_MAX_TOKENS   요청 하나의 최대 출력 토큰 (기본 8192)
+  SINCLAIR_AGENT_MODEL_BATCH        0 이면 한 턴에 도구 하나만 (기본 1: 입력 뒤 확인까지 한 번에)
   SINCLAIR_AGENT_MODEL_PIXELS       1 이면 화면 이미지도 보낸다 (기본 0: 접근성 트리만)
   SINCLAIR_AGENT_ACT_MAX_TURNS      act 하나의 턴 한도 (기본 20)
   SINCLAIR_AGENT_LEDGER_BUDGET      한 턴 요청(user 메시지)의 추정 토큰 예산 (기본 8000). 넘으면 오래된 턴 요약·사유 자르기·최근 턴 줄이기·화면 자르기 순
@@ -208,14 +217,15 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: N
   try { new URL(out.controlPlane!); } catch { throw new AgentConfigError(`--control-plane 은 URL 이어야 함: ${out.controlPlane}`); }
   const engine = out.engine ?? 'mobile';
   if (!(ENGINES as readonly string[]).includes(engine)) throw new AgentConfigError(`--engine 은 ${ENGINES.join('|')} 중 하나여야 함: ${engine}`);
-  const { timeoutMs: timeoutText, retries: retriesText, excludeTags: excludeText, ...rest } = out;
+  const { timeoutMs: timeoutText, retries: retriesText, testTimeoutMs: testTimeoutText, excludeTags: excludeText, ...rest } = out;
   const excludeTags = excludeText?.split(',').map((t) => t.trim().replace(/^@/, '')).filter(Boolean);
   const timeoutMs = positiveInt('timeout', timeoutText);
   const retries = positiveInt('retries', retriesText, 0, MAX_RETRIES);
+  const testTimeoutMs = positiveInt('test-timeout', testTimeoutText, 0, MAX_TIMER_MS);
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
   const cache = cacheMode(out.cache);
   const trace = traceMode(out.trace);
-  return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, trace, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}) } as unknown as RunArgs;
+  return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, trace, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}) } as unknown as RunArgs;
 }
 
 /** daemon 옵션: run 의 표에서 cycle/target/run 을 빼고 targets/poll 을 더한다 */
@@ -223,7 +233,7 @@ const DAEMON_OPTIONS: readonly OptionSpec[] = [
   OPTIONS.find((o) => o.name === 'control-plane')!,
   { name: 'targets', key: 'targets', env: 'SINCLAIR_AGENT_TARGETS', required: false, help: '이 노드가 맡는 이름 타깃들, 쉼표 구분. 조건 타깃(플랫폼·모델·OS)은 기기가 맞으면 선언 없이 받는다' },
   { ...OPTIONS.find((o) => o.name === 'tests')!, help: 'Cycle 에 suite 가 없을 때 쓸 기본 테스트 디렉터리' },
-  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'retries', 'cache', 'trace', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'test-timeout', 'app-notes', 'retries', 'cache', 'trace', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'web-slots', key: 'webSlots', env: 'SINCLAIR_AGENT_WEB_SLOTS', required: false, help: `Fleet 에 보고할 브라우저 슬롯 수 0~${MAX_WEB_SLOTS} (--engine web 은 기본 ${DEFAULT_WEB_SLOTS}, 그 밖은 0). mobile 데몬에 주면 기기와 브라우저를 함께 받는다` },
   { name: 'poll', key: 'pollMs', env: 'SINCLAIR_AGENT_POLL', required: false, help: '대기 중인 Run 이 없을 때 다시 묻는 간격 ms (기본 5000, 최소 100)' },
   { name: 'fake-devices', key: 'fakeDevices', env: 'SINCLAIR_AGENT_FAKE_DEVICES', required: false, help: '--engine fake 전용: 보고할 가짜 기기 목록 JSON 파일([{id, platform, model, osVersion, connection, helper?, locked?}]). 없으면 fake-<agent> 한 대' },
@@ -260,18 +270,19 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   const webSlots = positiveInt('web-slots', out.webSlots, 0, MAX_WEB_SLOTS);
   if (out.fakeDevices !== undefined && engine !== 'fake') throw new AgentConfigError('--fake-devices 는 --engine fake 에서만 쓴다');
   const retries = positiveInt('retries', out.retries, 0, MAX_RETRIES);
-  const { targets: _t, pollMs: _p, timeoutMs: _m, retries: _r, concurrency: _cc, webSlots: _w, ...rest } = out;
+  const testTimeoutMs = positiveInt('test-timeout', out.testTimeoutMs, 0, MAX_TIMER_MS);
+  const { targets: _t, pollMs: _p, timeoutMs: _m, testTimeoutMs: _tt, retries: _r, concurrency: _cc, webSlots: _w, ...rest } = out;
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
   const cache = cacheMode(out.cache);
   const trace = traceMode(out.trace);
-  return { ...rest, cache, trace, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}), ...(webSlots !== undefined ? { webSlots } : {}) } as unknown as DaemonCliArgs;
+  return { ...rest, cache, trace, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}), ...(webSlots !== undefined ? { webSlots } : {}) } as unknown as DaemonCliArgs;
 }
 
 /** explore 옵션(spec 0003): run 의 표에서 테스트 전용(tests·timeout·retries·cache)을 빼고 목표·예산을 더한다 */
 const EXPLORE_OPTIONS: readonly OptionSpec[] = [
   ...OPTIONS.filter((o) => ['control-plane', 'cycle', 'target'].includes(o.name)),
   { name: 'goal', key: 'goal', env: 'SINCLAIR_AGENT_GOAL', required: true, help: '탐색 목표(charter): 영역·관점과 금지(예: "결제 전에 멈춘다")를 한 문장으로' },
-  ...OPTIONS.filter((o) => ['engine', 'run', 'device', 'app', 'ios-app', 'artifacts', 'upload-artifacts', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  ...OPTIONS.filter((o) => ['engine', 'run', 'device', 'app', 'ios-app', 'app-notes', 'artifacts', 'upload-artifacts', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'max-turns', key: 'maxTurns', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TURNS', required: false, help: '턴 예산 1~200 (기본 40)' },
   { name: 'max-minutes', key: 'maxMinutes', env: 'SINCLAIR_AGENT_EXPLORE_MAX_MINUTES', required: false, help: '시간 예산(분) 1~120 (기본 15)' },
   { name: 'max-tokens', key: 'maxTokens', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TOKENS', required: false, help: '입력+출력 토큰 예산(없으면 무제한). 넘으면 budget-cost 로 끝난다' },
@@ -288,7 +299,7 @@ ${helpTable(EXPLORE_OPTIONS)}
 
 ${AGENT_ENV_HELP}`;
 
-export interface ExploreArgs extends Omit<RunArgs, 'tests' | 'timeoutMs' | 'retries' | 'cache' | 'skipTests' | 'excludeTags'> {
+export interface ExploreArgs extends Omit<RunArgs, 'tests' | 'timeoutMs' | 'testTimeoutMs' | 'retries' | 'cache' | 'skipTests' | 'excludeTags'> {
   goal: string;
   maxTurns: number;
   maxMinutes: number;

@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import type { SemanticNode } from '@sinclair/protocol';
 import { locatorCandidates, nodeAt, nodeProps, findNode, treeLabel } from '../src/renderer/src/inspector-model.ts';
+import { uniqueLocator } from '../src/shared/locators.ts';
 
 const root: SemanticNode = { ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1080, height: 2400 }, children: [
   { ref: '@e1', role: 'group', rect: { x: 0, y: 0, width: 1080, height: 200 }, children: [
@@ -49,5 +50,20 @@ describe('nodeProps·treeLabel', () => {
   it('트리 줄: 역할 "이름" · testId 끝', () => {
     expect(treeLabel(findNode(root, '@e2')!)).toBe('button "검색" · search');
     expect(treeLabel(findNode(root, '@e1')!)).toBe('group');
+  });
+});
+
+describe('uniqueLocator: 이름 없는 행', () => {
+  const rect = { x: 0, y: 0, width: 100, height: 40 };
+  const row = (ref: string, ...children: SemanticNode[]): SemanticNode => ({ ref, role: 'button', rect, children });
+  const text = (ref: string, t: string): SemanticNode => ({ ref, role: 'text', testId: 'android:id/title', text: t, rect });
+  const tree = (...rows: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'group', rect, children: rows });
+  it('이름이 없는 버튼(Android 설정 앱의 행)은 그 안의 하나뿐인 글자로 정한다', () => {
+    const root = tree(row('@e1', text('@e2', '디스플레이')), row('@e3', text('@e4', '배터리')), text('@e5', '배터리'));
+    expect(uniqueLocator(root, '@e1')).toBe("screen.getByText('디스플레이', { exact: true })");
+    expect(uniqueLocator(root, '@e3')).toBeUndefined(); // 같은 글자가 둘
+  });
+  it('행 안의 다른 조작 대상(스위치·버튼)에 든 글자는 쓰지 않는다: 누르면 그쪽이 눌린다', () => {
+    expect(uniqueLocator(tree(row('@e1', { ref: '@e2', role: 'button', rect, children: [text('@e3', '삭제')] })), '@e1')).toBeUndefined();
   });
 });

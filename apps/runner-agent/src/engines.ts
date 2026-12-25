@@ -17,6 +17,8 @@ export interface EngineHandle {
   dispose(): Promise<void>;
   /** run.started.deviceId 에 실을 기기 식별자(시리얼). 증거 파일에 쓸 때는 마스킹한다 */
   deviceId?: string;
+  /** 그 기기 플랫폼의 세션 앱(앱 노트의 기본 앱 — iOS 트리에는 앱 id 가 없다) */
+  app?: string;
   /** 로그용 라벨(모델·마스킹 시리얼·OS) */
   deviceLabel?: string;
 }
@@ -198,7 +200,7 @@ export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperC
       const args = withPlatformApp(runArgs, prep.platform);
       const engine = createMobileEngine(rpcOverDispatcher(dispatcher), { deviceId, ...(args.app ? { appId: args.app } : {}) });
       return {
-        engine, deviceId, deviceLabel: label,
+        engine, deviceId, deviceLabel: label, ...(args.app ? { app: args.app } : {}),
         dispose: async () => { await engine.session?.restart().catch(() => undefined); await node.cleanup(deviceId, args.app); },
       };
     },

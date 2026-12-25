@@ -61,7 +61,7 @@ export type StudioRequest =
   | { kind: 'stream-open'; deviceId: string }
   // 에이전트 세션(studio 05)
   | { kind: 'agent-status' }
-  | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string> }
+  | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string>; /** 앱 노트를 찾을 테스트 폴더 — 메인이 설정에서 넣는다 */ testsDir?: string }
   | { kind: 'session-stop'; sessionId: string }
   | { kind: 'session-assert'; deviceId: string; statement: string }
   /** 요소 판정(studio 09): 고른 노드의 질의로 러너 expect 를 지금 화면에서(모델 없음) */

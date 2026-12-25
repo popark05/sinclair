@@ -4,7 +4,8 @@ export const RUNNER_DTS = `declare module '@sinclair/runner' {
     within(parent: Locator): Locator; nth(index: number): Locator; first(): Locator;
     count(): Promise<number>; isVisible(): Promise<boolean>; text(): Promise<string | undefined>; value(): Promise<string | undefined>;
     tap(): Promise<void>; longPress(): Promise<void>; type(text: string): Promise<void>; clear(): Promise<void>; press(key: string): Promise<void>;
-    select(value: string): Promise<void>; check(): Promise<void>; scrollIntoView(): Promise<void>; describe(): string;
+    select(value: string): Promise<void>; check(): Promise<void>; uncheck(): Promise<void>;
+    scrollIntoView(options?: { direction?: 'down' | 'up' | 'left' | 'right'; maxScrolls?: number; container?: Locator }): Promise<void>; describe(): string;
   }
   export interface TextOptions { exact?: boolean }
   export interface RoleOptions extends TextOptions { name?: string | RegExp }
@@ -19,7 +20,7 @@ export const RUNNER_DTS = `declare module '@sinclair/runner' {
     toHaveValue(value: string | RegExp): Promise<void>; toBeChecked(): Promise<void>; toBeDisabled(): Promise<void>; toHaveCount(count: number): Promise<void>;
   }
   export interface Fixtures {
-    app: { open(target?: string): Promise<void>; back(): Promise<void>; restart(target?: string): Promise<void> };
+    app: { open(target?: string): Promise<void>; back(): Promise<void>; restart(target?: string): Promise<void>; openUrl(url: string): Promise<void> };
     screen: Screen;
     expect(locator: Locator, options?: { timeoutMs?: number }): LocatorAssertions;
     secret(name: string): string;

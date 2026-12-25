@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as http from 'node:http';
 import * as path from 'node:path';
+import { scriptedExecutor } from '@sinclair/agent';
 import { FakeEngine, LOGIN_SCREEN, withDeviceUnavailable } from '@sinclair/protocol/testing';
 import { startControlPlane, type RunningControlPlane, type CycleView } from '@sinclair/control-plane';
 import * as fs from 'node:fs';
@@ -106,6 +107,20 @@ describe('runOnce', () => {
     expect(fs.readdirSync(spool).sort()).toEqual(['r-offline.jsonl', 'r-offline.meta.json']);
     cp = await startControlPlane(MEMORY); // afterEach 의 close 용
     expect(await runOnce({ controlPlane: url, cycle: 'c1', target: 'android', tests: path.join(fixtures, 'only-login'), engine: 'fake', spool, helperCache: path.join(spool, 'helper-cache') }, deps())).toBe(EXIT.config); // --run 없이는 등록이 필요하다
+  });
+
+  it('앱 노트(<tests>/app-notes/<앱>.md)를 act 요청에 싣고, --app-notes 가 있으면 그 폴더를 쓴다', async () => {
+    const tests = fs.mkdtempSync(path.join(import.meta.dirname, 'fixtures', '.tmp-notes-')); // '@sinclair/runner' 를 푸는 리포 안
+    try {
+      fs.copyFileSync(path.join(fixtures, 'agent-login', 'agent-login.sinclair.ts'), path.join(tests, 'a.sinclair.ts'));
+      for (const [d, text] of [['app-notes', '테스트 옆 노트'], ['other', '지정한 노트']] as const) { fs.mkdirSync(path.join(tests, d)); fs.writeFileSync(path.join(tests, d, 'com.app.md'), text); }
+      for (const [cycle, extra, want] of [['c1', {}, '테스트 옆 노트'], ['c2', { appNotes: path.join(tests, 'other') }, '지정한 노트']] as const) {
+        await createCycle(cycle);
+        const executor = scriptedExecutor([{ name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '로그인함' } }]);
+        expect(await runOnce({ controlPlane: url, cycle, target: 'android', tests, engine: 'fake', cache: 'off', spool, helperCache: path.join(spool, 'helper-cache'), ...extra }, { ...deps(), agent: { executor } })).toBe(EXIT.ok);
+        expect(executor.requests.map((r) => r.appNotes)).toEqual([want, want]);
+      }
+    } finally { fs.rmSync(tests, { recursive: true, force: true }); }
   });
 
   it('테스트 디렉터리가 없거나 비어 있으면 설정 오류 3 이고 Run 을 등록하지 않는다', async () => {

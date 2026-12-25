@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { createAndroidBackend, createDeviceServer, createIosBackend, defaultDiscoveryFile, devicectlApps, iosLauncherFromEnv } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
-import { agentFromEnv, claudeOptionsFromEnv, probeClaude, DEFAULT_AGENT_MODEL } from '@sinclair/agent';
+import { agentFromEnv, APP_NOTES_DIR, createAppNotes, claudeOptionsFromEnv, probeClaude, DEFAULT_AGENT_MODEL } from '@sinclair/agent';
 import type { Engine } from '@sinclair/protocol';
 import type { AgentStatus, FromWorker, StudioRequest, StudioResponses, ToWorker } from '../shared/studio-ipc.ts';
 import { connectDevices } from './device-session.ts';
@@ -93,7 +93,7 @@ const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload)
 async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest['kind']]> {
   if (req.kind === 'agent-status') return agentStatus();
   if (req.kind === 'session-start' && testRuns.busy()) throw new Error('테스트 실행이 도는 중 — 끝난 뒤 세션');
-  if (req.kind === 'session-start') return sessions.start(req.deviceId, req.goal, { ...(req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}) });
+  if (req.kind === 'session-start') return sessions.start(req.deviceId, req.goal, { ...(req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}), ...(req.testsDir ? { appNotes: createAppNotes(path.join(req.testsDir, APP_NOTES_DIR), req.restartApp ? { defaultApp: req.restartApp } : {}) } : {}) });
   if (req.kind === 'session-stop') { await sessions.stop(req.sessionId); return null; }
   if (req.kind === 'session-assert') return sessions.assert(req.deviceId, req.statement);
   if (req.kind === 'expect-check') return sessions.expectCheck(req.deviceId, req.query, req.matcher, req.expected);

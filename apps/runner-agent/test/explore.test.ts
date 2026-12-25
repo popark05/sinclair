@@ -55,6 +55,14 @@ describe('exploreOnce', () => {
     expect(logs.join('\n')).toMatch(/끝: covered/);
   });
 
+  it('앱 노트(--app-notes)를 탐색 요청에 싣는다', async () => {
+    await cycle();
+    const notes = path.join(spool, 'notes'); fs.mkdirSync(notes); fs.writeFileSync(path.join(notes, 'com.app.md'), '로그인은 qa 로');
+    const executor = scriptedExecutor([end]);
+    expect(await exploreOnce(args({ appNotes: notes }), { ...deps([]), agent: { executor } })).toBe(EXIT.ok);
+    expect(executor.requests[0]!.appNotes).toBe('로그인은 qa 로');
+  });
+
   it('issue 가 없으면 0(warning 은 실패가 아니다)', async () => {
     await cycle();
     expect(await exploreOnce(args(), deps([finding('어색한 문구', 'warning'), end]))).toBe(EXIT.ok);

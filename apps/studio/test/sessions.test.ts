@@ -37,6 +37,13 @@ describe('createSessionManager', () => {
     expect(end).toMatchObject({ type: 'done', result: { ok: true, summary: '환영합니다', modelCalls: 3, recording: { actions: [expect.objectContaining({ tool: 'type' }), expect.objectContaining({ tool: 'tap' })] } } });
   });
 
+  it('앱 노트를 세션의 모델 요청에 싣는다', async () => {
+    const executor = script();
+    const { m, done } = setup(executor);
+    await done((await m.start('SER1', '로그인', { appNotes: async (app) => `${app} 노트` })).sessionId);
+    expect(executor.requests.map((r) => r.appNotes)).toEqual(['com.app 노트', 'com.app 노트', 'com.app 노트']);
+  });
+
   it('턴마다 그 화면에서 하나로 정해지는 locator(결정적 내보내기용), 결과에 시작 앱', async () => {
     const { m, events, done } = setup(script());
     const { sessionId } = await m.start('SER1', '로그인');

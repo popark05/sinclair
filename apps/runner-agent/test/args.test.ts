@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { MAX_RETRIES as RUNNER_MAX_RETRIES, CANCELLED_CODE as RUNNER_CANCELLED } from '@sinclair/runner';
 import { MAX_SUITE_RETRIES, CANCELLED_CODE as CP_CANCELLED } from '@sinclair/control-plane';
-import { parseRunArgs, parseResumeArgs, parseDaemonArgs, AgentConfigError, MAX_RETRIES } from '../src/index.ts';
+import { parseRunArgs, parseResumeArgs, parseDaemonArgs, parseExploreArgs, AgentConfigError, MAX_RETRIES } from '../src/index.ts';
 import type { RunArgs } from '../src/args.ts';
 
 const required = ['--control-plane', 'http://127.0.0.1:4780', '--cycle', 'c1', '--target', 'android', '--tests', './tests'];
@@ -15,6 +15,26 @@ describe('--trace(console-trace 02)', () => {
     expect(parseDaemonArgs([...base, '--trace', 'on'], {})).toMatchObject({ trace: 'on' });
     expect(parseDaemonArgs(base, { SINCLAIR_AGENT_TRACE: 'off' })).toMatchObject({ trace: 'off' });
     expect(() => parseRunArgs([...base, '--cycle', 'c', '--target', 'a', '--trace', 'always'], {})).toThrow(AgentConfigError);
+  });
+});
+
+describe('--test-timeout·--app-notes(mobai-adoption)', () => {
+  const base = ['--control-plane', 'http://x', '--tests', 't'];
+  const run = [...base, '--cycle', 'c', '--target', 'a'];
+  it('run·daemon: 테스트 기한은 0(끔) 이상의 정수, 없으면 싣지 않는다(러너 기본)', () => {
+    expect(parseRunArgs(run, {})).not.toHaveProperty('testTimeoutMs');
+    expect(parseRunArgs([...run, '--test-timeout', '0'], {})).toMatchObject({ testTimeoutMs: 0 });
+    expect(parseDaemonArgs([...base, '--test-timeout', '90000'], {})).toMatchObject({ testTimeoutMs: 90000 });
+    expect(parseDaemonArgs(base, { SINCLAIR_AGENT_TEST_TIMEOUT: '5000' })).toMatchObject({ testTimeoutMs: 5000 });
+    for (const bad of ['-1', '십분', '1.5', '3000000000']) {
+      expect(() => parseRunArgs([...run, '--test-timeout', bad], {})).toThrow(AgentConfigError);
+      expect(() => parseDaemonArgs([...base, '--test-timeout', bad], {})).toThrow(AgentConfigError);
+    }
+  });
+  it('run·daemon·explore: 앱 노트 폴더', () => {
+    expect(parseRunArgs([...run, '--app-notes', 'n'], {})).toMatchObject({ appNotes: 'n' });
+    expect(parseDaemonArgs(base, { SINCLAIR_AGENT_APP_NOTES: 'n' })).toMatchObject({ appNotes: 'n' });
+    expect(parseExploreArgs(['--control-plane', 'http://x', '--cycle', 'c', '--target', 'a', '--goal', 'g', '--app-notes', 'n'], {})).toMatchObject({ appNotes: 'n' });
   });
 });
 

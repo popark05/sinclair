@@ -3,16 +3,16 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { agentFromEnv, ModelConfigError, type AgentSetup, type ExploreBudget } from '@sinclair/agent';
+import { agentFromEnv, APP_NOTES_DIR, createAppNotes, ModelConfigError, type AgentSetup, type ExploreBudget } from '@sinclair/agent';
 import { runExploreRun, type Reporter } from '@sinclair/runner';
 import type { ExploreArgs, RunArgs } from './args.ts';
 import { ControlPlaneError, registerRun, type RegisteredRun } from './control-plane-client.ts';
 import { createEngine, type EngineHandle } from './engines.ts';
-import { EXIT, uploadArtifacts, type ExitCode } from './run-once.ts';
+import { EXIT, sessionApp, uploadArtifacts, type ExitCode } from './run-once.ts';
 import { createSpoolReporter } from './spool.ts';
 
 /** 탐색 Run 하나의 실행 인자: CLI 인자에서 예산 플래그를 예산으로 바꾼 것. 데몬은 클레임한 Run 의 목표·예산으로 만든다 */
-export type ExploreRunArgs = Omit<ExploreArgs, 'maxTurns' | 'maxMinutes' | 'maxTokens'> & { budget: ExploreBudget };
+export type ExploreRunArgs = Omit<ExploreArgs, 'maxTurns' | 'maxMinutes' | 'maxTokens'> & { budget: ExploreBudget; /** 데몬의 테스트 폴더(앱 노트의 기본 자리). CLI explore 에는 없다 */ tests?: string };
 
 export interface ExploreDeps {
   log?: (line: string) => void;
@@ -61,6 +61,8 @@ export async function executeExplore(args: ExploreRunArgs, run: RegisteredRun, d
   try {
     // 엔진은 run 과 같은 인자를 본다(테스트 디렉터리는 쓰지 않는다)
     handle = await (deps.createEngine ?? createEngine)({ ...args, tests: '' }, log);
+    const notesDir = args.appNotes ?? (args.tests ? path.join(args.tests, APP_NOTES_DIR) : undefined);
+    if (notesDir && !agent.appNotes) agent = { ...agent, appNotes: createAppNotes(path.resolve(notesDir), handle.app ? { defaultApp: handle.app } : sessionApp(args)) };
   } catch (err) {
     log(`엔진 준비 실패(기기 불가): ${err instanceof Error ? err.message : String(err)}`);
     const base = () => ({ schema: 1 as const, eventId: randomUUID(), runId: run.runId, at: new Date().toISOString() });
