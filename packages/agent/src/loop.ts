@@ -5,7 +5,7 @@ import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, isInSystemAlert, t
 import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
-import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, targetLeaks, type ActRecording } from './recording.ts';
+import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, narrowByNear, targetLeaks, type ActRecording } from './recording.ts';
 import { derivedJoinReason, derivedReason, shownTexts } from './derived.ts';
 import { exactMatches } from './replay.ts';
 import { addUsage } from './usage.ts';
@@ -570,7 +570,9 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         const name = checked.call.name as CacheAction['tool'];
         // 기술자는 모델이 본 화면의 그 노드에서(이름 없으면 자식 글자). 그 화면에서 정확히 하나로 정해지지 않으면 재생할 수 없으니 이 act 는 녹화하지 않는다
         const node = checked.call.input.ref !== undefined ? findRef(observed.root, checked.call.input.ref) : undefined;
-        const t = node ? cacheTargetOf(node) : undefined;
+        let t = node ? cacheTargetOf(node) : undefined;
+        const matches = t && !targetLeaks(t, hide) ? exactMatches(t, observed.root) : [];
+        if (t && node && matches.length > 1) t = narrowByNear(t, observed.root, node.ref, matches, goal, hide) ?? t; // 같은 모양이 여럿: 같은 행의 글자로
         const sought = name === 'scroll_to' ? (checked.call.input.label ?? '').trim() : undefined;
         if (sought !== undefined && hide(sought) !== sought) { recordable = false; notRecorded = 'leak'; }
         else if (t && (targetLeaks(t, hide) || exactMatches(t, observed.root).length !== 1)) { recordable = false; notRecorded = targetLeaks(t, hide) ? 'leak' : 'ambiguous-target'; }

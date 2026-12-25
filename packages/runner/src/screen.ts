@@ -1,6 +1,6 @@
 // 결정적 locator: `screen.getByRole('button', { name: '로그인' }).tap()`. 설계는 e2e 방식(ADR 0001), 규칙은 specs/0002.
 // lazy 질의, 호출마다 재조회, strict(정확히 하나), 기한 내 자동 대기, secure 읽기 거부. 엔진 내부는 보지 않는다.
-import { describeSystemAlert, EngineError, locateInTree, SCROLL_DIRECTIONS, systemAlertOf, type Engine, type LocatorQuery, type NodeAction, type ScrollDirection, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
+import { describeSystemAlert, EngineError, locateInTree, SCROLL_DIRECTIONS, systemAlertOf, type Engine, type LocatorQuery, type NearLabel, type NodeAction, type ScrollDirection, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
 import { summarize } from './summary.ts';
 import { scrollFind, tapKeys as tapKeysOn } from '@sinclair/agent';
 import type { TraceRect, TraceTurn } from '@sinclair/protocol';
@@ -27,7 +27,12 @@ const DEFAULT_POLL_MS = 100;
 const DEFAULT_MAX_SCROLLS = 10;
 
 export interface TextOptions { exact?: boolean }
-export interface RoleOptions extends TextOptions { name?: string | RegExp }
+export interface RoleOptions extends TextOptions {
+  name?: string | RegExp;
+  /** 같은 모양이 여럿일 때: up 단계 위의 묶음(행)에 이 글자가 정확히 있는 것만. 목록·화면 전체는 묶음으로 치지 않는다.
+   * 행 묶음이 없는 화면은 offset(그 글자가 대상보다 몇 칸 앞인가, 음수면 뒤)을 함께 준다 */
+  near?: NearLabel;
+}
 
 /** 화면 밖의 노드를 스크롤해 찾는 방법 */
 export interface ScrollIntoViewOptions {
@@ -280,7 +285,7 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
   const withExact = (q: LocatorQuery, o?: TextOptions): LocatorQuery => (o?.exact ? { ...q, exact: true } : q);
 
   return {
-    getByRole: (role, o) => make({ query: withExact(o?.name !== undefined ? { role, name: o.name } : { role }, o) }),
+    getByRole: (role, o) => make({ query: withExact({ role, ...(o?.name !== undefined ? { name: o.name } : {}), ...(o?.near ? { near: o.near } : {}) }, o) }),
     getByText: (text, o) => make({ query: withExact({ text }, o) }),
     getByTestId: (testId) => make({ query: { testId } }),
     getByPlaceholder: (placeholder) => make({ query: { placeholder } }),

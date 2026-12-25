@@ -91,6 +91,8 @@ export interface LocatorQuery {
   testId?: string;
   placeholder?: string;
   within?: string;
+  /** 같은 행에 이 글자가 있는 것만 */
+  near?: NearLabel;
   nth?: number;
   /** true 면 name/text 문자열을 대소문자 구분 정확 일치로 본다(기본은 대소문자 무시 부분 일치). 정규식에는 영향 없음 */
   exact?: boolean;
@@ -244,10 +246,88 @@ export function describeSystemAlert(alert: SemanticNode): string {
   return `${alert.name ? JSON.stringify(alert.name) : '(제목 없음)'}${buttons.length ? `(버튼: ${buttons.join(', ')})` : ''}`;
 }
 
+// ---- 가까운 글자: 같은 모양이 여럿일 때 같은 행의 글자로 좁힌다 ----
+
 /**
- * 트리에서 질의에 맞는 노드를 문서 순서(DFS)로 돌려준다. within 은 그 ref 의 자손(자기 자신 제외)으로 제한하고,
- * nth 는 within 적용 뒤의 결과에서 0부터 세는 문서 순서 인덱스다(범위 밖이면 빈 배열).
+ * 대상에서 up 단계 위의 묶음 안(대상 자신 밖)에 label 이 정확히 그 글자인 노드가 있다.
+ * 단계를 함께 두는 까닭: 글자만 보면, 그 행의 버튼이 사라지고 다른 행의 같은 버튼 하나만 남은 화면에서 그것을 '가까운 것' 으로 누른다.
+ * offset 은 행 묶음이 없는 납작한 목록(웹의 div 행은 트리에 남지 않는다)용: 그 글자의 가지가 대상의 가지보다 정확히 이만큼 앞(음수면 뒤)이다.
  */
+export interface NearLabel { label: string; up: number; offset?: number }
+/** offset 의 크기 상한 */
+export const MAX_NEAR_OFFSET = 6;
+/** 이보다 위는 행이 아니라 화면에 가깝다 */
+export const MAX_NEAR_UP = 6;
+
+function pathTo(root: SemanticNode, ref: string): SemanticNode[] | undefined {
+  if (root.ref === ref) return [root];
+  for (const c of root.children ?? []) { const p = pathTo(c, ref); if (p) return [root, ...p]; }
+  return undefined;
+}
+/** 화면에 적힌 글자. 입력 칸에 담긴 글자와 secure 노드의 글자는 아니다 */
+const writtenLabel = (n: SemanticNode): string | undefined => n.name ?? (n.states?.secure || ['textbox', 'searchbox', 'combobox'].includes(n.role) ? undefined : n.text);
+
+function labelsIn(n: SemanticNode, skip?: SemanticNode): Array<{ label: string; node: SemanticNode }> {
+  if (n === skip) return [];
+  const l = writtenLabel(n);
+  return [...(l ? [{ label: l, node: n }] : []), ...(n.children ?? []).flatMap((c) => labelsIn(c, skip))];
+}
+
+/** 대상과 up 단계 위 묶음 사이에 스크롤 영역이 끼면 그 묶음의 글자는 행의 것이 아니다(목록 위의 제목) */
+const crossesScroll = (path: readonly SemanticNode[], up: number): boolean => path.slice(-up, -1).some((n) => SCROLLABLE_ROLES.has(n.role));
+/** 행 묶음으로 볼 수 있는가. 루트와 스크롤 영역은 아니다: 스크롤하면 다른 행의 것이 같은 자리에 온다(offset 으로만 본다) */
+const isRow = (path: readonly SemanticNode[], up: number): boolean => path.length - 1 - up > 0 && !SCROLLABLE_ROLES.has(path[path.length - 1 - up]!.role);
+
+export function isNear(root: SemanticNode, ref: string, near: NearLabel): boolean {
+  const path = near.up >= 1 ? pathTo(root, ref) : undefined;
+  const group = path?.[path.length - 1 - near.up];
+  if (!path || !group || crossesScroll(path, near.up)) return false;
+  if (near.offset === undefined) return isRow(path, near.up) && labelsIn(group, path.at(-1)).some((l) => l.label === near.label);
+  const sibling = near.offset === 0 ? undefined : group.children![group.children!.indexOf(path[path.length - near.up]!) - near.offset];
+  return sibling !== undefined && labelsIn(sibling).some((l) => l.label === near.label);
+}
+
+export interface FindNearOptions { /** 쓸 수 있는 글자인가 */ usable?(label: string): boolean; /** 먼저 볼 글자(목표에 나온 것) */ prefer?(label: string): boolean }
+/** 대상(ref)을 같은 모양의 다른 노드들(rivals)과 가르는 가장 가까운 글자. 가를 수 없거나 어느 글자가 이 대상의 것인지 분명하지 않으면 undefined */
+export function findNear(root: SemanticNode, ref: string, rivals: readonly string[], opts: FindNearOptions = {}): NearLabel | undefined {
+  const path = pathTo(root, ref);
+  if (!path) return undefined;
+  const target = path.at(-1)!;
+  const usable = (l: string): boolean => opts.usable?.(l) ?? true;
+  const unique = (near: NearLabel): boolean => !rivals.some((r) => isNear(root, r, near));
+  const hasRole = (n: SemanticNode): boolean => n !== target && (n.role === target.role || (n.children ?? []).some(hasRole));
+  for (let up = 1; up <= Math.min(MAX_NEAR_UP, path.length - 1) && !crossesScroll(path, up); up++) {
+    const group = path[path.length - 1 - up]!;
+    // 같은 역할이 하나뿐인 묶음 = 행. 둘 이상이면 납작한 목록일 수 있어 자리(offset)까지 본다
+    if (isRow(path, up) && !hasRole(group)) {
+      const labels = labelsIn(group, target).map((l) => l.label).filter(usable);
+      const label = [...labels.filter((l) => opts.prefer?.(l)), ...labels].find((l) => unique({ label: l, up }));
+      if (label !== undefined) return { label, up };
+      continue;
+    }
+    const at = group.children!.indexOf(path[path.length - up]!);
+    /** 한쪽으로 가며 만나는 글자들. 같은 역할의 다른 노드를 만나면 그 너머는 남의 것이다 */
+    const side = (step: 1 | -1): Array<{ near: NearLabel; node: SemanticNode }> => {
+      const out: Array<{ near: NearLabel; node: SemanticNode }> = [];
+      for (let d = 1; d <= MAX_NEAR_OFFSET; d++) {
+        const sibling = group.children![at - step * d];
+        if (!sibling || hasRole(sibling)) break;
+        for (const l of labelsIn(sibling)) if (usable(l.label)) out.push({ near: { label: l.label, up, offset: step * d }, node: l.node });
+      }
+      return out.filter((c) => unique(c.near));
+    };
+    const before = side(1), after = side(-1);
+    // 버튼 앞의 글자와 뒤의 글자(다음 행의 이름) 중 어느 쪽이 짝인지: 목표에 나온 쪽, 아니면 같은 줄에 그려진 쪽. 둘 다거나 둘 다 아니면 짐작하지 않는다
+    const sameLine = (n: SemanticNode): boolean => { const a = target.rect, b = n.rect; return !!a && !!b && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > Math.min(a.height, b.height) / 2; };
+    for (const test of [(c: { near: NearLabel }) => opts.prefer?.(c.near.label) ?? false, (c: { node: SemanticNode }) => sameLine(c.node)]) {
+      const b = before.find(test), a = after.find(test);
+      if (b && !a) return b.near;
+      if (a && !b) return a.near;
+    }
+  }
+  return undefined;
+}
+
 function rectContains(outer: NonNullable<SemanticNode['rect']>, inner: NonNullable<SemanticNode['rect']>): boolean {
   return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 }
@@ -255,7 +335,7 @@ function rectContains(outer: NonNullable<SemanticNode['rect']>, inner: NonNullab
 /**
  * 트리에서 질의에 맞는 노드를 문서 순서(DFS)로 돌려준다. within 은 그 ref 의 자손(자기 자신 제외)으로 제한하고,
  * 자손에서 못 찾으면 scope 의 rect 안에 완전히 놓인 노드로 다시 찾는다(bounds 체이닝 fallback, specs/0001: 오버레이·커스텀
- * 레이아웃은 시각적 포함이 트리 중첩과 다르다). nth 는 within 적용 뒤의 결과에서 0부터 세는 문서 순서 인덱스다(범위 밖이면 빈 배열).
+ * 레이아웃은 시각적 포함이 트리 중첩과 다르다). nth 는 within·near 적용 뒤의 결과에서 0부터 세는 문서 순서 인덱스다(범위 밖이면 빈 배열).
  */
 export function locateInTree(root: SemanticNode, query: LocatorQuery): SemanticNode[] {
   let out: SemanticNode[] = [];
@@ -291,6 +371,7 @@ export function locateInTree(root: SemanticNode, query: LocatorQuery): SemanticN
       byBounds(root);
     }
   }
+  if (query.near) { const near = query.near; out = out.filter((n) => isNear(root, n.ref, near)); }
   if (query.nth !== undefined) {
     const picked = out[query.nth];
     out = picked ? [picked] : [];

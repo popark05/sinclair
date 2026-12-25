@@ -165,6 +165,16 @@ describe('secure 요소', () => {
   });
 });
 
+describe('getByRole near', () => {
+  it('같은 이름의 버튼 중 같은 행에 그 글자가 있는 것을 누른다', async () => {
+    const row = (i: number, name: string): SemanticNode => ({ ref: `@r${i}`, role: 'group', children: [{ ref: `@n${i}`, role: 'text', text: name }, { ref: `@b${i}`, role: 'button', name: '담기' }] });
+    const engine = new FakeEngine({ root: { ref: '@r', role: 'root', children: [{ ref: '@l', role: 'list', children: [row(1, '사과'), row(2, '배')] }] } });
+    const screen = createScreen(engine, { timeoutMs: FAIL_MS, pollMs: POLL_MS });
+    await screen.getByRole('button', { name: '담기', near: { label: '배', up: 1 } }).tap();
+    expect(engine.performed).toEqual([{ ref: '@b2', action: 'tap' }]);
+  });
+});
+
 // MobAI 의 scroll(to_element)에서: 화면 밖 노드는 Android 트리에 아예 없어(헬퍼가 안 보이는 노드를 뺀다) 기다리기만 하면 영영 못 찾았다
 describe('scrollIntoView 는 화면 밖을 스크롤해 찾는다', () => {
   /** 한 화면에 3개씩 보이는 목록(행 0..n-1). scroll 한 번에 2개씩 밀린다 */

@@ -1,6 +1,8 @@
 // 녹화 캐시 계약(recording-cache 01): agent.act 가 실제로 한 액션을 의미 기술자로 기록한 항목과 저장소.
 // 러너가 쓰고 읽으며, control-plane 은 공유 저장소로 같은 검증기를 쓴다. 기술자에는 화면마다 바뀌는 ref·위치를 넣지 않는다.
 
+import { MAX_NEAR_OFFSET, MAX_NEAR_UP, type NearLabel } from './engine.ts';
+
 export const CACHE_SCHEMA = 'rc-1';
 /** 저장소 키: 키 필드의 canonical JSON sha256(64자 소문자 16진수). 파일 이름·URL 경로로 그대로 쓴다 */
 export const CACHE_KEY = /^[0-9a-f]{64}$/;
@@ -11,7 +13,9 @@ export const SECRET_PLACEHOLDER_ONLY = /^\{\{secret:[A-Z][A-Z0-9_]{0,63}\}\}$/;
 export type CacheTool = (typeof CACHE_TOOLS)[number];
 
 /** 재생이 다시 찾을 대상. 정체 필드만(역할·이름 또는 글자·testId·placeholder) */
-export interface CacheTarget { role: string; label?: string; testId?: string; placeholder?: string }
+export interface CacheTarget { role: string; label?: string; testId?: string; placeholder?: string;
+  /** 녹화한 화면에 같은 모양이 여럿이었을 때만: 같은 행의 글자(액션 대상에만) */
+  near?: NearLabel }
 export interface CacheAction {
   tool: CacheTool;
   /** back·scroll_to 말고는 필수(scroll_to 의 대상은 녹화한 순간 화면에 없었다) */
@@ -80,9 +84,14 @@ export type CacheEntryParse = { ok: true; value: CacheEntry } | { ok: false; err
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, max: number): boolean => typeof v === 'string' && v.length <= max;
 
-function checkTarget(t: unknown, at: string, errors: string[]): void {
+function checkTarget(t: unknown, at: string, errors: string[], allowNear = false): void {
   if (!isRecord(t)) { errors.push(`${at}: 객체여야 함`); return; }
-  for (const k of Object.keys(t)) if (!['role', 'label', 'testId', 'placeholder'].includes(k)) errors.push(`${at}.${k}: 모르는 필드`);
+  for (const k of Object.keys(t)) if (!['role', 'label', 'testId', 'placeholder', ...(allowNear ? ['near'] : [])].includes(k)) errors.push(`${at}.${k}: 모르는 필드`);
+  if (allowNear && t.near !== undefined) {
+    const n = t.near;
+    if (!isRecord(n) || Object.keys(n).some((k) => !['label', 'up', 'offset'].includes(k)) || !str(n.label, CACHE_LIMITS.label) || !n.label || !Number.isInteger(n.up) || (n.up as number) < 1 || (n.up as number) > MAX_NEAR_UP
+      || (n.offset !== undefined && (!Number.isInteger(n.offset) || n.offset === 0 || Math.abs(n.offset as number) > MAX_NEAR_OFFSET))) errors.push(`${at}.near: { label: 1~${CACHE_LIMITS.label}자, up: 1~${MAX_NEAR_UP}, offset?: ±1~${MAX_NEAR_OFFSET} } 이어야 함`);
+  }
   if (typeof t.role !== 'string' || !t.role || t.role.length > CACHE_LIMITS.label) errors.push(`${at}.role: 비어 있지 않은 문자열이어야 함`);
   for (const k of ['label', 'testId', 'placeholder'] as const) if (t[k] !== undefined && !str(t[k], CACHE_LIMITS.label)) errors.push(`${at}.${k}: ${CACHE_LIMITS.label}자 이하 문자열이어야 함`);
 }
@@ -125,7 +134,7 @@ export function parseCacheEntry(input: unknown): CacheEntryParse {
     if (!(CACHE_TOOLS as readonly unknown[]).includes(a.tool)) { errors.push(`${at}.tool: ${CACHE_TOOLS.join('|')} 중 하나여야 함`); return; }
     if (a.tool === 'back' || a.tool === 'scroll_to') { if (a.target !== undefined) errors.push(`${at}.target: ${a.tool} 에는 없어야 함`); }
     else if (a.target === undefined) errors.push(`${at}.target: ${a.tool} 에는 필요함`);
-    else checkTarget(a.target, `${at}.target`, errors);
+    else checkTarget(a.target, `${at}.target`, errors, true);
     if (a.tool === 'type') { if (!str(a.text, CACHE_LIMITS.text)) errors.push(`${at}.text: ${CACHE_LIMITS.text}자 이하 문자열이어야 함`); }
     else if (a.tool === 'enter_secret') { if (typeof a.text !== 'string' || !SECRET_PLACEHOLDER_ONLY.test(a.text)) errors.push(`${at}.text: 비밀값 자리표시 하나({{secret:NAME}})여야 함`); }
     else if (a.tool === 'scroll_to') { if (!str(a.text, CACHE_LIMITS.label) || !(a.text as string).trim()) errors.push(`${at}.text: 찾을 글자(1~${CACHE_LIMITS.label}자)여야 함`); }
@@ -184,6 +193,6 @@ export function createMemoryCacheStore(): MemoryCacheStore {
 /** 재생 보고·이어받기 안내에 쓰는 한 줄(agent 가 녹화할 때, Studio 가 고친 대상으로 다시 만들 때). 입력 글자는 넣지 않는다(scroll_to 의 글자는 입력이 아니라 찾은 항목이다) */
 export function actionSummary(a: Pick<CacheAction, 'tool' | 'target' | 'text' | 'direction'>): string {
   const t = a.target;
-  const what = t ? `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}` : a.tool === 'scroll_to' ? `"${a.text ?? ''}"` : '';
+  const what = t ? `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}${t.near ? ` ("${t.near.label}" 옆)` : ''}` : a.tool === 'scroll_to' ? `"${a.text ?? ''}"` : '';
   return `${a.tool}${what ? ` ${what}` : ''}${a.direction ? ` ${a.direction}` : ''}`.slice(0, CACHE_LIMITS.summary);
 }

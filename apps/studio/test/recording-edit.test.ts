@@ -26,6 +26,11 @@ describe('녹화 편집 모델', () => {
     expect(entry.actions[1]!.target!.label).toBe('로그인');
     for (const x of [a, b, c, d]) expect(parseCacheEntry(x).ok).toBe(true);
   });
+  it('가까운 글자(near)는 다른 칸을 고쳐도 남는다(사라지면 다른 행을 누를 수 있다)', () => {
+    const e = structuredClone(entry); e.actions[1]!.target = { role: 'button', label: '담기', near: { label: '배', up: 1 } };
+    expect(setTarget(e, 1, { label: '넣기' }).actions[1]).toMatchObject({ target: { label: '넣기', near: { label: '배', up: 1 } }, summary: 'tap button "넣기" ("배" 옆)' });
+    expect(describeTarget(e.actions[1]!.target!)).toBe('button "담기" ("배" 옆)');
+  });
   it('글자는 type 에만, 역할은 비울 수 없다', () => {
     expect(() => setText(entry, 1, 'x')).toThrow(/type/);
     expect(() => setTarget(entry, 1, { role: ' ' })).toThrow(/역할/);

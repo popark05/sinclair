@@ -53,6 +53,16 @@ describe('parseCacheEntry', () => {
     expect(actionSummary({ tool: 'type', target: { role: 'textbox' }, text: '입력값' })).toBe('type textbox'); // 입력 글자는 넣지 않는다
   });
 
+  it('near(같은 행의 글자): 액션 대상에만, 글자와 1 이상의 단계. 요약에 드러난다', () => {
+    const near = { label: '배', up: 1 };
+    const withNear = (n: unknown) => parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), actions: [{ tool: 'tap', target: { role: 'button', label: '담기', near: n }, summary: 'tap' }] });
+    expect(withNear(near)).toMatchObject({ ok: true });
+    expect(withNear({ ...near, offset: -1 })).toMatchObject({ ok: true });
+    for (const bad of [{ ...near, offset: 0 }, { ...near, offset: 7 }, { label: '', up: 1 }, { label: '배' }, { label: '배', up: 0 }, { label: '배', up: 1.5 }, { label: '배', up: 99 }, { ...near, ref: '@e1' }, '배']) expect(withNear(bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+    expect(parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), end: { anchors: [{ role: 'text', label: 'x', near }] } })).toMatchObject({ ok: false, errors: [expect.stringMatching(/anchors\[0\]\.near/)] });
+    expect(actionSummary({ tool: 'tap', target: { role: 'button', label: '담기', near } })).toBe('tap button "담기" ("배" 옆)');
+  });
+
   it('상한: 액션 수·글자 길이·anchor 수를 넘으면 거부한다', () => {
     const many = { ...structuredClone(SAMPLE_ENTRY), actions: Array.from({ length: CACHE_LIMITS.actions + 1 }, () => ({ tool: 'back', summary: 'back' })) };
     expect(parseCacheEntry(many)).toMatchObject({ ok: false, errors: [expect.stringMatching(/actions/)] });

@@ -8,7 +8,7 @@ export const RUNNER_DTS = `declare module '@sinclair/runner' {
     scrollIntoView(options?: { direction?: 'down' | 'up' | 'left' | 'right'; maxScrolls?: number; container?: Locator }): Promise<void>; describe(): string;
   }
   export interface TextOptions { exact?: boolean }
-  export interface RoleOptions extends TextOptions { name?: string | RegExp }
+  export interface RoleOptions extends TextOptions { name?: string | RegExp; near?: { label: string; up: number; offset?: number } }
   export interface Screen {
     getByRole(role: string, options?: RoleOptions): Locator; getByText(text: string | RegExp, options?: TextOptions): Locator;
     getByTestId(testId: string): Locator; getByPlaceholder(placeholder: string): Locator; getByLabel(label: string | RegExp, options?: TextOptions): Locator;

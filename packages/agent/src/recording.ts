@@ -1,6 +1,6 @@
 // 녹화 캐시(recording-cache 01): 성공한 act 가 실제로 한 액션을 재생할 수 있는 기술자로 남긴다.
 // ref·위치는 화면마다 바뀌므로 넣지 않고, 정체 필드(역할·이름 또는 글자·testId·placeholder)만. 재생은 이 필드가 모두 같은 노드가 정확히 하나일 때만 실행한다.
-import { CACHE_LIMITS, type CacheAction, type CacheEnd, type CacheGapReason, type CacheTarget, type SemanticNode } from '@sinclair/protocol';
+import { CACHE_LIMITS, findNear, type CacheAction, type CacheEnd, type CacheGapReason, type CacheTarget, type SemanticNode } from '@sinclair/protocol';
 import type { TargetDescriptor } from './relocate.ts';
 
 const labelOf = (n: SemanticNode): string | undefined => n.name ?? n.text;
@@ -31,9 +31,15 @@ export function toCacheTarget(d: Pick<TargetDescriptor, 'role' | 'label' | 'test
 // 재생 보고의 한 줄 요약은 녹화 형식의 일부라 protocol(recording-edit 04 — Studio 편집기가 고친 대상의 요약을 같은 규칙으로 다시 만든다)
 export { actionSummary } from '@sinclair/protocol';
 
+/** 같은 기술자의 노드가 여럿일 때 같은 행의 글자로 좁힌다. 목표에 나온 글자를 먼저 쓰고, 실행마다 바뀌거나 가림에 걸리는 글자는 쓰지 않는다. 가를 수 없으면 undefined */
+export function narrowByNear(t: CacheTarget, root: SemanticNode, ref: string, matches: readonly SemanticNode[], goal: string, hide: (s: string) => string): CacheTarget | undefined {
+  const near = findNear(root, ref, matches.filter((m) => m.ref !== ref).map((m) => m.ref), { usable: (l) => l.length <= CACHE_LIMITS.label && !isVolatileLabel(l) && hide(l) === l, prefer: (l) => goal.includes(l) });
+  return near ? { ...t, near } : undefined;
+}
+
 /** 기술자가 가림(비밀값·개인정보)에 걸리는가 — 걸리면 그 녹화는 저장하지 않는다(가린 글자로는 재생할 수 없고, 원문은 저장소에 남기지 않는다) */
 export function targetLeaks(t: CacheTarget, hide: (s: string) => string): boolean {
-  return [t.label, t.testId, t.placeholder].some((v) => v !== undefined && hide(v) !== v);
+  return [t.label, t.testId, t.placeholder, t.near?.label].some((v) => v !== undefined && hide(v) !== v);
 }
 
 /**

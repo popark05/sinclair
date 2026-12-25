@@ -1,6 +1,6 @@
 // 엔진 계약: 오류 코드와 locate 매칭 규칙. FakeEngine 과 engine-mobile 이 같은 locateInTree 를 쓴다.
 import { describe, it, expect } from 'vitest';
-import { ENGINE_ERROR_CODES, EngineError, isChecked, locateInTree, parseScrollArg, scrollContainerOf, scrollPanesOf, type SemanticNode } from '../src/index.ts';
+import { ENGINE_ERROR_CODES, EngineError, findNear, isChecked, locateInTree, parseScrollArg, scrollContainerOf, scrollPanesOf, type SemanticNode } from '../src/index.ts';
 
 const tree: SemanticNode = {
   ref: '@e0', role: 'root', children: [
@@ -127,6 +127,80 @@ describe('isChecked', () => {
     expect(isChecked({ ref: '@a', role: 'radio', states: { selected: true } })).toBe(true);
     expect(isChecked({ ref: '@a', role: 'checkbox', states: { selected: true } })).toBe(false);
     expect(isChecked({ ref: '@a', role: 'switch' })).toBe(false);
+  });
+});
+
+describe('near: 같은 모양이 여럿일 때 같은 행의 글자로 좁힌다', () => {
+  const add = (ref: string): SemanticNode => ({ ref, role: 'button', name: '담기' });
+  const row = (i: string, name: string, more: SemanticNode[] = []): SemanticNode => ({ ref: `@row${i}`, role: 'group', children: [{ ref: `@t${i}`, role: 'group', children: [{ ref: `@n${i}`, role: 'text', text: name }] }, add(`@b${i}`), ...more] });
+  const list = (rows: SemanticNode[], role = 'group'): SemanticNode => ({ ref: '@r', role: 'root', children: [{ ref: '@l', role, children: rows }] });
+  const q = (label: string, up = 1) => ({ role: 'button', name: '담기', near: { label, up } });
+
+  it('up 단계 위의 묶음에 그 글자가 있는 노드만 맞는다', () => {
+    const root = list([row('1', '사과'), row('2', '배')]);
+    expect(locateInTree(root, q('배')).map((n) => n.ref)).toEqual(['@b2']);
+    expect(locateInTree(root, q('귤'))).toEqual([]);
+    expect(locateInTree(root, { ...q('배'), nth: 0 }).map((n) => n.ref)).toEqual(['@b2']); // nth 는 좁힌 뒤에 센다
+  });
+
+  it('하나만 보여도 다른 행의 글자면 맞지 않는다: 배가 품절이라 사과의 담기만 남은 화면', () => {
+    const soldOut: SemanticNode = { ref: '@row2', role: 'group', children: [{ ref: '@n2', role: 'text', text: '배' }, { ref: '@s2', role: 'text', text: '품절' }] };
+    expect(locateInTree(list([row('1', '사과'), soldOut]), q('배'))).toEqual([]);
+  });
+
+  it('루트나 스크롤 목록은 행이 아니다(스크롤하면 다른 행의 것이 같은 자리에 온다)', () => {
+    const flat = list([{ ref: '@n', role: 'text', text: '배' }, add('@b')], 'list');
+    expect(locateInTree(flat, q('배', 1))).toEqual([]);
+    expect(locateInTree(flat, q('배', 2))).toEqual([]);
+  });
+
+  it('자기 안의 글자·입력 칸에 담긴 글자·secure 글자는 가까운 글자가 아니다', () => {
+    const one = (n: SemanticNode): SemanticNode => list([{ ref: '@g', role: 'group', children: [{ ...add('@b'), children: [{ ref: '@in', role: 'text', text: '안' }] }, n] }]);
+    expect(locateInTree(one({ ref: '@x', role: 'text', text: '밖' }), q('안'))).toEqual([]);
+    expect(locateInTree(one({ ref: '@x', role: 'textbox', text: '친 글자' }), q('친 글자'))).toEqual([]);
+    expect(locateInTree(one({ ref: '@x', role: 'text', text: '1234', states: { secure: true } }), q('1234'))).toEqual([]);
+  });
+
+  it('findNear: 대상만 가리키는 가장 가까운 글자를 고른다(먼저 볼 글자가 있으면 그것), 가를 수 없으면 없음', () => {
+    const extra = (i: string, text: string): SemanticNode => ({ ref: `@e${i}`, role: 'text', text });
+    const root = list([row('1', '사과', [extra('1', '국산')]), row('2', '배', [extra('2', '국산'), extra('3', '오늘만')])]);
+    expect(findNear(root, '@b2', ['@b1'])).toEqual({ label: '배', up: 1 });
+    expect(findNear(root, '@b2', ['@b1'], { prefer: (l) => l === '오늘만' })).toEqual({ label: '오늘만', up: 1 });
+    expect(findNear(root, '@b2', ['@b1'], { usable: (l) => l === '국산' })).toBeUndefined();
+    expect(findNear(list([row('1', '배'), row('2', '배')]), '@b2', ['@b1'])).toBeUndefined();
+  });
+
+  describe('행 묶음이 없는 납작한 목록', () => {
+    const flat = (children: SemanticNode[]): SemanticNode => ({ ref: '@r', role: 'root', children });
+    const text = (ref: string, t: string, y?: number): SemanticNode => ({ ref, role: 'text', text: t, ...(y !== undefined ? { rect: { x: 0, y, width: 100, height: 40 } } : {}) });
+    const at = (n: SemanticNode, y: number): SemanticNode => ({ ...n, rect: { x: 200, y, width: 100, height: 40 } });
+    const shop = flat([text('@n1', '사과'), add('@b1'), text('@n2', '배'), add('@b2'), text('@n3', '귤'), add('@b3')]);
+    const goal = (g: string) => ({ prefer: (l: string) => g.includes(l) });
+
+    it('목표에 나온 쪽의 글자를 몇 칸 떨어졌는지와 함께 쓴다', () => {
+      expect(findNear(shop, '@b2', ['@b1', '@b3'], goal('배를 담는다'))).toEqual({ label: '배', up: 1, offset: 1 });
+      expect(locateInTree(shop, { role: 'button', near: { label: '배', up: 1, offset: 1 } }).map((n) => n.ref)).toEqual(['@b2']);
+    });
+
+    it('앞뒤 글자 중 어느 쪽이 짝인지 모르면 고르지 않는다. 같은 줄에 그려진 쪽이 하나면 그것', () => {
+      expect(findNear(shop, '@b2', ['@b1', '@b3'])).toBeUndefined();
+      expect(findNear(shop, '@b2', ['@b1', '@b3'], goal('배와 귤을 담는다'))).toBeUndefined();
+      expect(findNear(shop, '@b3', ['@b1', '@b2'], goal('사과 다음 다음 것'))).toBeUndefined(); // 다른 행의 글자는 목표에 있어도 쓰지 않는다
+      const cb = (ref: string, y: number): SemanticNode => at({ ref, role: 'checkbox' }, y);
+      const terms = flat([cb('@c1', 0), text('@t1', '이용 약관', 0), cb('@c2', 100), text('@t2', '광고 수신', 100)]);
+      expect(findNear(terms, '@c2', ['@c1'])).toEqual({ label: '광고 수신', up: 1, offset: -1 });
+    });
+
+    it('그 자리에 대상이 없으면 맞지 않는다(배가 품절)', () => {
+      const soldOut = flat([text('@n1', '사과'), add('@b1'), text('@n2', '배'), text('@s2', '품절')]);
+      expect(locateInTree(soldOut, { role: 'button', near: { label: '배', up: 1, offset: 1 } })).toEqual([]);
+    });
+
+    it('표처럼 칸으로 한 겹 싸여도 칸끼리의 자리로 본다', () => {
+      const cell = (ref: string, c: SemanticNode): SemanticNode => ({ ref, role: 'cell', children: [c] });
+      const table = flat([cell('@1', text('@n1', '사과')), cell('@2', add('@b1')), cell('@3', text('@n2', '배')), cell('@4', add('@b2'))]);
+      expect(findNear(table, '@b2', ['@b1'], goal('배를 담는다'))).toEqual({ label: '배', up: 2, offset: 1 });
+    });
   });
 });
 

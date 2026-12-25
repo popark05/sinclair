@@ -53,6 +53,15 @@ describe('nodeProps·treeLabel', () => {
   });
 });
 
+describe('uniqueLocator: 같은 이름이 여럿', () => {
+  it('같은 행의 글자로 좁힌 locator 를 준다. 이름 없는 스위치는 역할과 행 글자로', () => {
+    const row = (i: number, name: string, target: SemanticNode): SemanticNode => ({ ref: `@r${i}`, role: 'group', children: [{ ref: `@n${i}`, role: 'text', text: name }, target] });
+    const list = (make: (i: number) => SemanticNode): SemanticNode => ({ ref: '@0', role: 'root', children: [{ ref: '@l', role: 'list', children: [row(1, '사과', make(1)), row(2, '배', make(2))] }] });
+    expect(uniqueLocator(list((i) => ({ ref: `@b${i}`, role: 'button', name: '담기' })), '@b2')).toBe("screen.getByRole('button', { name: '담기', exact: true, near: { label: '배', up: 1 } })");
+    expect(uniqueLocator(list((i) => ({ ref: `@b${i}`, role: 'switch', testId: 'toggle' })), '@b2')).toBe("screen.getByRole('switch', { near: { label: '배', up: 1 } })");
+  });
+});
+
 describe('uniqueLocator: 이름 없는 행', () => {
   const rect = { x: 0, y: 0, width: 100, height: 40 };
   const row = (ref: string, ...children: SemanticNode[]): SemanticNode => ({ ref, role: 'button', rect, children });

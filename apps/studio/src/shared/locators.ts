@@ -1,6 +1,6 @@
 // 화면 트리 노드 → locator 후보·속성(studio 04, 06): Inspector(렌더러)와 세션 턴의 결정적 locator(작업 프로세스)가 같은 규칙을 쓴다.
 // 매치 수는 엔진과 같은 규칙(protocol locateInTree)으로 센다 — Inspector 가 1 이라고 하면 테스트에서도 하나로 정해진다.
-import { locateInTree, type LocatorQuery, type SemanticNode } from '@sinclair/protocol';
+import { findNear, locateInTree, type LocatorQuery, type SemanticNode } from '@sinclair/protocol';
 
 export interface LocatorCandidate { code: string; query: LocatorQuery; count: number }
 export interface Point { x: number; y: number }
@@ -66,5 +66,14 @@ export function uniqueLocator(root: SemanticNode, ref: string): string | undefin
   const node = findNode(root, ref);
   if (!node) return undefined;
   const sources = node.role === 'button' && !node.name ? [node, ...labelsOf(node)] : [node];
-  return sources.flatMap((n) => locatorCandidates(root, n)).find((c) => c.count === 1)?.code;
+  const own = sources.flatMap((n) => locatorCandidates(root, n)).find((c) => c.count === 1)?.code;
+  if (own) return own;
+  // 같은 모양이 여럿: 같은 행의 글자로 좁힌다(가격·개수처럼 숫자가 든 글자는 바뀌므로 쓰지 않는다)
+  const label = node.name ?? (node.states?.secure ? undefined : node.text);
+  const named: LocatorQuery = { role: node.role, ...(label ? { name: label, exact: true } : {}) };
+  const byName = locateInTree(root, named).some((n) => n.ref === ref); // 글자가 곧 이름인 역할(버튼 등)이 아니면 역할만으로
+  const query: LocatorQuery = byName ? named : { role: node.role };
+  const near = findNear(root, ref, locateInTree(root, query).map((n) => n.ref).filter((r) => r !== ref), { usable: (l) => !/\d/.test(l) });
+  if (!near) return undefined;
+  return `screen.getByRole(${jsString(node.role)}, { ${byName && label ? `name: ${jsString(label)}, exact: true, ` : ''}near: { label: ${jsString(near.label)}, up: ${near.up}${near.offset !== undefined ? `, offset: ${near.offset}` : ''} } })`;
 }

@@ -1,7 +1,7 @@
 // 녹화 재생(recording-cache 02): 녹화한 액션을 모델 없이 다시 한다. 대상은 녹화한 정체 필드(역할·이름 또는 글자·testId·placeholder)가
 // 모두 같은 노드가 현재 화면에 정확히 하나일 때만 실행한다(가중치 점수 없음 — 비슷한 노드를 잘못 누르지 않게). 없으면 잠시 기다리고, 둘 이상이면 곧바로 멈춘다.
 // 끝에는 녹화한 끝 anchor 가 모두 보이고 재생 전과 화면이 달라졌는지 본다. 어긋나면 이유와 이미 한 액션을 돌려준다 — 이어받기는 호출자(러너) 몫.
-import { EngineError, type CacheEntry, type CacheGapReason, type CacheTarget, type Engine, type SemanticNode } from '@sinclair/protocol';
+import { EngineError, isNear, type CacheEntry, type CacheGapReason, type CacheTarget, type Engine, type SemanticNode } from '@sinclair/protocol';
 import { ACTIONS, type ActionContext } from './action-spec.ts';
 import { appOf } from './incidents.ts';
 import { SecretBox } from './secrets.ts';
@@ -35,18 +35,18 @@ const labelOf = (n: SemanticNode): string | undefined => n.name ?? n.text;
 function* walk(n: SemanticNode): Generator<SemanticNode> { yield n; for (const c of n.children ?? []) yield* walk(c); }
 const sameField = (a: string | undefined, b: string | undefined): boolean => (a ?? undefined) === (b ?? undefined);
 
-/** 녹화한 정체 필드가 모두 같은 노드들(녹화에 없는 필드는 현재 노드에도 없어야 한다) */
+/** 녹화한 정체 필드가 모두 같은 노드들(녹화에 없는 필드는 현재 노드에도 없어야 한다). near 가 있으면 같은 행에 그 글자가 있는 것만 — 하나만 보여도 확인한다 */
 export function exactMatches(target: CacheTarget, root: SemanticNode, opts: { ignoreLabel?: boolean } = {}): SemanticNode[] {
   const out: SemanticNode[] = [];
   for (const n of walk(root)) {
     if (n.role !== target.role) continue;
     if (opts.ignoreLabel) { if (sameField(n.testId, target.testId)) out.push(n); continue; }
-    if (sameField(cacheLabelOf(n)?.slice(0, 300), target.label) && sameField(n.testId, target.testId) && sameField(n.placeholder, target.placeholder)) out.push(n);
+    if (sameField(cacheLabelOf(n)?.slice(0, 300), target.label) && sameField(n.testId, target.testId) && sameField(n.placeholder, target.placeholder) && (!target.near || isNear(root, n.ref, target.near))) out.push(n);
   }
   return out;
 }
 
-const describe = (t: CacheTarget): string => `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}`;
+const describe = (t: CacheTarget): string => `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}${t.near ? ` ("${t.near.label}" 옆)` : ''}`;
 /** 화면 정체: 노드마다 역할·이름(글자)·testId — 재생이 화면을 바꿨는지 볼 때 */
 const signature = (root: SemanticNode): string => [...walk(root)].map((n) => `${n.role}|${labelOf(n) ?? ''}|${n.testId ?? ''}`).join('\n');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -89,7 +89,8 @@ export async function replayRecording(engine: Engine, entry: CacheEntry, opts: R
         const m = exactMatches(a.target, root);
         if (m.length === 1) { ref = m[0]!.ref; break; }
         // enter_secret 의 키패드: 라벨이 자식 글자(첫 키)라 섞이는 키패드에서 매번 다르다 — 역할·testId 로 하나면 그것, 아니면 화면 전체에서 키를 찾는다
-        if (a.tool === 'enter_secret' && m.length === 0) {
+        // near 로 좁힌 대상은 느슨하게 찾지 않는다: 하나 남은 다른 칸에 비밀값이 들어간다
+        if (a.tool === 'enter_secret' && m.length === 0 && !a.target.near) {
           const loose = exactMatches({ role: a.target.role, ...(a.target.testId ? { testId: a.target.testId } : {}) }, root, { ignoreLabel: true });
           ref = loose.length === 1 ? loose[0]!.ref : '';
           if (ref || Date.now() >= deadline) break;
