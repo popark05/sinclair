@@ -1,7 +1,7 @@
 {
   "skill": "verify-studio",
   "mode": "device",
-  "at": "2026-12-25T03:29:14.487Z",
+  "at": "2026-12-25T06:47:26.020Z",
   "ok": true,
   "checks": [
     {
@@ -11,12 +11,12 @@
     {
       "name": "기기 화면을 그림",
       "ok": true,
-      "detail": "스냅샷 1242×2688, 기동 5966ms"
+      "detail": "실시간 1096×1280, 기동 2954ms"
     },
     {
       "name": "현재 앱 버튼이 앞 화면 앱을 채우고 버튼 옆에 결과",
       "ok": true,
-      "detail": "현재 앱: com.apple.Preferences"
+      "detail": "현재 앱: com.android.settings"
     },
     {
       "name": "설정 대화상자로 control-plane·테스트 폴더 저장",
@@ -47,17 +47,17 @@
     {
       "name": "세션 성공(턴 타임라인 + 결과)",
       "ok": true,
-      "detail": "성공 — 설정 > 일반 > 키보드 화면이 열려 있다. 제목 \"키보드\"와 자동 수정, 텍스트 대치, 한 손 키보드 등 키보드 설정 항목이 보인다. · 3턴 · 모델 3회 · 입력 6,986 토큰 | 턴: 1. tap @e97 / 2. tap @e106 / 3. done"
+      "detail": "성공 — 디스플레이 설정 화면이 열렸다. 제목 \"디스플레이\"와 라이트/다크, 밝기, 화면 모드 항목이 보인다. · 2턴 · 모델 2회 · 입력 2,690 토큰 | 턴: 1. tap @e24 / 2. done"
     },
     {
       "name": "지금 화면 판정 = 참",
       "ok": true,
-      "detail": "참 · \"키보드\" 설정 화면이 열려 있다"
+      "detail": "참 · \"디스플레이\" 설정 화면이 열려 있다"
     },
     {
       "name": "요소 판정 = 통과(고른 노드 · 보인다, 모델 없음)",
       "ok": true,
-      "detail": "통과 · expect(screen.getByRole('button', { name: '텍스트 대치', exact: true })).toBeVisible()"
+      "detail": "통과 · expect(screen.getByText('다크', { exact: true })).toBeVisible()"
     },
     {
       "name": "처음부터 시작한 세션이라 내보내기 경고 없음",
@@ -76,17 +76,17 @@
     {
       "name": "결정적 내보내기에 요소 판정이 expect 코드로",
       "ok": true,
-      "detail": "expect(screen.getByRole('button', { name: '텍스트 대치', exact: true })).toBeVisible()"
+      "detail": "expect(screen.getByText('다크', { exact: true })).toBeVisible()"
     },
     {
       "name": "결정적 내보내기(app.restart + locator 코드, 이름 바꿈)",
       "ok": true,
-      "detail": "await screen.getByTestId('com.apple.settings.general').tap(); | await screen.getByRole('button', { name: '키보드', exact: true }).tap(); | await expect(screen.getByRole('button', { name: '텍스트 대치', exact:"
+      "detail": "await screen.getByText('디스플레이', { exact: true }).tap(); | await expect(screen.getByText('다크', { exact: true })).toBeVisible();"
     },
     {
       "name": "Cycle 로 실행: 테스트 폴더에 쓰고 Cycle 등록",
       "ok": true,
-      "detail": "Cycle studio-20261225032650-cb92 등록 — <tmp>/studio-tests/Studio 검증 2026-12-25-03-26-49 · Cycle/Studio 검증 2026-12-25-03-26-49 · Cycle.sinclair.ts"
+      "detail": "Cycle studio-20261225064620-1940 등록 — <tmp>/studio-tests/Studio 검증 2026-12-25-06-46-19 · Cycle/Studio 검증 2026-12-25-06-46-19 · Cycle.sinclair.ts"
     },
     {
       "name": "Cycle 타깃은 고른 기기(deviceId)",
@@ -108,7 +108,7 @@
     {
       "name": "실행 → 실패에서 멈춤(어디서·사유), 멈춘 동안 Inspector 가 지금 트리",
       "ok": true,
-      "detail": "⏸ 실패 · Studio 실행 · 실패 · expect { text=\"없는 문구 0xBADC0DE\" } toBeVisible — { text=\"없는 문구 0xBADC0DE\" } 가 toBeVisible() 를 563 · 트리 182"
+      "detail": "⏸ 실패 · Studio 실행 · 실패 · expect { text=\"없는 문구 0xBADC0DE\" } toBeVisible — { text=\"없는 문구 0xBADC0DE\" } 가 toBeVisible() 를 509 · 트리 69"
     },
     {
       "name": "계속 → 끝: 통과 1 · 실패 1, 스텝이 실행 패널에",
@@ -123,7 +123,7 @@
     {
       "name": "데몬이 내보낸 두 테스트를 Cycle 로 돌려 verified(둘 다 통과)",
       "ok": true,
-      "detail": "Cycle verify-studio-1798169281125 verdict=verified · 자연어=passed, 결정적=passed"
+      "detail": "Cycle verify-studio-1798181220741 verdict=verified · 자연어=passed, 결정적=passed"
     },
     {
       "name": "자연어 act 는 Studio 가 저장한 녹화로 재생(모델 0회)",
