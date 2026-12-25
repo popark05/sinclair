@@ -10,7 +10,7 @@ struct RunnerError: Error {
 }
 
 final class Runner {
-  static let version = "0.1.0"
+  static let version = "0.2.0"
   private let token: String
   /// XCTest 실패 기록을 요청 오류로 바꾸기 위한 고리(RunnerTests.record 가 채운다)
   private let takeIssue: () -> String?
@@ -65,6 +65,7 @@ final class Runner {
       return .json(["bundleId": id == springboard ? NSNull() : (id as Any)])
     case ("POST", "/action"): try action(try body(r)); return .json(["ok": true])
     case ("POST", "/app"): try appAction(try body(r)); return .json(["ok": true])
+    case ("POST", "/url"): try openUrl(try body(r)); return .json(["ok": true])
     default: return .json(["error": "모르는 경로: \(r.method) \(r.path)"], status: 404)
     }
   }
@@ -114,6 +115,13 @@ final class Runner {
       a.terminate(); known.removeAll { $0 == id }
     default: throw RunnerError("모르는 app action: \(b["action"] ?? "")")
     }
+  }
+
+  /// 그 URL 을 맡은 앱으로 연다(딥링크·유니버설 링크). 어느 앱이 떴는지는 호스트가 설치 목록으로 /app/foreground 에 묻는다
+  private func openUrl(_ b: [String: Any]) throws {
+    guard let s = b["url"] as? String, let url = URL(string: s), url.scheme != nil else { throw RunnerError("URL 이 아님") }
+    guard #available(iOS 16.4, *) else { throw RunnerError("URL 열기는 iOS 16.4 부터") }
+    XCUIDevice.shared.system.open(url)
   }
 
   // MARK: - 입력

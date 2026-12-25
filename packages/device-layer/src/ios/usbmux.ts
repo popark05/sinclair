@@ -136,12 +136,12 @@ export async function readLockdownValues(client: UsbmuxClient, deviceId: number)
 }
 
 /** 호스트 127.0.0.1 포트 → 기기 포트. 연결마다 새 usbmux 터널(러너 HTTP 처럼 짧은 연결이 많을 때) */
-export async function forwardPort(client: UsbmuxClient, deviceId: number, devicePort: number, hostPort = 0): Promise<{ port: number; close(): Promise<void> }> {
+export async function forwardPort(client: UsbmuxClient, deviceId: number | (() => number), devicePort: number, hostPort = 0): Promise<{ port: number; close(): Promise<void> }> {
   const sockets = new Set<net.Socket>();
   const server = net.createServer((local) => {
     sockets.add(local);
     local.pause();
-    void client.connect(deviceId, devicePort).then((remote) => {
+    void client.connect(typeof deviceId === 'function' ? deviceId() : deviceId, devicePort).then((remote) => {
       sockets.add(remote);
       local.pipe(remote); remote.pipe(local);
       local.resume();

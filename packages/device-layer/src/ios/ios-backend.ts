@@ -7,6 +7,7 @@ import type { DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, Snapsho
 import type { DeviceBackend } from '../backend.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
 import { createUsbmuxClient, forwardPort, readLockdownValues, type UsbmuxClient } from './usbmux.ts';
+import { REBUILD_HINT } from './xctestrun.ts';
 import { IosRunnerClient, IOS_RUNNER_PORT, type IosRunnerPing } from './runner-client.ts';
 
 /** 기기 안 러너를 띄운다. token 은 러너가 요청을 받을 Bearer 토큰(러너에 환경변수로 전한다) */
@@ -26,6 +27,8 @@ export interface IosBackendOptions {
   appInstalled?: (udid: string, bundleId: string) => Promise<boolean | undefined>;
   /** 설치 앱 목록(앞 화면 앱 후보). 있으면 러너가 띄우지 않은 앱(사람이 연 앱)도 앞 화면 앱으로 안다 — 기기 안에서는 앱 목록을 알 수 없다 */
   installedApps?: (udid: string) => Promise<string[] | undefined>;
+  /** 목록에서 사라진 기기가 다시 붙기를 기다리는 시간(기본 2초). 실시간 화면을 켜고 끌 때 iPhone 은 USB 를 잠깐 끊었다 새 기기 번호로 붙는다 */
+  reconnectGraceMs?: number;
   /** 러너를 못 띄운 기기를 기기 목록 읽기에서 다시 띄우기까지의 첫 간격(실패마다 두 배, 상한 RUNNER_RETRY_MAX_MS) */
   runnerRetryBackoffMs?: number;
 }
@@ -33,6 +36,12 @@ export interface IosBackendOptions {
 /** 러너 재시도 간격: xcodebuild 기동이 수십 초라 Android 헬퍼(10초)보다 길게 시작해 두 배씩, 잠긴 채 둔 기기를 5분마다만 두드린다 */
 const RUNNER_RETRY_BACKOFF_MS = 30_000;
 const RUNNER_RETRY_MAX_MS = 5 * 60_000;
+const RECONNECT_GRACE_MS = 2_000;
+const RECONNECT_POLL_MS = 100;
+/** 띄우는 중에 USB 가 다시 붙었을 때 처음부터 다시 하는 횟수 */
+const MAX_RECONNECT_STARTS = 3;
+/** USB 가 다시 붙은 뒤 이만큼은 Xcode 가 기기를 아직 못 찾을 수 있다(usbmux 목록에는 이미 있다) */
+const REATTACH_SETTLE_MS = 30_000;
 
 const KEYS: Record<string, string> = {
   KEYCODE_ENTER: 'return', KEYCODE_DEL: 'delete', KEYCODE_FORWARD_DEL: 'forwardDelete', KEYCODE_TAB: 'tab', KEYCODE_ESCAPE: 'escape', KEYCODE_SPACE: 'space',
@@ -45,10 +54,16 @@ interface Tracked {
   /** 없음 = 아직 띄우지 않음(필요할 때 띄운다). Fleet 후보를 막지 않는다 */
   helper?: HelperInfo;
   client?: IosRunnerClient;
+  /** 지금 러너의 토큰: 버린 러너가 늦게 끝났다는 알림을 가려낸다 */
+  token?: string;
   ping?: IosRunnerPing;
   forward?: { port: number; close(): Promise<void> };
   runner?: { stop(): Promise<void> };
   starting?: Promise<IosRunnerClient>;
+  /** 닫히는 중인 옛 러너: 다 닫힌 뒤에 새로 띄운다(기기 안 포트를 다투지 않게) */
+  stopping?: Promise<void>;
+  /** USB 가 다시 붙은 것을 마지막으로 본 시각 */
+  reattachedAt?: number;
   /** 연달아 못 띄운 횟수와 다음 재시도 시각(기기 목록 읽기가 본다). 실행기가 없으면 두지 않는다 — 다시 해도 같다 */
   failures?: number;
   retryAt?: number;
@@ -72,11 +87,27 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   };
 
   const refresh = async (): Promise<Array<[string, Tracked]>> => {
-    const list = (await usbmux.listDevices().catch(() => [])).filter((d) => d.connection === 'USB');
+    const read = async () => (await usbmux.listDevices().catch(() => [])).filter((d) => d.connection === 'USB');
+    let list = await read();
+    const deadline = Date.now() + (opts.reconnectGraceMs ?? RECONNECT_GRACE_MS);
+    while ([...tracked.keys()].some((udid) => !list.some((d) => d.udid === udid)) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, RECONNECT_POLL_MS));
+      list = await read();
+    }
     for (const d of list) {
       let t = tracked.get(d.udid);
       if (!t) { t = launcher === noLauncher ? { deviceId: d.deviceId, helper: { state: 'unreachable', detail: NO_LAUNCHER } } : { deviceId: d.deviceId }; tracked.set(d.udid, t); }
-      t.deviceId = d.deviceId;
+      if (t.deviceId !== d.deviceId) {
+        t.deviceId = d.deviceId;
+        t.reattachedAt = Date.now();
+        // 다시 붙었다: USB 로 떠 있던 러너(xcodebuild)는 곧 죽는다. 기다리지 않고 닫아 다음 호출이 새로 띄우게 한다. 띄우는 중이면 그쪽이 번호를 보고 다시 한다
+        if (!t.starting && t.runner) {
+          step(d.udid, 'USB 가 다시 연결됨 — 러너를 새로 띄움');
+          const old = t.runner;
+          delete t.client; delete t.runner; delete t.helper; delete t.token;
+          t.stopping = old.stop().catch(() => {});
+        }
+      }
       if (!t.info) {
         const v = await readLockdownValues(usbmux, d.deviceId).catch(() => ({} as { productType?: string; productVersion?: string }));
         t.info = { ...(v.productType ? { model: v.productType } : {}), ...(v.productVersion ? { osVersion: v.productVersion } : {}) };
@@ -102,7 +133,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const toInfo = (udid: string, t: Tracked): DeviceInfo => ({ id: udid, platform: 'ios', model: t.ping?.model ?? t.info?.model ?? 'iPhone', osVersion: t.ping?.iosVersion ?? t.info?.osVersion ?? '', state: 'device', ...(t.helper ? { helper: t.helper } : {}) });
 
   const find = async (udid: string): Promise<Tracked> => {
-    if (!tracked.has(udid)) await refresh();
+    await refresh(); // 호출마다 본다(로컬 소켓 하나, 수 ms): USB 가 다시 붙어 기기 번호가 바뀌었으면 옛 러너에 보내지 않게
     const t = tracked.get(udid);
     if (!t) throw new RpcError(RPC_ERRORS.deviceNotFound, `기기를 찾을 수 없음: ${udid}`);
     return t;
@@ -112,17 +143,27 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const runner = async (udid: string): Promise<IosRunnerClient> => {
     const t = await find(udid);
     if (t.client && t.helper?.state === 'ready') return t.client;
-    t.starting ??= (async () => {
+    const attempt = async (left: number): Promise<IosRunnerClient> => {
       t.helper = { state: 'pending' };
-      t.forward ??= await forwardPort(usbmux, t.deviceId, IOS_RUNNER_PORT);
+      await refresh(); // 그 사이 번호가 바뀌었을 수 있다
+      await t.stopping; delete t.stopping;
+      const startedOn = t.deviceId;
+      const again = async (why: string): Promise<IosRunnerClient> => {
+        step(udid, `${why} — 처음부터 다시`);
+        const old = t.runner; delete t.runner;
+        await old?.stop().catch(() => {});
+        return attempt(left - 1);
+      };
+      t.forward ??= await forwardPort(usbmux, () => t.deviceId, IOS_RUNNER_PORT);
       const token = randomBytes(16).toString('hex');
+      t.token = token;
       step(udid, '러너 실행');
       let exited: string | undefined;
       try {
         t.runner = await launcher.start(udid, token, {
           onExit: (detail) => {
             exited = detail;
-            if (tracked.get(udid) !== t) return;
+            if (tracked.get(udid) !== t || token !== t.token) return; // 이미 버린 러너
             delete t.client; delete t.runner;
             t.helper = { state: 'unreachable', detail };
             if (!t.starting) failed(t); // 떠 있던 러너가 끝남. 기동 중이면 아래 실패 처리가 센다
@@ -144,6 +185,13 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
           step(udid, `러너 준비됨 v${t.ping.version}`);
           return client;
         } catch (err) { last = err instanceof Error ? err.message : String(err); }
+        await refresh();
+        if (tracked.get(udid) !== t) { await t.runner?.stop().catch(() => {}); throw new RpcError(RPC_ERRORS.deviceNotFound, `러너를 띄우는 중에 기기가 분리됨: ${udid}`); }
+        if (t.deviceId !== startedOn && left > 0) return again('띄우는 중에 USB 가 다시 연결됨');
+        if (exited && /기기를 찾지 못함/.test(exited) && left > 0 && t.reattachedAt !== undefined && Date.now() - t.reattachedAt < REATTACH_SETTLE_MS) {
+          await new Promise((done) => setTimeout(done, opts.reconnectGraceMs ?? RECONNECT_GRACE_MS));
+          return again('다시 붙은 기기를 Xcode 가 아직 못 찾음');
+        }
         // 기다리는 중에 러너 프로세스가 끝났으면(잠김·신뢰 안 됨 등) 기한까지 기다리지 않는다
         if (exited) throw new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너 사용 불가: ${exited}`);
         if (Date.now() >= deadline) {
@@ -153,8 +201,25 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
         }
         await new Promise((r) => setTimeout(r, 500));
       }
-    })().then((client) => { delete t.failures; delete t.retryAt; return client; }, (err: unknown) => { failed(t); throw err; }).finally(() => { delete t.starting; });
+    };
+    t.starting ??= attempt(MAX_RECONNECT_STARTS).then((client) => { delete t.failures; delete t.retryAt; return client; }, (err: unknown) => { failed(t); throw err; }).finally(() => { delete t.starting; });
     return t.starting;
+  };
+
+  /** 두 번 해도 같은 호출(화면 읽기·앱 실행·종료): 하는 도중 USB 가 다시 붙어 끊겼으면 새 러너로 한 번 더. 탭·입력은 이미 됐을 수 있어 쓰지 않는다 */
+  const repeatable = async <T>(udid: string, call: (r: IosRunnerClient) => Promise<T>): Promise<T> => {
+    const r = await runner(udid);
+    const before = tracked.get(udid)?.deviceId;
+    try { return await call(r); } catch (err) {
+      const deadline = Date.now() + (opts.reconnectGraceMs ?? RECONNECT_GRACE_MS);
+      do {
+        await refresh();
+        const now = tracked.get(udid);
+        if (now && now.deviceId !== before) return call(await runner(udid));
+        await new Promise((done) => setTimeout(done, RECONNECT_POLL_MS));
+      } while (!/HTTP \d/.test(err instanceof Error ? err.message : '') && Date.now() < deadline); // 러너가 답한 오류면 끊긴 것이 아니다
+      throw err;
+    }
   };
 
   /** 화면 크기(픽셀): 러너 ping 의 포인트 × 배율 */
@@ -175,9 +240,9 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     platform: 'ios',
     async listDevices() { return (await refresh()).map(([udid, t]) => toInfo(udid, t)); },
     async info(udid) { return toInfo(udid, await find(udid)); },
-    async screenshot(udid) { const s = await (await runner(udid)).snapshot(); return Buffer.from(s.screenshot.base64, 'base64'); },
-    async dumpUi(udid): Promise<SemanticNode> { return (await runner(udid)).dump(); },
-    async snapshot(udid): Promise<SnapshotResult> { const capturedAt = new Date().toISOString(); return { ...(await (await runner(udid)).snapshot()), capturedAt }; },
+    async screenshot(udid) { const s = await repeatable(udid, (r) => r.snapshot()); return Buffer.from(s.screenshot.base64, 'base64'); },
+    async dumpUi(udid): Promise<SemanticNode> { return repeatable(udid, (r) => r.dump()); },
+    async snapshot(udid): Promise<SnapshotResult> { const capturedAt = new Date().toISOString(); return { ...(await repeatable(udid, (r) => r.snapshot())), capturedAt }; },
     async tap(udid, p: Point) { await (await runner(udid)).tap(p); },
     async longPress(udid, p: Point, durationMs: number) { await (await runner(udid)).longPress(p, durationMs); },
     async swipe(udid, a: Point, b: Point, durationMs: number) { await (await runner(udid)).swipe(a, b, durationMs); },
@@ -200,16 +265,28 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     },
     async launchApp(udid, appId) {
       if ((await opts.appInstalled?.(udid, appId)) === false) throw new RpcError(RPC_ERRORS.invalidParams, `설치되지 않은 앱: ${appId}`);
-      await (await runner(udid)).app('launch', appId);
+      await repeatable(udid, (r) => r.app('launch', appId));
     },
     async terminateApp(udid, appId) {
       if ((await opts.appInstalled?.(udid, appId)) === false) return; // 없는 앱은 이미 종료된 것과 같다
-      await (await runner(udid)).app('terminate', appId);
+      await repeatable(udid, (r) => r.app('terminate', appId));
     },
-    async openUrl() { throw new RpcError(RPC_ERRORS.invalidParams, 'iOS 의 URL 열기는 아직 지원하지 않음'); },
+    async openUrl(udid, url) {
+      const r = await runner(udid);
+      try { await r.openUrl(url); } catch (err) {
+        const why = err instanceof Error ? err.message : String(err);
+        // 옛 러너에는 이 경로가 없다. 400 은 맡은 앱이 없거나 iOS 가 낮은 것 — 기기 고장이 아니다
+        if (/HTTP 404/.test(why)) throw new RpcError(RPC_ERRORS.invalidParams, `러너가 옛 빌드라 URL 을 열 수 없음 — ${REBUILD_HINT}`);
+        if (/HTTP 400/.test(why)) throw new RpcError(RPC_ERRORS.invalidParams, `이 URL 을 열지 못함: ${why}`);
+        throw err;
+      }
+      // 러너는 자기가 띄운 앱만 앞 화면으로 안다: 설치 목록을 주어 방금 열린 앱을 알게 해야 다음 화면 트리가 그 앱의 것이다
+      const candidates = await opts.installedApps?.(udid).catch(() => undefined);
+      if (candidates?.length) await r.foreground(candidates).catch(() => undefined);
+    },
     async foregroundApp(udid) {
       const candidates = await opts.installedApps?.(udid).catch(() => undefined);
-      return (await (await runner(udid)).foreground(candidates)) ?? undefined;
+      return (await repeatable(udid, (r) => r.foreground(candidates))) ?? undefined;
     },
     // 실시간 화면(ios-live 01): macOS 화면 캡처(QuickTime 경로) — 러너(XCUITest)와 무관하게 돈다
     stream: (udid, o) => spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, o ?? {}),

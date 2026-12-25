@@ -5,7 +5,7 @@ import * as http from 'node:http';
 import type * as net from 'node:net';
 import { createUsbmuxClient } from '../../src/ios/usbmux.ts';
 import { createIosBackend, noLauncher, type IosRunnerLauncher } from '../../src/ios/ios-backend.ts';
-import { startFakeUsbmuxd, fakeLockdownd } from './fake-usbmuxd.ts';
+import { startFakeUsbmuxd, fakeLockdownd, type FakeIosDevice } from './fake-usbmuxd.ts';
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => { for (const c of cleanups.splice(0).reverse()) await c(); });
@@ -13,7 +13,7 @@ const UDID = '00008020-000B289011E2002E';
 
 /** 기기 안 러너 흉내: 실행기가 띄워야(토큰을 받아야) 답한다 */
 function fakeRunner() {
-  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator' };
+  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
   const tree = { type: 'Application', frame: { x: 0, y: 0, width: 414, height: 896 }, enabled: true, selected: false, children: [{ type: 'Button', label: '설정', identifier: 'settings', frame: { x: 10, y: 10, width: 100, height: 44 }, enabled: true, selected: false, children: [] }] };
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -22,6 +22,7 @@ function fakeRunner() {
       const send = (code: number, b: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(b)); };
       if (!state.token || req.headers.authorization !== `Bearer ${state.token}`) return send(401, { error: '토큰' });
       const body = raw ? JSON.parse(raw) : undefined;
+      if (state.drop && req.url !== '/ping') { const cut = state.drop; state.drop = undefined; cut(); req.socket.destroy(); return; }
       if (req.url === '/ping') return send(200, { ok: true, version: '0.1.0', iosVersion: '17.6.1', model: 'iPhone11,6', screen: { width: 414, height: 896 }, scale: 3 });
       if (req.url?.startsWith('/dump')) return send(200, { root: tree });
       if (req.url === '/snapshot') return send(200, { root: tree, screenshot: Buffer.from('PNG!').toString('base64') });
@@ -30,6 +31,7 @@ function fakeRunner() {
         return send(200, { bundleId: state.foreground });
       }
       if (req.url === '/action') { state.actions.push(body); return send(200, { ok: true }); }
+      if (req.url === '/url') { state.urls.push((body as { url: string }).url); return send(state.urlStatus, state.urlStatus === 200 ? { ok: true } : { error: '열 앱이 없음' }); }
       if (req.url === '/app') { state.apps.push(body); return send(200, { ok: true }); }
       return send(404, {});
     });
@@ -79,6 +81,77 @@ describe('createIosBackend', () => {
     ]);
     expect(runner.state.apps).toEqual([{ action: 'launch', bundleId: 'com.apple.Preferences' }, { action: 'terminate', bundleId: 'com.apple.Preferences' }]);
     await expect(backend.keys(UDID, ['KEYCODE_CAMERA'])).rejects.toThrow(/iOS 에서 지원하지 않는 키/);
+  });
+
+  it('openUrl 은 러너가 열고, 못 열면(맡은 앱 없음·옛 러너) invalidParams — 기기 고장이 아니다', async () => {
+    const { backend, runner } = await setup();
+    await backend.openUrl(UDID, 'shop://cart');
+    expect(runner.state.urls).toEqual(['shop://cart']);
+    runner.state.urlStatus = 400;
+    await expect(backend.openUrl(UDID, 'nobody://x')).rejects.toMatchObject({ code: -32602, message: expect.stringContaining('열 앱이 없음') });
+    runner.state.urlStatus = 404;
+    await expect(backend.openUrl(UDID, 'shop://x')).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/옛 빌드/) });
+  });
+
+  // 실기 iPhone: 실시간 화면(macOS 화면 캡처)을 켜고 끌 때마다 USB 가 0.1~0.4초 끊겼다 새 기기 번호로 붙고 러너가 죽었다.
+  // 그 순간의 호출이 '기기를 찾을 수 없음' 으로 실패했고, 다시 띄운 러너는 옛 번호로 가는 포워드 때문에 답하지 않았다
+  describe('USB 가 잠깐 끊겼다 새 기기 번호로 다시 붙으면', () => {
+    async function replug(gapMs: number, during?: (s: { devices: FakeIosDevice[]; starts: string[]; exit: (detail: string) => void }) => void) {
+      const runner = fakeRunner();
+      let last = 9;
+      const phone = (deviceId: number): FakeIosDevice => ({ deviceId, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }), 22087: runner.handler } });
+      const devices = [phone(9)];
+      const fake = await startFakeUsbmuxd(devices);
+      cleanups.push(() => fake.close());
+      const starts: string[] = []; let stops = 0;
+      const launcher: IosRunnerLauncher = { async start(_u, token, o) { starts.push(token); runner.state.token = token; during?.({ devices, starts, exit: (detail) => { runner.state.token = ''; o?.onExit?.(detail); } }); return { stop: async () => { stops++; } }; } };
+      const backend = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher, readyTimeoutMs: 3_000, reconnectGraceMs: 400 });
+      cleanups.push(() => backend.close());
+      const cut = () => { devices.length = 0; setTimeout(() => devices.push(phone(++last)), gapMs); };
+      return { backend, runner, dropNext: () => { runner.state.drop = cut; }, cut, starts, stops: () => stops };
+    }
+    it('목록에서 빠지지 않고, 러너를 새로 띄워 새 번호로 이어 간다', async () => {
+      const s = await replug(150);
+      await s.backend.dumpUi(UDID);
+      s.cut();
+      expect((await s.backend.listDevices()).map((d) => d.id)).toEqual([UDID]);
+      await s.backend.dumpUi(UDID);
+      expect([s.starts.length, s.stops()]).toEqual([2, 1]);
+    });
+    it('끊긴 순간의 호출: 두 번 해도 같은 것(앱 종료·화면 읽기)은 이어서 다시 하고, 탭은 다시 하지 않는다', async () => {
+      const s = await replug(100);
+      await s.backend.dumpUi(UDID);
+      s.dropNext();
+      await s.backend.terminateApp(UDID, 'com.x');
+      expect(s.runner.state.apps).toEqual([{ action: 'terminate', bundleId: 'com.x' }]);
+      s.dropNext();
+      await expect(s.backend.tap(UDID, { x: 3, y: 3 })).rejects.toThrow();
+      expect(s.runner.state.actions).toEqual([]);
+    });
+    it('유예를 넘기면 뽑힌 것이다: 목록에서 빠지고 러너를 닫는다', async () => {
+      const s = await replug(1_500);
+      await s.backend.dumpUi(UDID);
+      s.cut();
+      expect(await s.backend.listDevices()).toEqual([]);
+      await vi.waitFor(() => expect(s.stops()).toBe(1)); // 닫기는 목록을 막지 않고 뒤에서
+    });
+    it('다시 붙은 직후 xcodebuild 가 아직 기기를 못 찾으면 조금 뒤 다시 띄운다; 다른 사유로 끝나면 바로 실패', async () => {
+      let why = 'xcodebuild 종료(코드 70): xcodebuild 가 기기를 찾지 못함(케이블 확인)';
+      const s = await replug(100, ({ starts, exit }) => { if (starts.length === 2 || starts.length === 4) exit(why); });
+      await s.backend.dumpUi(UDID);
+      s.cut();
+      await s.backend.dumpUi(UDID);
+      expect(s.starts.length).toBe(3);
+      why = 'xcodebuild 종료(코드 65): 기기가 잠겨 있음';
+      s.cut();
+      await expect(s.backend.dumpUi(UDID)).rejects.toThrow(/잠겨/);
+      expect(s.starts.length).toBe(4);
+    });
+    it('러너를 띄우는 중에 다시 붙어도 새 번호로 다시 띄운다', async () => {
+      const s = await replug(0, ({ devices, starts }) => { if (starts.length === 1) devices[0] = { ...devices[0]!, deviceId: 10 }; });
+      await s.backend.dumpUi(UDID);
+      expect((await s.backend.info(UDID)).helper).toMatchObject({ state: 'ready' });
+    });
   });
 
   it('러너를 띄우지 못하면 helper 가 unreachable(사유), 화면 호출은 사유와 함께 실패', async () => {

@@ -3,7 +3,7 @@
 iPhone 안에서 화면 트리·스크린샷·입력·앱 실행을 맡는 XCUITest 러너입니다(ios-backend 04). Android 접근성 헬퍼와 같은 HTTP API 모양이며, 호스트 쪽은 `src/ios/runner-client.ts`·`ios-backend.ts` 입니다.
 
 - `RunnerUITests/RunnerTests.swift`: 끝나지 않는 테스트 하나가 HTTP 서버(포트 `SINCLAIR_PORT`, 기본 22087)를 띄웁니다.
-- `RunnerUITests/Runner.swift`: 계약(Bearer `SINCLAIR_TOKEN`, `GET /ping·/dump·/snapshot·/app/foreground`, `POST /action·/app`). 좌표는 포인트이고, 호스트가 배율로 픽셀과 바꿉니다.
+- `RunnerUITests/Runner.swift`: 계약(Bearer `SINCLAIR_TOKEN`, `GET /ping·/dump·/snapshot·/app/foreground`, `POST /action·/app·/url`). 좌표는 포인트이고, 호스트가 배율로 픽셀과 바꿉니다.
 - `RunnerApp/`: 빈 호스트 앱.
 
 ## 빌드
