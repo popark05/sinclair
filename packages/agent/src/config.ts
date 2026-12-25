@@ -2,9 +2,10 @@
 // 실행기 설정은 claudeOptionsFromEnv, act 한도는 SINCLAIR_AGENT_ACT_MAX_TURNS·SINCLAIR_AGENT_ACT_TIMEOUT_MS. 잘못된 값은 ModelConfigError
 import { claudeOptionsFromEnv, createClaudeExecutor, envInt } from './claude.ts';
 import { ModelConfigError, type StepExecutor } from './executor.ts';
+import type { AppNotes } from './app-notes.ts';
 import { piiFromEnv, type PiiFilter } from './pii.ts';
 
-export interface AgentSetup { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter }
+export interface AgentSetup { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter; /** 앱 노트(테스트 폴더의 app-notes/). 환경변수가 아니라 부르는 쪽이 폴더로 만든다 */ appNotes?: AppNotes }
 
 export function agentFromEnv(env: Record<string, string | undefined> = process.env): AgentSetup {
   const executor = createClaudeExecutor(claudeOptionsFromEnv(env));

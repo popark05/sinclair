@@ -5,6 +5,7 @@ export { scriptedExecutor, ModelConfigError, ModelCallError, type JudgeRequest, 
 export { addUsage } from './usage.ts';
 export { runAct, actProgressOf, DEFAULT_MAX_TURNS, DEFAULT_ACT_TIMEOUT_MS, type ActOptions, type ActResult, type ActProgress } from './loop.ts';
 export { createClaudeExecutor, claudeOptionsFromEnv, probeClaude, envInt, DEFAULT_AGENT_MODEL, DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MAX_TOKENS, DEFAULT_AGENT_REQUEST_TIMEOUT_MS, DEFAULT_AGENT_MAX_RETRIES, AGENT_EFFORTS, type AgentEffort, type ClaudeExecutorOptions } from './claude.ts';
+export { createAppNotes, APP_NOTES_DIR, APP_NOTES_MAX, type AppNotes } from './app-notes.ts';
 export { agentFromEnv, type AgentSetup } from './config.ts';
 export { judgeAssert, judgeWaitFor, judgeExtract, DEFAULT_JUDGE_TIMEOUT_MS, DEFAULT_WAIT_TIMEOUT_MS, DEFAULT_WAIT_INTERVAL_MS, type ExtractType, type ExtractScalar, type ExtractValue, type JudgeResult, type JudgeFailure, type JudgeOptions, type WaitOptions } from './judge.ts';
 export { SecretBox, secretPlaceholder, SECRET_NAME, MIN_SECRET_LENGTH } from './secrets.ts';

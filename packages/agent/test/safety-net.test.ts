@@ -69,7 +69,7 @@ describe('안전망 · 리뷰 반영', () => {
     const list = (ref: string, y: number): SemanticNode => ({ ref, role: 'list', name: '상품', rect: rect(y) });
     const engine = new FakeEngine({ root: screen(list('@l', 0)) });
     await runAct(engine, '내려', { executor: racing(engine, screen({ ref: '@n', role: 'text', text: '배너', rect: rect(0) }, list('@l2', 200)), { name: 'scroll', input: { ref: '@l', direction: 'down' } }) });
-    expect(engine.performed).toEqual([{ ref: '@l2', action: 'scroll', arg: 'down' }]);
+    expect(engine.performed).toEqual([{ ref: '@l2', action: 'scroll', arg: 'down:slow' }]);
   });
 
   it('모델이 본 화면에 없는 ref(지어낸 ref)는 실행하지 않는다', async () => {

@@ -76,6 +76,8 @@ export function summarizeTurns(turns: readonly AgentTurn[], startIndex: number):
 export interface LedgerOptions {
   budgetTokens?: number;
   recentTurns?: number;
+  /** 한 답에 여러 툴을 허락하는 실행기: 끝 지시를 '하나' 로 못 박지 않는다 */
+  batch?: boolean;
   /** 접힌 묶음(턴 from–from+7, 1부터)의 모델 요약. 없으면(undefined) 결정적 요약 */
   blockSummary?: (from: number, turns: readonly AgentTurn[]) => string | undefined;
 }
@@ -150,7 +152,7 @@ export function renderLedger(req: StepRequest, opts: LedgerOptions = {}): Ledger
       '지금 화면:',
       observation,
       '',
-      '다음 툴 하나를 불러라.',
+      opts.batch ? '다음 툴을 불러라.' : '다음 툴 하나를 불러라.',
     ].join('\n');
   };
   const done = (fold: number, detailCap: number, observation: string, truncated: boolean, keepBlocks = Infinity): LedgerResult => {

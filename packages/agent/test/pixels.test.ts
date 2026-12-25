@@ -94,6 +94,21 @@ describe('안전망 · 픽셀', () => {
   });
 });
 
+describe('안전망 · 픽셀 · 한 턴에 여러 입력', () => {
+  it('첫 입력 뒤 트리에 없는 팝업이 다음 대상을 덮으면 이어서 누르지 않는다: 모델이 본 그림과 비교한다', async () => {
+    const node = (ref: string, role: string, name: string, y: number): SemanticNode => ({ ref, role, name, rect: { x: 0, y, width: 40, height: 10 } });
+    const root: SemanticNode = { ref: '@r', role: 'root', rect: { x: 0, y: 0, width: W, height: H }, children: [node('@a', 'textbox', '메모', 0), node('@b', 'button', '결제', 20)] };
+    for (const covers of [true, false]) {
+      const engine = new FakeEngine({ root });
+      const observe = engine.observe.bind(engine);
+      engine.observe = async (o) => ({ ...(await observe(o)), pixels: png(covers && engine.performed.length ? withBox(0, 15, 40, 35) : gradient), atomic: true });
+      const r = await runAct(engine, '결제', { executor: scriptedExecutor([{ call: { name: 'type', input: { ref: '@a', text: 'x' } }, more: [{ name: 'tap', input: { ref: '@b' } }] }, { name: 'done', input: { summary: 'x' } }]), safetyNet: { pixels: true } });
+      expect(engine.performed.map((p) => p.action)).toEqual(covers ? ['type'] : ['type', 'tap']);
+      if (covers) expect(r.history[1]).toMatchObject({ result: 'rejected', guard: 'covered' });
+    }
+  });
+});
+
 describe('안전망 · 픽셀 · 옮겨 간 대상', () => {
   it('대상이 아래로 밀려 옮겨 가면 옛 자리의 옛 그림과 새 자리의 새 그림을 비교한다(밀린 것을 덮개로 보지 않는다)', async () => {
     // 위쪽 10줄에 배너가 끼어들어 버튼(같은 그림)이 y 10 → 20 으로 내려간다

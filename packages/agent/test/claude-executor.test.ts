@@ -55,11 +55,11 @@ describe('createClaudeExecutor', () => {
     expect(api.captured).toHaveLength(4);
   });
 
-  it('요청: 기본 Sonnet 5.5·effort medium, action spec 툴을 그대로(strict), 툴 하나씩, 서버 측 fallback, 고정 system 에 캐시 표시', async () => {
+  it('요청: 기본 Sonnet 5.5·effort medium, action spec 툴을 그대로(strict), 서버 측 fallback, 고정 system 에 캐시 표시', async () => {
     const api = await fakeApi(LOGIN);
     await runAct(loginScenario(), '로그인', { executor: createClaudeExecutor(opts(api.baseURL)) });
     const b = api.captured[0]!.body;
-    expect(b).toMatchObject({ model: 'claude-sonnet-5-5', fallbacks: 'default', output_config: { effort: 'medium' }, tool_choice: { type: 'auto', disable_parallel_tool_use: true } });
+    expect(b).toMatchObject({ model: 'claude-sonnet-5-5', fallbacks: 'default', output_config: { effort: 'medium' }, tool_choice: { type: 'auto', disable_parallel_tool_use: false } });
     expect(api.captured[0]!.headers['anthropic-beta']).toMatch(/server-side-fallback-2026-07-01/);
     expect(b.tools).toEqual(toolSchemas().map((t) => ({ ...t, strict: true })));
     const system = b.system as Array<{ text: string; cache_control?: unknown }>;
@@ -68,6 +68,33 @@ describe('createClaudeExecutor', () => {
     expect(api.captured[3]!.body.system).toEqual(b.system);
     expect(api.captured[3]!.body.tools).toEqual(b.tools);
     expect(b.messages).toHaveLength(1);
+  });
+
+  it('한 답의 여러 툴: 첫 호출과 이어서 부른 것(more)으로 나눈다. 끄면(batch false) 툴 하나만 허락하고 그렇게 지시한다', async () => {
+    const two: Reply = { body: { ...(toolUse('type', { ref: '@e2', text: 'qa' }).body as object), content: [
+      { type: 'tool_use', id: 'a', name: 'type', input: { ref: '@e2', text: 'qa' } }, { type: 'tool_use', id: 'b', name: 'tap', input: { ref: '@e4' } }] } };
+    const api = await fakeApi([two]);
+    const req = { goal: 'x', observation: '@e2 textbox', history: [], tools: toolSchemas() };
+    const signal = new AbortController().signal;
+    const system = (i: number) => (api.captured[i]!.body.system as Array<{ text: string }>)[0]!.text;
+    expect(await createClaudeExecutor(opts(api.baseURL)).next(req, signal)).toMatchObject({ call: { name: 'type' }, more: [{ name: 'tap', input: { ref: '@e4' } }] });
+    expect(system(0)).toMatch(/이어서/);
+    await createClaudeExecutor(opts(api.baseURL, { batch: false })).next(req, signal);
+    expect(api.captured[1]!.body.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true });
+    expect(system(1)).toMatch(/정확히 하나/);
+    expect(claudeOptionsFromEnv({ SINCLAIR_AGENT_MODEL_BATCH: '0' }).batch).toBe(false);
+    expect(claudeOptionsFromEnv({})).not.toHaveProperty('batch');
+    expect(() => claudeOptionsFromEnv({ SINCLAIR_AGENT_MODEL_BATCH: 'x' })).toThrow(/SINCLAIR_AGENT_MODEL_BATCH/);
+  });
+
+  it('앱 노트는 고정 지시 뒤의 별도 system 블록(캐시 표시)으로, 화면이 우선이라고 밝혀 싣는다. 판정에는 없다', async () => {
+    const api = await fakeApi([toolUse('done', { summary: 's' })]);
+    await createClaudeExecutor(opts(api.baseURL)).next({ goal: 'x', observation: 'o', history: [], tools: toolSchemas(), appNotes: '검색은 돋보기' }, new AbortController().signal);
+    const system = api.captured[0]!.body.system as Array<{ text: string; cache_control?: unknown }>;
+    expect(system).toHaveLength(2);
+    expect(system[1]!.text).toMatch(/화면을 믿/);
+    expect(system[1]!.text).toContain('검색은 돋보기');
+    expect(system[1]!.cache_control).toEqual({ type: 'ephemeral' });
   });
 
   it('입력이 목표의 끝이면 값이 칸에 보일 때 done — 지우기·음성 버튼을 누르지 않는다(실기 YouTube: 입력이 반영된 걸 보고도 지우기를 눌러 입력·지우기를 반복하다 실패, recording-cache 12)', async () => {

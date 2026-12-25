@@ -2,7 +2,7 @@
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
 import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason } from '@sinclair/protocol';
-import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolTable } from './action-spec.ts';
+import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
 import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, targetLeaks, type ActRecording } from './recording.ts';
@@ -13,6 +13,7 @@ import { SecretBox, SECRET_NAME, secretPlaceholder } from './secrets.ts';
 import { describeTarget, relocate } from './relocate.ts';
 import { regionDiff, COVER_DIFF_THRESHOLD } from './pixels.ts';
 import { screenChange, screenMoved } from './ledger.ts';
+import type { AppNotes } from './app-notes.ts';
 import { DEFAULT_PII, type PiiFilter } from './pii.ts';
 import { appOf, appPackageOf, detectIncident, type IncidentKind, type IncidentPolicy, type IncidentRecovery } from './incidents.ts';
 
@@ -40,6 +41,9 @@ const NO_CHANGE_STOP = 4;
 const CYCLE_MAX_LEN = 4;
 const CYCLE_NOTE = 3;
 const CYCLE_STOP = 4;
+/** 한 답에 이어서 부른 호출: 입력·지우기 뒤에만 이어진다. 탭·확정은 화면을 바꿔 그 뒤의 선택이 근거를 잃으므로 마지막에만 */
+const BATCH_CONTINUES: ReadonlySet<string> = new Set(['type', 'clear']);
+const BATCH_ALLOWED: ReadonlySet<string> = new Set(['type', 'clear', 'tap', 'submit']);
 /** 모델에 돌려줄 오류 문구 상한 */
 const MAX_DETAIL = 300;
 
@@ -49,6 +53,30 @@ function scrubDetail(detail: string, input: Record<string, string>, hide: (t: st
   if (input.text) out = out.split(input.text).join('<입력값>');
   return out.length > MAX_DETAIL ? `${out.slice(0, MAX_DETAIL)}…` : out;
 }
+
+/** 노드 가운데를 차지하는, 내용 있는 노드 수(조상 포함). 늘었으면 그 위에 무언가 떴다. 이름도 글자도 없는 묶음은 세지 않는다: iOS 는 키보드가 뜨면 화면 전체 크기의 투명한 묶음이 늘어난다(실기 iPhone 17.6) */
+function layersAt(root: SemanticNode, ref: string): number {
+  const r = findRef(root, ref)?.rect;
+  if (!r) return 0;
+  const x = r.x + r.width / 2, y = r.y + r.height / 2;
+  const empty = (n: SemanticNode): boolean => (n.role === 'group' || n.role === 'view') && !n.name && !n.text;
+  const count = (n: SemanticNode): number => (n.rect && !empty(n) && x >= n.rect.x && x < n.rect.x + n.rect.width && y >= n.rect.y && y < n.rect.y + n.rect.height ? 1 : 0) + (n.children ?? []).reduce((s, c) => s + count(c), 0);
+  return count(root);
+}
+
+/** 모델이 본 화면(from)의 ref 로 쓴 호출을 지금 화면(to)의 ref 로 옮긴다. 대상이 없거나 하나로 정해지지 않으면 undefined */
+function placeCall(call: ToolCall, from: SemanticNode, to: SemanticNode): ToolCall | undefined {
+  const input = call.input as Record<string, unknown> | null;
+  if (typeof input?.ref !== 'string') return call; // 모양이 틀린 호출은 닫힌 검사가 거부한다
+  const target = describeTarget(from, input.ref);
+  if (!target) return undefined;
+  // 이름·testId·placeholder·행 맥락이 없는 칸은 자리로만 찾게 되는데, 첫 입력 뒤 키보드가 화면을 밀면 그 자리에 옆 칸이 온다: 그대로일 때만
+  if (!target.label && !target.testId && !target.placeholder && !target.context?.length) target.distinct = false;
+  const where = relocate(target, to);
+  if ((where.kind === 'same' || where.kind === 'moved') && layersAt(to, where.ref) > layersAt(from, input.ref)) return undefined; // 입력 뒤 뜬 목록(자동완성)이 덮었다
+  return where.kind === 'same' || where.kind === 'moved' ? { ...call, input: { ...input, ref: where.ref } } : undefined;
+}
+const skippedNote = (calls: readonly ToolCall[], why: string): string => `이어서 부른 툴 ${calls.length}개(${calls.map((c) => c.name).join(', ')})는 실행하지 않음: ${why} — 지금 화면을 보고 다시 골라라`;
 
 function findRef(node: SemanticNode, ref: string): SemanticNode | undefined {
   if (node.ref === ref) return node;
@@ -79,6 +107,8 @@ export interface ActOptions {
   replayedPrefix?: { done: string[]; total: number; reason: string; gap?: CacheGapReason };
   /** 끝 anchor 를 계산할 시작 화면(이어받은 act 는 재생 시작 화면 — 없으면 이 act 의 첫 관찰) */
   anchorsFrom?: SemanticNode;
+  /** 앱 노트: act 시작 화면의 앱으로 한 번 읽어 매 턴 요청에 싣는다(비밀값 가림). 못 읽으면 없이 돈다 */
+  appNotes?: AppNotes;
   /** 바깥 중지 신호: abort 되면 진행 중인 모델 호출·엔진 액션을 끊고 ok false, 사유 '중지됨' */
   signal?: AbortSignal;
   /** 턴이 기록될 때마다(거부·오류 턴 포함, 번호는 0 부터). 던져도 루프는 계속 */
@@ -180,6 +210,10 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   let startApp: string | undefined;
   let note: string | undefined;
   const addNote = (n: string): void => { note = note ? `${note}\n${n}` : n; };
+  /** 모델이 한 답에 이어서 부른 호출들과 그때 모델이 본 화면(ref 는 그 화면의 것) */
+  let batch: { calls: ToolCall[]; root: SemanticNode; pixels?: Uint8Array } | undefined;
+  let batchNote: string | undefined;
+  let appNotes: string | undefined;
   let lastFailedCall: string | undefined;
   let prevShown: SemanticNode | undefined;
   let failedInRow = 0;
@@ -257,7 +291,11 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         throw err;
       }
       // Incident: 모델에 묻기 전에 끼어든 화면을 알아보고 결정적 복구를 먼저 한다(모델 호출·턴 없음)
-      if (turn === 0) { appPackage = appPackageOf(observed.root); startApp = appOf(observed); }
+      if (turn === 0) {
+        appPackage = appPackageOf(observed.root); startApp = appOf(observed);
+        const raw = await opts.appNotes?.(startApp).catch(() => undefined);
+        if (raw) appNotes = secrets ? secrets.redact(raw) : raw;
+      }
       const incidentCtx = () => ({ ...(appPackage ? { appPackage } : {}), ...(opts.incidents ? { policy: opts.incidents } : {}) });
       let lastRecovered: string | undefined;
       let sameAfterRecovery = 0;
@@ -320,31 +358,51 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       const observation = renderObservation(shown);
       // 관찰하는 사이 한도가 지났으면 묻지 않는다(abort 가 리스너보다 먼저 와서 영영 기다리는 일이 없게 raceAbort 도 같은 검사를 한다)
       if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
-      let reply: StepReply;
-      try {
-        modelCalls++;
-        // 실행기가 시간 한도를 넘기면 기다리지 않는다. 스키마는 매번 새로(실행기가 고쳐도 다음 턴에 영향 없게)
-        const incident = note; note = undefined;
-        // 목표는 작성자의 글이라 개인정보 가림을 하지 않는다(작성자가 쓴 이메일·번호를 입력하는 목표가 있다) — 비밀값만
-        const request = { goal: secrets ? secrets.redact(goal) : goal, ...(handOff ? { handOff } : {}), ...(incident ? { incident: hide(incident) } : {}), observation, history: history.map((h) => ({ ...h })), tools: toolSchemas(table), ...(ex ? { mode: 'explore' as const } : {}), ...(pixels && observed.pixels ? { pixels: observed.pixels } : {}) };
-        reply = await raceAbort(opts.executor.next(request, aborter.signal), aborter.signal);
-      } catch (err) {
-        if (err instanceof ModelConfigError) throw err; // 설정 문제는 테스트 실패가 아니다: 러너가 blocked 로 다룬다
-        if (err instanceof ModelCallError) usage = addUsage(usage, err.usage);
-        if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
-        const msg = hide(err instanceof Error ? err.message : String(err));
-        return fail(`모델 호출 실패: ${msg.length > MAX_DETAIL ? `${msg.slice(0, MAX_DETAIL)}…` : msg}`);
+      // 이어서 부른 호출이 남았으면 모델에 묻지 않고 그것을: 앞 호출이 됐고, 끼어든 일이 없고, 모델이 본 그 대상을 지금 화면에서 찾을 때만
+      let call: ToolCall | undefined;
+      /** 이어서 부른 호출의 대상을 모델이 본 순간의 그림과 자리(픽셀 안전망의 기준) */
+      let seen: { pixels: Uint8Array | undefined; rect: SemanticNode['rect'] | undefined } | undefined;
+      if (batch) {
+        const why = history.at(-1)?.result !== 'ok' ? '앞 호출이 되지 않음' : note !== undefined || recoveredThisTurn ? '끼어든 상황이 있음' : undefined;
+        call = why ? undefined : placeCall(batch.calls[0]!, batch.root, observed.root);
+        if (call) { const r = (batch.calls[0]!.input as { ref?: unknown } | null)?.ref; seen = { pixels: batch.pixels, rect: typeof r === 'string' ? findRef(batch.root, r)?.rect : undefined }; batch.calls.shift(); if (!batch.calls.length) batch = undefined; }
+        else { batchNote = skippedNote(batch.calls, why ?? '그 사이 대상이 사라졌거나 하나로 정해지지 않음'); batch = undefined; }
       }
-      usage = addUsage(usage, reply.usage);
-      // 탐색의 토큰 예산: 넘으면 이번 호출을 실행하지 않고 끝낸다
-      if (ex?.maxTokens !== undefined && usage && usage.inputTokens + usage.outputTokens >= ex.maxTokens) {
-        ex.endedBy = 'budget-cost';
-        return fail(`토큰 예산 ${ex.maxTokens} 에 닿음`);
-      }
-      const call = reply.call;
+      const queued = call !== undefined;
+      let said = '';
       if (!call) {
-        const said = reply.text?.trim() ? `: ${reply.text.trim().slice(0, MAX_DETAIL)}` : '';
-        history.push({ result: 'rejected', detail: `툴을 부르지 않음 — 한 턴에 툴 하나를 불러야 함${said}` });
+        let reply: StepReply;
+        try {
+          modelCalls++;
+          // 실행기가 시간 한도를 넘기면 기다리지 않는다. 스키마는 매번 새로(실행기가 고쳐도 다음 턴에 영향 없게)
+          const incident = [note, batchNote].filter(Boolean).join('\n') || undefined; note = undefined; batchNote = undefined;
+          // 목표는 작성자의 글이라 개인정보 가림을 하지 않는다(작성자가 쓴 이메일·번호를 입력하는 목표가 있다) — 비밀값만
+          const request = { goal: secrets ? secrets.redact(goal) : goal, ...(handOff ? { handOff } : {}), ...(incident ? { incident: hide(incident) } : {}), observation, history: history.map((h) => ({ ...h })), tools: toolSchemas(table), ...(appNotes ? { appNotes } : {}), ...(ex ? { mode: 'explore' as const } : {}), ...(pixels && observed.pixels ? { pixels: observed.pixels } : {}) };
+          reply = await raceAbort(opts.executor.next(request, aborter.signal), aborter.signal);
+        } catch (err) {
+          if (err instanceof ModelConfigError) throw err; // 설정 문제는 테스트 실패가 아니다: 러너가 blocked 로 다룬다
+          if (err instanceof ModelCallError) usage = addUsage(usage, err.usage);
+          if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
+          const msg = hide(err instanceof Error ? err.message : String(err));
+          return fail(`모델 호출 실패: ${msg.length > MAX_DETAIL ? `${msg.slice(0, MAX_DETAIL)}…` : msg}`);
+        }
+        usage = addUsage(usage, reply.usage);
+        // 탐색의 토큰 예산: 넘으면 이번 호출을 실행하지 않고 끝낸다
+        if (ex?.maxTokens !== undefined && usage && usage.inputTokens + usage.outputTokens >= ex.maxTokens) {
+          ex.endedBy = 'budget-cost';
+          return fail(`토큰 예산 ${ex.maxTokens} 에 닿음`);
+        }
+        call = reply.call;
+        said = reply.text?.trim() ?? '';
+        if (call && reply.more?.length) {
+          let n = 0;
+          while (n < reply.more.length && BATCH_CONTINUES.has(n === 0 ? call.name : reply.more[n - 1]!.name) && BATCH_ALLOWED.has(reply.more[n]!.name)) n++;
+          if (n > 0) batch = { calls: reply.more.slice(0, n), root: observed.root, ...(guardPixels && observed.pixels ? { pixels: observed.pixels } : {}) };
+          if (n < reply.more.length) batchNote = skippedNote(reply.more.slice(n), '이어서 부를 수 있는 것은 type·clear 뒤의 type·clear·tap·submit 뿐');
+        }
+      }
+      if (!call) {
+        history.push({ result: 'rejected', detail: `툴을 부르지 않음 — 한 턴에 툴 하나를 불러야 함${said ? `: ${said.slice(0, MAX_DETAIL)}` : ''}` });
         continue;
       }
       const checked = checkToolCall(call, table);
@@ -405,10 +463,13 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       // 모델이 본 화면에 없는 ref(지어냈거나 옛 화면의 것)는 실행하지 않는다: 엔진이 옛 관찰의 기억으로 엉뚱한 노드를 고를 수 있다
       if (input.ref !== undefined && !target) { history.push({ call, result: 'rejected', detail: `${hide(input.ref)} 는 지금 화면에 없는 ref — 지금 화면의 @ref 로 다시 골라라` }); continue; }
       if (target) {
-        let fresh;
-        try { fresh = await raceAbort(engine.observe(guardPixels ? { pixels: true } : undefined), aborter.signal); } catch (err) {
-          if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
-          throw err;
+        // 이어서 부른 호출은 방금 관찰한 화면에서 대상을 찾았다: 모델이 생각하는 틈이 없어 다시 볼 것이 없다
+        let fresh = observed;
+        if (!queued) {
+          try { fresh = await raceAbort(engine.observe(guardPixels ? { pixels: true } : undefined), aborter.signal); } catch (err) {
+            if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
+            throw err;
+          }
         }
         // 모델이 고른 뒤 실행 전에 끼어든 창(권한 요청·앱 오류): 그 창을 누르지 않게 실행하지 않고, 다음 턴의 관찰이 복구한다
         // 모델이 본 화면에 이미 있던 창(모델에게 알려 직접 다루게 한 것)은 끼어든 것이 아니다
@@ -421,10 +482,11 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
           history.push({ call, result: 'rejected', guard: where.kind, detail: `안전망: 실행 직전 화면에서 대상 ${what} 이 ${why}. 실행하지 않았다 — 지금 화면에서 다시 골라라` });
           continue;
         }
-        if (guardPixels && observed.pixels && fresh.pixels) {
+        const old = seen ?? { pixels: observed.pixels, rect: target.rect };
+        if (guardPixels && old.pixels && fresh.pixels) {
           // 옛 자리의 옛 그림과 새 자리의 새 그림을 비교한다(옮겨 간 대상을 덮였다고 보지 않게)
           const area = findRef(fresh.root, where.ref)?.rect;
-          const diff = area && target.rect ? regionDiff(observed.pixels, fresh.pixels, target.rect, area) : undefined;
+          const diff = area && old.rect ? regionDiff(old.pixels, fresh.pixels, old.rect, area) : undefined;
           if (diff !== undefined && diff > COVER_DIFF_THRESHOLD) {
             history.push({ call, result: 'rejected', guard: 'covered', detail: `안전망: 대상 ${what} 영역의 화면이 바뀜(트리에 없는 덮개·팝업일 수 있음). 실행하지 않았다 — 지금 화면에서 다시 골라라` });
             continue;

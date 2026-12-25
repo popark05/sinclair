@@ -26,12 +26,14 @@ export interface StepRequest {
   incident?: string;
   /** 녹화 재생을 이어받는 act 면 매 턴: 재생이 이미 한 액션·멈춘 곳·이유(recording-cache 03) */
   handOff?: string;
+  /** 앱 노트(사람이 쓴 앱별 지식, 비밀값 가림 적용). 참고일 뿐 — 실행기는 화면이 우선이라고 밝혀 싣는다 */
+  appNotes?: string;
   /** explore = 탐색(spec 0003): 실행기는 탐색용 지시(이상한 점을 찾아 report_finding, 덮으면 end_exploration)를 쓴다. 없으면 act */
   mode?: 'act' | 'explore';
 }
 
-/** 실행기의 답: 툴 호출 하나, 또는 툴 없이 낸 글(거부로 기록돼 다음 턴에 다시 묻는다). usage 는 이 턴의 토큰(모르면 생략) */
-export interface StepReply { call?: ToolCall; text?: string; usage?: StepUsage }
+/** 실행기의 답: 툴 호출 하나(이어서 할 호출이 있으면 more — 루프가 화면을 다시 보며 차례로 실행하고 어긋나면 버린다), 또는 툴 없이 낸 글(거부로 기록돼 다음 턴에 다시 묻는다). usage 는 이 턴의 토큰(모르면 생략) */
+export interface StepReply { call?: ToolCall; more?: ToolCall[]; text?: string; usage?: StepUsage }
 
 /** 판정 요청: 화면을 바꾸지 않는 질문 하나. 모델은 schema(닫힌 JSON 스키마)에 맞는 답만 낸다 */
 export interface JudgeRequest {

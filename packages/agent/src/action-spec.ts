@@ -52,7 +52,8 @@ export const ACTIONS = {
   scroll: {
     description: '스크롤 가능한 노드를 위나 아래로 한 화면 스크롤한다(보이지 않는 항목을 찾을 때).',
     params: { ref, direction: { type: 'string', description: '스크롤 방향', enum: ['up', 'down'] } },
-    run: (engine, { ref: r, direction }) => engine.perform(r!, 'scroll', direction),
+    // 느리게: 빠른 스와이프는 관성으로 한 화면 넘게 지나쳐, 목표 행이 내려도 올려도 보이지 않은 채 턴을 다 썼다(실기 SM-F956N 설정 앱)
+    run: (engine, { ref: r, direction }) => engine.perform(r!, 'scroll', `${direction}:slow`),
   },
   back: {
     description: '이전 화면으로 돌아간다(시스템 뒤로).',
