@@ -51,7 +51,8 @@ export function parseNodeReport(input: unknown): NodeReportParse {
 export function nodeDeviceProblem(d: NodeDevice): string | undefined {
   if (d.connection === 'unauthorized') return 'USB 디버깅 미승인';
   if (d.connection === 'offline') return '기기 연결 응답 없음(adb offline)';
-  if (d.helper !== undefined && d.helper !== 'ready') return `헬퍼 준비 안 됨(${d.helper})`;
+  // 잠금이 먼저: 잠긴 기기에서는 헬퍼·iOS 러너가 뜨지 않아 둘이 함께 온다. 사람이 할 일은 잠금 해제다
   if (d.locked) return '화면 잠김';
+  if (d.helper !== undefined && d.helper !== 'ready') return `헬퍼 준비 안 됨(${d.helper})`;
   return undefined;
 }

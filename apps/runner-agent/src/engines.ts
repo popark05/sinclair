@@ -4,7 +4,7 @@ import type { Engine, NodeDevice } from '@sinclair/protocol';
 // testing/index 는 vitest 계약 스위트를 끌어오므로(vitest 밖에서 import 불가) 파일 단위 export 를 쓴다
 import { FakeEngine } from '@sinclair/protocol/testing/fake-engine';
 import { HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing/login-scenario';
-import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, iosLauncherFromEnv, REBUILD_HINT, routeBackends, serveHttp, type DeviceBackend, type ScreenState } from '@sinclair/device-layer';
+import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, devicectlLocked, iosLauncherFromEnv, REBUILD_HINT, routeBackends, serveHttp, type DeviceBackend, type ScreenState } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
 import type { RunArgs } from './args.ts';
 import { resolveHelperApk } from './helper-apk.ts';
@@ -112,7 +112,8 @@ export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperC
         let screen = d.state !== 'device' ? undefined
           : inUse.has(d.id) ? (lastLocked.has(d.id) ? { locked: lastLocked.get(d.id)! } : undefined)
           : await backend.screenState?.(d.id).catch(() => undefined);
-        if (opts.tryUnlock && screen) {
+        // iPhone 은 프로그램으로 깨우거나 풀 수 없다(러너가 잠금 해제 상태에서만 뜬다)
+        if (opts.tryUnlock && screen && d.platform !== 'ios') {
           const after = await unlocker.maybeUnlock(d.id, screen.locked, inUse.has(d.id));
           if (after !== undefined) screen = { ...screen, locked: after };
         }
@@ -226,7 +227,7 @@ function openIos(log: (line: string) => void): DeviceBackend & { close(): Promis
     if (left !== undefined && left < 1) log(`경고: iOS 러너 서명이 ${left > 0 ? '하루 안에 만료됨' : '만료됨'} — ${REBUILD_HINT}`);
   }
   const apps = devicectlApps();
-  return createIosBackend({ launcher, appInstalled: apps.installed, installedApps: apps.list, onStep: (udid, text) => log(`iOS 러너(…${udid.slice(-4)}): ${text}`) });
+  return createIosBackend({ launcher, appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked(), onStep: (udid, text) => log(`iOS 러너(…${udid.slice(-4)}): ${text}`) });
 }
 
 /**

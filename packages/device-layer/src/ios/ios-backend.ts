@@ -12,8 +12,8 @@ import { IosRunnerClient, IOS_RUNNER_PORT, type IosRunnerPing } from './runner-c
 
 /** 기기 안 러너를 띄운다. token 은 러너가 요청을 받을 Bearer 토큰(러너에 환경변수로 전한다) */
 export interface IosRunnerLauncher {
-  /** hooks.onExit: 러너 프로세스가 스스로 끝났을 때(stop 으로 끝낸 것은 제외) 사람이 읽을 사유 */
-  start(udid: string, token: string, hooks?: { onExit(detail: string): void }): Promise<{ stop(): Promise<void> }>;
+  /** hooks.onExit: 러너 프로세스가 스스로 끝났을 때(stop 으로 끝낸 것은 제외) 사람이 읽을 사유. onLocked: 기기 잠금이 풀리기를 기다리는 중 */
+  start(udid: string, token: string, hooks?: { onExit(detail: string): void; onLocked?(): void }): Promise<{ stop(): Promise<void> }>;
 }
 export interface IosBackendOptions {
   usbmux?: UsbmuxClient;
@@ -25,6 +25,8 @@ export interface IosBackendOptions {
   onStep?: (udid: string, text: string) => void;
   /** 앱 설치 여부(true·false·모름 undefined). false 인 앱은 러너에 보내지 않는다 — 설치되지 않은 앱의 activate 는 러너를 1분 넘게 붙잡는다. 기본: 확인 안 함(앱은 devicectlAppInstalled 를 넘긴다) */
   appInstalled?: (udid: string, bundleId: string) => Promise<boolean | undefined>;
+  /** 화면이 잠겨 있는가(모름 undefined). 잠긴 iPhone 에서는 러너를 띄우지 않고 바로 사유를 낸다. 기본: 확인 안 함(앱은 devicectlLocked 를 넘긴다) */
+  locked?: (udid: string) => Promise<boolean | undefined>;
   /** 설치 앱 목록(앞 화면 앱 후보). 있으면 러너가 띄우지 않은 앱(사람이 연 앱)도 앞 화면 앱으로 안다 — 기기 안에서는 앱 목록을 알 수 없다 */
   installedApps?: (udid: string) => Promise<string[] | undefined>;
   /** 목록에서 사라진 기기가 다시 붙기를 기다리는 시간(기본 2초). 실시간 화면을 켜고 끌 때 iPhone 은 USB 를 잠깐 끊었다 새 기기 번호로 붙는다 */
@@ -69,6 +71,9 @@ interface Tracked {
   retryAt?: number;
 }
 
+/** 잠겨서 못 띄움: 띄워 보지 않고 아는 것이라 재시도가 싸다 → 간격을 늘리지 않는다(풀면 곧 다시 쓰게) */
+const LOCKED_REASON = 'iPhone 이 잠겨 있음 — 잠금을 풀고 다시 실행(설정 → 디스플레이 및 밝기 → 자동 잠금 → 안 함 이면 잠기지 않음)';
+
 /** 실행기 없음: 러너 빌드(.xctestrun)를 지정하라는 안내로 실패 */
 const NO_LAUNCHER = 'iOS 러너 실행기가 없음 — Xcode 로 packages/device-layer/ios-runner 를 build-for-testing(build.sh)하고 SINCLAIR_IOS_XCTESTRUN 에 .xctestrun 경로를 지정';
 export const noLauncher: IosRunnerLauncher = { async start() { throw new Error(NO_LAUNCHER); } };
@@ -79,9 +84,11 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const tracked = new Map<string, Tracked>();
   const step = (udid: string, t: string): void => opts.onStep?.(udid, t);
   const backoffMs = opts.runnerRetryBackoffMs ?? RUNNER_RETRY_BACKOFF_MS;
+  const lockedNow = async (udid: string): Promise<boolean | undefined> => opts.locked?.(udid).catch(() => undefined);
   /** 러너를 못 띄웠다(또는 떠 있던 러너가 끝났다): 다음 재시도 시각을 정한다 */
   const failed = (t: Tracked): void => {
     if (launcher === noLauncher) return; // 실행기가 없으면 다시 해도 같은 빌드 안내 — 재시도하지 않는다
+    if (t.helper?.detail === LOCKED_REASON) { t.retryAt = Date.now() + backoffMs; return; }
     t.failures = (t.failures ?? 0) + 1;
     t.retryAt = Date.now() + Math.min(backoffMs * 2 ** (t.failures - 1), RUNNER_RETRY_MAX_MS);
   };
@@ -118,7 +125,8 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     for (const d of list) {
       const t = tracked.get(d.udid)!;
       if (t.helper?.state === 'unreachable' && t.retryAt !== undefined && t.retryAt <= Date.now() && !t.starting) {
-        step(d.udid, `러너 다시 띄우기(${t.failures}번 실패 뒤)`);
+        step(d.udid, t.failures ? `러너 다시 띄우기(${t.failures}번 실패 뒤)` : '러너 다시 띄우기');
+        delete t.retryAt; // runner() 가 띄우기 전에 목록을 다시 읽는다: 그 읽기가 또 부르지 않게. 실패하면 새로 정해진다
         void runner(d.udid).catch(() => {});
       }
     }
@@ -148,6 +156,8 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       await refresh(); // 그 사이 번호가 바뀌었을 수 있다
       await t.stopping; delete t.stopping;
       const startedOn = t.deviceId;
+      const lockedOut = (): RpcError => { t.helper = { state: 'unreachable', detail: LOCKED_REASON }; step(udid, LOCKED_REASON); return new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너 사용 불가: ${LOCKED_REASON}`); };
+      if (await lockedNow(udid)) throw lockedOut();
       const again = async (why: string): Promise<IosRunnerClient> => {
         step(udid, `${why} — 처음부터 다시`);
         const old = t.runner; delete t.runner;
@@ -159,8 +169,10 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       t.token = token;
       step(udid, '러너 실행');
       let exited: string | undefined;
+      let waitsUnlock = false;
       try {
         t.runner = await launcher.start(udid, token, {
+          onLocked: () => { waitsUnlock = true; },
           onExit: (detail) => {
             exited = detail;
             if (tracked.get(udid) !== t || token !== t.token) return; // 이미 버린 러너
@@ -192,6 +204,8 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
           await new Promise((done) => setTimeout(done, opts.reconnectGraceMs ?? RECONNECT_GRACE_MS));
           return again('다시 붙은 기기를 Xcode 가 아직 못 찾음');
         }
+        // xcodebuild 는 풀릴 때까지 기다리며 끝나지 않는다: 기한(120초)까지 두면 "socket hang up" 만 남는다
+        if (waitsUnlock) { const old = t.runner; delete t.runner; delete t.token; await old?.stop().catch(() => {}); throw lockedOut(); }
         // 기다리는 중에 러너 프로세스가 끝났으면(잠김·신뢰 안 됨 등) 기한까지 기다리지 않는다
         if (exited) throw new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너 사용 불가: ${exited}`);
         if (Date.now() >= deadline) {
@@ -248,6 +262,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   return {
     platform: 'ios',
     async listDevices() { return (await refresh()).map(([udid, t]) => toInfo(udid, t)); },
+    async screenState(udid) { const locked = await lockedNow(udid); return locked === undefined ? {} : { locked }; },
     async info(udid) { return toInfo(udid, await find(udid)); },
     async screenshot(udid) { const s = await repeatable(udid, (r) => r.snapshot()); return Buffer.from(s.screenshot.base64, 'base64'); },
     async dumpUi(udid): Promise<SemanticNode> { return repeatable(udid, (r) => r.dump()); },

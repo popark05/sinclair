@@ -38,4 +38,5 @@ node --experimental-transform-types packages/device-layer/scripts/ios-runner-che
 - `launch` 는 이미 떠 있으면 앞으로만 가져옵니다. 처음부터 시작하려면 호스트가 terminate 뒤 launch 합니다.
 - XCUITest 는 동작마다 앱이 잠잠해지길 기다려 Android 보다 느립니다(앱 실행 수 초, 입력 수 초).
 - 앱 위의 시스템 알림창은 `/dump`·`/snapshot` 의 `alert` 로 따로 줍니다(springboard 조회, 실기 약 80ms). 떠 있는 동안 `type`·`key` 는 409 입니다: 그대로 입력하면 XCUITest 가 알림창의 버튼을 스스로 누릅니다.
+- 잠긴 iPhone 에서는 러너가 뜨지 않고 xcodebuild 는 풀릴 때까지 끝나지 않습니다. 호스트가 `xcrun devicectl device info lockState` 로 먼저 보고 바로 "iPhone 이 잠겨 있음" 으로 실패합니다(`devicectlLocked`). 풀면 30초 안의 기기 목록 읽기가 다시 띄웁니다. 자동 잠금을 '안 함' 으로 두면 잠기지 않습니다.
 - 볼륨 버튼은 실기기에서만, 전원 버튼과 방향키는 지원하지 않습니다.

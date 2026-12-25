@@ -210,6 +210,55 @@ describe('createIosBackend', () => {
     expect(starts).toBe(3);
   });
 
+  describe('잠긴 iPhone', () => {
+    async function phone(o: { locked?: () => Promise<boolean | undefined>; saysLocked?: () => boolean; backoffMs?: number }) {
+      const runner = fakeRunner();
+      const fake = await startFakeUsbmuxd([{ deviceId: 1, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }), 22087: runner.handler } }]);
+      cleanups.push(() => fake.close());
+      const n = { starts: 0, stops: 0 };
+      const steps: string[] = [];
+      const launcher: IosRunnerLauncher = { async start(_u, token, hooks) { n.starts++; if (o.saysLocked?.()) setTimeout(() => hooks?.onLocked?.(), 20); else runner.state.token = token; return { stop: async () => { n.stops++; } }; } };
+      const backend = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher, readyTimeoutMs: 60_000, runnerRetryBackoffMs: o.backoffMs ?? 60, onStep: (_u, t) => steps.push(t), ...(o.locked ? { locked: o.locked } : {}) });
+      cleanups.push(() => backend.close());
+      return { backend, n, steps };
+    }
+
+    it('러너를 띄우지 않고 바로 잠김을 사유로 실패한다(실기: 120초 뒤 "socket hang up"). 풀면 목록 읽기가 첫 간격 그대로 다시 띄운다', async () => {
+      let locked = true;
+      const { backend, n, steps } = await phone({ locked: async () => locked });
+      expect(await backend.screenState!(UDID)).toEqual({ locked: true });
+      await expect(backend.dumpUi(UDID)).rejects.toMatchObject({ code: -32002, message: expect.stringMatching(/iPhone 이 잠겨 있음/) });
+      expect((await backend.info(UDID)).helper).toMatchObject({ state: 'unreachable', detail: expect.stringMatching(/잠겨 있음/) });
+      for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 70)); await backend.listDevices(); } // 잠긴 동안 네 번 더 — 간격이 늘지 않는다
+      await new Promise((r) => setTimeout(r, 40)); // 뒤에서 도는 마지막 재시도가 끝난 뒤에 푼다
+      expect(n.starts).toBe(0);
+      locked = false;
+      await new Promise((r) => setTimeout(r, 90));
+      steps.length = 0;
+      await backend.listDevices();
+      await vi.waitFor(async () => expect((await backend.info(UDID)).helper).toMatchObject({ state: 'ready' }));
+      expect(n.starts).toBe(1);
+      expect(steps.filter((t) => t.includes('다시 띄우기'))).toHaveLength(1); // 띄우는 길에 목록을 다시 읽어도 겹쳐 부르지 않는다(실기 로그에 두 번)
+    });
+
+    it('잠금을 물을 수 없어도 xcodebuild 가 잠김을 기다린다고 하면 기한을 기다리지 않고 닫고 실패하며, 다음 호출은 새로 띄운다', async () => {
+      let waits = true;
+      const { backend, n } = await phone({ locked: async () => undefined, saysLocked: () => waits, backoffMs: 60_000 });
+      const t0 = Date.now();
+      await expect(backend.dumpUi(UDID)).rejects.toThrow(/잠겨 있음/);
+      expect(Date.now() - t0).toBeLessThan(5_000);
+      expect(n).toEqual({ starts: 1, stops: 1 });
+      waits = false;
+      await backend.dumpUi(UDID);
+      expect(n.starts).toBe(2);
+    });
+
+    it('잠금 확인이 없으면 화면 상태를 모른다', async () => {
+      const { backend } = await phone({});
+      expect(await backend.screenState!(UDID)).toEqual({});
+    });
+  });
+
   // 코드 리뷰: '실행기가 없으면 다시 하지 않는다' 인데 한 번 부른 뒤 재시도 대상이 됐다(다시 해도 같은 빌드 안내)
   it('실행기가 없으면(빌드 안내) 호출이 실패해도 기기 목록 읽기에서 다시 띄우지 않는다', async () => {
     const fake = await startFakeUsbmuxd([{ deviceId: 1, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }) } }]);

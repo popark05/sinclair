@@ -11,10 +11,13 @@ export function xcodebuildArgs(xctestrun: string, udid: string): string[] {
   return ['test-without-building', '-xctestrun', xctestrun, '-destination', `id=${udid}`];
 }
 
+/** 잠긴 기기: xcodebuild 는 끝나지 않고 풀릴 때까지 기다린다 */
+const LOCKED = /Unlock .* to Continue|device is locked/i;
+
 /** xcodebuild 출력의 마지막 줄들에서 종료 사유. 흔한 경우는 해야 할 일로 바꿔 말한다 */
 export function exitReason(lines: readonly string[]): string | undefined {
   const all = lines.join('\n');
-  if (/Unlock .* to Continue|device is locked/i.test(all)) return '기기 잠금을 풀어야 함(러너 설치·실행은 잠금 해제 상태에서만)';
+  if (LOCKED.test(all)) return '기기 잠금을 풀어야 함(러너 설치·실행은 잠금 해제 상태에서만)';
   if (/profile has expired|provisioning profile.*expired|certificate has expired|invalid code signature/i.test(all)) return 'iOS 러너 서명(프로비저닝 프로필)이 만료됐거나 맞지 않음 — packages/device-layer/ios-runner/build.sh --team <TEAM_ID> --device <UDID> 로 다시 빌드(무료 팀 서명은 7일)';
   if (/Developer App Certificate is not trusted|not trusted/i.test(all)) return 'iPhone 이 개발자 앱 인증서를 신뢰하지 않음 — 설정 → 일반 → VPN 및 기기 관리에서 신뢰';
   if (/Unable to find a destination/i.test(all)) return 'xcodebuild 가 기기를 찾지 못함(개발자 모드·이 Mac 신뢰·케이블 확인)';
@@ -53,6 +56,7 @@ export function xcodebuildLauncher(opts: XcodebuildLauncherOptions): IosRunnerLa
       if (!exitHookInstalled) { exitHookInstalled = true; process.once('exit', () => { killLiveRunners(); }); }
       const recent: string[] = [];
       let partial = '';
+      let lockedSeen = false;
       const onData = (d: Buffer): void => {
         const parts = (partial + d.toString()).split('\n');
         partial = parts.pop() ?? '';
@@ -62,6 +66,7 @@ export function xcodebuildLauncher(opts: XcodebuildLauncherOptions): IosRunnerLa
           recent.push(l);
           if (recent.length > 40) recent.shift();
           opts.log?.(`xcodebuild: ${l.slice(0, 200)}`);
+          if (!lockedSeen && LOCKED.test(l)) { lockedSeen = true; hooks?.onLocked?.(); }
         }
       };
       child.stdout.on('data', onData);

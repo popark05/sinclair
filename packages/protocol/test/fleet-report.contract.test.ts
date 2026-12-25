@@ -51,5 +51,6 @@ describe('nodeDeviceProblem (노드와 control-plane 이 같이 쓰는 "쓸 수 
     expect(nodeDeviceProblem({ ...d, connection: 'offline' })).toBe('기기 연결 응답 없음(adb offline)');
     expect(nodeDeviceProblem({ ...d, helper: 'pending' })).toBe('헬퍼 준비 안 됨(pending)');
     expect(nodeDeviceProblem({ ...d, locked: true })).toBe('화면 잠김');
+    expect(nodeDeviceProblem({ ...d, helper: 'unreachable', locked: true })).toBe('화면 잠김'); // 잠긴 iPhone: 러너가 못 뜬 까닭이 잠금이다
   });
 });

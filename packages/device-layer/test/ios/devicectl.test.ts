@@ -38,3 +38,15 @@ describe('devicectlAppInstalled', () => {
   });
 });
 
+describe('devicectlLocked', () => {
+  it('lockState 의 passcodeRequired 를 잠김으로 읽고, 실패하거나 모르는 모양이면 모름(undefined)', async () => {
+    const { devicectlLocked } = await import('../../src/ios/devicectl.ts');
+    const calls: string[][] = [];
+    const answer = (result: unknown) => devicectlLocked({ run: async (args) => { calls.push(args); writeFileSync(args[args.indexOf('--json-output') + 1]!, JSON.stringify({ result })); } });
+    expect(await answer({ passcodeRequired: true, unlockedSinceBoot: true })('U1')).toBe(true);
+    expect(await answer({ passcodeRequired: false, unlockedSinceBoot: true })('U1')).toBe(false);
+    expect(await answer({})('U1')).toBeUndefined();
+    expect(await devicectlLocked({ run: async () => { throw new Error('xcrun 없음'); } })('U1')).toBeUndefined();
+    expect(calls[0]!.slice(0, 6)).toEqual(['devicectl', 'device', 'info', 'lockState', '--device', 'U1']);
+  });
+});

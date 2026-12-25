@@ -30,6 +30,16 @@ describe('xcodebuildLauncher', () => {
     expect(lines.join('\n')).not.toContain('tok'); // 토큰은 로그에 싣지 않는다
   });
 
+  it('잠김을 기다리는 xcodebuild(끝나지 않는다)는 그 줄에서 바로 onLocked 로 한 번 알린다', async () => {
+    const bin = fakeXcodebuild('echo "Testing started"; echo "Error Domain=com.apple.dt.deviceprep Code=-3 \\"Unlock 누군가의 iPhone to Continue\\""; echo "Unlock 누군가의 iPhone to Continue"; exec sleep 60');
+    const seen: string[] = [];
+    const runner = await xcodebuildLauncher({ xctestrun: '/x.xctestrun', xcodebuild: bin }).start('U1', 'tok', { onExit: () => {}, onLocked: () => seen.push('locked') });
+    for (let i = 0; i < 100 && !seen.length; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 100));
+    await runner.stop();
+    expect(seen).toEqual(['locked']);
+  });
+
   it('사유: 잠김·신뢰·기기 없음은 안내 문장, 그 밖에는 마지막 오류 줄', () => {
     expect(exitReason(['Error Domain=com.apple.dt.deviceprep Code=-3 "Unlock 누군가의 iPhone to Continue"'])).toMatch(/잠금을 풀/);
     expect(exitReason(['Developer App Certificate is not trusted'])).toMatch(/VPN 및 기기 관리/);

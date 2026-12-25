@@ -24,7 +24,7 @@
   - 실시간 화면을 켜고 끌 때마다 USB 가 0.1~0.4초 끊겼다 새 usbmux 기기 번호로 붙고, 떠 있던 xcodebuild 러너가 몇 초 뒤 죽는다. ios-backend 가 번호가 바뀌면 러너를 새로 띄우고, 그 순간 끊긴 호출은 화면 읽기·앱 실행·종료만 한 번 다시 한다(탭·입력은 하지 않음).
   - Studio 종단(`verify-studio --device --platform ios`) 25/27. 실패 1: 확인 스크립트가 control-plane 에 `--console-dir` 을 주지 않음(고침, 다시 돌리지 못함). 실패 2: 결정적 테스트의 탭이 iOS 자동 업데이트 창에 가림(`.scratch/ios-backend/issues/07-system-alert.md`). 폰이 업데이트로 빠져 다시 돌리지 못했다.
   - 폰이 iOS 18.7.13 으로 올라간 뒤 종단을 두 번 시도했으나 시작하지 못함(0/1): 처음은 Xcode 기기 준비 중("Device is busy"), 다음은 화면 잠금. 증거 파일은 17.6.1 의 25/27 결과로 되돌려 둠. iOS 18 에서는 아직 아무것도 확인하지 못했다.
-- [ ] 잠긴 iPhone 에서 러너를 띄우면 120초 뒤 "socket hang up" 으로 끝난다. xcodebuild 는 바로 "Unlock … to Continue" 를 찍으니 그 줄을 사유로 올리고 일찍 끝낸다
+- [x] 잠긴 iPhone 에서 러너를 띄우면 120초 뒤 "socket hang up" 으로 끝난다. xcodebuild 는 바로 "Unlock … to Continue" 를 찍으니 그 줄을 사유로 올리고 일찍 끝낸다
 - 2026-12-25 iOS 18.7.13, 잠금 해제 뒤 Studio 종단 27/27(세션·내보내기·데몬 Cycle·녹화 재생 모델 0회). 그 앞 실행은 25/26 에서 중단: USB 가 다시 붙은 직후 xcodebuild 가 "기기를 찾지 못함" 으로 끝남 → 다시 붙은 지 30초 안이면 조금 뒤 다시 띄운다(최대 3번, 단위 테스트로 확인. 통과한 실행에서는 이 경로가 나오지 않았다).
 - 2026-12-25 Android Galaxy Z Fold6(SM-F956N, Android 17), 펼친 상태, adb 서버 경유(MobAI 앱이 adb 서버를 계속 다시 띄워 직접 연결 불가):
   - 찾은 결함과 고침(헬퍼 0.2.1): 펼친 화면에서 설정 앱이 창 둘로 나란히 뜨는데 활성 창만 읽어 오른쪽 창이 트리에서 빠졌다. 같은 앱의 겹치지 않는 창을 함께 읽는다(`TreeDumper.sideBySide`). 트리 폭 742 → 1856, 오른쪽 스위치가 보임.
@@ -45,3 +45,5 @@
   - 찾은 결함과 고침: 이 폰은 새 프로세스의 첫 연결이 열자마자 끊긴다(0xE00002ED, 매번). 데몬이 약 6초 offline 으로 보고했다 → 끊김이면 바로 다시 열고, 그 사이 USB 목록에서 사라지면 약 2초까지 기다린다(`android-backend.ts` `probe`).
   - 실시간 화면(verify-live, 직접 모드) 5/5. 확인 스크립트가 펼친 화면의 위아래 여백에서 드래그하던 것을 고침.
   - 남은 관찰: 폰의 USB 디버깅 인터페이스가 하루에 두 번 사라졌다. 원인 미확인.
+- 2026-12-25 잠긴 iPhone(iOS 18.7.13) 실기: 띄우기 전에 `devicectl device info lockState` 로 보고 0.24초 만에 "iPhone 이 잠겨 있음" 으로 실패. 그 확인을 끄면 xcodebuild 의 "Unlock … to Continue" 줄로 15.7초 만에 같은 사유. Fleet 은 "화면 잠김" 으로 후보에서 뺀다(단위 테스트).
+  - [x] 풀면 기기 목록 읽기가 러너를 다시 띄운다: 실기에서 풀림 감지 뒤 9초 만에 ready.
