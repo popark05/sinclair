@@ -17,4 +17,5 @@ export { createPiiFilter, piiFromEnv, mapStrings, DEFAULT_PII, PII_PLACEHOLDER, 
 export { toCacheTarget, actionSummary, endAnchors, goneAnchors, isVolatileLabel, targetLeaks, cacheLabelOf, cacheTargetOf, cacheableRecording, type ActRecording } from './recording.ts';
 export { derivedReason, derivedJoinReason, shownTexts, type StepEvidence } from './derived.ts';
 export { replayRecording, exactMatches, DEFAULT_SETTLE_CAP_MS, type ReplayOptions, type ReplayResult } from './replay.ts';
+export { scrollFind, type ScrollFindOptions, type ScrollFindResult } from './scroll-find.ts';
 export { enterSecret, tapKeys, isTextField } from './secret-entry.ts';

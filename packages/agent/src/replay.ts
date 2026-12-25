@@ -100,6 +100,7 @@ export async function replayRecording(engine: Engine, entry: CacheEntry, opts: R
       }
     }
     const input: Record<string, string> = { ...(ref ? { ref } : {}), ...(a.direction ? { direction: a.direction } : {}) };
+    if (a.tool === 'scroll_to') input.label = a.text ?? '';
     if (a.tool === 'type') {
       let text = a.text ?? '';
       if (text.includes('{{secret:')) {

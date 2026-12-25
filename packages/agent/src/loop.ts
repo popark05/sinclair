@@ -44,6 +44,11 @@ const CYCLE_STOP = 4;
 /** 한 답에 이어서 부른 호출: 입력·지우기 뒤에만 이어진다. 탭·확정은 화면을 바꿔 그 뒤의 선택이 근거를 잃으므로 마지막에만 */
 const BATCH_CONTINUES: ReadonlySet<string> = new Set(['type', 'clear']);
 const BATCH_ALLOWED: ReadonlySet<string> = new Set(['type', 'clear', 'tap', 'submit']);
+/** 같은 호출인가를 보는 이름: 툴과 대상(ref, 없으면 찾는 글자) */
+function callKeyOf(name: string, input: unknown): string {
+  const { ref, label } = (input ?? {}) as { ref?: unknown; label?: unknown };
+  return `${name}${typeof ref === 'string' && ref ? ` ${ref}` : typeof label === 'string' ? ` ${JSON.stringify(label)}` : ''}`;
+}
 /** 모델에 돌려줄 오류 문구 상한 */
 const MAX_DETAIL = 300;
 
@@ -343,8 +348,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         const moved = change !== '없음' || screenMoved(prevShown, shown); // 숫자만 바뀐 것도 효과(요약에는 안 보임)
         prevTurn.change = recoveredThisTurn ? `Incident 복구 뒤: ${change}` : change;
         // 진척 없음: 성공한 같은 호출이 연달아 화면을 바꾸지 않으면(복구가 끼지 않은 턴만) 모델에게 알리고, 계속되면 멈춘다
-        const ref = (prevTurn.call.input as { ref?: unknown } | null)?.ref;
-        const key = `${prevTurn.call.name}${typeof ref === 'string' ? ` ${ref}` : ''}`;
+        const key = callKeyOf(prevTurn.call.name, prevTurn.call.input);
         // 녹화에서 헛동작 빼기: 앞 턴이 녹화에 넣은 탭·길게 누르기·스크롤이 화면을 바꾸지 못했으면 재생할 이유가 없다(재생 땐 그 대상을 못 찾아 이어받게 된다)
         if (lastRecorded && lastRecorded.turn === history.length - 1 && !moved && !recoveredThisTurn && NO_EFFECT_DROPPABLE.has(recorded[lastRecorded.index]?.tool ?? '')) recorded.splice(lastRecorded.index, 1);
         lastRecorded = undefined;
@@ -497,10 +501,12 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (typed !== undefined && now && !(now.role === 'textbox' || now.states?.secure)) { history.push({ call, result: 'rejected', detail: `비밀값은 입력 칸(textbox)에만 넣을 수 있음: ${where.ref} 는 ${now.role}` }); continue; }
         if (where.kind === 'moved') { input.ref = where.ref; retargeted = where.ref; }
       }
-      const callKey = `${checked.call.name}${input.ref ? ` ${input.ref}` : ''}`;
+      const callKey = callKeyOf(checked.call.name, input);
+      ctx = { ...ctx, signal: aborter.signal };
+      let outcome: void | string;
       try {
         try {
-          await spec.run(engine, input, ctx);
+          outcome = await spec.run(engine, input, ctx);
         } catch (err) {
           // keyboard Incident: 입력 바로 뒤의 탭·스크롤이 실패하면 키보드가 가렸을 수 있다 — 내리고 같은 호출을 한 번 다시 한다
           // 근거가 있어야 한다: 엔진이 키보드가 떠 있다고 말하고(shown — 모르면 하지 않는다. 모바일의 dismiss 는 뒤로 버튼이라 키보드가 없으면 화면을 떠난다),
@@ -520,7 +526,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
             if (again.kind !== 'same' && again.kind !== 'moved') throw err;
             if (again.kind === 'moved') { input.ref = again.ref; retargeted = again.ref; }
           }
-          await spec.run(engine, input, ctx);
+          outcome = await spec.run(engine, input, ctx);
         }
       } catch (err) {
         // 인프라 오류는 모델이 고칠 수 없다: 그 코드 그대로 던져 러너가 blocked 등으로 다루게 한다
@@ -537,7 +543,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         continue;
       }
       lastFailedCall = undefined; failedInRow = 0;
-      history.push({ call, result: 'ok', ...(retargeted ? { retargeted } : {}) });
+      history.push({ call, result: 'ok', ...(outcome ? { detail: hide(outcome).slice(0, MAX_DETAIL) } : {}), ...(retargeted ? { retargeted } : {}) });
       executed.push(callKey);
       { const c = cycleCheck(); if (c) return c; }
       if (ex && spec.terminal) {
@@ -548,10 +554,10 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       // 탐색의 재현 단계: 실행한 액션의 요약(녹화 캐시와 같은 형식 — 입력 글자는 넣지 않는다)
       if (ex) {
         const node = checked.call.input.ref !== undefined ? findRef(observed.root, checked.call.input.ref) : undefined;
-        const direction = checked.call.name === 'scroll' ? (checked.call.input.direction as 'up' | 'down') : undefined;
+        const direction = checked.call.input.direction as 'up' | 'down' | undefined;
         // 스크롤 대상은 역할만: 이름 없는 목록의 라벨은 첫 자식 글자(맨 위에 우연히 있던 계정 이름 등)라 식별에 쓸모없고 발견을 따라 Console 까지 새어 나간다(실기기 설정 앱)
         const target = node ? (checked.call.name === 'scroll' ? { role: node.role } : cacheTargetOf(node)) : undefined;
-        ex.executedSteps.push(hide(actionSummary({ tool: checked.call.name as CacheAction['tool'], ...(target ? { target } : {}), ...(direction ? { direction } : {}) }))); // 가림은 여기서 한 번: 재현 단계와 감사 기록(actions) 둘 다 쓴다
+        ex.executedSteps.push(hide(actionSummary({ tool: checked.call.name as CacheAction['tool'], ...(target ? { target } : {}), ...(checked.call.input.label !== undefined ? { text: checked.call.input.label } : {}), ...(direction ? { direction } : {}) }))); // 가림은 여기서 한 번: 재현 단계와 감사 기록(actions) 둘 다 쓴다
       }
       if (spec.terminal) {
         const from = opts.anchorsFrom ?? startRoot;
@@ -565,12 +571,14 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         // 기술자는 모델이 본 화면의 그 노드에서(이름 없으면 자식 글자). 그 화면에서 정확히 하나로 정해지지 않으면 재생할 수 없으니 이 act 는 녹화하지 않는다
         const node = checked.call.input.ref !== undefined ? findRef(observed.root, checked.call.input.ref) : undefined;
         const t = node ? cacheTargetOf(node) : undefined;
-        if (t && (targetLeaks(t, hide) || exactMatches(t, observed.root).length !== 1)) { recordable = false; notRecorded = targetLeaks(t, hide) ? 'leak' : 'ambiguous-target'; }
+        const sought = name === 'scroll_to' ? (checked.call.input.label ?? '').trim() : undefined;
+        if (sought !== undefined && hide(sought) !== sought) { recordable = false; notRecorded = 'leak'; }
+        else if (t && (targetLeaks(t, hide) || exactMatches(t, observed.root).length !== 1)) { recordable = false; notRecorded = targetLeaks(t, hide) ? 'leak' : 'ambiguous-target'; }
         else {
           // 글자는 모델이 쓴 그대로(비밀값은 자리표시) — 값 일치로 다시 가려 혹시 값이 그대로 온 경우도 남기지 않는다
           // enter_secret 은 자리표시만 남긴다(값은 실행 문맥으로만 쓰였다)
-          const text = name === 'type' ? (secrets ? secrets.redact(checked.call.input.text ?? '') : checked.call.input.text ?? '') : name === 'enter_secret' ? secretPlaceholder(checked.call.input.name ?? '') : undefined;
-          const direction = name === 'scroll' ? (checked.call.input.direction as 'up' | 'down') : undefined;
+          const text = name === 'type' ? (secrets ? secrets.redact(checked.call.input.text ?? '') : checked.call.input.text ?? '') : name === 'enter_secret' ? secretPlaceholder(checked.call.input.name ?? '') : sought;
+          const direction = checked.call.input.direction as 'up' | 'down' | undefined;
           const a = { tool: name, ...(t ? { target: t } : {}), ...(text !== undefined ? { text } : {}), ...(direction ? { direction } : {}) };
           recorded.push({ ...a, summary: actionSummary(a) });
           lastRecorded = { turn: history.length - 1, index: recorded.length - 1 };

@@ -38,14 +38,14 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
     // 녹화 액션은 성공한 툴 호출(done 제외)과 같은 순서다 — 턴의 locator 와 짝짓는다
     const okTurns = rec.turns.filter((t) => t.result === 'ok' && t.tool && t.tool !== 'done');
     const actions = rec.result?.recording?.actions ?? [];
-    /** 아직 코드로 옮기지 않은 스크롤의 방향: 다음 대상을 찾는 스크롤로 옮긴다 */
-    let scrolled: string | undefined;
-    const scrollNote = (d: string): string => `  // scroll${d ? ` ${d}` : ''}: 결정적 코드로 옮기지 않음 — 다음 대상이 화면 밖이면 scrollIntoView() 를 쓴다`;
+    /** 아직 코드로 옮기지 않은 스크롤의 방향과 요약(scroll·scroll_to): 다음 대상을 찾는 스크롤로 옮긴다 */
+    let scrolled: { direction: string; what: string } | undefined;
+    const scrollNote = (s: { what: string }): string => `  // ${s.what.replace(/\n/g, ' ')}: 결정적 코드로 옮기지 않음 — 다음 대상이 화면 밖이면 scrollIntoView() 를 쓴다`;
     okTurns.forEach((t, i) => {
       const a = actions[i];
-      if (t.tool === 'scroll') { scrolled = a?.direction ?? ''; return; }
+      if (t.tool === 'scroll' || t.tool === 'scroll_to') { const d = a?.direction ?? ''; scrolled = { direction: d, what: t.tool === 'scroll_to' && a?.text ? `scroll_to "${a.text}"${d ? ` ${d}` : ''}` : `${t.tool}${d ? ` ${d}` : ''}` }; return; }
       if (scrolled !== undefined) {
-        if (t.locator) { fixtures.add('screen'); lines.push(`  await ${t.locator}.scrollIntoView(${scrolled && scrolled !== 'down' ? `{ direction: '${scrolled}' }` : ''});`); }
+        if (t.locator) { fixtures.add('screen'); lines.push(`  await ${t.locator}.scrollIntoView(${scrolled.direction && scrolled.direction !== 'down' ? `{ direction: '${scrolled.direction}' }` : ''});`); }
         else lines.push(scrollNote(scrolled));
         scrolled = undefined;
       }

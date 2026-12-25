@@ -1,6 +1,6 @@
 // 녹화 캐시 계약: 항목 모양(닫힌 검증기)과 저장소 계약 스위트. 러너(기록·재생)와 control-plane(공유 저장)이 같은 계약을 쓴다.
 import { describe, it, expect } from 'vitest';
-import { parseCacheEntry, CACHE_KEY, CACHE_LIMITS } from '../src/index.ts';
+import { actionSummary, parseCacheEntry, CACHE_KEY, CACHE_LIMITS } from '../src/index.ts';
 import { cacheStoreContractSuite, createMemoryCacheStore, SAMPLE_CACHE_ENTRY as SAMPLE_ENTRY } from '../src/testing/index.ts';
 
 
@@ -39,6 +39,18 @@ describe('parseCacheEntry', () => {
     const withAction = (a: Record<string, unknown>) => parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), actions: [a] });
     expect(withAction({ tool: 'clear', target: { role: 'textbox', testId: 'coupon' }, summary: 'clear textbox' })).toMatchObject({ ok: true });
     expect(withAction({ tool: 'clear', summary: 'clear' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/target/)] });
+  });
+
+  it('scroll_to(찾아서 스크롤): 대상 없이 찾을 글자와 방향을 가진다 — 녹화할 때 대상은 아직 화면에 없다', () => {
+    const withAction = (a: Record<string, unknown>) => parseCacheEntry({ ...structuredClone(SAMPLE_ENTRY), actions: [a] });
+    const good = { tool: 'scroll_to', text: '알림', direction: 'down', summary: 'scroll_to "알림" down' };
+    expect(withAction(good)).toMatchObject({ ok: true });
+    expect(withAction({ ...good, text: '' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/actions\[0\]\.text/)] });
+    expect(withAction({ ...good, text: 'x'.repeat(CACHE_LIMITS.label + 1) })).toMatchObject({ ok: false, errors: [expect.stringMatching(/text/)] });
+    expect(withAction({ ...good, direction: 'left' })).toMatchObject({ ok: false, errors: [expect.stringMatching(/direction/)] });
+    expect(withAction({ ...good, target: { role: 'list' } })).toMatchObject({ ok: false, errors: [expect.stringMatching(/target/)] });
+    expect(actionSummary({ tool: 'scroll_to', text: '알림', direction: 'down' })).toBe('scroll_to "알림" down');
+    expect(actionSummary({ tool: 'type', target: { role: 'textbox' }, text: '입력값' })).toBe('type textbox'); // 입력 글자는 넣지 않는다
   });
 
   it('상한: 액션 수·글자 길이·anchor 수를 넘으면 거부한다', () => {

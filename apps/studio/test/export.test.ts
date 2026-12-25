@@ -45,6 +45,16 @@ test('YouTube 검색', async ({ app, agent }) => {
     expect(code).not.toContain('// scroll');
   });
 
+  it('결정적: scroll_to 도 다음 대상을 그 방향으로 찾는 스크롤이 된다(다음 대상이 없으면 무엇을 찾았는지 주석)', () => {
+    const tap = "screen.getByText('알림', { exact: true })";
+    const find = { tool: 'scroll_to', text: '알림', direction: 'up', summary: 'scroll_to "알림" up' } as const;
+    const make = (turns: SessionExportInput['turns'], actions: NonNullable<NonNullable<SessionExportInput['result']>['recording']>['actions']) =>
+      exportTest({ goal: '연다', judgments: [], turns, result: { ok: true, turns: 2, modelCalls: 2, recording: { actions, end: { anchors: [] } } } }, { style: 'deterministic', testName: 'x' });
+    const code = make([{ tool: 'scroll_to', result: 'ok' }, { tool: 'tap', result: 'ok', locator: tap }], [find, { tool: 'tap', target: { role: 'text' }, summary: 'tap' }]);
+    expect(code).toContain(`  await ${tap}.scrollIntoView({ direction: 'up' });\n  await ${tap}.tap();`);
+    expect(make([{ tool: 'scroll_to', result: 'ok' }], [find])).toContain('// scroll_to "알림" up: 결정적 코드로 옮기지 않음');
+  });
+
   it('결정적: 녹화 액션을 locator 코드로(입력 글자는 녹화에서, 따옴표 이스케이프), 거부된 턴은 빼고, 스크롤은 주석, 판정은 agent.assert', () => {
     const code = exportTest(record, { style: 'deterministic', testName: 'YouTube 검색' });
     expect(code).toBe(`// Sinclair Studio 에서 내보냄: 에이전트 세션의 액션을 결정적 locator 로(모델 없이 돈다 — 판정만 모델)

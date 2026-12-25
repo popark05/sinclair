@@ -5,7 +5,7 @@ export const CACHE_SCHEMA = 'rc-1';
 /** 저장소 키: 키 필드의 canonical JSON sha256(64자 소문자 16진수). 파일 이름·URL 경로로 그대로 쓴다 */
 export const CACHE_KEY = /^[0-9a-f]{64}$/;
 export const CACHE_LIMITS = { actions: 50, text: 4096, label: 300, summary: 300, anchors: 8, bytes: 64 * 1024, edits: 20 } as const;
-export const CACHE_TOOLS = ['tap', 'type', 'clear', 'submit', 'scroll', 'back', 'enter_secret'] as const;
+export const CACHE_TOOLS = ['tap', 'type', 'clear', 'submit', 'scroll', 'scroll_to', 'back', 'enter_secret'] as const;
 /** enter_secret 의 글자: 비밀값 자리표시 하나뿐(실제 값이 녹화에 들어가지 않게) */
 export const SECRET_PLACEHOLDER_ONLY = /^\{\{secret:[A-Z][A-Z0-9_]{0,63}\}\}$/;
 export type CacheTool = (typeof CACHE_TOOLS)[number];
@@ -14,11 +14,11 @@ export type CacheTool = (typeof CACHE_TOOLS)[number];
 export interface CacheTarget { role: string; label?: string; testId?: string; placeholder?: string }
 export interface CacheAction {
   tool: CacheTool;
-  /** back 말고는 필수 */
+  /** back·scroll_to 말고는 필수(scroll_to 의 대상은 녹화한 순간 화면에 없었다) */
   target?: CacheTarget;
-  /** type 의 글자. 비밀값은 자리표시({{secret:이름}})로만 */
+  /** type 의 글자(비밀값은 자리표시({{secret:이름}})로만), scroll_to 의 찾을 글자 */
   text?: string;
-  /** scroll 방향 */
+  /** scroll·scroll_to 방향 */
   direction?: 'up' | 'down';
   /** 사람이 읽는 한 줄(재생 보고·이어받기 안내) */
   summary: string;
@@ -123,14 +123,15 @@ export function parseCacheEntry(input: unknown): CacheEntryParse {
     if (!isRecord(a)) { errors.push(`${at}: 객체여야 함`); return; }
     for (const k of Object.keys(a)) if (!['tool', 'target', 'text', 'direction', 'summary'].includes(k)) errors.push(`${at}.${k}: 모르는 필드`);
     if (!(CACHE_TOOLS as readonly unknown[]).includes(a.tool)) { errors.push(`${at}.tool: ${CACHE_TOOLS.join('|')} 중 하나여야 함`); return; }
-    if (a.tool === 'back') { if (a.target !== undefined) errors.push(`${at}.target: back 에는 없어야 함`); }
+    if (a.tool === 'back' || a.tool === 'scroll_to') { if (a.target !== undefined) errors.push(`${at}.target: ${a.tool} 에는 없어야 함`); }
     else if (a.target === undefined) errors.push(`${at}.target: ${a.tool} 에는 필요함`);
     else checkTarget(a.target, `${at}.target`, errors);
     if (a.tool === 'type') { if (!str(a.text, CACHE_LIMITS.text)) errors.push(`${at}.text: ${CACHE_LIMITS.text}자 이하 문자열이어야 함`); }
     else if (a.tool === 'enter_secret') { if (typeof a.text !== 'string' || !SECRET_PLACEHOLDER_ONLY.test(a.text)) errors.push(`${at}.text: 비밀값 자리표시 하나({{secret:NAME}})여야 함`); }
-    else if (a.text !== undefined) errors.push(`${at}.text: type·enter_secret 에만 있음`);
-    if (a.tool === 'scroll') { if (a.direction !== 'up' && a.direction !== 'down') errors.push(`${at}.direction: up|down 이어야 함`); }
-    else if (a.direction !== undefined) errors.push(`${at}.direction: scroll 에만 있음`);
+    else if (a.tool === 'scroll_to') { if (!str(a.text, CACHE_LIMITS.label) || !(a.text as string).trim()) errors.push(`${at}.text: 찾을 글자(1~${CACHE_LIMITS.label}자)여야 함`); }
+    else if (a.text !== undefined) errors.push(`${at}.text: type·enter_secret·scroll_to 에만 있음`);
+    if (a.tool === 'scroll' || a.tool === 'scroll_to') { if (a.direction !== 'up' && a.direction !== 'down') errors.push(`${at}.direction: up|down 이어야 함`); }
+    else if (a.direction !== undefined) errors.push(`${at}.direction: scroll·scroll_to 에만 있음`);
     if (!str(a.summary, CACHE_LIMITS.summary)) errors.push(`${at}.summary: ${CACHE_LIMITS.summary}자 이하 문자열이어야 함`);
   });
   if (!isRecord(input.end) || !Array.isArray(input.end.anchors)) errors.push('end: { anchors: [...] } 이어야 함');
@@ -180,9 +181,9 @@ export function createMemoryCacheStore(): MemoryCacheStore {
   };
 }
 
-/** 재생 보고·이어받기 안내에 쓰는 한 줄(agent 가 녹화할 때, Studio 가 고친 대상으로 다시 만들 때). 입력 글자는 넣지 않는다 */
-export function actionSummary(a: Pick<CacheAction, 'tool' | 'target' | 'direction'>): string {
+/** 재생 보고·이어받기 안내에 쓰는 한 줄(agent 가 녹화할 때, Studio 가 고친 대상으로 다시 만들 때). 입력 글자는 넣지 않는다(scroll_to 의 글자는 입력이 아니라 찾은 항목이다) */
+export function actionSummary(a: Pick<CacheAction, 'tool' | 'target' | 'text' | 'direction'>): string {
   const t = a.target;
-  const what = t ? `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}` : '';
+  const what = t ? `${t.role}${t.label ? ` "${t.label}"` : t.placeholder ? ` [${t.placeholder}]` : ''}` : a.tool === 'scroll_to' ? `"${a.text ?? ''}"` : '';
   return `${a.tool}${what ? ` ${what}` : ''}${a.direction ? ` ${a.direction}` : ''}`.slice(0, CACHE_LIMITS.summary);
 }

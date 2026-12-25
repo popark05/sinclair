@@ -3,8 +3,8 @@ import { describe, it, expect } from 'vitest';
 import { ACTIONS, toolSchemas, checkToolCall } from '../src/index.ts';
 
 describe('action spec', () => {
-  it('툴 아홉(tap·type·clear·submit·scroll·back·enter_secret·blocked·done) 모두 설명·인자 스키마·실행을 가진다', () => {
-    expect(Object.keys(ACTIONS).sort()).toEqual(['back', 'blocked', 'clear', 'done', 'enter_secret', 'scroll', 'submit', 'tap', 'type']);
+  it('툴 열(tap·type·clear·submit·scroll·scroll_to·back·enter_secret·blocked·done) 모두 설명·인자 스키마·실행을 가진다', () => {
+    expect(Object.keys(ACTIONS).sort()).toEqual(['back', 'blocked', 'clear', 'done', 'enter_secret', 'scroll', 'scroll_to', 'submit', 'tap', 'type']);
     for (const [name, a] of Object.entries(ACTIONS)) {
       expect(a.description, name).toMatch(/\S/);
       expect(typeof a.run, name).toBe('function');
@@ -21,6 +21,8 @@ describe('action spec', () => {
     });
     const scroll = schemas.find((s) => s.name === 'scroll')!;
     expect(scroll.input_schema.properties.direction).toMatchObject({ type: 'string', enum: ['up', 'down'] });
+    // ref 가 없다: 찾을 것이 아직 화면에 없다. 글자 인자가 text 가 아닌 까닭은 지난 턴 기록이 text(입력값)를 가려 모델이 무엇을 찾았는지 잊기 때문
+    expect(schemas.find((s) => s.name === 'scroll_to')!.input_schema).toMatchObject({ required: ['label', 'direction'], properties: { direction: { enum: ['up', 'down'] } } });
     expect(schemas.find((s) => s.name === 'back')!.input_schema).toMatchObject({ required: [], properties: {} });
     // 입력 확정(키보드의 검색·완료·Enter): 실행 키가 화면이 아니라 키보드에만 있는 앱(YouTube 검색 등)을 위해
     expect(schemas.find((s) => s.name === 'submit')!.input_schema).toEqual({ type: 'object', additionalProperties: false, required: ['ref'], properties: { ref: { type: 'string', description: expect.any(String) } } });

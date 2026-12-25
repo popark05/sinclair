@@ -1,8 +1,8 @@
 // 결정적 locator: `screen.getByRole('button', { name: '로그인' }).tap()`. 설계는 e2e 방식(ADR 0001), 규칙은 specs/0002.
 // lazy 질의, 호출마다 재조회, strict(정확히 하나), 기한 내 자동 대기, secure 읽기 거부. 엔진 내부는 보지 않는다.
-import { describeSystemAlert, EngineError, findNodeByRef, locateInTree, redactTree, scrollContainerOf, SCROLL_DIRECTIONS, systemAlertOf, type Engine, type LocatorQuery, type NodeAction, type ScrollDirection, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
+import { describeSystemAlert, EngineError, locateInTree, SCROLL_DIRECTIONS, systemAlertOf, type Engine, type LocatorQuery, type NodeAction, type ScrollDirection, type SemanticNode, type StepUsage, type CacheDecision } from '@sinclair/protocol';
 import { summarize } from './summary.ts';
-import { tapKeys as tapKeysOn } from '@sinclair/agent';
+import { scrollFind, tapKeys as tapKeysOn } from '@sinclair/agent';
 import type { TraceRect, TraceTurn } from '@sinclair/protocol';
 
 export interface ScreenOptions {
@@ -24,8 +24,6 @@ export interface StepEvent { kind: 'locator' | 'assert' | 'act' | 'waitFor' | 'e
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_POLL_MS = 100;
-/** scrollIntoView 가 처음 밀기 전에 화면이 그대로여야 하는 시간 */
-const FIRST_SCROLL_QUIET_MS = 500;
 const DEFAULT_MAX_SCROLLS = 10;
 
 export interface TextOptions { exact?: boolean }
@@ -92,14 +90,6 @@ function describeQuery(q: LocatorQuery): string {
   const parts: string[] = [];
   for (const [k, v] of Object.entries(q)) if (v !== undefined) parts.push(`${k}=${v instanceof RegExp ? String(v) : JSON.stringify(v)}`);
   return `{ ${parts.join(', ')} }`;
-}
-
-/** 스크롤이 내용을 움직였는지 볼 서명: 노드의 정체와 자리. 밀 영역 안만 본다(상태줄 시계에 속지 않게) */
-function contentSignature(node: SemanticNode): string {
-  const parts: string[] = [];
-  const visit = (n: SemanticNode): void => { parts.push(`${n.role}|${n.name ?? ''}|${n.text ?? ''}|${n.testId ?? ''}|${n.rect?.x},${n.rect?.y},${n.rect?.width},${n.rect?.height}`); for (const c of n.children ?? []) visit(c); };
-  visit(node);
-  return parts.join('\n');
 }
 
 interface LocatorSpec { query: LocatorQuery; parent?: LocatorSpec }
@@ -187,8 +177,7 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
   }
 
   /**
-   * 화면에 있으면 엔진이 완전히 보이게 하고, 없으면 스크롤 영역을 한 화면보다 짧게 밀며 찾는다.
-   * 밀어도 내용이 그대로면 끝에 닿은 것 — 늦게 붙는 내용(무한 스크롤·로딩)이 있을 수 있어 기한까지는 다시 본다. 움직이면 기한을 새로 준다.
+   * 화면에 있으면 엔진이 완전히 보이게 하고, 없으면 밀며 찾는다. 미는 정책은 에이전트의 scroll_to 와 같다(agent scroll-find.ts).
    */
   async function scrollTo(spec: LocatorSpec, o: ScrollIntoViewOptions): Promise<TraceRect | undefined> {
     const direction = o.direction ?? 'down';
@@ -197,44 +186,24 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
     if (!Number.isInteger(maxScrolls) || maxScrolls < 0) throw new RangeError(`scrollIntoView maxScrolls 는 0 이상의 정수: ${maxScrolls}`);
     const containerSpec = o.container ? specs.get(o.container) : undefined;
     if (o.container && !containerSpec) throw new EngineError('not-found', 'container 에는 같은 screen 이 만든 locator 만 넘길 수 있다');
-    let scrolls = 0;
-    let deadline = Date.now() + timeoutMs;
-    let before: string | undefined;
-    let atEnd = false;
-    // 처음 밀기 전에는 화면이 잠잠해지기를 기다린다: 로딩 중에 밀면 그 사이 도착한 목록의 앞쪽을 지나친다
-    const quietMs = Math.min(FIRST_SCROLL_QUIET_MS, timeoutMs / 4);
-    let settled: { content: string | undefined; since: number } | undefined;
-    for (;;) {
-      const root = redactTree((await engine.observe()).root);
-      const nodes = inTree(root, spec);
-      if (nodes.length > 1) throw new EngineError('ambiguous', `${describeQuery(spec.query)} 에 맞는 노드가 ${nodes.length}개: ${summarize(nodes)}. nth/first/testId/exact 로 좁히세요`, { query: spec.query, candidates: nodes.length });
-      if (nodes.length === 1) { await engine.perform(nodes[0]!.ref, 'scroll_to'); return nodes[0]!.rect; }
-      const picked = containerSpec ? inTree(root, containerSpec) : [scrollContainerOf(root)];
-      if (picked.length > 1) throw new EngineError('ambiguous', `container ${describeQuery(containerSpec!.query)} 에 맞는 노드가 ${picked.length}개: ${summarize(picked)}`, { candidates: picked.length });
-      // 컨테이너가 아직 없으면(화면이 뜨는 중) 기한까지 기다린다
-      const area = picked[0];
-      const now = area ? contentSignature(findNodeByRef(root, area.ref) ?? area) : undefined;
-      if (now !== undefined && now !== before) { if (before !== undefined) deadline = Date.now() + timeoutMs; atEnd = false; } else if (before !== undefined) atEnd = true;
-      const spent = scrolls >= maxScrolls;
-      if ((spent && !atEnd) || Date.now() >= deadline) {
-        const why = !area ? `스크롤할 ${describeQuery(containerSpec!.query)} 가 없음` : atEnd ? `${direction} 으로 ${scrolls}번 밀어 끝까지 봄` : `${direction} 으로 ${scrolls}번 밀어 봄(상한 ${maxScrolls})`;
-        const role = spec.query.role;
-        const related = role === undefined ? [] : locateInTree(root, { role });
-        throw new EngineError('not-found', `${describeQuery(spec.query)} 를 스크롤로 찾지 못함: ${why}.${related.length ? ` 마지막 화면의 관련 노드: ${summarize(related)}` : ''}${alertHint(root)}`, { query: spec.query, scrolls, atEnd });
-      }
-      if (scrolls === 0 && !atEnd) {
-        if (!settled || settled.content !== now) settled = { content: now, since: Date.now() };
-        if (Date.now() - settled.since < quietMs) { await new Promise((r) => setTimeout(r, pollMs)); continue; }
-      }
-      if (atEnd) await new Promise((r) => setTimeout(r, pollMs));
-      // 맨 위에서 더 당기면 새로고침이 된다: 위로 찾을 때 끝에서는 기다리기만 한다
-      if (area && !spent && !(atEnd && direction === 'up')) {
-        before = now;
-        // 끝에서 되풀이해 미는 것은 횟수에 세지 않는다: 내용이 붙기를 기다리는 것이고 기한이 묶는다
-        await engine.perform(area.ref, 'scroll', `${direction}:slow`);
-        if (!atEnd) scrolls++;
-      } else await new Promise((r) => setTimeout(r, pollMs));
-    }
+    const r = await scrollFind(engine, {
+      direction, maxScrolls, stallMs: timeoutMs, pollMs,
+      find: (root) => {
+        const nodes = inTree(root, spec);
+        if (nodes.length > 1) throw new EngineError('ambiguous', `${describeQuery(spec.query)} 에 맞는 노드가 ${nodes.length}개: ${summarize(nodes)}. nth/first/testId/exact 로 좁히세요`, { query: spec.query, candidates: nodes.length });
+        return nodes[0];
+      },
+      ...(containerSpec ? { area: (root: SemanticNode) => {
+        const picked = inTree(root, containerSpec);
+        if (picked.length > 1) throw new EngineError('ambiguous', `container ${describeQuery(containerSpec.query)} 에 맞는 노드가 ${picked.length}개: ${summarize(picked)}`, { candidates: picked.length });
+        return picked[0];
+      } } : {}),
+    });
+    if (r.found) return r.node.rect;
+    const why = !r.area ? `스크롤할 ${describeQuery(containerSpec!.query)} 가 없음` : r.atEnd ? `${direction} 으로 ${r.scrolls}번 밀어 끝까지 봄` : `${direction} 으로 ${r.scrolls}번 밀어 봄(상한 ${maxScrolls})`;
+    const role = spec.query.role;
+    const related = role === undefined ? [] : locateInTree(r.root, { role });
+    throw new EngineError('not-found', `${describeQuery(spec.query)} 를 스크롤로 찾지 못함: ${why}.${related.length ? ` 마지막 화면의 관련 노드: ${summarize(related)}` : ''}${alertHint(r.root)}`, { query: spec.query, scrolls: r.scrolls, atEnd: r.atEnd });
   }
 
   function make(spec: LocatorSpec): Locator {

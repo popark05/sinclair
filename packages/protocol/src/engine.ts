@@ -58,22 +58,30 @@ export const SCROLLABLE_ROLES: ReadonlySet<string> = new Set(['list', 'scrollabl
 /** 화면의 이만큼은 차지해야 본문 스크롤로 본다(가로 카드 줄·칩 목록을 고르지 않게) */
 const SCROLL_CONTAINER_MIN_AREA = 0.25;
 
-/** 화면에서 내용을 찾으며 밀 곳: 보이는 넓이가 가장 큰 스크롤 역할(같으면 안쪽). 작은 것뿐이거나 없으면 루트 */
-export function scrollContainerOf(root: SemanticNode): SemanticNode {
+/** 화면에서 내용을 찾으며 밀 곳들: 충분히 넓은 스크롤 역할을 보이는 넓이 순으로(같으면 안쪽), 서로 품지 않는 것만 — 펼친 폴더블·태블릿은 목록이 나란히 둘이다 */
+export function scrollPanesOf(root: SemanticNode): SemanticNode[] {
   const screen = root.rect;
-  if (!screen) return root;
-  let best = root;
-  let bestArea = screen.width * screen.height * SCROLL_CONTAINER_MIN_AREA;
-  const visit = (n: SemanticNode): void => {
+  if (!screen) return [];
+  const min = screen.width * screen.height * SCROLL_CONTAINER_MIN_AREA;
+  const found: Array<{ node: SemanticNode; area: number; path: readonly SemanticNode[] }> = [];
+  const visit = (n: SemanticNode, path: readonly SemanticNode[]): void => {
     if (n !== root && n.rect && SCROLLABLE_ROLES.has(n.role)) {
       const w = Math.min(n.rect.x + n.rect.width, screen.x + screen.width) - Math.max(n.rect.x, screen.x);
       const h = Math.min(n.rect.y + n.rect.height, screen.y + screen.height) - Math.max(n.rect.y, screen.y);
-      if (w > 0 && h > 0 && w * h >= bestArea) { best = n; bestArea = w * h; }
+      if (w > 0 && h > 0 && w * h >= min) found.unshift({ node: n, area: w * h, path }); // 뒤(안쪽)에 나온 것이 앞으로: 넓이가 같으면 그것
     }
-    for (const c of n.children ?? []) visit(c);
+    for (const c of n.children ?? []) visit(c, [...path, n]);
   };
-  visit(root);
-  return best;
+  visit(root, []);
+  found.sort((a, b) => b.area - a.area);
+  const picked: typeof found = [];
+  for (const f of found) if (!picked.some((p) => p.path.includes(f.node) || f.path.includes(p.node))) picked.push(f);
+  return picked.map((p) => p.node);
+}
+
+/** 밀 곳 하나: 가장 넓은 것. 작은 것뿐이거나 없으면 루트 */
+export function scrollContainerOf(root: SemanticNode): SemanticNode {
+  return scrollPanesOf(root)[0] ?? root;
 }
 
 export interface LocatorQuery {

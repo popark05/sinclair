@@ -1,6 +1,6 @@
 // 엔진 계약: 오류 코드와 locate 매칭 규칙. FakeEngine 과 engine-mobile 이 같은 locateInTree 를 쓴다.
 import { describe, it, expect } from 'vitest';
-import { ENGINE_ERROR_CODES, EngineError, isChecked, locateInTree, parseScrollArg, scrollContainerOf, type SemanticNode } from '../src/index.ts';
+import { ENGINE_ERROR_CODES, EngineError, isChecked, locateInTree, parseScrollArg, scrollContainerOf, scrollPanesOf, type SemanticNode } from '../src/index.ts';
 
 const tree: SemanticNode = {
   ref: '@e0', role: 'root', children: [
@@ -138,6 +138,13 @@ describe('스크롤 계약', () => {
     for (const bad of ['', 'sideways', 'down:fast', 'down:slow:x']) expect(parseScrollArg(bad), bad).toBeUndefined();
   });
   const screen = (children: SemanticNode[]): SemanticNode => ({ ref: '@r', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children });
+  it('scrollPanesOf: 나란한 목록을 넓은 순으로, 서로 품은 것은 하나만(같은 넓이면 안쪽), 작은 것은 뺀다', () => {
+    const pane = (ref: string, x: number, width: number, children?: SemanticNode[]): SemanticNode => ({ ref, role: 'list', rect: { x, y: 0, width, height: 2000 }, ...(children ? { children } : {}) });
+    const root = (children: SemanticNode[]): SemanticNode => ({ ref: '@r', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children });
+    expect(scrollPanesOf(root([pane('@left', 0, 400), pane('@right', 400, 600, [pane('@in', 400, 600)])])).map((n) => n.ref)).toEqual(['@in', '@left']);
+    expect(scrollPanesOf(root([pane('@small', 0, 200)]))).toEqual([]);
+  });
+
   it('scrollContainerOf: 화면을 가장 넓게 차지한 스크롤 역할, 작은 가로 목록뿐이거나 없으면 루트', () => {
     const carousel: SemanticNode = { ref: '@c', role: 'list', rect: { x: 0, y: 100, width: 1000, height: 200 } };
     const list: SemanticNode = { ref: '@l', role: 'list', rect: { x: 0, y: 300, width: 1000, height: 1500 } };

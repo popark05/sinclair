@@ -2,6 +2,7 @@
 // 실행 전 검사기(checkToolCall)와 실행(run)이 모두 이 표에서 나오므로 셋이 어긋날 수 없다(계약 테스트가 지킨다).
 import { EngineError, type Engine } from '@sinclair/protocol';
 import { enterSecret } from './secret-entry.ts';
+import { scrollToLabel } from './scroll-find.ts';
 
 /** 인자 하나의 모양. 지금은 문자열뿐(enum 으로 값 제한) — 툴이 늘면 여기에 타입을 더한다 */
 export interface ParamSpec { type: 'string'; description: string; enum?: readonly string[] }
@@ -11,13 +12,15 @@ export interface ActionContext {
   secret?(name: string): string | undefined;
   /** 이 루프의 앱(첫 화면의 패키지). restart_app 이 다시 띄울 대상 — 없으면 엔진의 기본 앱 */
   app?: string;
+  /** act 의 중지·시간 한도. 오래 걸리는 툴(scroll_to)이 도중에 멈춘다 */
+  signal?: AbortSignal;
 }
 
 export interface ActionSpec {
   description: string;
   params: Record<string, ParamSpec>;
-  /** 엔진에 실행한다. done 처럼 화면을 건드리지 않는 툴은 아무것도 하지 않는다 */
-  run(engine: Engine, input: Record<string, string>, ctx?: ActionContext): Promise<void>;
+  /** 엔진에 실행한다. done 처럼 화면을 건드리지 않는 툴은 아무것도 하지 않는다. 글을 돌려주면 그 턴의 결과로 모델에게 보인다 */
+  run(engine: Engine, input: Record<string, string>, ctx?: ActionContext): Promise<void | string>;
   /** 루프를 멈추는 툴(진행 불가 — 실패지만 사유가 분명하다) */
   blocks?: boolean;
   /** 루프를 끝내는 툴(성공) */
@@ -50,10 +53,16 @@ export const ACTIONS = {
     run: (engine, { ref: r }) => engine.perform(r!, 'press', 'Enter'),
   },
   scroll: {
-    description: '스크롤 가능한 노드를 위나 아래로 한 화면 스크롤한다(보이지 않는 항목을 찾을 때).',
+    description: '스크롤 가능한 노드를 위나 아래로 한 화면 스크롤한다. 찾는 항목의 글자를 알면 이것을 되풀이하지 말고 scroll_to 를 쓴다.',
     params: { ref, direction: { type: 'string', description: '스크롤 방향', enum: ['up', 'down'] } },
     // 느리게: 빠른 스와이프는 관성으로 한 화면 넘게 지나쳐, 목표 행이 내려도 올려도 보이지 않은 채 턴을 다 썼다(실기 SM-F956N 설정 앱)
     run: (engine, { ref: r, direction }) => engine.perform(r!, 'scroll', `${direction}:slow`),
+  },
+  scroll_to: {
+    description: '글자로 항목을 찾을 때까지 화면의 목록을 스크롤한다(한 번 불러 여러 화면을 지나간다). 지금 화면에 없는 항목의 글자를 알 때 쓴다. 찾으면 다음 화면에 그 항목이 보인다 — 누르려면 그때 tap 한다. 찾은 것이 원하던 항목이 아니면 scroll 로 이어서 본다.',
+    // 인자 이름이 text 가 아닌 까닭: 지난 턴 기록은 text(입력값)를 가린다 — 무엇을 찾았는지 모델이 기억해야 한다
+    params: { label: { type: 'string', description: '찾을 항목에 적힌 글자(일부여도 된다)' }, direction: { type: 'string', description: '찾아 갈 쪽. 모르면 down', enum: ['up', 'down'] } },
+    run: (engine, { label, direction }, ctx) => scrollToLabel(engine, label!, direction as 'up' | 'down', ctx?.signal),
   },
   back: {
     description: '이전 화면으로 돌아간다(시스템 뒤로).',
