@@ -42,6 +42,7 @@ const FINDING: Record<keyof Finding, FieldRule> = {
     return undefined;
   } },
   screen: { required: false, check: strMax(FINDING_LIMITS.screen) },
+  appCrash: { required: false, check: strMax(APP_CRASH_MAX) },
   artifacts: { required: false, check: (v) => artifacts(v) },
 };
 

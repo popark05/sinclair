@@ -93,6 +93,8 @@ export interface Finding {
   steps: string[];
   /** 그 순간의 화면 식별(앱 패키지·제목) */
   screen?: string;
+  /** 이 발견까지 탐색하는 사이 앱이 죽었거나 응답이 없었다: 한 줄 사유(APP_CRASH_MAX 자 이하). 전체 기록은 device-log 아티팩트 */
+  appCrash?: string;
   /** 그 순간의 스크린샷·화면 트리 */
   artifacts?: AttemptArtifact[];
 }

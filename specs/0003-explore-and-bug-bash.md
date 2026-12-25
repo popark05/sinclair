@@ -32,6 +32,7 @@ export interface Finding {
   expected: string;                  // 기대 동작(≤300자)
   steps: string[];                   // 재현 단계 = 그때까지 실행한 액션 요약(녹화 캐시의 actionSummary 와 같은 형식), ≤30
   screen?: string;                   // 그 순간의 화면 식별(앱 패키지·제목)
+  appCrash?: string;                 // 이 발견까지의 사이에 앱이 죽음·응답 없음(한 줄, 전체는 device-log 아티팩트)
   artifacts?: AttemptArtifact[];     // 그 순간의 스크린샷·화면 트리(기존 아티팩트 업로드 경로)
 }
 
@@ -68,6 +69,7 @@ export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): 
 ### runner / runner-agent
 
 - `runExploreRun(engine, { goal, budget, app })`: `app.restart(앱)` 으로 시작해 `runExplore` → 발견마다 스크린샷·트리 아티팩트 → 이벤트.
+- 앱 크래시는 모델이 보고하지 않아도 `critical` 발견이 된다. 앱이 앞에서 사라졌거나 오류 창이 떴을 때·`restart_app` 전·결함 보고·끝에서 새 크래시를 읽고, 결함 보고 때 있으면 따로 남기지 않고 그 발견의 `appCrash` 로 붙인다. 같은 크래시는 한 번만.
 - CLI `sinclair-agent explore --control-plane --cycle --target --goal "..." [--app|--ios-app] [--max-turns 40] [--max-minutes 15] [--max-tokens]`. 종료 코드: 0 = issue 없음, 1 = issue 있음, 2 = blocked/기기 불가.
 - 데몬: 클레임한 Run 이 `kind: 'explore'` 면 테스트 대신 탐색을 돈다(기기 하나에 탐색 하나 — 기기 lease 그대로).
 - 러너 `excludeTags`: 제목의 `@태그` 가 겹치는 테스트는 attempt 없이 건너뛴다(리포트 `excludedByTag`). Cycle `suite.excludeTags` → 클레임 응답 → 데몬이 전달, `run --exclude-tags`. 태그 규칙은 protocol `testTags`·`hasAnyTag` 한 곳(필수 태그와 같다).

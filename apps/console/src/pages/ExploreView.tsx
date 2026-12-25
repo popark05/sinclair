@@ -66,6 +66,7 @@ function FindingCard({ api, runId, f }: { api: Api; runId: string; f: Finding })
       <p aria-label="기대"><span className="muted">기대: </span>{f.expected}</p>
       {f.steps.length ? <ol aria-label="재현 단계" className="steps-list">{f.steps.map((s, i) => <li key={i}><code>{s}</code></li>)}</ol> : <p className="muted">재현 단계 없음(첫 화면에서 보임)</p>}
       {f.screen ? <p className="muted">화면: <code>{f.screen}</code></p> : null}
+      {f.appCrash ? <p className="app-crash">{f.appCrash}</p> : null}
       {f.artifacts?.length ? (
         <ul aria-label="근거" className="artifacts">
           {f.artifacts.map((x) => {

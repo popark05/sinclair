@@ -82,7 +82,7 @@ export async function executeExplore(args: ExploreRunArgs, run: RegisteredRun, d
       // 앱을 줬으면 처음 화면에서: 엔진이 기기 플랫폼에 맞게 고른 세션 앱(--app 또는 --ios-app)
       ...(args.app || args.iosApp ? { app: true as const } : {}), ...(deps.signal ? { signal: deps.signal } : {}),
     });
-    for (const e of report.events) if (e.type === 'finding.recorded') log(`  ⚑ ${e.finding.kind} ${e.finding.severity} ${e.finding.summary}${e.finding.screen ? ` (${e.finding.screen})` : ''}`);
+    for (const e of report.events) if (e.type === 'finding.recorded') log(`  ⚑ ${e.finding.kind} ${e.finding.severity} ${e.finding.summary}${e.finding.screen ? ` (${e.finding.screen})` : ''}${e.finding.appCrash && !e.finding.appCrash.startsWith(e.finding.summary) ? ` — ${e.finding.appCrash}` : ''}`);
     for (const w of report.reporterWarnings) log(`  경고: ${w}`);
     if (args.uploadArtifacts !== 'off') await uploadArtifacts(args.controlPlane, run.runId, artifactsDir, report.events, { removeAfter: args.artifacts === undefined, log });
     if (report.infraError) { log(`탐색을 못 함(기기·설정): ${report.infraError}`); return EXIT.blocked; }

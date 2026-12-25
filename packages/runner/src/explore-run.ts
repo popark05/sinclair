@@ -5,9 +5,13 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { monotonicClock } from './clock.ts';
-import { EngineError, type AttemptArtifact, type Engine, type RunEvent } from '@sinclair/protocol';
+import { APP_CRASH_MAX, EngineError, type AttemptArtifact, type Engine, type RunEvent } from '@sinclair/protocol';
 import { runExplore, type AgentSetup, type ExploreBudget, type ExploreResult } from '@sinclair/agent';
+import { crashLine, formatDeviceLog, readDeviceLog } from './device-log.ts';
 import type { Reporter } from './runner.ts';
+
+/** 크래시 기록 읽기의 상한: 탐색 예산을 오래 쓰지 않는다. iOS 는 앱이 죽고 약 4초 뒤에 기록이 생긴다 */
+const CRASH_READ_MS = 10_000;
 
 export interface ExploreRunOptions {
   engine: Engine;
@@ -71,6 +75,31 @@ export async function runExploreRun(opts: ExploreRunOptions): Promise<ExploreRun
     return out;
   };
 
+  const started = Date.now();
+  const hide = (t: string): string => (pii ? pii.redact(t) : t);
+  /** 이미 알린 크래시. 같은 자리에서 거듭 죽어도 한 번만 */
+  const seenCrashes = new Set<string>();
+  /** 크래시 한 줄 → 그 기록 전체. 그 크래시를 실은 발견의 아티팩트가 된다 */
+  const crashLogs = new Map<string, string>();
+  const crashCheck = async (): Promise<string | undefined> => {
+    const log = await readDeviceLog(opts.engine, Date.now() - started, CRASH_READ_MS);
+    const crashes = log?.crashes.filter((c) => !seenCrashes.has(`${c.kind}|${c.summary}`)) ?? [];
+    if (!log || !crashes.length) return undefined;
+    for (const c of crashes) seenCrashes.add(`${c.kind}|${c.summary}`);
+    const fresh = { ...log, crashes };
+    const line = hide(crashLine(fresh)!).slice(0, APP_CRASH_MAX);
+    crashLogs.set(line, hide(formatDeviceLog(fresh)!));
+    return line;
+  };
+  const saveCrashLog = async (line: string | undefined): Promise<AttemptArtifact[]> => {
+    const text = line && crashLogs.get(line);
+    if (!text || !opts.artifactsDir) return [];
+    const key = `${randomUUID()}.device-log.txt`;
+    await fs.mkdir(opts.artifactsDir, { recursive: true });
+    await fs.writeFile(path.join(opts.artifactsDir, key), text);
+    return [{ kind: 'device-log', key }];
+  };
+
   let result: ExploreResult | undefined;
   let infraError: string | undefined;
   try {
@@ -86,10 +115,11 @@ export async function runExploreRun(opts: ExploreRunOptions): Promise<ExploreRun
       executor: opts.agent.executor, budget: opts.budget, ...(opts.agent.appNotes ? { appNotes: opts.agent.appNotes } : {}),
       ...(pii ? { pii } : {}), ...(opts.agent.incidents ? { incidents: opts.agent.incidents } : {}), ...(opts.agent.safetyNet ? { safetyNet: opts.agent.safetyNet } : {}), ...(opts.signal ? { signal: opts.signal } : {}),
       onFinding: async (f) => {
-        const artifacts = await capture().catch(() => []);
+        const artifacts = [...await capture().catch(() => []), ...await saveCrashLog(f.appCrash).catch(() => [])];
         emit({ ...base(), type: 'finding.recorded', finding: { ...f, ...(artifacts.length ? { artifacts } : {}) } });
         return artifacts;
       },
+      onCrashCheck: crashCheck,
     });
     emit({ ...base(), type: 'explore.finished', endedBy: result.endedBy, assessment: result.assessment, ...(result.usage ? { usage: result.usage } : {}), ...(result.actions.length ? { actions: result.actions } : {}) });
     emit({ ...base(), type: 'run.finished', state: result.endedBy === 'cancelled' ? 'cancelled' : 'finished' });

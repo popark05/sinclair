@@ -1,6 +1,7 @@
 // 탐색(spec 0003 티켓 02): act 루프의 변형. 목표 하나와 예산으로 앱을 조작하며 발견을 기록하고 끝 평가를 남긴다.
 // 루프는 runLoop 를 탐색 상태와 함께 돌린다 — 안전망·Incident 복구·Ledger·비밀값·PII 가림을 act 와 그대로 공유한다.
 import { EXPLORE_ACTIONS_LIMITS, EXPLORE_ASSESSMENT_MAX, type AttemptArtifact, type Engine, type ExploreFinished, type Finding, type StepUsage } from '@sinclair/protocol';
+import { recordCrash } from './findings.ts';
 import { runLoop, type ActOptions, type ExploreLoopState } from './loop.ts';
 
 export interface ExploreBudget {
@@ -14,6 +15,8 @@ export interface ExploreOptions extends Omit<ActOptions, 'replayedPrefix' | 'anc
   budget: ExploreBudget;
   /** 발견마다(기록 직전): 러너가 그 순간의 스크린샷·화면 트리를 남기고 아티팩트를 돌려준다 */
   onFinding?: (f: Omit<Finding, 'artifacts'>) => Promise<AttemptArtifact[] | void> | AttemptArtifact[] | void;
+  /** 지난번 부른 뒤 새로 생긴 앱 크래시의 한 줄. 앱이 앞에서 사라졌을 때, 다시 띄우기 전, 결함을 보고할 때, 끝날 때 부른다 */
+  onCrashCheck?: () => Promise<string | undefined>;
 }
 
 export interface ExploreResult {
@@ -29,9 +32,11 @@ export interface ExploreResult {
 }
 
 export async function runExplore(engine: Engine, goal: string, opts: ExploreOptions): Promise<ExploreResult> {
-  const { budget, onFinding, ...act } = opts;
-  const ex: ExploreLoopState = { findings: [], blockedNotes: [], executedSteps: [], ...(budget.maxTokens !== undefined ? { maxTokens: budget.maxTokens } : {}), ...(onFinding ? { onFinding } : {}) };
+  const { budget, onFinding, onCrashCheck, ...act } = opts;
+  const ex: ExploreLoopState = { findings: [], blockedNotes: [], executedSteps: [], ...(budget.maxTokens !== undefined ? { maxTokens: budget.maxTokens } : {}), ...(onFinding ? { onFinding } : {}), ...(onCrashCheck ? { onCrashCheck } : {}) };
   const r = await runLoop(engine, goal, { ...act, maxTurns: budget.maxTurns, timeoutMs: budget.timeoutMs }, ex);
+  // 죽은 뒤 시스템이 곧바로 다시 띄운 앱은 화면에 흔적이 없다(iOS 는 홈 화면인지도 트리로 알 수 없다): 끝에서 한 번 더 본다
+  if (!opts.signal?.aborted) await recordCrash(ex, goal);
   // 끝난 사유: 루프가 정한 것(covered·budget-cost)이 먼저, 아니면 실패 사유로 가린다
   const endedBy: ExploreFinished['endedBy'] = ex.endedBy
     ?? (opts.signal?.aborted ? 'cancelled'

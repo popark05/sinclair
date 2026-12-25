@@ -8,6 +8,7 @@ import { renderObservation } from './observe.ts';
 import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, narrowByNear, targetLeaks, type ActRecording } from './recording.ts';
 import { derivedJoinReason, derivedReason, shownTexts } from './derived.ts';
 import { exactMatches } from './replay.ts';
+import { addFinding, newCrash, recordCrash } from './findings.ts';
 import { controlLabel, unnamedControls } from './ui-audit.ts';
 import { addUsage } from './usage.ts';
 import { SecretBox, SECRET_NAME, secretPlaceholder } from './secrets.ts';
@@ -173,6 +174,8 @@ export interface ExploreLoopState {
   executedSteps: string[];
   maxTokens?: number;
   onFinding?: (f: Omit<Finding, 'artifacts'>) => Promise<AttemptArtifact[] | void> | AttemptArtifact[] | void;
+  /** 지난번 부른 뒤 새로 생긴 앱 크래시·응답 없음의 한 줄(가림 적용). 없으면 undefined */
+  onCrashCheck?: () => Promise<string | undefined>;
   /** 루프가 정한 끝: covered(end_exploration)·budget-cost(토큰). 나머지는 runExplore 가 실패 사유로 가린다 */
   endedBy?: 'covered' | 'budget-cost';
   assessment?: string;
@@ -290,18 +293,11 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       return r.kind === 'tap' || r.kind === 'tap-then-reopen' ? `${r.label}(실패)` : '복구 실패';
     }
   };
-  /** 탐색의 발견 하나를 남긴다: 재현 단계는 루프가 실행한 액션, 근거(화면)는 러너가 */
-  const addFinding = async (x: ExploreLoopState, root: SemanticNode, what: Pick<Finding, 'kind' | 'severity' | 'summary' | 'expected'>): Promise<string> => {
-    const screen = appPackageOf(root) ?? appPackage;
-    const f: Omit<Finding, 'artifacts'> = {
-      findingId: `f${x.findings.length + 1}`, ...what,
-      steps: x.executedSteps.slice(-FINDING_LIMITS.steps).map((st) => hide(st).slice(0, FINDING_LIMITS.step)),
-      ...(screen ? { screen: screen.slice(0, FINDING_LIMITS.screen) } : {}),
-    };
-    let artifacts: AttemptArtifact[] | void = undefined;
-    try { artifacts = await x.onFinding?.(f); } catch { /* 근거를 못 남겨도 발견은 남긴다 */ }
-    x.findings.push({ ...f, ...(artifacts && artifacts.length ? { artifacts } : {}) });
-    return f.findingId;
+  const screenOf = (root: SemanticNode): string | undefined => appPackageOf(root) ?? appPackage;
+  /** 새 크래시를 발견으로 남기고 모델에 알린다(같은 것을 다시 보고하지 않게) */
+  const noteCrash = async (x: ExploreLoopState): Promise<void> => {
+    const c = await recordCrash(x, goal, appPackage);
+    if (c) addNote(`${c.line} — 발견 ${c.id} 로 이미 기록함. 같은 문제를 다시 보고하지 말고 다른 곳을 계속 본다`);
   };
   const audited = new Set<string>();
   /** 모델 없는 화면 점검: 같은 컨트롤은 한 번, 다른 앱의 화면은 보지 않는다 */
@@ -312,7 +308,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       if (audited.size >= AUDIT_MAX) return;
       if (audited.has(summary) || goal.includes(summary)) continue; // 목표에는 이미 보고된 발견이 붙어 온다
       audited.add(summary);
-      await addFinding(x, root, { kind: 'warning', severity: 'low', summary, expected: '컨트롤마다 하는 일을 말하는 이름(접근성 라벨)이 있다' });
+      await addFinding(x, { kind: 'warning', severity: 'low', summary, expected: '컨트롤마다 하는 일을 말하는 이름(접근성 라벨)이 있다' }, screenOf(root));
     }
   };
   try {
@@ -337,6 +333,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
         const inc = detectIncident(observed.root, incidentCtx());
         if (!inc) break;
+        // 앱이 앞에서 사라졌거나 오류 창이 떴다: 복구가 흔적을 지우기 전에 죽은 것인지 본다
+        if (ex && (inc.kind === 'left-app' || inc.kind === 'app-error') && !informed.has(inc.signature)) await noteCrash(ex);
         // 다른 앱으로의 이동(결정적 복구 없음)은 목표의 일부일 수 있다: 한 번 알리고, 그 앱에 머무는 동안 다시 알리거나 실패시키지 않는다
         if (inc.kind === 'left-app' && !inc.recovery) {
           if (!informed.has(inc.signature)) { informed.add(inc.signature); addNote(`Incident: ${inc.summary}`); record(inc.kind, '모델에 알림', false); }
@@ -459,7 +457,9 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         const summary = hide((input.summary ?? '').trim()).slice(0, FINDING_LIMITS.summary);
         const expected = hide((input.expected ?? '').trim()).slice(0, FINDING_LIMITS.expected);
         if (!summary || !expected) { history.push({ call, result: 'rejected', detail: 'report_finding: summary·expected 는 비어 있으면 안 됨' }); continue; }
-        const id = await addFinding(ex, observed.root, { kind: input.kind as Finding['kind'], severity: input.severity as Finding['severity'], summary, expected });
+        // 그 사이 앱이 죽었으면 이 발견의 근거로 붙인다(따로 남기면 같은 결함이 둘이 된다)
+        const appCrash = input.kind === 'issue' ? await newCrash(ex) : undefined;
+        const id = await addFinding(ex, { kind: input.kind as Finding['kind'], severity: input.severity as Finding['severity'], summary, expected, ...(appCrash ? { appCrash } : {}) }, screenOf(observed.root));
         history.push({ call, result: 'ok', detail: `발견 ${id} 기록함` });
         continue;
       }
@@ -471,6 +471,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (!revealed.ok) { history.push({ call, result: 'error', detail: hide(revealed.error) }); continue; }
         ctx = { secret: (n) => (n === name ? revealed.text : undefined) };
       }
+      if (ex && checked.call.name === 'restart_app') await noteCrash(ex); // 다시 띄우면 무엇이 죽었는지 화면에서는 알 수 없다
       if (checked.call.name === 'restart_app') ctx = appPackage ? { app: appPackage } : {};
       let typed: string | undefined; // 비밀값을 치환했으면 그 글자(대상 재확인용)
       if (checked.call.name === 'type' && input.text !== undefined && /\{\{secret:/.test(input.text)) {

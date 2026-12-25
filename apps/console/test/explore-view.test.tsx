@@ -28,7 +28,7 @@ const run = (over: Over<RunView> = {}): RunView => ({
   runId: 'x1', state: 'finished', cycleId: 'c1', targetId: 'android', deviceId: 'R3CN30ABCDXLZW', attempts: [], kind: 'explore',
   findings: [
     { findingId: 'f1', kind: 'warning', severity: 'low', summary: '버튼 문구가 잘림', expected: '"저장" 이 다 보인다', steps: ['tap button "디스플레이"'] },
-    { findingId: 'f2', kind: 'issue', severity: 'high', summary: '밝기 값이 155189248 로 보인다', expected: '0~100 사이 값', steps: ['scroll list down', 'tap button "디스플레이"'], screen: 'com.android.settings', artifacts: [{ kind: 'screenshot', key: 'f2.screenshot.png' }, { kind: 'screen-tree', key: 'f2.screen-tree.json' }] },
+    { findingId: 'f2', kind: 'issue', severity: 'high', summary: '밝기 값이 155189248 로 보인다', expected: '0~100 사이 값', steps: ['scroll list down', 'tap button "디스플레이"'], screen: 'com.android.settings', appCrash: '앱이 죽음(com.android.settings): NullPointerException', artifacts: [{ kind: 'screenshot', key: 'f2.screenshot.png' }, { kind: 'screen-tree', key: 'f2.screen-tree.json' }] },
   ],
   explore: { endedBy: 'budget-turns', assessment: '디스플레이·소리를 덮음, 계정은 못 봄', usage: { inputTokens: 12_345, outputTokens: 678 }, actions: ['tap cell "배터리"', 'scroll list down', 'back'] },
   ...over,
@@ -81,6 +81,7 @@ describe('ExploreView', () => {
     expect(f2.textContent).toMatch(/com\.android\.settings/);
     expect(within(f2).getByRole('img', { name: '발견 f2 의 화면' }).getAttribute('src')).toBe('/artifacts/x1/f2.screenshot.png');
     expect(within(f2).getByRole('link', { name: 'f2.screen-tree.json' }).getAttribute('href')).toBe('/artifacts/x1/f2.screen-tree.json');
+    expect(within(f2).getByText('앱이 죽음(com.android.settings): NullPointerException')).toBeTruthy();
     const f1 = screen.getByRole('article', { name: '발견 f1' });
     expect(within(f1).queryByRole('img')).toBeNull();
   });
