@@ -16,6 +16,7 @@ const scenario: ContractScenario = {
   textbox: { testId: 'username' },
   disabled: { role: 'button', name: '회원가입' },
   secure: { testId: 'password' },
+  checkable: { testId: 'remember' },
   nonEditable: { role: 'heading', name: 'Sinclair 로그인' },
   appId: url,
 };

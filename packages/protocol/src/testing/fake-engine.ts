@@ -1,10 +1,12 @@
 // 메모리 SemanticNode 트리로 동작하는 Engine. 러너·엔진 테스트의 기준 구현이며 계약 스위트를 통과한다.
-import { EngineError, findNodeByRef, locateInTree, NODE_ACTIONS, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type SemanticNode } from '../engine.ts';
+import { CHECKABLE_ROLES, EngineError, findNodeByRef, isChecked, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type SemanticNode } from '../engine.ts';
 
 export interface FakeEngineOptions {
   root: SemanticNode;
   /** tap 된 노드에 대한 화면 반응. 새 루트를 돌려주면 화면이 바뀐다. */
   onTap?: (node: SemanticNode, engine: FakeEngine) => SemanticNode | void;
+  /** scroll 에 대한 화면 반응(목록이 밀리는 화면·지연 로딩 흉내). arg 는 엔진이 받은 그대로 */
+  onScroll?: (node: SemanticNode, arg: string | undefined, engine: FakeEngine) => SemanticNode | void;
   /** session.open(target) 이 띄우는 화면(앱 id → 시작 화면). 없는 target 은 root 로 돌아간다. */
   screens?: Record<string, SemanticNode>;
 }
@@ -88,9 +90,10 @@ export class FakeEngine implements Engine {
         this.keyboardShown = true;
         return;
       }
-      case 'check': {
-        if (!['checkbox', 'switch', 'radio'].includes(node.role)) throw new EngineError('not-actionable', `체크할 수 없는 노드: ${ref} (${node.role})`, { ref });
-        live.states = { ...live.states, checked: !live.states?.checked };
+      case 'check':
+      case 'uncheck': {
+        if (!CHECKABLE_ROLES.has(node.role) || (action === 'uncheck' && node.role === 'radio' && isChecked(node))) throw new EngineError('not-actionable', `체크할 수 없는 노드: ${ref} (${node.role})`, { ref });
+        live.states = { ...live.states, checked: action === 'check' };
         return;
       }
       case 'select': {
@@ -105,8 +108,14 @@ export class FakeEngine implements Engine {
         if (next) this.root = clone(next);
         return;
       }
+      case 'scroll': {
+        if (!parseScrollArg(arg)) throw new EngineError('not-actionable', `모르는 scroll 방향: ${arg}`, { ref, arg });
+        const next = this.options.onScroll?.(clone(live), arg, this);
+        if (next) this.root = clone(next);
+        return;
+      }
       default:
-        return; // press/drag/scroll/scroll_to: 화면 변화 없음
+        return; // press/drag/scroll_to: 화면 변화 없음
     }
   }
 
@@ -130,6 +139,11 @@ export class FakeEngine implements Engine {
     open: async (target?: string): Promise<void> => { this.assertOpen(); this.sessionCalls.push('open'); this.sessionTarget = target; this.root = this.screenFor(target); },
     back: async (): Promise<void> => { this.assertOpen(); this.sessionCalls.push('back'); this.root = this.screenFor(this.sessionTarget); },
     restart: async (target?: string): Promise<void> => { this.assertOpen(); this.sessionCalls.push('restart'); if (target !== undefined) this.sessionTarget = target; this.root = this.screenFor(this.sessionTarget); },
+    openUrl: async (url: string): Promise<void> => {
+      this.assertOpen();
+      if (!/^[a-z][\w+.-]*:/i.test(url)) throw new EngineError('unsupported-action', `스킴이 없는 URL: ${url}`);
+      this.sessionCalls.push(`openUrl ${url}`); this.sessionTarget = url; this.root = this.screenFor(url);
+    },
     reset: async (): Promise<void> => { this.assertOpen(); this.sessionCalls.push('reset'); this.root = this.screenFor(this.sessionTarget); },
   };
 

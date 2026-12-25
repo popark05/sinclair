@@ -25,6 +25,10 @@ export class ScenarioBackend implements DeviceBackend {
   screenLagDumps = 0;
   /** 앱 실행이 여러 단계로 보이는 기기 흉내: launch 뒤 스플래시·로딩 화면을 각각 이 횟수의 dump 동안 보인 뒤 로그인 화면(실기기 앱 실행 직후 관찰에 스플래시) */
   launchStageDumps = 0;
+  /** 스와이프에 대한 화면 반응(스크롤 흉내) */
+  onSwipe?: (from: Point, to: Point) => SemanticNode | void;
+  /** true 면 체크박스를 탭해도 상태가 안 바뀐다(탭을 무시하는 스위치) */
+  checkStuck = false;
   private launchStages: Array<{ screen: SemanticNode; dumps: number }> = [];
   private pendingScreen: { screen: SemanticNode; dumpsLeft: number } | undefined;
   private pendingText: { ref: string; text: string; dumpsLeft: number } | undefined;
@@ -85,6 +89,7 @@ export class ScenarioBackend implements DeviceBackend {
     const n = this.hit(p);
     if (!n) return;
     if (n.role === 'textbox') this.focused = n.ref;
+    if (n.role === 'checkbox' && !this.checkStuck) { if (n.states?.checked) delete n.states.checked; else n.states = { ...n.states, checked: true }; }
     if (n.role === 'button' && n.name === '로그인' && !n.states?.disabled) {
       if (this.screenLagDumps > 0) this.pendingScreen = { screen: structuredClone(HOME_SCREEN), dumpsLeft: this.screenLagDumps };
       else this.screen = structuredClone(HOME_SCREEN);
@@ -92,7 +97,7 @@ export class ScenarioBackend implements DeviceBackend {
     if (n.role === 'button' && n.name === '로그아웃') this.screen = structuredClone(LOGIN_SCREEN);
   }
   async longPress(_: string, p: Point, d: number) { this.calls.push(`longpress ${p.x},${p.y} ${d}`); }
-  async swipe(_: string, a: Point, b: Point, d: number) { this.calls.push(`swipe ${a.x},${a.y}->${b.x},${b.y} ${d}`); }
+  async swipe(_: string, a: Point, b: Point, d: number) { this.calls.push(`swipe ${a.x},${a.y}->${b.x},${b.y} ${d}`); const next = this.onSwipe?.(a, b); if (next) this.screen = structuredClone(next); }
   async text(_: string, t: string) {
     this.calls.push(`text ${t}`);
     // 실제 `input text` 처럼 포커스가 없으면 아무 일도 없다(오류 아님)

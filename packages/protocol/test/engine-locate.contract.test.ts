@@ -1,6 +1,6 @@
 // 엔진 계약: 오류 코드와 locate 매칭 규칙. FakeEngine 과 engine-mobile 이 같은 locateInTree 를 쓴다.
 import { describe, it, expect } from 'vitest';
-import { ENGINE_ERROR_CODES, EngineError, locateInTree, type SemanticNode } from '../src/index.ts';
+import { ENGINE_ERROR_CODES, EngineError, isChecked, locateInTree, parseScrollArg, scrollContainerOf, type SemanticNode } from '../src/index.ts';
 
 const tree: SemanticNode = {
   ref: '@e0', role: 'root', children: [
@@ -101,5 +101,50 @@ describe('within 의 bounds 포함 fallback (specs/0001)', () => {
     // scope 와 같은 rect 를 가진 조상(부모 컨테이너)은 fallback 으로도 맞지 않는다
     const sameRect: SemanticNode = { ref: '@r', role: 'group', rect: { x: 0, y: 0, width: 100, height: 100 }, children: [{ ref: '@s', role: 'group', rect: { x: 0, y: 0, width: 100, height: 100 } }] };
     expect(locateInTree(sameRect, { role: 'group', within: '@s' })).toEqual([]);
+  });
+});
+
+// Android 는 글자만 있는 버튼에 contentDescription 이 없어 name 이 비고 text 만 있다. iOS·웹은 같은 버튼이 name 으로 온다 —
+// 같은 테스트 `getByRole('button', { name })` 이 플랫폼을 가리지 않게, 조작 역할의 이름은 name 이 없으면 text 다(ARIA 의 'name from content').
+describe('조작 역할의 이름은 name 이 없으면 text', () => {
+  const t: SemanticNode = { ref: '@r', role: 'root', children: [
+    { ref: '@b', role: 'button', text: '결제하기' },
+    { ref: '@n', role: 'button', name: '닫기', text: 'X' },
+    { ref: '@t', role: 'text', text: '결제하기 안내' },
+    { ref: '@s', role: 'switch', text: '비밀', states: { secure: true } },
+  ] };
+  it('text 만 있는 버튼도 name 으로 찾고, name 이 있으면 text 는 보지 않으며, 글자 노드에는 적용하지 않는다', () => {
+    expect(locateInTree(t, { role: 'button', name: '결제하기', exact: true }).map((n) => n.ref)).toEqual(['@b']);
+    expect(locateInTree(t, { name: /결제/ }).map((n) => n.ref)).toEqual(['@b']);
+    expect(locateInTree(t, { role: 'button', name: 'X' })).toEqual([]);
+    expect(locateInTree(t, { name: '비밀' })).toEqual([]);
+  });
+});
+
+describe('isChecked', () => {
+  it('checked 가 켜짐, 라디오는 selected 도 켜짐(iOS). 상태가 없으면 꺼짐', () => {
+    expect(isChecked({ ref: '@a', role: 'checkbox', states: { checked: true } })).toBe(true);
+    expect(isChecked({ ref: '@a', role: 'radio', states: { selected: true } })).toBe(true);
+    expect(isChecked({ ref: '@a', role: 'checkbox', states: { selected: true } })).toBe(false);
+    expect(isChecked({ ref: '@a', role: 'switch' })).toBe(false);
+  });
+});
+
+describe('스크롤 계약', () => {
+  it('parseScrollArg: 방향과 느림. 기본은 down, 모르는 값은 undefined', () => {
+    expect(parseScrollArg(undefined)).toEqual({ direction: 'down', slow: false });
+    expect(parseScrollArg('up')).toEqual({ direction: 'up', slow: false });
+    expect(parseScrollArg('left:slow')).toEqual({ direction: 'left', slow: true });
+    for (const bad of ['', 'sideways', 'down:fast', 'down:slow:x']) expect(parseScrollArg(bad), bad).toBeUndefined();
+  });
+  const screen = (children: SemanticNode[]): SemanticNode => ({ ref: '@r', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children });
+  it('scrollContainerOf: 화면을 가장 넓게 차지한 스크롤 역할, 작은 가로 목록뿐이거나 없으면 루트', () => {
+    const carousel: SemanticNode = { ref: '@c', role: 'list', rect: { x: 0, y: 100, width: 1000, height: 200 } };
+    const list: SemanticNode = { ref: '@l', role: 'list', rect: { x: 0, y: 300, width: 1000, height: 1500 } };
+    expect(scrollContainerOf(screen([carousel, { ref: '@g', role: 'group', children: [list] }])).ref).toBe('@l');
+    expect(scrollContainerOf(screen([carousel])).ref).toBe('@r');
+    expect(scrollContainerOf(screen([])).ref).toBe('@r');
+    // 화면 밖으로 길게 뻗은 목록(웹의 ul)은 보이는 부분만 센다
+    expect(scrollContainerOf(screen([{ ref: '@w', role: 'list', rect: { x: 0, y: 1900, width: 1000, height: 9000 } }])).ref).toBe('@r');
   });
 });

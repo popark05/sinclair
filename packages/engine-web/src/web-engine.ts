@@ -1,6 +1,6 @@
 // 웹 엔진(spec 0004): Chromium 한 개(설치된 Chrome 우선)를 엔진 계약으로. 관찰은 CDP 접근성 트리 + DOM 스냅샷(tree.ts),
 // 조작은 ref 의 DOM 노드를 보이게 한 뒤 그 자리에 사람처럼(마우스·키보드) — 이벤트가 실제로 일어난다. 액션 뒤 화면이 바뀌기를(바뀌면 잠잠해지기를) 기다린다.
-import { EngineError, NODE_ACTIONS, locateInTree, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode } from '@sinclair/protocol';
+import { CHECKABLE_ROLES, EngineError, isChecked, NODE_ACTIONS, locateInTree, parseScrollArg, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode } from '@sinclair/protocol';
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core';
 import { findBrowser, launchBrowser, NO_BROWSER } from './browser.ts';
 import { buildTree, type AxNode, type DomDoc } from './tree.ts';
@@ -22,11 +22,14 @@ export interface WebEngineOptions {
 
 const WEB_ACTIONS: readonly NodeAction[] = NODE_ACTIONS.filter((a) => a !== 'drag');
 const EDITABLE = new Set(['textbox', 'searchbox', 'combobox']);
-const CHECKABLE = new Set(['checkbox', 'switch', 'radio']);
 const LONG_PRESS_MS = 800;
 const POLL_MS = 80;
 const SETTLE_CAP_MS = 4_000;
 const SCROLL_FRACTION = 0.8;
+/** `:slow`: 휠에는 관성이 없어 거리만 줄인다(항목을 건너뛰지 않게) */
+const SLOW_SCROLL_FRACTION = 0.6;
+/** check·uncheck 의 클릭 뒤 상태가 바뀌기를 기다리는 상한 */
+const CHECK_TIMEOUT_MS = 2_000;
 
 /** 화면이 바뀌었는지 볼 서명: 역할·이름·testId(글자·위치는 시계·애니메이션 때문에 보지 않는다 — engine-mobile 과 같은 규칙) */
 const signature = (n: SemanticNode): string => `${n.role}|${n.name ?? ''}|${n.testId ?? ''}(${(n.children ?? []).map(signature).join(',')})`;
@@ -134,11 +137,21 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
   };
 
   /** ref 의 노드를 보이게 하고 그 가운데(뷰포트 CSS px). 사라졌으면 not-found */
-  const center = async (ref: string): Promise<{ x: number; y: number; width: number; height: number }> => {
+  const center = async (ref: string, reveal = true): Promise<{ x: number; y: number; width: number; height: number }> => {
     const backendNodeId = refs.get(ref);
     if (backendNodeId === undefined) throw new EngineError('not-found', `ref 가 현재 화면에 없음: ${ref}`, { ref });
+    return centerOf(backendNodeId, ref, reveal);
+  };
+  /** 이미 뷰포트에 걸쳐 있으면 되돌려 맞추지 않고 보이는 부분의 가운데(긴 목록을 이어서 밀 때). 안 보이면 보이게 한 뒤 */
+  const visibleCenter = async (ref: string): Promise<{ x: number; y: number; height: number }> => {
+    const r = await center(ref, false);
+    const top = Math.max(r.y - r.height / 2, 0), bottom = Math.min(r.y + r.height / 2, viewport.height);
+    const left = Math.max(r.x - r.width / 2, 0), right = Math.min(r.x + r.width / 2, viewport.width);
+    return bottom - top > 1 && right - left > 1 ? { x: (left + right) / 2, y: (top + bottom) / 2, height: r.height } : center(ref);
+  };
+  const centerOf = async (backendNodeId: number, ref: string, reveal = true): Promise<{ x: number; y: number; width: number; height: number }> => {
     try {
-      await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {});
+      if (reveal) await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {});
       const { quads } = (await cdp.send('DOM.getContentQuads', { backendNodeId })) as { quads: number[][] };
       const q = quads[0];
       if (!q) throw new Error('화면에 그려지지 않음');
@@ -193,9 +206,29 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
           return; // 입력은 화면 구조를 바꾸지 않는 것이 보통 — 값은 다음 관찰이 본다
         }
         case 'press': { const c = await center(ref).catch(() => undefined); if (c && EDITABLE.has(node.role)) await page.mouse.click(c.x, c.y); await page.keyboard.press(arg ?? 'Enter'); break; }
-        case 'check': {
-          if (!CHECKABLE.has(node.role)) throw new EngineError('not-actionable', `체크할 수 없는 노드: ${ref} (${node.role})`, { ref });
-          const c = await center(ref); await page.mouse.click(c.x, c.y); break;
+        case 'check':
+        case 'uncheck': {
+          if (!CHECKABLE_ROLES.has(node.role)) throw new EngineError('not-actionable', `체크할 수 없는 노드: ${ref} (${node.role})`, { ref });
+          const want = action === 'check';
+          // 상태는 지금 다시 본다: 직전 관찰 뒤 앱이 바꿨을 수 있다(뒤집기가 아니라 목표 상태)
+          const stateNow = async (): Promise<boolean | undefined> => {
+            await dump();
+            const now = [...refs].find(([, id]) => id === backendNodeId)?.[0];
+            return now === undefined ? undefined : isChecked(nodes.get(now)!);
+          };
+          const current = await stateNow();
+          if (current === undefined) throw new EngineError('not-found', `ref 의 노드가 화면에 없음: ${ref}`, { ref });
+          if (current === want) return;
+          if (!want && node.role === 'radio') throw new EngineError('not-actionable', `라디오는 끌 수 없다(다른 항목을 고른다): ${ref}`, { ref });
+          const c = await centerOf(backendNodeId!, ref); await page.mouse.click(c.x, c.y);
+          const deadline = Date.now() + CHECK_TIMEOUT_MS;
+          for (;;) {
+            const s = await stateNow();
+            if (s === undefined || s === want) break; // 사라졌으면(확인 대화상자·다음 화면) 페이지가 받은 것으로 본다
+            if (Date.now() >= deadline) throw new EngineError('not-actionable', `클릭했지만 ${CHECK_TIMEOUT_MS}ms 안에 ${want ? '켜지지' : '꺼지지'} 않음: ${ref} (${node.role})`, { ref });
+            await sleep(POLL_MS);
+          }
+          break;
         }
         case 'select': {
           if (node.role !== 'combobox') throw new EngineError('not-actionable', `선택할 수 없는 노드: ${ref} (${node.role})`, { ref });
@@ -209,12 +242,15 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
         }
         case 'scroll_to': await center(ref); return;
         case 'scroll': {
-          const c = await center(ref);
-          const dir = arg ?? 'down';
-          const v = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] }[dir as 'down'];
-          if (!v) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
-          await page.mouse.move(c.x, c.y);
-          await page.mouse.wheel(v[0]! * viewport.width * SCROLL_FRACTION, v[1]! * Math.min(c.height, viewport.height) * SCROLL_FRACTION);
+          const parsed = parseScrollArg(arg);
+          if (!parsed) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
+          // 루트는 DOM 노드가 아니라 뷰포트다(ref → 노드 표에 없다). 뷰포트보다 큰 노드의 가운데는 화면 밖일 수 있어 안으로 당긴다
+          const c = node.role === 'root' ? { x: viewport.width / 2, y: viewport.height / 2, height: viewport.height } : await visibleCenter(ref);
+          const at = { x: Math.min(Math.max(c.x, 1), viewport.width - 1), y: Math.min(Math.max(c.y, 1), viewport.height - 1) };
+          const v = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] }[parsed.direction];
+          const fraction = parsed.slow ? SLOW_SCROLL_FRACTION : SCROLL_FRACTION;
+          await page.mouse.move(at.x, at.y);
+          await page.mouse.wheel(v[0]! * viewport.width * fraction, v[1]! * Math.min(c.height, viewport.height) * fraction);
           break;
         }
         default: throw new EngineError('unsupported-action', `engine-web 은 ${action} 을 지원하지 않는다`, { action });
@@ -256,6 +292,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
         if (next) await goto(next);
         await dump();
       },
+      async openUrl(url: string) { assertOpen(); await goto(targetUrl(url)); await dump(); },
       /** 새 브라우저 컨텍스트(쿠키·저장소를 지움) */
       async reset() { assertOpen(); await context.close().catch(() => {}); await newContext(); if (opts.startUrl) { await goto(opts.startUrl); await dump(); } },
     },

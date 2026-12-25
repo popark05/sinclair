@@ -1,7 +1,7 @@
 // 엔진 계약 스위트: 어떤 Engine 구현이든 같은 시나리오로 "러너가 기대하는 대로 동작하는가" 를 검사한다.
 // 사용자 경로(observe → locate → perform → 재관찰)로만 검증하고 엔진 내부를 보지 않는다.
 import { describe, it, expect, afterEach } from 'vitest';
-import { capabilitiesOf, EngineError, NODE_ACTIONS, type Engine, type LocatorQuery, type SemanticNode } from '../engine.ts';
+import { capabilitiesOf, EngineError, isChecked, NODE_ACTIONS, type Engine, type LocatorQuery, type SemanticNode } from '../engine.ts';
 
 /**
  * 엔진이 열렸을 때 보이는 화면에 대한 기대. 실제 엔진은 샘플 앱의 한 화면으로, FakeEngine 은 메모리 트리로 만족시킨다.
@@ -18,6 +18,8 @@ export interface ContractScenario {
   disabled?: LocatorQuery;
   /** secure 입력 필드(있으면 내용 제거 검사) */
   secure?: LocatorQuery;
+  /** 꺼진 채 시작하는 체크박스·스위치(있으면 check·uncheck 의 목표 상태 검사) */
+  checkable?: LocatorQuery;
   /** 편집할 수 없는 노드(type → not-actionable) */
   nonEditable: LocatorQuery;
   /** 이 시나리오의 앱 id(있으면 session.restart(appId) 검사 — 내보낸 테스트가 그 앱을 처음 상태로 시작한다) */
@@ -181,10 +183,10 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
       await expect(e.perform(n.ref, 'type', 'x')).rejects.toMatchObject({ code: 'not-actionable' });
     });
 
-    it('역할이 맞지 않는 노드에 check/select 하면 not-actionable 이다(전환 노드에 check, select)', async () => {
+    it('역할이 맞지 않는 노드에 check/select 하면 not-actionable 이다(전환 노드에 check, uncheck, select)', async () => {
       const e = await fresh();
       const btn = await only(e, scenario.navButton, 'navButton');
-      for (const action of ['check', 'select'] as const) {
+      for (const action of ['check', 'uncheck', 'select'] as const) {
         if (!e.actions.includes(action)) continue; // unsupported-action 은 별도 케이스가 검사한다
         await expect(e.perform(btn.ref, action, action === 'select' ? 'x' : undefined), action).rejects.toMatchObject({ code: 'not-actionable' });
       }
@@ -206,6 +208,40 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
         if (r instanceof EngineError) expect(r.code, `액션 ${a}`).not.toBe('unsupported-action');
         if (e.session) await e.session.back();
       }
+    });
+
+    if (!scenario.checkable) it.skip('check·uncheck 는 목표 상태다 (scenario.checkable 없음: 검사 생략)', () => {});
+    if (scenario.checkable) {
+      const checkable = scenario.checkable;
+      it('check·uncheck 는 뒤집기가 아니라 목표 상태다: 두 번 해도 그대로고, 돌아왔을 때 이미 그 상태다', async () => {
+        const e = await fresh();
+        const state = async () => isChecked(await only(e, checkable, 'checkable'));
+        const doIt = async (action: 'check' | 'uncheck') => e.perform((await only(e, checkable, 'checkable')).ref, action);
+        expect(await state(), '꺼진 채 시작').toBe(false);
+        await doIt('uncheck');
+        expect(await state(), '이미 꺼짐 → uncheck').toBe(false);
+        await doIt('check');
+        expect(await state(), 'check').toBe(true);
+        await doIt('check');
+        expect(await state(), '이미 켜짐 → check').toBe(true);
+        await doIt('uncheck');
+        expect(await state(), 'uncheck').toBe(false);
+      });
+    }
+
+    it('scroll 은 방향과 느린 스크롤(:slow)을 받고 모르는 방향은 not-actionable 이다', async (ctx) => {
+      const e = await fresh();
+      if (!e.actions.includes('scroll')) return ctx.skip();
+      const root = async () => (await e.observe()).root.ref;
+      await e.perform(await root(), 'scroll', 'down');
+      await e.perform(await root(), 'scroll', 'up:slow');
+      await expect(e.perform(await root(), 'scroll', 'sideways')).rejects.toMatchObject({ code: 'not-actionable' });
+    });
+
+    it('session.openUrl 이 있으면 스킴 없는 주소를 unsupported-action 으로 거부한다', async () => {
+      const e = await fresh();
+      if (!e.session?.openUrl) return;
+      await expect(e.session.openUrl('no-scheme')).rejects.toMatchObject({ code: 'unsupported-action' });
     });
 
     if (!scenario.disabled) it.skip('비활성 노드를 탭하면 not-actionable 이다 (scenario.disabled 없음: 검사 생략)', () => {});

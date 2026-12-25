@@ -75,3 +75,33 @@ describe.skipIf(!findBrowser(process.env))('engine-web screencast', () => {
     } finally { await e.dispose(); }
   }, 30_000);
 });
+
+// 화면 밖을 찾는 스크롤(러너 scrollIntoView)이 기대는 것: 루트 scroll 이 페이지를 실제로 밀고, slow 는 한 화면보다 짧다. openUrl 은 그 주소로 간다
+describe.skipIf(!findBrowser(process.env))('engine-web 루트 스크롤과 openUrl', () => {
+  it("scroll 'down:slow' 가 루트에서 페이지를 뷰포트보다 짧게 밀고, up 은 되돌린다", async () => {
+    const e = await createWebEngine({ startUrl: page, settleChangeMs: 100, settleQuietMs: 100 });
+    try {
+      await e.session.openUrl!(page);
+      const y = async () => (await e.locate({ role: 'heading', name: '바닥' }))[0]!.rect!.y;
+      const before = await y();
+      await e.perform((await e.observe()).root.ref, 'scroll', 'down:slow');
+      const moved = before - (await y());
+      expect(moved).toBeGreaterThan(200);
+      expect(moved).toBeLessThan(800);
+      await e.perform((await e.observe()).root.ref, 'scroll', 'up');
+      expect(await y()).toBe(before);
+    } finally { await e.dispose(); }
+  }, 30_000);
+
+  it('화면보다 긴 목록을 이어서 밀면 목록 끝을 지나 바닥까지 내려간다(밀기 전에 목록을 되돌리지 않는다)', async () => {
+    const long = `data:text/html;charset=utf-8,${encodeURIComponent('<!doctype html><html lang="ko"><body style="margin:0"><ul style="margin:0;padding:0">' + '<li style="height:100px">행</li>'.repeat(20) + '</ul><h2 style="height:600px;margin:0">바닥글</h2></body></html>')}`;
+    const e = await createWebEngine({ startUrl: long, settleChangeMs: 100, settleQuietMs: 100 });
+    try {
+      await e.session.openUrl!(long);
+      const y = async () => (await e.locate({ role: 'heading', name: '바닥글' }))[0]!.rect!.y;
+      const seen = [await y()];
+      for (let i = 0; i < 8; i++) { await e.perform((await e.locate({ role: 'list' }))[0]!.ref, 'scroll', 'down:slow'); seen.push(await y()); }
+      expect(seen.at(-1), seen.join(' → ')).toBe(200); // 뷰포트 800, 바닥글 600: 문서의 끝
+    } finally { await e.dispose(); }
+  }, 30_000);
+});

@@ -9,7 +9,7 @@
 
 - `observe()`: 현재 화면의 `SemanticNode` 트리. secure 노드의 `text/value` 는 뺀다(`redactTree`). `location` 은 선택. `observe({ pixels: true })` 는 스크린샷을 함께 주며 `atomic` 이 true 일 때만 트리와 같은 순간이다. 녹화 캐시의 앵커 검사(ADR 0003)는 이 호출을 쓴다.
 - `locate(query)`: 즉시 1회 조회. 재시도·strict 판정은 러너 몫. 결과는 `children` 없는 노드 목록이며 secure 내용은 뺀다.
-- `perform(ref, action, arg?)`: 직전 observe/locate 의 ref 에 액션. 엔진은 ref 가 가리키던 노드를 기술자(role/testId/name/text/placeholder)로 현재 화면에서 다시 찾는다(dump 마다 ref 번호가 바뀔 수 있으므로). 같은 기술자가 여럿이면 문서 순서 첫 노드다. 못 찾으면 `not-found`. 모바일 엔진은 좌표 액션 전에 트리를 최소 두 번 더 읽어(rect 안정화 확인) 실기기에서 호출당 수백 ms 가 든다. 같은 엔진은 한 번에 한 호출자만 쓴다(locate 와 perform 사이에 다른 호출자의 locate 가 끼면 ref 가 다른 노드를 가리킬 수 있다).
+- `perform(ref, action, arg?)`: 직전 observe/locate 의 ref 에 액션. 엔진은 ref 가 가리키던 노드를 기술자(role/testId/name/text/placeholder)로 현재 화면에서 다시 찾는다(dump 마다 ref 번호가 바뀔 수 있으므로). 같은 기술자가 여럿이면 모바일 엔진은 마지막으로 본 자리(rect)에 가장 가까운 노드를 쓴다. 못 찾으면 `not-found`. 모바일 엔진은 좌표 액션 전에 트리를 최소 두 번 더 읽어(rect 안정화 확인) 실기기에서 호출당 수백 ms 가 든다. 같은 엔진은 한 번에 한 호출자만 쓴다(locate 와 perform 사이에 다른 호출자의 locate 가 끼면 ref 가 다른 노드를 가리킬 수 있다).
 
 ## locate 매칭 규칙 (`locateInTree`, 단일 소스)
 
@@ -17,6 +17,7 @@
 | --- | --- |
 | `role` | 정확 일치 |
 | `name`, `text` | 문자열: 대소문자 무시 부분 일치. `exact: true` 면 대소문자 구분 정확 일치. 정규식: 정규식(g/y 플래그는 무시) |
+| `name` (조작 역할) | button·checkbox·switch·radio·tab·link·menuitem 은 접근성 이름이 없으면 `text` 로 맞춘다(secure 제외) |
 | `testId` | 정확 일치. Android resource-id 는 전체(`com.app:id/x`)와 짧은 이름(`x`) 모두 허용 |
 | `placeholder` | 정확 일치 |
 | `within` | 그 ref 의 자손(자기 자신 제외)으로 제한. 자손에서 **하나도** 못 찾을 때만 scope 의 rect 안에 완전히 놓인(경계 포함, 0 크기도 포함) 노드로 트리 전체를 다시 찾는다(bounds 체이닝 fallback). scope 자신과 그 조상은 제외하지만, rect 가 우연히 scope 안에 들어오는 다른 레이어의 노드는 맞을 수 있다. scope 가 없으면 빈 결과 |
@@ -30,7 +31,9 @@
 | --- | --- | --- |
 | `tap`, `double_tap`, `long_press` | 노드가 보이고 `disabled` 가 아님 | `not-actionable` |
 | `type` | 편집 가능 역할(textbox, searchbox, combobox) | `not-actionable` |
-| `check` | checkbox, switch, radio | `not-actionable` |
+| `check`, `uncheck` | checkbox, switch, radio. **토글이 아니라 목표 상태**: 이미 그 상태면 아무것도 하지 않고, 눌러도 바뀌지 않으면 실패. radio 는 `uncheck` 할 수 없다 | `not-actionable` |
+| `scroll` | `arg` 는 `down\|up\|left\|right`(뒤에 `:slow` 를 붙이면 관성 없이 조금) | `not-actionable` |
+| `scroll_to` | 대상이 스크롤 영역 안에 완전히 보일 때까지 민다(횟수 상한). 위쪽에 조금 잘린 것은 보이는 것으로 친다(더 당기면 새로고침이 될 수 있다) | `not-actionable` |
 | `select` | combobox | `not-actionable` |
 | 모든 액션 | `engine.actions` 에 있음 | `unsupported-action` |
 
@@ -39,6 +42,8 @@
 `not-found`, `ambiguous`, `not-actionable`, `secure-read`, `unsupported-action`, `timeout`, `engine-closed`, `device-unavailable`, `device-error`(그 밖의 디바이스 레이어 실패). 엔진이 내는 것과 러너가 내는 것의 구분은 `engine.ts` 의 주석에 있다.
 
 ## capability
+
+`session.openUrl?(url)` 은 session 안의 선택 메서드다(딥링크·주소). 스킴 없는 주소는 거부한다.
 
 구현한 선택 메서드로 결정(`capabilitiesOf`): `performAt` → pointer, `keyboard` → keyboard, `session` → session. 광고한 capability 는 호출이 되어야 한다.
 
@@ -50,6 +55,11 @@
 - secure 노드는 `text/value` 읽기만 `secure-read` 로 거부하고 `type` 은 허용한다. 입력값이 러너 트레이스에 남지 않는 것은 트레이스가 생기는 티켓(05)에서 검증한다.
 - `within(parent)` 는 부모를 먼저 strict 로 풀되 자식과 같은 기한을 쓴다(중첩 깊이만큼 기한이 늘지 않는다).
 - 판정(`expect`, 기본 5초)도 같은 정책이다: 존재 판정(toBeVisible = 정확히 하나, toBeHidden = 없음)은 둘 이상 맞으면 `.not` 이어도 `ambiguous`, 내용·상태 판정은 노드가 하나일 때만 평가하며 노드가 없으면 `.not` 이어도 통과가 아니라 기한까지 기다린다(공허한 참 금지). `within` 의 부모가 없으면 자식은 "없음" 으로 본다.
+
+- `scrollIntoView({ direction, maxScrolls, container })` 는 트리에 아직 없는 대상을 스크롤하며 찾는다(기본 아래로 10번). 화면이 더 움직이지 않으면 끝으로 보고 멈추고, 둘 이상 보이면 `ambiguous`.
+- 테스트 시도 하나의 전체 기한은 기본 10분(`testTimeoutMs`, 0 이면 끔). 넘기면 `test-timeout` 이고, 늦게 깨어난 테스트 코드의 엔진 호출은 다음 테스트의 화면에 닿지 않는다(`attempt-engine.ts`).
+- 처음 밀기 전에는 화면이 0.5초 그대로일 때까지 기다리고(로딩 중에 밀어 앞쪽을 지나치지 않게), 위로 찾다 끝에 닿으면 더 당기지 않는다(당겨서 새로고침).
+- 파일 하나가 로드되지 않으면(60초 안에 끝나지 않는 최상위 await 포함) 그 파일만 `load-error` 로 실패하고 나머지는 돈다.
 
 ## 계약 스위트
 

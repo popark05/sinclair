@@ -29,9 +29,51 @@ export interface ObserveOptions {
 }
 
 export const NODE_ACTIONS = [
-  'tap', 'double_tap', 'long_press', 'type', 'clear', 'press', 'select', 'check', 'drag', 'scroll_to', 'scroll',
+  'tap', 'double_tap', 'long_press', 'type', 'clear', 'press', 'select', 'check', 'uncheck', 'drag', 'scroll_to', 'scroll',
 ] as const;
 export type NodeAction = (typeof NODE_ACTIONS)[number];
+
+// ---- 켜고 끄기·스크롤의 공통 규칙(엔진과 러너가 공유) ----
+
+/** check·uncheck 대상 역할 */
+export const CHECKABLE_ROLES: ReadonlySet<string> = new Set(['checkbox', 'switch', 'radio']);
+
+/** 켜져 있는가. 라디오는 iOS 가 selected 로만 알린다. 상태를 싣지 않은 노드는 꺼짐(디바이스 레이어는 켜졌을 때만 checked 를 싣는다) */
+export function isChecked(node: SemanticNode): boolean {
+  return node.states?.checked === true || (node.role === 'radio' && node.states?.selected === true);
+}
+
+export const SCROLL_DIRECTIONS = ['down', 'up', 'left', 'right'] as const;
+export type ScrollDirection = (typeof SCROLL_DIRECTIONS)[number];
+
+/** `scroll` 의 arg: 방향(드러날 내용 쪽, 기본 down). `:slow` 를 붙이면 관성 없이 한 화면보다 짧게 — 지나치지 않고 찾을 때. 모르는 값은 undefined */
+export function parseScrollArg(arg: string | undefined): { direction: ScrollDirection; slow: boolean } | undefined {
+  const m = /^(down|up|left|right)(:slow)?$/.exec(arg ?? 'down');
+  return m ? { direction: m[1] as ScrollDirection, slow: m[2] !== undefined } : undefined;
+}
+
+/** 스크롤되는 역할(Android 헬퍼·iOS 트리가 같은 어휘를 쓴다) */
+export const SCROLLABLE_ROLES: ReadonlySet<string> = new Set(['list', 'scrollable', 'webview']);
+/** 화면의 이만큼은 차지해야 본문 스크롤로 본다(가로 카드 줄·칩 목록을 고르지 않게) */
+const SCROLL_CONTAINER_MIN_AREA = 0.25;
+
+/** 화면에서 내용을 찾으며 밀 곳: 보이는 넓이가 가장 큰 스크롤 역할(같으면 안쪽). 작은 것뿐이거나 없으면 루트 */
+export function scrollContainerOf(root: SemanticNode): SemanticNode {
+  const screen = root.rect;
+  if (!screen) return root;
+  let best = root;
+  let bestArea = screen.width * screen.height * SCROLL_CONTAINER_MIN_AREA;
+  const visit = (n: SemanticNode): void => {
+    if (n !== root && n.rect && SCROLLABLE_ROLES.has(n.role)) {
+      const w = Math.min(n.rect.x + n.rect.width, screen.x + screen.width) - Math.max(n.rect.x, screen.x);
+      const h = Math.min(n.rect.y + n.rect.height, screen.y + screen.height) - Math.max(n.rect.y, screen.y);
+      if (w > 0 && h > 0 && w * h >= bestArea) { best = n; bestArea = w * h; }
+    }
+    for (const c of n.children ?? []) visit(c);
+  };
+  visit(root);
+  return best;
+}
 
 export interface LocatorQuery {
   role?: string;
@@ -60,7 +102,9 @@ export interface Engine {
     /** 화면 키보드가 떠 있는가(선택). 모르는 엔진은 구현하지 않는다 — 에이전트는 그러면 키보드를 내리는 복구를 하지 않는다(모바일의 dismiss 는 뒤로 버튼이라 키보드가 없으면 화면을 떠난다) */
     shown?(): Promise<boolean>;
   };
-  session?: { open(target?: string): Promise<void>; back(): Promise<void>; /** target(앱 id) 을 종료하고 다시 띄운다. 없으면 엔진의 기본 앱 */ restart(target?: string): Promise<void>; reset(): Promise<void> };
+  session?: { open(target?: string): Promise<void>; back(): Promise<void>; /** target(앱 id) 을 종료하고 다시 띄운다. 없으면 엔진의 기본 앱 */ restart(target?: string): Promise<void>; reset(): Promise<void>;
+    /** URL·딥링크를 연다(선택). 스킴이 없거나 그 기기가 못 열면 unsupported-action */
+    openUrl?(url: string): Promise<void> };
   dispose?(): Promise<void>;
 }
 
@@ -117,9 +161,14 @@ function matchTestId(actual: string | undefined, expected: string): boolean {
   return slash >= 0 && actual.slice(slash + 1) === expected;
 }
 
+/** 이름을 글자에서 얻는 조작 역할: Android 는 글자만 있는 버튼의 name(contentDescription)이 비어 있고 iOS·웹은 같은 글자가 name 으로 온다 */
+const NAMED_BY_CONTENT: ReadonlySet<string> = new Set(['button', 'checkbox', 'switch', 'radio', 'tab', 'link', 'menuitem']);
+const accessibleName = (node: SemanticNode): string | undefined =>
+  node.name ?? (NAMED_BY_CONTENT.has(node.role) && !node.states?.secure ? node.text : undefined);
+
 export function matchesQuery(node: SemanticNode, query: LocatorQuery): boolean {
   if (query.role !== undefined && node.role !== query.role) return false;
-  if (query.name !== undefined && !matchText(node.name, query.name, query.exact === true)) return false;
+  if (query.name !== undefined && !matchText(accessibleName(node), query.name, query.exact === true)) return false;
   if (query.text !== undefined && !matchText(node.text, query.text, query.exact === true)) return false;
   if (query.testId !== undefined && !matchTestId(node.testId, query.testId)) return false;
   if (query.placeholder !== undefined && node.placeholder !== query.placeholder) return false;

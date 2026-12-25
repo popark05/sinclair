@@ -14,6 +14,11 @@ export class DeviceRpcError extends Error {
   }
 }
 
+/** 디바이스 레이어에 닿지 못함: 기한 초과·연결 실패. 답을 받지 못했으니 기기 문제로 다룬다(엔진이 device-unavailable 로 바꾼다) */
+export class DeviceRpcTransportError extends Error {
+  override name = 'DeviceRpcTransportError';
+}
+
 function unwrap(response: JsonRpcResponse): unknown {
   if (response.error) throw new DeviceRpcError(response.error.code, response.error.message, response.error.data);
   return response.result;
@@ -31,19 +36,30 @@ export function rpcOverDispatcher(dispatcher: RpcDispatcher): DeviceRpc {
 
 /** HTTP 호출 상한. 가장 느린 호출(device.snapshot, 수 MB)도 수 초면 끝나고, 디바이스 레이어가 멈추면 영원히 기다리지 않게 한다 */
 const HTTP_TIMEOUT_MS = 30_000;
+/** 앱 실행·종료·URL 은 기기 준비(iOS 러너 기동 최대 120초)를 기다릴 수 있다. 그보다 길게 두어 디바이스 레이어의 구체적인 오류가 먼저 온다 */
+const APP_TIMEOUT_MS = 130_000;
+const APP_METHODS: ReadonlySet<string> = new Set<DeviceRpcMethod>(['device.apps.launch', 'device.apps.terminate', 'device.url']);
+export const httpTimeoutMs = (method: DeviceRpcMethod): number => (APP_METHODS.has(method) ? APP_TIMEOUT_MS : HTTP_TIMEOUT_MS);
 
-export function rpcOverHttp(options: { port: number; token: string; host?: string }): DeviceRpc {
+export function rpcOverHttp(options: { port: number; token: string; host?: string; /** 메서드별 상한(테스트용). 기본 httpTimeoutMs */ timeoutMs?: (method: DeviceRpcMethod) => number }): DeviceRpc {
   const url = `http://${options.host ?? '127.0.0.1'}:${options.port}/rpc`;
   return {
     async call(method, params) {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
-        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-      });
-      if (!res.ok) throw new DeviceRpcError(-32603, `디바이스 레이어 HTTP ${res.status}`);
-      return unwrap((await res.json()) as JsonRpcResponse);
+      const limit = (options.timeoutMs ?? httpTimeoutMs)(method);
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
+          signal: AbortSignal.timeout(limit),
+        });
+        if (!res.ok) throw new DeviceRpcError(-32603, `디바이스 레이어 HTTP ${res.status}`);
+        return unwrap((await res.json()) as JsonRpcResponse);
+      } catch (err) {
+        if (err instanceof DeviceRpcError) throw err;
+        const cause = err instanceof Error && err.cause instanceof Error ? `: ${err.cause.message}` : '';
+        throw new DeviceRpcTransportError(err instanceof Error && err.name === 'TimeoutError' ? `디바이스 레이어가 ${limit}ms 안에 답하지 않음(${method})` : `디바이스 레이어에 연결하지 못함(${method})${cause}`, { cause: err });
+      }
     },
   };
 }

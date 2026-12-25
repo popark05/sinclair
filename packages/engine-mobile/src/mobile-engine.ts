@@ -1,11 +1,11 @@
 // 러너 Engine 계약의 모바일 구현. 디바이스 레이어 JSON-RPC(device.dump.ui/snapshot/io.*/apps.*)만 쓴다.
 // 설계: specs/0002-engine-contract.md, 티켓 .scratch/runner-locator/issues/02-*.md
 import {
-  EngineError, findNodeByRef, locateInTree, NODE_ACTIONS, redactTree,
-  type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
+  CHECKABLE_ROLES, EngineError, findNodeByRef, isChecked, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES,
+  type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
 } from '@sinclair/protocol';
 import { RPC_ERRORS } from '@sinclair/device-layer';
-import { DeviceRpcError, type DeviceRpc } from './rpc.ts';
+import { DeviceRpcError, DeviceRpcTransportError, type DeviceRpc } from './rpc.ts';
 
 export interface MobileEngineOptions {
   deviceId: string;
@@ -39,13 +39,19 @@ const DEFAULT_LONG_PRESS_MS = 800;
 const DEFAULT_SWIPE_MS = 300;
 /** 스크롤 한 번에 움직이는 비율(노드 높이·너비 기준). 가장자리 관성을 피하려고 40%씩 */
 const SCROLL_FRACTION = 0.4;
+/** 느린 스크롤(`:slow`, scroll_to): 손을 뗄 때 속도가 낮아 관성으로 지나치지 않게 더 짧은 거리를 더 오래 민다. 한 번에 화면의 약 60% 라 항목을 건너뛰지 않는다 */
+const SLOW_SCROLL_FRACTION = 0.3;
+const SLOW_SWIPE_MS = 1_200;
+/** scroll_to 가 미는 횟수 상한. 트리에 있는 노드는 화면 가까이에 있다(Android 는 안 보이는 노드를 싣지 않는다) */
+const MAX_SCROLL_TO = 20;
+/** scroll_to 한 번의 최소 거리(목록 높이·너비 비율): 너무 짧으면 드래그로 인식되지 않는다 */
+const MIN_SCROLL_TO_FRACTION = 0.1;
 
 /** 이 엔진이 지원하는 액션. drag/select 는 디바이스 RPC 에 대응이 없다 */
 const MOBILE_ACTIONS: readonly NodeAction[] = NODE_ACTIONS.filter((a) => a !== 'drag' && a !== 'select');
 const EDITABLE_ROLES = new Set(['textbox', 'searchbox', 'combobox']);
 /** secure 칸(값이 보이지 않음)을 비울 때 보내는 지우기 키 수 — 비밀번호·PIN 길이를 넉넉히 덮는다 */
 const SECURE_CLEAR_KEYS = 64;
-const CHECKABLE_ROLES = new Set(['checkbox', 'switch', 'radio']);
 
 /** press 의 키 이름 → Android 키코드. 그 외는 KEYCODE_ 접두사를 붙여 그대로 보낸다 */
 const KEY_CODES: Record<string, string> = {
@@ -55,7 +61,7 @@ const KEY_CODES: Record<string, string> = {
 };
 
 /** ref 가 dump 마다 바뀌어도 같은 노드를 다시 찾기 위한 기술자 */
-interface Descriptor { role: string; testId?: string; name?: string; text?: string; placeholder?: string }
+interface Descriptor { role: string; testId?: string; name?: string; text?: string; placeholder?: string; /** 마지막으로 본 자리 — 비교에는 쓰지 않고, 같은 기술자가 여럿일 때 가까운 것을 고른다 */ rect?: SemanticNode['rect'] }
 
 function describe(n: SemanticNode): Descriptor {
   return {
@@ -64,6 +70,7 @@ function describe(n: SemanticNode): Descriptor {
     ...(n.name !== undefined ? { name: n.name } : {}),
     ...(n.text !== undefined ? { text: n.text } : {}),
     ...(n.placeholder !== undefined ? { placeholder: n.placeholder } : {}),
+    ...(n.rect ? { rect: n.rect } : {}),
   };
 }
 
@@ -95,9 +102,113 @@ function forEachNode(root: SemanticNode, visit: (n: SemanticNode) => void): void
 }
 
 /** scroll 방향 → 손가락 이동 벡터(내용이 그 방향으로 드러나도록 반대로 스와이프) */
-const SCROLL_VECTORS: Record<string, { dx: number; dy: number }> = {
+const SCROLL_VECTORS: Record<ScrollDirection, { dx: number; dy: number }> = {
   down: { dx: 0, dy: -1 }, up: { dx: 0, dy: 1 }, left: { dx: 1, dy: 0 }, right: { dx: -1, dy: 0 },
 };
+
+type Rect = NonNullable<SemanticNode['rect']>;
+
+/** 두 자리 중심 사이 거리(맨해튼). 자리를 모르면 가장 멀다 */
+function distance(a: Rect | undefined, b: Rect | undefined): number {
+  return a && b ? Math.abs(a.x + a.width / 2 - b.x - b.width / 2) + Math.abs(a.y + a.height / 2 - b.y - b.height / 2) : Infinity;
+}
+
+function intersect(a: Rect, b: Rect): Rect {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  return { x, y, width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x), height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y) };
+}
+
+/** 루트에서 그 노드까지의 조상(노드 자신은 빼고, 바깥 → 안쪽) */
+function ancestorsOf(root: SemanticNode, target: SemanticNode): SemanticNode[] {
+  const walk = (n: SemanticNode, path: SemanticNode[]): SemanticNode[] | undefined => {
+    if (n === target) return path;
+    for (const c of n.children ?? []) { const found = walk(c, [...path, n]); if (found) return found; }
+    return undefined;
+  };
+  return walk(root, []) ?? [];
+}
+
+/** 바로 보는 노드의 높이 상한(스크롤 영역 높이의 비율)과, 영역 끝에서 떨어져도 되는 거리(상태 표시줄 자리) */
+const BAR_MAX_FRACTION = 0.2;
+const BAR_EDGE_FRACTION = 0.1;
+/**
+ * 스크롤 영역 위에 떠서 위·아래 끝을 덮는 바(내비게이션 바·탭 바)를 뺀 보이는 세로 구간. iOS 는 목록이 화면 전체이고 바가 그 위를 덮어,
+ * 바 밑의 행도 rect 로는 화면 안이다(실기 iPhone 17.6 설정 앱: 행이 내비게이션 바 밑에 멈췄다). 바는 역할로 가릴 수 없어(둘 다 group) 모양으로 본다:
+ * 스크롤 영역의 자손도 조상도 아니고, 폭이 거의 같고, 얇고, 끝에 붙은 것.
+ */
+function clearSpan(root: SemanticNode, scroller: SemanticNode, area: Rect): { top: number; bottom: number } {
+  let top = area.y, bottom = area.y + area.height;
+  const visit = (n: SemanticNode): void => {
+    if (n === scroller) return;
+    const c = n.rect && intersect(n.rect, area);
+    if (c && c.height > 1 && c.width >= area.width * 0.9 && n.rect!.height <= area.height * BAR_MAX_FRACTION) {
+      const edge = area.height * BAR_EDGE_FRACTION;
+      if (c.y - area.y <= edge) top = Math.max(top, c.y + c.height);
+      else if (area.y + area.height - (c.y + c.height) <= edge) bottom = Math.min(bottom, c.y);
+    }
+    for (const k of n.children ?? []) visit(k);
+  };
+  visit(root);
+  return { top, bottom };
+}
+
+/** 떠 있는 요소로 보는 높이 상한(스크롤 영역 높이의 비율). 더 크면 배경·투명한 묶음이라 피하지 않는다 */
+const OVERLAY_MAX_FRACTION = 0.5;
+/** 떠 있는 요소와 손가락 사이 여유(px) */
+const OVERLAY_GAP = 8;
+/** 세로줄 x 에서 떠 있는 요소(검색 막대·바·키보드)에 덮이지 않은 구간. 덮은 요소에 닿은 손가락은 목록을 밀지 못한다. 남는 곳이 너무 좁으면 영역 그대로 */
+function openSpan(root: SemanticNode, scroller: SemanticNode, x: number): { top: number; bottom: number } {
+  const area = scroller.rect!, mid = area.y + area.height / 2;
+  let top = area.y, bottom = area.y + area.height;
+  const visit = (n: SemanticNode): void => {
+    if (n === scroller) return; // 목록 자신의 자손은 덮는 것이 아니다
+    const c = n.rect && intersect(n.rect, area);
+    if (c && c.height > 1 && x >= c.x && x < c.x + c.width && n.rect!.height <= area.height * OVERLAY_MAX_FRACTION) {
+      if (c.y >= mid) bottom = Math.min(bottom, c.y - OVERLAY_GAP);
+      else if (c.y + c.height <= mid) top = Math.max(top, c.y + c.height + OVERLAY_GAP);
+    }
+    for (const k of n.children ?? []) visit(k);
+  };
+  visit(root);
+  return bottom - top >= area.height * MIN_SCROLL_TO_FRACTION * 2 ? { top, bottom } : { top: area.y, bottom: area.y + area.height };
+}
+
+/**
+ * 노드를 완전히 보이게 하려면 어디를 어느 쪽으로 얼마나 밀지. 이미 다 보이면 undefined.
+ * 아래쪽 끝에 딱 붙은 노드는 잘린 것일 수 있다(Android 는 rect 를 보이는 부분으로 자른다) → 조금 더 민다.
+ * 위쪽 끝에 붙은 것은 밀지 않는다: 목록 처음에서 아래로 당기면 새로고침이 된다.
+ */
+function scrollNeeded(root: SemanticNode, node: SemanticNode): { area: Rect; direction: ScrollDirection; distance: number } | undefined {
+  const r = node.rect;
+  const screen = root.rect;
+  if (!r || !screen) return undefined;
+  const boxes = ancestorsOf(root, node).filter((a) => a !== root && a.rect && SCROLLABLE_ROLES.has(a.role)).map((a) => ({ node: a, rect: intersect(a.rect!, screen) })).filter((a) => a.rect.width > 0 && a.rect.height > 0);
+  const scrollers = boxes.map((b) => b.rect);
+  // 세로는 가장 높은 스크롤 조상(본문), 가로는 가장 안쪽(카드 줄)이 움직인다
+  const tall = scrollers.reduce<Rect>((best, a) => (a.height > best.height ? a : best), scrollers[0] ?? screen);
+  const inner = scrollers.at(-1) ?? screen;
+  const owner = boxes.find((b) => b.rect === tall)?.node;
+  const clear = owner ? clearSpan(root, owner, tall) : { top: tall.y, bottom: tall.y + tall.height };
+  const bottom = r.y + r.height, areaBottom = clear.bottom;
+  if (r.height < clear.bottom - clear.top) {
+    if (bottom > areaBottom) return { area: tall, direction: 'down', distance: bottom - areaBottom + tall.height * MIN_SCROLL_TO_FRACTION };
+    if (bottom === areaBottom && scrollers.length > 0 && areaBottom === tall.y + tall.height) return { area: tall, direction: 'down', distance: tall.height * MIN_SCROLL_TO_FRACTION };
+    if (r.y < clear.top) return { area: tall, direction: 'up', distance: clear.top - r.y };
+  }
+  if (r.width < inner.width) {
+    if (r.x + r.width > inner.x + inner.width) return { area: inner, direction: 'right', distance: r.x + r.width - inner.x - inner.width };
+    if (r.x < inner.x) return { area: inner, direction: 'left', distance: inner.x - r.x };
+  }
+  return undefined;
+}
+
+/** 가운데가 화면(루트) 밖인가 */
+function offScreen(root: SemanticNode, n: SemanticNode): boolean {
+  const s = root.rect;
+  if (!s || !n.rect || n.rect.width <= 0 || n.rect.height <= 0) return false;
+  const c = center(n);
+  return c.x < s.x || c.y < s.y || c.x >= s.x + s.width || c.y >= s.y + s.height;
+}
 
 function center(n: SemanticNode): { x: number; y: number } {
   const r = n.rect;
@@ -132,6 +243,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         if (e.code === RPC_ERRORS.invalidParams) throw new EngineError('not-actionable', `기기 ${deviceId}: ${e.message}`, { method, rpcCode: e.code });
         throw new EngineError('device-error', `기기 ${deviceId}: ${method} 실패: ${e.message}`, { method, rpcCode: e.code });
       }
+      if (e instanceof DeviceRpcTransportError) throw new EngineError('device-unavailable', `기기 ${deviceId}: ${e.message}`, { method });
       throw e;
     }
   }
@@ -183,9 +295,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     const direct = findNodeByRef(root, ref);
     if (!desc) return direct;
     if (direct && sameDescriptor(describe(direct), desc)) return direct;
-    // 같은 기술자의 노드가 여럿이면(같은 문구의 행 등) 문서 순서 첫 노드를 고른다. 호출자는 testId 나 within 으로 좁혀야 한다.
+    // 같은 기술자의 노드가 여럿이면(같은 문구의 행 등) 마지막으로 본 자리에 가장 가까운 것 — 첫 노드를 고르면 다른 행을 누른다. 자리를 모르면 문서 순서 첫 노드
     let found: SemanticNode | undefined;
-    forEachNode(root, (n) => { if (!found && sameDescriptor(describe(n), desc)) found = n; });
+    forEachNode(root, (n) => { if (sameDescriptor(describe(n), desc) && (!found || distance(n.rect, desc.rect) < distance(found.rect, desc.rect))) found = n; });
     return found;
   }
 
@@ -211,9 +323,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
    * 곧바로 관찰한 호출자(에이전트)가 빈 칸으로 알고 다시 입력했다. 끝내 안 보여도(앱이 글자를 바꾸거나 가림) 실패로 보지 않는다 —
    * 입력 자체는 성공했고, 판단은 다음 관찰을 보는 호출자 몫이다. secure 칸은 값이 나오지 않으니 기다리지 않는다.
    */
-  async function settleTyped(ref: string, before: SemanticNode, text: string): Promise<void> {
+  async function settleTyped(before: SemanticNode, text: string): Promise<void> {
     if (!text || before.states?.secure) return;
-    const desc = descriptors.get(ref);
+    const ref = before.ref, desc = describe(before); // 부른 쪽의 ref 는 밀렸을 수 있고, 표(descriptors)는 그 뒤 dump 가 덮어썼다
     const prior = before.value ?? '';
     const deadline = Date.now() + stabilityTimeoutMs;
     while (Date.now() < deadline) {
@@ -225,9 +337,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
   }
 
   /** clear 뒤 값이 빌 때까지(상한 stabilityTimeoutMs). 끝내 남으면 not-actionable — 덧붙이는 type 이 그 뒤에 이어 쓰면 틀린 값이 된다. secure 칸은 볼 수 없어 기다리지 않는다 */
-  async function settleCleared(ref: string, before: SemanticNode): Promise<void> {
+  async function settleCleared(before: SemanticNode): Promise<void> {
     if (before.states?.secure) return;
-    const desc = descriptors.get(ref);
+    const ref = before.ref, desc = describe(before);
     const deadline = Date.now() + stabilityTimeoutMs;
     let left = before.value ?? '';
     while (Date.now() < deadline) {
@@ -238,10 +350,88 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     throw new EngineError('not-actionable', `지운 뒤에도 칸에 ${left.length}자가 남음: ${ref}`, { ref });
   }
 
+  /**
+   * check·uncheck 의 탭 뒤 상태가 바뀔 때까지(상한 stabilityTimeoutMs). 노드가 사라지면(확인 대화상자·다음 화면·끝낸 할 일) 앱이 받은 것으로 본다.
+   * 글자는 상태와 함께 바뀔 수 있어("꺼짐"→"켜짐") 먼저 역할·testId·이름과 자리로 찾고, 아직 안 바뀌었다는 판단은 글자까지 그대로인 노드로만 한다(그 자리로 올라온 다른 행이 아니게).
+   */
+  async function settleChecked(ref: string, before: SemanticNode, want: boolean): Promise<void> {
+    const desc = describe(before);
+    const nearest = (root: SemanticNode, fits: (n: SemanticNode) => boolean): SemanticNode | undefined => {
+      let found: SemanticNode | undefined;
+      forEachNode(root, (n) => { if (n.role === before.role && n.testId === before.testId && fits(n) && (!found || distance(n.rect, before.rect) < distance(found.rect, before.rect))) found = n; });
+      return found;
+    };
+    const deadline = Date.now() + stabilityTimeoutMs;
+    for (;;) {
+      const root = await dump();
+      const here = nearest(root, (n) => n.name === before.name);
+      if (here && isChecked(here) === want) return;
+      const same = nearest(root, (n) => sameDescriptor(describe(n), desc));
+      if (!same || isChecked(same) === want) return;
+      if (Date.now() >= deadline) throw new EngineError('not-actionable', `탭했지만 ${stabilityTimeoutMs}ms 안에 ${want ? '켜지지' : '꺼지지'} 않음: ${ref} (${before.role})`, { ref });
+      await new Promise((r) => setTimeout(r, stabilityPollMs));
+    }
+  }
+
+  /** 노드가 완전히 보일 때까지 필요한 쪽으로 천천히 민다. 더 움직이지 않으면(목록 끝) 가운데가 보이는 것으로 충분하다 */
+  async function scrollTo(ref: string, first: SemanticNode): Promise<SemanticNode> {
+    const desc = { ...describe(first) };
+    let node = first;
+    for (let i = 0; ; i++) {
+      const root = lastRoot!;
+      const need = scrollNeeded(root, node);
+      if (!need) return node;
+      const c = center(node), a = need.area;
+      const seen = c.x >= a.x && c.x < a.x + a.width && c.y >= a.y && c.y < a.y + a.height;
+      const giveUp = (why: string): SemanticNode => { if (seen) return node; throw new EngineError('not-actionable', `${why} 화면 안으로 오지 않음: ${ref}`, { ref, rect: node.rect }); };
+      if (i >= MAX_SCROLL_TO) return giveUp(`${MAX_SCROLL_TO}번 밀어도`);
+      const v = SCROLL_VECTORS[need.direction];
+      const span = v.dx ? a.width : a.height;
+      const half = Math.round(Math.min(2 * SLOW_SCROLL_FRACTION * span, Math.max(MIN_SCROLL_TO_FRACTION * span, need.distance)) / 2);
+      const mid = { x: Math.round(a.x + a.width / 2), y: Math.round(a.y + a.height / 2) };
+      await swipeBetween({ x: mid.x - v.dx * half, y: mid.y - v.dy * half }, { x: mid.x + v.dx * half, y: mid.y + v.dy * half }, SLOW_SWIPE_MS);
+      // 멈춘 뒤의 자리로 판단한다. 스크롤 중에는 rect 가 계속 바뀐다
+      let next: SemanticNode | undefined, prev: SemanticNode | undefined;
+      const deadline = Date.now() + stabilityTimeoutMs;
+      do {
+        prev = next;
+        if (prev) await new Promise((r) => setTimeout(r, stabilityPollMs));
+        next = resolveIn(await dump(), ref, desc);
+        if (!next) throw new EngineError('not-found', `스크롤하는 사이 사라진 노드: ${ref}`, { ref, descriptor: desc });
+        desc.rect = next.rect;
+      } while (!(prev && sameRect(prev.rect, next.rect)) && Date.now() < deadline);
+      const moved = !sameRect(next.rect, node.rect);
+      node = next;
+      if (!moved) return giveUp('목록 끝이라');
+    }
+  }
+
+  /**
+   * 칸을 탭해 포커스를 준다. 다른 칸에 포커스가 있었으면 떠날 때까지 기다린다: 글자·지우기 키는 포커스된 칸으로 가므로, 늦게 옮기는 앱(Chrome)에서 앞 칸에 붙는다.
+   * 처음 보는 칸으로 옮겨 갔으면 그대로 간다(검색 상자를 누르면 새 검색 칸이 열리는 앱). 포커스를 알리지 않는 화면도 그대로 간다.
+   */
+  async function focusField(ref: string, node: SemanticNode): Promise<void> {
+    const focusedIn = (root: SemanticNode): SemanticNode | undefined => { let f: SemanticNode | undefined; forEachNode(root, (n) => { if (n.states?.focused && EDITABLE_ROLES.has(n.role)) f ??= n; }); return f; };
+    const prior = node.states?.focused ? undefined : focusedIn(lastRoot!);
+    await tapAt(center(node));
+    if (!prior) return;
+    const was = describe(prior), desc = describe(node);
+    const deadline = Date.now() + stabilityTimeoutMs;
+    for (;;) {
+      const root = await dump();
+      const now = focusedIn(root);
+      if (now && (now === resolveIn(root, ref, desc) || !sameDescriptor(describe(now), was))) return;
+      if (Date.now() >= deadline) { if (!now) return; break; } // 옮기는 사이 잠깐 아무 칸에도 없을 수 있어 기한까지는 기다린다
+      await new Promise((r) => setTimeout(r, stabilityPollMs));
+    }
+    // 두 칸을 구분할 수 없으면 잘못 본 것일 수 있어 막지 않는다
+    if (!sameDescriptor(was, desc)) throw new EngineError('not-actionable', `탭했지만 포커스가 앞 칸에 남아 있어 입력하지 않음: ${ref}`, { ref, focused: was });
+  }
+
   const tapAt = (p: { x: number; y: number }) => call('device.io.tap', { deviceId, x: p.x, y: p.y });
   const longPressAt = (p: { x: number; y: number }) => call('device.io.longpress', { deviceId, x: p.x, y: p.y, durationMs: longPressMs });
-  const swipeBetween = (from: { x: number; y: number }, to: { x: number; y: number }) =>
-    call('device.io.swipe', { deviceId, fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs: swipeMs });
+  const swipeBetween = (from: { x: number; y: number }, to: { x: number; y: number }, durationMs = swipeMs) =>
+    call('device.io.swipe', { deviceId, fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs });
   const keys = (names: string[]) => call('device.io.keys', { deviceId, keys: names });
   const button = (name: DeviceButton) => call('device.io.button', { deviceId, button: name });
   /** 키 이름 표에 있거나 KEYCODE_ 로 시작하는 것만 받는다. 오타를 기기 레이어까지 보내지 않는다 */
@@ -272,44 +462,59 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     async perform(ref: string, action: NodeAction, arg?: string): Promise<void> {
       assertOpen();
       if (!MOBILE_ACTIONS.includes(action)) throw new EngineError('unsupported-action', `engine-mobile 은 ${action} 을 지원하지 않는다`, { action });
-      const node = await resolveStable(ref, action !== 'press');
+      let node = await resolveStable(ref, action !== 'press');
       if (node.states?.disabled) throw new EngineError('not-actionable', `비활성 노드: ${ref}`, { ref });
+      // iOS 트리에는 화면 밖 노드도 있다: 그 좌표를 누르면 아무 일 없이 성공한 것처럼 끝난다 → 먼저 화면 안으로
+      if (action !== 'press' && action !== 'scroll' && action !== 'scroll_to' && offScreen(lastRoot!, node)) node = await scrollTo(ref, node);
       switch (action) {
         case 'tap': { const before = lastRoot; await tapAt(center(node)); await settleAfter(before); return; }
         case 'double_tap': { const before = lastRoot; const p = center(node); await tapAt(p); await tapAt(p); await settleAfter(before); return; }
         case 'long_press': { const before = lastRoot; await longPressAt(center(node)); await settleAfter(before); return; }
         case 'type': {
           if (!EDITABLE_ROLES.has(node.role)) throw new EngineError('not-actionable', `편집할 수 없는 노드: ${ref} (${node.role})`, { ref });
-          await tapAt(center(node)); // 포커스
+          await focusField(ref, node);
           await call('device.io.text', { deviceId, text: arg ?? '' });
-          await settleTyped(ref, node, arg ?? '');
+          await settleTyped(node, arg ?? '');
           return;
         }
         case 'clear': {
           // 기기 레이어에 '칸 비우기' 가 없어 키로: 탭해 포커스 → 커서를 끝으로(Android 는 탭한 자리에 커서가 놓인다) → 글자 수만큼 지우기 키 → 값이 비었는지 본다
           if (!EDITABLE_ROLES.has(node.role)) throw new EngineError('not-actionable', `편집할 수 없는 노드: ${ref} (${node.role})`, { ref });
-          await tapAt(center(node));
+          await focusField(ref, node);
           const count = node.states?.secure ? SECURE_CLEAR_KEYS : (node.value ?? '').length; // secure 칸은 길이를 모른다
           if (count === 0) return;
           await keys(['KEYCODE_MOVE_END', ...Array<string>(count).fill('KEYCODE_DEL')]);
-          await settleCleared(ref, node);
+          await settleCleared(node);
           return;
         }
-        case 'check': {
+        case 'check':
+        case 'uncheck': {
           if (!CHECKABLE_ROLES.has(node.role)) throw new EngineError('not-actionable', `체크할 수 없는 노드: ${ref} (${node.role})`, { ref });
+          const want = action === 'check';
+          if (isChecked(node) === want) return; // 목표 상태다: 뒤집지 않는다
+          if (!want && node.role === 'radio') throw new EngineError('not-actionable', `라디오는 끌 수 없다(다른 항목을 고른다): ${ref}`, { ref });
           await tapAt(center(node));
+          await settleChecked(ref, node, want);
           return;
         }
         case 'press': { const before = lastRoot; await keys([keyCode(arg ?? 'Enter')]); await settleAfter(before); return; }
-        case 'scroll':
-        case 'scroll_to': {
+        case 'scroll_to': await scrollTo(ref, node); return;
+        case 'scroll': {
           const r = node.rect!;
           const c = center(node);
-          const v = SCROLL_VECTORS[arg ?? 'down'];
-          if (!v) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
-          const dx = Math.round(r.width * SCROLL_FRACTION) * v.dx, dy = Math.round(r.height * SCROLL_FRACTION) * v.dy;
+          const parsed = parseScrollArg(arg);
+          if (!parsed) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
+          const v = SCROLL_VECTORS[parsed.direction];
+          const fraction = parsed.slow ? SLOW_SCROLL_FRACTION : SCROLL_FRACTION;
+          const dx = Math.round(r.width * fraction) * v.dx, dy = Math.round(r.height * fraction) * v.dy;
           const before = lastRoot;
-          await swipeBetween({ x: c.x - dx, y: c.y - dy }, { x: c.x + dx, y: c.y + dy });
+          let y = c.y, half = dy;
+          if (dy !== 0 && before) {
+            const open = openSpan(before, node, c.x);
+            half = Math.sign(dy) * Math.min(Math.abs(dy), Math.floor((open.bottom - open.top) / 2));
+            y = Math.round(Math.min(open.bottom - Math.abs(half), Math.max(open.top + Math.abs(half), c.y)));
+          }
+          await swipeBetween({ x: c.x - dx, y: y - half }, { x: c.x + dx, y: y + half }, parsed.slow ? SLOW_SWIPE_MS : swipeMs);
           await settleAfter(before);
           return;
         }
@@ -353,6 +558,17 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         await call('device.apps.terminate', { deviceId, appId });
         const before = await dump(); // 종료 뒤 화면(런처 등)을 기준으로: 다시 띄운 앱이 종료 전 화면과 같아도 변화를 놓치지 않는다
         await call('device.apps.launch', { deviceId, appId });
+        await settleLaunch(before);
+      },
+      openUrl: async (url) => {
+        assertOpen();
+        if (!/^[a-z][\w+.-]*:/i.test(url)) throw new EngineError('unsupported-action', `스킴이 없는 URL: ${url}`);
+        const before = await dump();
+        try { await call('device.url', { deviceId, url }); } catch (e) {
+          // 스킴은 위에서 봤으니 파라미터 거부는 '이 기기는 URL 을 못 연다' 는 뜻이다(iOS)
+          if (e instanceof EngineError && e.details?.rpcCode === RPC_ERRORS.invalidParams) throw new EngineError('unsupported-action', e.message, e.details);
+          throw e;
+        }
         await settleLaunch(before);
       },
       reset: async () => {

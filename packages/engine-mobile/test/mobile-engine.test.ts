@@ -1,10 +1,11 @@
 // engine-mobile 고유 동작: ref 재매핑, rect 안정화 대기, 액션 → 디바이스 RPC 매핑, 오류 변환, pixels 요청 시에만 snapshot.
 import { describe, it, expect } from 'vitest';
-import { createDeviceServer } from '@sinclair/device-layer';
+import { createDeviceServer, RPC_ERRORS, RpcError } from '@sinclair/device-layer';
+import type { SemanticNode } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
 import { ScenarioBackend } from './scenario-backend.ts';
 
-function setup(opts: { stabilityTimeoutMs?: number; settleChangeMs?: number; launchSettleMs?: number } = {}) {
+function setup(opts: { stabilityTimeoutMs?: number; stabilityPollMs?: number; settleChangeMs?: number; launchSettleMs?: number } = {}) {
   const backend = new ScenarioBackend();
   // 가짜 앱은 testId 에 패키지가 없어 '이미 떠 있음' 을 모른다: 실행 대기 상한을 짧게(실행 대기 자체는 그 테스트가 기본값으로 본다)
   const engine = createMobileEngine(rpcOverDispatcher(createDeviceServer([backend])), { deviceId: 'PHONE1', appId: 'com.example.app', launchSettleMs: 200, ...opts });
@@ -77,6 +78,39 @@ describe('createMobileEngine', () => {
     expect(Date.now() - t0).toBeLessThan(1500);
   });
 
+  describe('포커스가 늦게 옮겨오는 칸(실기 Chrome: 둘째 칸의 글자가 첫 칸에 붙었다)', () => {
+    /** 첫 칸에 포커스가 있다. 둘째 칸을 탭한 뒤 lag 번 트리를 읽어야 포커스가 옮겨온다. 글자·지우기는 그때 포커스가 있는 칸으로 간다 */
+    function twoFields(lag: number, names: [string, string] = ['이름', '메모']) {
+      const { backend, engine } = setup({ stabilityTimeoutMs: 100, stabilityPollMs: 5, settleChangeMs: 0 });
+      const values = ['하나', '둘']; let focus = 0, left = -1;
+      const draw = () => backend.setScreen({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 1000 }, children: [0, 1].map((i) => ({ ref: `@e${i + 1}`, role: 'textbox', name: names[i]!, value: values[i]!, rect: { x: 0, y: 100 + i * 300, width: 1000, height: 100 }, ...(focus === i ? { states: { focused: true } } : {}) })) });
+      draw();
+      const dump = backend.dumpUi.bind(backend);
+      backend.dumpUi = async () => { if (left >= 0 && left-- === 0) { focus = 1; draw(); } return dump(); };
+      backend.tap = async (_, p) => { if (p.y > 300) left = lag; };
+      backend.text = async (_, t) => { values[focus] += t; draw(); };
+      backend.keys = async (_, k) => { values[focus] = values[focus]!.slice(0, values[focus]!.length - k.filter((x) => x === 'KEYCODE_DEL').length); draw(); };
+      return { engine, values, second: async () => (await engine.locate({ role: 'textbox' }))[1]!.ref };
+    }
+    it('type·clear 는 포커스가 그 칸으로 온 뒤에 글자·지우기를 보낸다', async () => {
+      const typed = twoFields(2);
+      await typed.engine.perform(await typed.second(), 'type', '!');
+      expect(typed.values).toEqual(['하나', '둘!']);
+      const cleared = twoFields(2);
+      await cleared.engine.perform(await cleared.second(), 'clear');
+      expect(cleared.values).toEqual(['하나', '']);
+    });
+    it('끝내 앞 칸에 남아 있으면 보내지 않고 실패한다', async () => {
+      const s = twoFields(10_000);
+      await expect(s.engine.perform(await s.second(), 'type', '!')).rejects.toMatchObject({ code: 'not-actionable' });
+      expect(s.values).toEqual(['하나', '둘']);
+    });
+    it('두 칸이 구분되지 않으면(이름이 같다) 기다리되 실패시키지는 않는다', async () => {
+      const s = twoFields(2, ['칸', '칸']);
+      await s.engine.perform(await s.second(), 'type', '!');
+      expect(s.values).toEqual(['하나', '둘!']);
+    });
+  });
   it('입력값이 끝내 보이지 않아도(앱이 바꾸거나 가림) type 은 기한 뒤 실패 없이 끝난다', async () => {
     const { backend, engine } = setup({ stabilityTimeoutMs: 300 });
     backend.textLagDumps = Infinity;
@@ -192,5 +226,173 @@ describe('createMobileEngine', () => {
     await expect(engine.perform(root!.ref, 'press', 'NoSuchKey')).rejects.toMatchObject({ code: 'unsupported-action' });
     const broken = createMobileEngine({ call: async () => { throw new (await import('../src/index.ts')).DeviceRpcError(-32603, '내부 오류'); } }, { deviceId: 'PHONE1' });
     await expect(broken.observe()).rejects.toMatchObject({ code: 'device-error', message: expect.stringContaining('내부 오류') });
+  });
+});
+
+// MobAI 의 toggle(state) 에서: check 가 뒤집기라 이미 켜진 채 시작한 화면에서 꺼 버렸다
+describe('check·uncheck 는 목표 상태', () => {
+  const box = { role: 'checkbox', name: '자동 로그인' } as const;
+  it('이미 그 상태면 탭하지 않는다', async () => {
+    const { backend, engine } = setup();
+    await engine.perform((await engine.locate(box))[0]!.ref, 'uncheck');
+    expect(backend.calls).toEqual([]);
+    await engine.perform((await engine.locate(box))[0]!.ref, 'check');
+    await engine.perform((await engine.locate(box))[0]!.ref, 'check');
+    expect(backend.calls.filter((c) => c.startsWith('tap'))).toHaveLength(1);
+  });
+  it('탭해도 상태가 바뀌지 않으면 not-actionable 이다(조용히 통과하지 않는다)', async () => {
+    const { backend, engine } = setup({ stabilityTimeoutMs: 200 });
+    backend.checkStuck = true;
+    await expect(engine.perform((await engine.locate(box))[0]!.ref, 'check')).rejects.toMatchObject({ code: 'not-actionable', message: expect.stringContaining('켜지지') });
+  });
+  const at = (ref: string, y: number, over: Partial<SemanticNode>): SemanticNode => ({ ref, role: 'checkbox', rect: { x: 0, y, width: 1000, height: 100 }, ...over });
+  const page = (...children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 1000 }, children });
+  it('locate 뒤 노드가 끼어 ref 가 밀려도 누른 그 체크박스의 상태를 본다', async () => {
+    const { backend, engine } = setup({ stabilityTimeoutMs: 200 });
+    backend.setScreen(page(at('@e1', 100, { name: '약관' }), at('@e2', 300, { name: '알림' })));
+    const [n] = await engine.locate({ name: '약관' });
+    backend.setScreen(page({ ref: '@e1', role: 'text', text: '배너', rect: { x: 0, y: 0, width: 1000, height: 100 } }, at('@e2', 100, { name: '약관' }), at('@e3', 300, { name: '알림' })));
+    await engine.perform(n!.ref, 'check');
+    expect((await engine.locate({ name: '약관' }))[0]!.states?.checked).toBe(true);
+  });
+  it('글자가 상태와 함께 바뀌는 토글이 여럿이면 옆 토글을 보고 실패하지 않는다', async () => {
+    const { backend, engine } = setup({ stabilityTimeoutMs: 200 });
+    backend.setScreen(page(at('@e1', 100, { testId: 't', text: '꺼짐' }), at('@e2', 300, { testId: 't', text: '꺼짐' })));
+    const tap = backend.tap.bind(backend);
+    backend.tap = async (id, p) => { await tap(id, p); backend.setScreen(page(at('@e1', 100, { testId: 't', text: '켜짐', states: { checked: true } }), at('@e2', 300, { testId: 't', text: '꺼짐' }))); };
+    await engine.perform((await engine.locate({ testId: 't' }))[0]!.ref, 'check');
+  });
+  it('체크하면 사라지는 행(할 일 목록): 그 자리로 올라온 다른 행을 보고 실패하지 않는다', async () => {
+    const { backend, engine } = setup({ stabilityTimeoutMs: 200 });
+    backend.setScreen(page(at('@e1', 100, { text: '우유' }), at('@e2', 200, { text: '빵' })));
+    const tap = backend.tap.bind(backend);
+    backend.tap = async (id, p) => { await tap(id, p); backend.setScreen(page(at('@e1', 100, { text: '빵' }))); };
+    await engine.perform((await engine.locate({ text: '우유' }))[0]!.ref, 'check');
+  });
+  it('라디오는 uncheck 할 수 없다(다른 항목을 골라야 꺼진다)', async () => {
+    const { backend, engine } = setup();
+    backend.setScreen({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 1000 }, children: [{ ref: '@e1', role: 'radio', name: '카드', states: { selected: true }, rect: { x: 0, y: 0, width: 100, height: 100 } }] });
+    const [r] = await engine.locate({ role: 'radio' });
+    await engine.perform(r!.ref, 'check'); // iOS 라디오는 selected 로 켜짐을 알린다
+    expect(backend.calls).toEqual([]);
+    await expect(engine.perform(r!.ref, 'uncheck')).rejects.toMatchObject({ code: 'not-actionable' });
+  });
+});
+
+describe('scroll_to: 목록 안에서 완전히 보일 때까지', () => {
+  /** 화면 1000x2000, 목록은 y 200~1800. 항목(높이 200) 하나가 offset 만큼 밀려 보인다. 스와이프한 만큼 움직이되 [min, max] 를 넘지 않는다 */
+  function listScreen(itemY: number, limits = { min: 200, max: 3000 }) {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    let y = itemY;
+    const draw = (): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [
+      { ref: '@e1', role: 'list', rect: { x: 0, y: 200, width: 1000, height: 1600 }, children: [{ ref: '@e2', role: 'button', name: '약관', rect: { x: 0, y, width: 1000, height: 200 } }] },
+    ] });
+    backend.setScreen(draw());
+    backend.onSwipe = (a, b) => { y = Math.min(limits.max, Math.max(limits.min, y + b.y - a.y)); return draw(); };
+    return { backend, engine, y: () => y };
+  }
+  const run = async (engine: ReturnType<typeof setup>['engine']) => engine.perform((await engine.locate({ name: '약관' }))[0]!.ref, 'scroll_to');
+
+  /** iPhone 설정 앱의 모양(실기 17.6): 목록이 화면 전체이고 내비게이션 바(y 100~200)와 탭 바(y 1850~2000)가 그 위를 덮는다. 목록 밖 노드도 트리에 있다 */
+  function underBars(itemY: number) {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    let y = itemY;
+    const bar = (ref: string, top: number, height: number): SemanticNode => ({ ref, role: 'group', rect: { x: 0, y: top, width: 1000, height } });
+    const draw = (): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [
+      { ref: '@e1', role: 'list', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [{ ref: '@e2', role: 'button', name: '약관', rect: { x: 0, y, width: 1000, height: 100 } }] },
+      bar('@e3', 100, 100), bar('@e4', 1850, 150),
+    ] });
+    backend.setScreen(draw());
+    backend.onSwipe = (a, b) => { y += b.y - a.y; return draw(); };
+    return { backend, engine, y: () => y };
+  }
+  it('위·아래 바에 가려진 행은 보이는 것이 아니다: 바 밖으로 나올 때까지 민다', async () => {
+    const top = underBars(120);
+    await run(top.engine);
+    expect(top.y()).toBeGreaterThanOrEqual(200);
+    const bottom = underBars(1870);
+    await run(bottom.engine);
+    expect(bottom.y() + 100).toBeLessThanOrEqual(1850);
+    const clear = underBars(900);
+    await run(clear.engine);
+    expect(clear.backend.calls).toEqual([]);
+  });
+  it('화면 밖 노드(iOS 트리에는 있다)를 탭하면 화면 안으로 가져온 뒤 누른다', async () => {
+    const s = underBars(5000);
+    await s.engine.perform((await s.engine.locate({ name: '약관' }))[0]!.ref, 'tap');
+    expect(s.backend.calls.at(-1)).toBe(`tap 500,${s.y() + 50}`);
+    expect(s.y()).toBeLessThan(1850);
+  });
+
+  it('이미 다 보이면 스와이프하지 않는다', async () => {
+    const s = listScreen(900);
+    await run(s.engine);
+    expect(s.backend.calls).toEqual([]);
+  });
+  it('아래로 잘렸으면 다 보일 때까지 올리고, 위로 벗어났으면 내린다', async () => {
+    const below = listScreen(2600);
+    await run(below.engine);
+    expect(below.y() + 200).toBeLessThanOrEqual(1800);
+    expect(below.y()).toBeGreaterThanOrEqual(200);
+    const above = listScreen(-900, { min: -3000, max: 3000 });
+    await run(above.engine);
+    expect(above.y()).toBeGreaterThanOrEqual(200);
+    expect(above.y() + 200).toBeLessThanOrEqual(1800);
+  });
+  it('목록 끝이라 더 움직이지 않으면 멈춘다: 가운데가 보이면 성공, 아니면 not-actionable', async () => {
+    const tail = listScreen(1650, { min: 1650, max: 3000 }); // 50 이 잘린 채 끝
+    await run(tail.engine);
+    expect(tail.backend.calls.length).toBe(1);
+    const stuck = listScreen(1900, { min: 1900, max: 3000 });
+    await expect(run(stuck.engine)).rejects.toMatchObject({ code: 'not-actionable' });
+  });
+});
+
+describe('느린 스크롤·URL·같은 기술자', () => {
+  /** 펼친 Galaxy Z Fold6 의 설정 앱: 목록 아래쪽 위에 검색 막대가 떠 있다(막대는 목록보다 좁다). 막대에서 시작한 손가락은 목록을 밀지 못한다 */
+  it('목록 위에 떠 있는 요소에서 스와이프를 시작하지 않는다 — 네 번 밀어도 목록이 그대로였다(실기 SM-F956N)', async () => {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    backend.setScreen({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 742, height: 2160 }, children: [
+      { ref: '@e1', role: 'list', rect: { x: 0, y: 262, width: 742, height: 1898 }, children: [{ ref: '@e2', role: 'button', name: '행', rect: { x: 0, y: 1700, width: 742, height: 137 } }] },
+      { ref: '@e3', role: 'group', rect: { x: 0, y: 262, width: 742, height: 1898 }, children: [{ ref: '@e4', role: 'button', name: '검색', rect: { x: 51, y: 1860, width: 640, height: 150 } }] },
+    ] });
+    for (const arg of ['down', 'up', 'down:slow']) await engine.perform('@e1', 'scroll', arg);
+    const ys = backend.calls.map((c) => /swipe \d+,(\d+)->\d+,(\d+)/.exec(c)!.slice(1).map(Number));
+    for (const [from, to] of ys) { expect(Math.max(from!, to!)).toBeLessThan(1860); expect(Math.abs(from! - to!)).toBeGreaterThan(900); }
+  });
+
+  it("scroll 'down:slow' 는 관성이 남지 않게 더 짧은 거리를 더 오래 민다", async () => {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    await engine.perform('@e0', 'scroll', 'down');
+    await engine.perform('@e0', 'scroll', 'down:slow');
+    const parse = (c: string) => { const m = /swipe \d+,(-?\d+)->\d+,(-?\d+) (\d+)/.exec(c)!; return { dist: Number(m[1]) - Number(m[2]), ms: Number(m[3]) }; };
+    const [fast, slow] = backend.calls.map(parse);
+    expect(slow!.dist).toBeGreaterThan(0);
+    expect(slow!.dist).toBeLessThan(fast!.dist);
+    expect(slow!.ms).toBeGreaterThan(fast!.ms * 2);
+  });
+
+  it('session.openUrl 은 device.url 로 간다', async () => {
+    const { backend, engine } = setup();
+    await engine.session!.openUrl!('shop://item/3');
+    expect(backend.calls).toEqual(['url shop://item/3']);
+  });
+
+  it('URL 열기를 모르는 기기(iOS)는 unsupported-action 이다', async () => {
+    const { backend, engine } = setup();
+    backend.openUrl = async () => { throw new RpcError(RPC_ERRORS.invalidParams, 'iOS 의 URL 열기는 아직 지원하지 않음'); };
+    await expect(engine.session!.openUrl!('shop://item/3')).rejects.toMatchObject({ code: 'unsupported-action' });
+  });
+
+  it('ref 가 밀렸는데 같은 이름의 노드가 여럿이면 원래 자리에 가장 가까운 것을 고른다(첫 행이 아니라)', async () => {
+    const { backend, engine } = setup();
+    const row = (i: number, shift = 0): SemanticNode => ({ ref: `@e${i}`, role: 'button', name: '담기', rect: { x: 0, y: i * 300 + shift, width: 100, height: 100 } });
+    const root = (children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children });
+    backend.setScreen(root([row(1), row(2), row(3)]));
+    const third = (await engine.locate({ name: '담기' }))[2]!;
+    // 위에 배너가 끼어 번호가 하나씩 밀리고 40 만큼 내려감: @e3 은 이제 배너 때문에 다른 노드(글자)
+    backend.setScreen(root([{ ref: '@e1', role: 'text', text: '광고', rect: { x: 0, y: 0, width: 1000, height: 40 } }, { ...row(1, 40), ref: '@e2' }, { ref: '@e3', role: 'text', text: '사이', rect: { x: 0, y: 500, width: 10, height: 10 } }, { ...row(2, 40), ref: '@e4' }, { ...row(3, 40), ref: '@e5' }]));
+    await engine.perform(third.ref, 'tap');
+    expect(backend.calls.at(-1)).toBe('tap 50,990');
   });
 });

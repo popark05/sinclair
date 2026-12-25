@@ -28,6 +28,7 @@ export const LOGIN_SCENARIO: ContractScenario = {
   textbox: { testId: 'username' },
   disabled: { role: 'button', name: '회원가입' },
   secure: { testId: 'password' },
+  checkable: { role: 'checkbox', name: '자동 로그인' },
   nonEditable: { role: 'text', text: 'Sinclair 로그인' },
   appId: 'com.example.app',
 };
