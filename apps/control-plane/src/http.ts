@@ -140,18 +140,14 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
     return { busy, finished };
   };
   const sweepOpts = () => ({ nowMs: (opts.now ?? Date.now)(), graceMs: opts.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS });
-  /** 같은 Cycle 의 다른 탐색 Run 이 보고한 발견 요약(보고 순, 같은 요약은 하나, KNOWN_FINDINGS_LIMITS.count 개까지) */
+  /** 같은 Cycle 의 다른 탐색 Run 이 보고한 발견 요약(issue 먼저, 그 안에서 보고 순, 같은 요약은 하나, KNOWN_FINDINGS_LIMITS.count 개까지) */
   const knownFindingsFor = async (cycleId: string, exceptRunId: string): Promise<string[]> => {
-    const out: string[] = [];
+    const issues = new Set<string>(), warnings = new Set<string>();
     for (const r of await cycles.runsForCycle(cycleId)) {
       if (r.kind !== 'explore' || r.runId === exceptRunId) continue;
-      for (const e of await store.eventsForRun(r.runId)) {
-        if (e.type !== 'finding.recorded' || out.includes(e.finding.summary)) continue;
-        out.push(e.finding.summary);
-        if (out.length >= KNOWN_FINDINGS_LIMITS.count) return out;
-      }
+      for (const e of await store.eventsForRun(r.runId)) if (e.type === 'finding.recorded') (e.finding.kind === 'issue' ? issues : warnings).add(e.finding.summary);
     }
-    return out;
+    return [...new Set([...issues, ...warnings])].slice(0, KNOWN_FINDINGS_LIMITS.count);
   };
   const json = (res: http.ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));

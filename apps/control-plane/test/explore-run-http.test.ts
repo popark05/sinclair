@@ -129,6 +129,13 @@ describe('클레임', () => {
     await post('/ingest', exploreEvents(first.run.runId, c)); // 요약 f1('요약 f1' 두 번 — 같은 findingId 재전송)·f2
     const second = (await (await post('/runs/claim', { agentId: 'n2', targetId: 'android', kinds: ['explore'] })).json()) as { knownFindings?: string[] };
     expect(second.knownFindings).toEqual(['요약 f1', '요약 f2']);
+    // 결함(issue)이 먼저: 자동 점검의 warning 이 많아도 상한 안에서 결함을 밀어내지 않는다
+    const run = `${c}-a` === first.run.runId ? `${c}-b` : `${c}-a`;
+    const f = (id: string, kind: string) => ({ ...base(`${c}-k${id}`, 30, run), type: 'finding.recorded', finding: { findingId: id, kind, severity: 'low', summary: `${kind} ${id}`, expected: 'x', steps: [] } });
+    await post('/ingest', [...Array.from({ length: 25 }, (_, i) => f(`w${i}`, 'warning')), f('late', 'issue')]);
+    const third = (await (await post('/runs/claim', { agentId: 'n3', targetId: 'android', kinds: ['explore'] })).json()) as { knownFindings?: string[] };
+    expect(third.knownFindings).toContain('issue late');
+    expect(third.knownFindings).toHaveLength(20);
   });
 
   it('탐색 Run 은 kinds 에 explore 를 밝힌 에이전트에게만 — 옛 에이전트(kinds 없음)는 테스트 Run 만 받는다', async () => {

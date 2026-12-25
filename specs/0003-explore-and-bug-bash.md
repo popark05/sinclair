@@ -63,6 +63,7 @@ export function runExplore(engine: Engine, goal: string, opts: ExploreOptions): 
 - 실패한 스텝(error·rejected·안전망)은 탐색을 끝내지 않는다. 반복 고리 Incident 는 알림 뒤에도 계속되면 `endedBy: blocked`.
 - `steps` 는 루프가 실행한 액션의 요약(녹화 캐시 `actionSummary`)에서 만든다 — 모델이 쓴 재현 단계를 믿지 않는다.
 - 탐색은 녹화 캐시에 쓰지 않는다.
+- 자동 점검(모델 없음, `ui-audit.ts`): 관찰한 화면마다 이름 없는 컨트롤을 찾아 `warning`·`low` 발견으로 남긴다. 탐색 하나에 다섯까지, 같은 컨트롤은 한 번, 이미 보고된 것(목표에 붙어 온 knownFindings)은 뺀다. 다른 컨트롤 안의 것·스크롤 영역의 첫/마지막 항목(가장자리에 걸쳐 글자가 아직 없다)·시스템 알림창은 보지 않는다. knownFindings 는 issue 를 먼저 싣는다.
 
 ### runner / runner-agent
 

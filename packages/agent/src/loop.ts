@@ -8,6 +8,7 @@ import { renderObservation } from './observe.ts';
 import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, narrowByNear, targetLeaks, type ActRecording } from './recording.ts';
 import { derivedJoinReason, derivedReason, shownTexts } from './derived.ts';
 import { exactMatches } from './replay.ts';
+import { controlLabel, unnamedControls } from './ui-audit.ts';
 import { addUsage } from './usage.ts';
 import { SecretBox, SECRET_NAME, secretPlaceholder } from './secrets.ts';
 import { describeTarget, relocate } from './relocate.ts';
@@ -49,6 +50,8 @@ function callKeyOf(name: string, input: unknown): string {
   const { ref, label } = (input ?? {}) as { ref?: unknown; label?: unknown };
   return `${name}${typeof ref === 'string' && ref ? ` ${ref}` : typeof label === 'string' ? ` ${JSON.stringify(label)}` : ''}`;
 }
+/** 탐색 하나가 자동 점검으로 남기는 warning 상한: 모델이 찾은 발견이 묻히지 않게 */
+const AUDIT_MAX = 5;
 /** 모델에 돌려줄 오류 문구 상한 */
 const MAX_DETAIL = 300;
 
@@ -287,6 +290,31 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       return r.kind === 'tap' || r.kind === 'tap-then-reopen' ? `${r.label}(실패)` : '복구 실패';
     }
   };
+  /** 탐색의 발견 하나를 남긴다: 재현 단계는 루프가 실행한 액션, 근거(화면)는 러너가 */
+  const addFinding = async (x: ExploreLoopState, root: SemanticNode, what: Pick<Finding, 'kind' | 'severity' | 'summary' | 'expected'>): Promise<string> => {
+    const screen = appPackageOf(root) ?? appPackage;
+    const f: Omit<Finding, 'artifacts'> = {
+      findingId: `f${x.findings.length + 1}`, ...what,
+      steps: x.executedSteps.slice(-FINDING_LIMITS.steps).map((st) => hide(st).slice(0, FINDING_LIMITS.step)),
+      ...(screen ? { screen: screen.slice(0, FINDING_LIMITS.screen) } : {}),
+    };
+    let artifacts: AttemptArtifact[] | void = undefined;
+    try { artifacts = await x.onFinding?.(f); } catch { /* 근거를 못 남겨도 발견은 남긴다 */ }
+    x.findings.push({ ...f, ...(artifacts && artifacts.length ? { artifacts } : {}) });
+    return f.findingId;
+  };
+  const audited = new Set<string>();
+  /** 모델 없는 화면 점검: 같은 컨트롤은 한 번, 다른 앱의 화면은 보지 않는다 */
+  const audit = async (x: ExploreLoopState, root: SemanticNode): Promise<void> => {
+    if (appPackage && appPackageOf(root) !== appPackage) return;
+    for (const n of unnamedControls(root)) {
+      const summary = `이름 없는 ${n.role}: ${controlLabel(root, n, hide)} — 화면 읽기 사용자가 무엇인지 알 수 없다`.slice(0, FINDING_LIMITS.summary);
+      if (audited.size >= AUDIT_MAX) return;
+      if (audited.has(summary) || goal.includes(summary)) continue; // 목표에는 이미 보고된 발견이 붙어 온다
+      audited.add(summary);
+      await addFinding(x, root, { kind: 'warning', severity: 'low', summary, expected: '컨트롤마다 하는 일을 말하는 이름(접근성 라벨)이 있다' });
+    }
+  };
   try {
     for (let turn = 0; turn < maxTurns; turn++) {
       if (Date.now() >= deadline) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
@@ -338,6 +366,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       if (!startRoot) startRoot = observed.root;
       turnScreen = observed.root;
       for (const t of shownTexts(observed.root)) seenText.add(t);
+      if (ex) await audit(ex, observed.root);
       // 트리의 문자열 잎을 가린 뒤 그린다(그린 글에 가리면 JSON 이스케이프된 값을 놓친다)
       const shown = hideTree(observed.root);
       // Ledger: 앞 턴이 실행한 뒤 화면이 바뀐 부분을 그 턴의 기록에 붙인다(이전 관찰을 통째로 싣는 대신)
@@ -430,16 +459,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         const summary = hide((input.summary ?? '').trim()).slice(0, FINDING_LIMITS.summary);
         const expected = hide((input.expected ?? '').trim()).slice(0, FINDING_LIMITS.expected);
         if (!summary || !expected) { history.push({ call, result: 'rejected', detail: 'report_finding: summary·expected 는 비어 있으면 안 됨' }); continue; }
-        const screen = appPackageOf(observed.root) ?? appPackage;
-        const f: Omit<Finding, 'artifacts'> = {
-          findingId: `f${ex.findings.length + 1}`, kind: input.kind as Finding['kind'], severity: input.severity as Finding['severity'], summary, expected,
-          steps: ex.executedSteps.slice(-FINDING_LIMITS.steps).map((st) => hide(st).slice(0, FINDING_LIMITS.step)),
-          ...(screen ? { screen: screen.slice(0, FINDING_LIMITS.screen) } : {}),
-        };
-        let artifacts: AttemptArtifact[] | void = undefined;
-        try { artifacts = await ex.onFinding?.(f); } catch { /* 근거를 못 남겨도 발견은 남긴다 */ }
-        ex.findings.push({ ...f, ...(artifacts && artifacts.length ? { artifacts } : {}) });
-        history.push({ call, result: 'ok', detail: `발견 ${f.findingId} 기록함` });
+        const id = await addFinding(ex, observed.root, { kind: input.kind as Finding['kind'], severity: input.severity as Finding['severity'], summary, expected });
+        history.push({ call, result: 'ok', detail: `발견 ${id} 기록함` });
         continue;
       }
       // enter_secret: 목표에 자리표시가 주어진 이름만 실제 값으로(type 의 자리표시와 같은 규칙). 값은 실행 문맥으로만 건넨다

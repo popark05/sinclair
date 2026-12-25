@@ -15,6 +15,8 @@ export interface ScrollFindOptions {
   /** 끝에서 늦게 붙는 내용(무한 스크롤·로딩)을 기다리는 시간. 화면이 움직이면 새로 준다 */
   stallMs: number;
   pollMs: number;
+  /** 끝에 닿으면 늦게 붙는 내용을 기다리지 않고 바로 돌아온다(볼 곳이 또 있을 때) */
+  stopAtEnd?: boolean;
   signal?: AbortSignal;
 }
 export type ScrollFindResult =
@@ -51,7 +53,7 @@ export async function scrollFind(engine: Engine, o: ScrollFindOptions): Promise<
     const now = area ? contentSignature(findNodeByRef(root, area.ref) ?? area) : undefined;
     if (now !== undefined && now !== before) { if (before !== undefined) deadline = Date.now() + o.stallMs; atEnd = false; } else if (before !== undefined) atEnd = true;
     const spent = scrolls >= o.maxScrolls;
-    if ((spent && !atEnd) || Date.now() >= deadline) return { found: false, root, ...(area ? { area } : {}), scrolls, atEnd };
+    if ((spent && !atEnd) || (atEnd && o.stopAtEnd) || Date.now() >= deadline) return { found: false, root, ...(area ? { area } : {}), scrolls, atEnd };
     if (scrolls === 0 && !atEnd) {
       if (!settled || settled.content !== now) settled = { content: now, since: Date.now() };
       if (Date.now() - settled.since < quietMs) { await sleep(o.pollMs); continue; }
@@ -95,12 +97,15 @@ export async function scrollToLabel(engine: Engine, rawLabel: string, direction:
   const label = rawLabel.trim();
   if (!label || label.length > MAX_LABEL) throw new EngineError('not-actionable', `label 은 1~${MAX_LABEL}자여야 함`);
   let scrolls = 0;
-  let r: ScrollFindResult;
-  // 넓은 목록을 끝까지 봐도 없으면 옆 목록(펼친 폴더블의 왼쪽 메뉴)을 이어서 본다. ref 는 화면마다 바뀌므로 넓이 순서로 가리킨다
-  for (let pane = 0; ; pane++) {
-    r = await scrollFind(engine, { find: (root) => findByLabel(root, label), area: (root) => scrollPanesOf(root)[pane] ?? scrollContainerOf(root), direction, maxScrolls: AGENT_MAX_SCROLLS - scrolls, stallMs: AGENT_STALL_MS, pollMs: AGENT_POLL_MS, ...(signal ? { signal } : {}) });
+  let r!: ScrollFindResult;
+  // 넓은 목록을 끝까지 봐도 없으면 옆 목록(펼친 폴더블의 왼쪽 메뉴)을 이어서 본다. ref 는 화면마다 바뀌므로 넓이 순서로 가리킨다.
+  // 옆 목록이 있으면 끝에서 기다리지 않고 넘어가고(기다림 3초가 매번 들었다), 모두 없으면 넓은 쪽으로 돌아와 늦게 붙는 내용을 기다린다
+  const panes = scrollPanesOf(redactTree((await engine.observe()).root)).length;
+  const order = panes > 1 ? [...Array(panes).keys(), 0] : [0];
+  for (const [i, pane] of order.entries()) {
+    r = await scrollFind(engine, { find: (root) => findByLabel(root, label), area: (root) => scrollPanesOf(root)[pane] ?? scrollContainerOf(root), direction, maxScrolls: AGENT_MAX_SCROLLS - scrolls, stallMs: AGENT_STALL_MS, pollMs: AGENT_POLL_MS, stopAtEnd: i < order.length - 1, ...(signal ? { signal } : {}) });
     scrolls += r.scrolls;
-    if (r.found || !r.atEnd || scrolls >= AGENT_MAX_SCROLLS || pane + 1 >= scrollPanesOf(r.root).length) break;
+    if (r.found || !r.atEnd || scrolls >= AGENT_MAX_SCROLLS) break;
   }
   if (r.found) return `${scrolls ? `${scrolls}번 밀어 찾음` : '밀지 않고 찾음(이미 화면에 있었다)'}: ${r.node.role} "${r.node.name ?? r.node.text}"`;
   const other = direction === 'down' ? 'up' : 'down';

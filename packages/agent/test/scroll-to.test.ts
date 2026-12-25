@@ -73,8 +73,18 @@ describe.concurrent('scroll_to', () => {
       { ref: '@right', role: 'scrollable', rect: { x: 740, y: 0, width: 1060, height: 2000 }, children: [{ ref: '@in', role: 'list', rect: { x: 740, y: 100, width: 1060, height: 1900 }, children: [{ ref: '@x', role: 'text', text: '상세' }] }] },
     ] });
     const engine = new FakeEngine({ root: draw(), onScroll: (n) => { if (n.ref !== '@left') return undefined; at = Math.min(left.length - 3, at + 2); return draw(); } });
+    const t0 = Date.now();
     await expect(ACTIONS.scroll_to.run(engine, { label: '설정 J', direction: 'down' }, {})).resolves.toMatch(/밀어 찾음/);
+    expect(Date.now() - t0).toBeLessThan(2_500); // 넓은 쪽 끝에서 늦게 붙는 내용을 기다리지(3초) 않고 넘어간다
     expect(new Set(scrollsOf(engine).map((p) => p.ref))).toEqual(new Set(['@right', '@left'])); // 겹친 안쪽 목록은 같은 자리라 따로 보지 않는다
+  });
+
+  it('나란한 목록 어디에도 없으면 넓은 쪽으로 돌아와 늦게 붙는 내용을 기다린다', async () => {
+    const pane = (ref: string, x: number, width: number, name: string): SemanticNode => ({ ref, role: 'list', rect: { x, y: 0, width, height: 2000 }, children: [{ ref: `${ref}1`, role: 'text', text: name }] });
+    const draw = (right: string): SemanticNode => ({ ref: '@r', role: 'root', rect: { x: 0, y: 0, width: 1800, height: 2000 }, children: [pane('@left', 0, 740, '메뉴'), pane('@right', 740, 1060, right)] });
+    const engine = new FakeEngine({ root: draw('불러오는 중') });
+    setTimeout(() => engine.setRoot(draw('늦은 항목')), 1_800);
+    await expect(ACTIONS.scroll_to.run(engine, { label: '늦은 항목', direction: 'down' }, {})).resolves.toMatch(/찾음/);
   });
 
   it('빈 글자는 거부한다(모든 항목과 맞는다)', async () => {
