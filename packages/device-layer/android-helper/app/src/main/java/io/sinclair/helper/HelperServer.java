@@ -14,6 +14,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Callable;
 
 /**
  * 최소 HTTP/1.1 서버(GET 만, 연결마다 닫음). 127.0.0.1 에만 바인딩하고 Bearer 토큰을 요구한다.
@@ -144,7 +145,7 @@ final class HelperServer extends Thread {
                     respond(out, 200, "OK", ping());
                     break;
                 case "/dump":
-                    respond(out, 200, "OK", new TreeDumper(service).dumpActiveWindow().toString());
+                    respond(out, 200, "OK", TreeDumper.dumpWithWebContent(service).toString());
                     break;
                 case "/snapshot":
                     respond(out, 200, "OK", snapshot());
@@ -175,7 +176,14 @@ final class HelperServer extends Thread {
 
     /** 같은 순간의 스크린샷과 트리(ScreenCapture 가 takeScreenshot 직후 트리를 읽는다). 스크린샷이 실패하면 트리만 atomic:false 로. */
     private String snapshot() throws Exception {
-        ScreenCapture.Result shot = ScreenCapture.capture(service, () -> new TreeDumper(service).dumpActiveWindow());
+        TreeDumper[] used = new TreeDumper[1];
+        Callable<JSONObject> dump = () -> (used[0] = new TreeDumper(service)).dumpActiveWindow();
+        ScreenCapture.Result shot = ScreenCapture.capture(service, dump);
+        if (used[0].webContentPending()) {
+            // 갓 열린 WebView: 내용이 올 때까지 기다린 뒤 그림과 트리를 함께 다시 잡는다(기다린 트리에 옛 그림을 붙이지 않는다).
+            TreeDumper.dumpWithWebContent(service);
+            shot = ScreenCapture.capture(service, dump);
+        }
         JSONObject o = new JSONObject();
         o.put("root", shot.tree);
         if (shot.pngBase64 != null) {

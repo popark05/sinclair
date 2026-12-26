@@ -141,6 +141,8 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 - **웹의 `div` 행은 접근성 트리에 남지 않는다.** 글자와 버튼이 부모 하나 아래 납작하게 늘어서, 행 묶음을 전제한 규칙은 페이크 트리에서만 통과했다(실제 Chrome 에서 드러남). 트리 모양에 기대는 규칙은 `*.browser.test.ts` 로 여러 마크업을 본다(`engine-web/test/near.browser.test.ts`). 2026-12-25.
 - **XCUITest 는 버튼 하나를 똑같은 형제 둘로 주기도 하고, 누를 수 있는 행은 행 자체가 버튼이다**(App Store, 실기 iOS 18). '정확히 하나' 를 요구하는 locator·녹화가 여럿으로 보고 실패했다. `ios-tree.ts` 가 똑같은 형제를 하나로 줄이고, 행을 찾는 규칙은 대상을 감싼 같은 역할을 세지 않는다. 2026-12-25.
 
+- **화면은 멀쩡한데 앱 안 WebView 만 트리에서 비면 헬퍼부터 본다.** Compose 는 WebView 를 감싼 노드를 일부러 '보이지 않음' 으로 표시하고, Chromium 은 `typeWindowContentChanged` 를 받는 서비스가 있어야, 그것도 처음 물어본 뒤에야 내용을 내준다(실기 Android 16, Kia 앱). `uiautomator` 로 봐도 비어 있어 앱 탓으로 보이기 쉽다(`TreeDumper.java`, 헬퍼 0.2.5). 2026-12-26.
+
 ## 참고 프로젝트에서 가져올 것 (2026-11-07 분석 요약)
 
 - **e2e**: 세 동사 분리(locator / act / 판정), `StepExecutor` 교체 구조(툴 루프·decision 모델·ACP), 녹화 캐시(검증 후 기록, descriptor 재탐색, 이어받기, strict 모드, 플러거블 스토어), `defineEngine` 계약과 JSON-RPC 엔진 프로토콜, 닫힌 Zod 툴 스키마와 redaction, trace.md/ai-trace/report 스키마. 약점: 판정은 캐시되지 않음, 코어 7만 줄이라 통째 포크 비현실적.

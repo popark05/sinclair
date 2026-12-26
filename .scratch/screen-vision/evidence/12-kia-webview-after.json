@@ -1,0 +1,802 @@
+{
+ "at": "2026-12-26T00:55:30.046Z",
+ "passed": 10,
+ "of": 10,
+ "actMsMedian": 18875,
+ "share": {
+  "observeMs": 0.009,
+  "modelMs": 0.605,
+  "guardMs": 0.051,
+  "performMs": 0.335
+ },
+ "allTurnsMedian": {
+  "observeMs": 23,
+  "modelMs": 1889,
+  "guardMs": 175,
+  "performMs": 902,
+  "reads": 6
+ },
+ "okTapMedian": {
+  "n": 29,
+  "observeMs": 25,
+  "modelMs": 1384,
+  "guardMs": 180,
+  "performMs": 1004,
+  "reads": 6
+ },
+ "runs": [
+  {
+   "test": "FAQ 회원 분류 #1",
+   "result": "passed",
+   "actMs": 20842,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 27,
+     "modelMs": 2498,
+     "guardMs": 284,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 32,
+     "modelMs": 1073,
+     "guardMs": 42,
+     "performMs": 1178,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 15,
+     "modelMs": 2915,
+     "guardMs": 398,
+     "performMs": 783,
+     "reads": 7
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 21,
+     "modelMs": 1624,
+     "guardMs": 412,
+     "performMs": 788,
+     "reads": 7
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 21,
+     "modelMs": 1889,
+     "guardMs": 383,
+     "performMs": 983,
+     "reads": 7
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 32,
+     "modelMs": 1315,
+     "guardMs": 198,
+     "performMs": 852,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 28,
+     "modelMs": 3043,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "인기 검색어 #1",
+   "result": "passed",
+   "actMs": 23707,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 17,
+     "modelMs": 2753,
+     "guardMs": 314,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 26,
+     "modelMs": 1384,
+     "guardMs": 29,
+     "performMs": 1215,
+     "reads": 6
+    },
+    {
+     "tool": "scroll_to",
+     "result": "ok",
+     "observeMs": 29,
+     "modelMs": 2787,
+     "guardMs": 1,
+     "performMs": 374,
+     "reads": 4
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 1715,
+     "guardMs": 24,
+     "performMs": 824,
+     "reads": 6
+    },
+    {
+     "tool": "scroll_to",
+     "result": "error",
+     "observeMs": 25,
+     "modelMs": 2160,
+     "guardMs": 0,
+     "performMs": 7920,
+     "reads": 35
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 28,
+     "modelMs": 2057,
+     "guardMs": 1,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "검색어 입력 #1",
+   "result": "passed",
+   "actMs": 20533,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 29,
+     "modelMs": 1800,
+     "guardMs": 233,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 25,
+     "modelMs": 2130,
+     "guardMs": 243,
+     "performMs": 850,
+     "reads": 7
+    },
+    {
+     "tool": "back",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 1642,
+     "guardMs": 0,
+     "performMs": 1323,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 26,
+     "modelMs": 864,
+     "guardMs": 211,
+     "performMs": 1588,
+     "reads": 9
+    },
+    {
+     "tool": "type",
+     "result": "ok",
+     "observeMs": 23,
+     "modelMs": 1873,
+     "guardMs": 246,
+     "performMs": 409,
+     "reads": 5
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 18,
+     "modelMs": 0,
+     "guardMs": 0,
+     "performMs": 664,
+     "reads": 5
+    },
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 20,
+     "modelMs": 2396,
+     "guardMs": 277,
+     "performMs": 1019,
+     "reads": 5
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 27,
+     "modelMs": 2574,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "견적 RV #1",
+   "result": "passed",
+   "actMs": 13812,
+   "turns": [
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 17,
+     "modelMs": 1193,
+     "guardMs": 27,
+     "performMs": 1083,
+     "reads": 5
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 39,
+     "modelMs": 948,
+     "guardMs": 107,
+     "performMs": 1190,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 21,
+     "modelMs": 1042,
+     "guardMs": 28,
+     "performMs": 1072,
+     "reads": 6
+    },
+    {
+     "tool": "scroll",
+     "result": "rejected",
+     "observeMs": 30,
+     "modelMs": 2371,
+     "guardMs": 357,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 23,
+     "modelMs": 990,
+     "guardMs": 32,
+     "performMs": 1231,
+     "reads": 7
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 31,
+     "modelMs": 1979,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "고객센터 #1",
+   "result": "passed",
+   "actMs": 7764,
+   "turns": [
+    {
+     "tool": "back",
+     "result": "ok",
+     "observeMs": 21,
+     "modelMs": 1635,
+     "guardMs": 0,
+     "performMs": 1262,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 32,
+     "modelMs": 895,
+     "guardMs": 31,
+     "performMs": 1878,
+     "reads": 10
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 23,
+     "modelMs": 1985,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "FAQ 회원 분류 #2",
+   "result": "passed",
+   "actMs": 40511,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 18,
+     "modelMs": 1925,
+     "guardMs": 262,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 32,
+     "modelMs": 1644,
+     "guardMs": 119,
+     "performMs": 956,
+     "reads": 7
+    },
+    {
+     "tool": "scroll_to",
+     "result": "error",
+     "observeMs": 17,
+     "modelMs": 2160,
+     "guardMs": 0,
+     "performMs": 7050,
+     "reads": 35
+    },
+    {
+     "tool": "scroll_to",
+     "result": "error",
+     "observeMs": 26,
+     "modelMs": 2175,
+     "guardMs": 0,
+     "performMs": 6066,
+     "reads": 27
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 2144,
+     "guardMs": 175,
+     "performMs": 1306,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 21,
+     "modelMs": 1657,
+     "guardMs": 380,
+     "performMs": 915,
+     "reads": 8
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 16,
+     "modelMs": 1714,
+     "guardMs": 399,
+     "performMs": 902,
+     "reads": 8
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 1848,
+     "guardMs": 404,
+     "performMs": 1232,
+     "reads": 10
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 26,
+     "modelMs": 1651,
+     "guardMs": 207,
+     "performMs": 661,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 2333,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "인기 검색어 #2",
+   "result": "passed",
+   "actMs": 15636,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 14,
+     "modelMs": 1899,
+     "guardMs": 217,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 58,
+     "modelMs": 1510,
+     "guardMs": 60,
+     "performMs": 1240,
+     "reads": 5
+    },
+    {
+     "tool": "scroll",
+     "result": "rejected",
+     "observeMs": 23,
+     "modelMs": 1725,
+     "guardMs": 55,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 18,
+     "modelMs": 1645,
+     "guardMs": 200,
+     "performMs": 778,
+     "reads": 7
+    },
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 18,
+     "modelMs": 2240,
+     "guardMs": 237,
+     "performMs": 1247,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 21,
+     "modelMs": 2429,
+     "guardMs": 1,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "검색어 입력 #2",
+   "result": "passed",
+   "actMs": 17216,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 25,
+     "modelMs": 1963,
+     "guardMs": 290,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 60,
+     "modelMs": 1206,
+     "guardMs": 93,
+     "performMs": 1004,
+     "reads": 6
+    },
+    {
+     "tool": "scroll_to",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 3242,
+     "guardMs": 0,
+     "performMs": 391,
+     "reads": 4
+    },
+    {
+     "tool": "type",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 1918,
+     "guardMs": 194,
+     "performMs": 406,
+     "reads": 5
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 20,
+     "modelMs": 0,
+     "guardMs": 0,
+     "performMs": 682,
+     "reads": 5
+    },
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 16,
+     "modelMs": 1890,
+     "guardMs": 361,
+     "performMs": 1069,
+     "reads": 5
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 23,
+     "modelMs": 2319,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "견적 RV #2",
+   "result": "passed",
+   "actMs": 25757,
+   "turns": [
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 17,
+     "modelMs": 2512,
+     "guardMs": 259,
+     "performMs": 963,
+     "reads": 5
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 20,
+     "modelMs": 1107,
+     "guardMs": 203,
+     "performMs": 1103,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 27,
+     "modelMs": 1301,
+     "guardMs": 209,
+     "performMs": 1508,
+     "reads": 6
+    },
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 18,
+     "modelMs": 2173,
+     "guardMs": 365,
+     "performMs": 1479,
+     "reads": 6
+    },
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 23,
+     "modelMs": 3222,
+     "guardMs": 188,
+     "performMs": 1352,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 36,
+     "modelMs": 932,
+     "guardMs": 180,
+     "performMs": 917,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 42,
+     "modelMs": 1711,
+     "guardMs": 371,
+     "performMs": 1271,
+     "reads": 11
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 26,
+     "modelMs": 2221,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "고객센터 #2",
+   "result": "passed",
+   "actMs": 11668,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 22,
+     "modelMs": 1850,
+     "guardMs": 418,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 114,
+     "modelMs": 958,
+     "guardMs": 74,
+     "performMs": 1624,
+     "reads": 8
+    },
+    {
+     "tool": "scroll",
+     "result": "ok",
+     "observeMs": 16,
+     "modelMs": 2707,
+     "guardMs": 211,
+     "performMs": 1621,
+     "reads": 11
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 2031,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "cycleId": "timing",
+  "total": {
+   "modelCalls": 63,
+   "inputTokens": 69839,
+   "outputTokens": 7160,
+   "cacheReadTokens": 207390,
+   "cacheWriteTokens": 3345,
+   "cacheHitRate": 0.7391632866908552
+  },
+  "byTarget": {
+   "t": {
+    "modelCalls": 63,
+    "inputTokens": 69839,
+    "outputTokens": 7160,
+    "cacheReadTokens": 207390,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.7391632866908552
+   }
+  },
+  "byTest": {
+   "FAQ 회원 분류 #1": {
+    "modelCalls": 7,
+    "inputTokens": 7276,
+    "outputTokens": 713,
+    "cacheReadTokens": 20070,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.6539376364406504
+   },
+   "인기 검색어 #1": {
+    "modelCalls": 6,
+    "inputTokens": 6175,
+    "outputTokens": 873,
+    "cacheReadTokens": 20070,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7647170889693274
+   },
+   "검색어 입력 #1": {
+    "modelCalls": 7,
+    "inputTokens": 7958,
+    "outputTokens": 816,
+    "cacheReadTokens": 23415,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7463423963280528
+   },
+   "견적 RV #1": {
+    "modelCalls": 6,
+    "inputTokens": 8904,
+    "outputTokens": 564,
+    "cacheReadTokens": 20070,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.6926899979291778
+   },
+   "고객센터 #1": {
+    "modelCalls": 3,
+    "inputTokens": 2226,
+    "outputTokens": 239,
+    "cacheReadTokens": 10035,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.8184487399070223
+   },
+   "FAQ 회원 분류 #2": {
+    "modelCalls": 10,
+    "inputTokens": 11639,
+    "outputTokens": 1167,
+    "cacheReadTokens": 33450,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7418660870722349
+   },
+   "인기 검색어 #2": {
+    "modelCalls": 6,
+    "inputTokens": 5216,
+    "outputTokens": 697,
+    "cacheReadTokens": 20070,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7937198449735031
+   },
+   "검색어 입력 #2": {
+    "modelCalls": 6,
+    "inputTokens": 5742,
+    "outputTokens": 712,
+    "cacheReadTokens": 20070,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7775453277545328
+   },
+   "견적 RV #2": {
+    "modelCalls": 8,
+    "inputTokens": 11827,
+    "outputTokens": 910,
+    "cacheReadTokens": 26760,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.6934978101433125
+   },
+   "고객센터 #2": {
+    "modelCalls": 4,
+    "inputTokens": 2876,
+    "outputTokens": 469,
+    "cacheReadTokens": 13380,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.8230807086614174
+   }
+  },
+  "byModel": {
+   "claude-sonnet-5-5": {
+    "inputTokens": 69839,
+    "outputTokens": 7160,
+    "cacheReadTokens": 207390,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.7391632866908552
+   }
+  },
+  "recording": {
+   "replayed": 0,
+   "handedOff": 0,
+   "live": 0,
+   "replayRate": null
+  }
+ }
+}
