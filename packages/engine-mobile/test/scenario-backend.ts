@@ -99,7 +99,7 @@ export class ScenarioBackend implements DeviceBackend {
     if (n.role === 'button' && n.name === '로그아웃') this.screen = structuredClone(LOGIN_SCREEN);
   }
   async longPress(_: string, p: Point, d: number) { this.calls.push(`longpress ${p.x},${p.y} ${d}`); }
-  async swipe(_: string, a: Point, b: Point, d: number) { this.calls.push(`swipe ${a.x},${a.y}->${b.x},${b.y} ${d}`); const next = this.onSwipe?.(a, b); if (next) this.screen = structuredClone(next); }
+  async swipe(_: string, a: Point, b: Point, d: number, holdMs = 0) { this.calls.push(`swipe ${a.x},${a.y}->${b.x},${b.y} ${d}${holdMs ? ` hold ${holdMs}` : ''}`); const next = this.onSwipe?.(a, b); if (next) this.screen = structuredClone(next); }
   async text(_: string, t: string) {
     this.calls.push(`text ${t}`);
     // 실제 `input text` 처럼 포커스가 없으면 아무 일도 없다(오류 아님)

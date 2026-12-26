@@ -666,6 +666,15 @@ describe('AndroidBackend 입력 경로 선택 (접근성 제스처 우선, shell
     expect(events.map((e) => `${e.action}:${e.route}`)).toEqual(['tap:helper', 'longPress:helper', 'swipe:helper']);
   });
 
+  it('떼기 전에 멈추는 스와이프: 헬퍼에는 holdMs 로, 멈출 수 없는 shell 로는 대신 천천히(관성을 줄인다)', async () => {
+    const { phone, backend } = await inputSetup();
+    await backend.swipe('PHONE1', { x: 0, y: 100 }, { x: 0, y: 10 }, 300, 150);
+    expect(phone.helper.gestures).toEqual(['swipe 0,100->0,10 300 hold 150']);
+    const off = await inputSetup(undefined, { helper: false });
+    await off.backend.swipe('PHONE1', { x: 0, y: 100 }, { x: 0, y: 10 }, 300, 150);
+    expect(off.phone.shellCommands).toContain('input swipe 0 100 0 10 1200');
+  });
+
   it('헬퍼가 제스처를 거부하면(취소) 같은 호출을 shell 로 한 번 재시도하고 이유를 남긴다', async () => {
     const { phone, backend, events } = await inputSetup((p) => { p.helper.refuseGestures = true; });
     await backend.tap('PHONE1', { x: 10, y: 20 });

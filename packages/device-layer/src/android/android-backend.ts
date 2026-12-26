@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { DeviceButton, HelperInfo, SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import { withoutHold } from '../backend.ts';
 import type { DeviceBackend, ScreenState, DeviceInfo, DeviceStream, DeviceStreamOptions } from '../backend.ts';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
 import { randomBytes } from 'node:crypto';
@@ -575,8 +576,8 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     tap: (id, p) => routedInput(id, 'tap', { action: 'tap', x: p.x, y: p.y }, () => input(id, `tap ${p.x} ${p.y}`)),
     longPress: (id, p, durationMs) => routedInput(id, 'longPress', { action: 'long_press', x: p.x, y: p.y, durationMs },
       () => input(id, `swipe ${p.x} ${p.y} ${p.x} ${p.y} ${durationMs}`)),
-    swipe: (id, from, to, durationMs) => routedInput(id, 'swipe', { action: 'swipe', fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs },
-      () => input(id, `swipe ${from.x} ${from.y} ${to.x} ${to.y} ${durationMs}`)),
+    swipe: (id, from, to, durationMs, holdMs = 0) => routedInput(id, 'swipe', { action: 'swipe', fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs, ...(holdMs > 0 ? { holdMs } : {}) },
+      () => input(id, `swipe ${from.x} ${from.y} ${to.x} ${to.y} ${withoutHold(durationMs, holdMs)}`)),
     text: (id, text) => routedInput(id, 'text', { action: 'type', text }, async () => {
       // `input text` 는 ASCII 만 받는다(비ASCII 는 기기에서 무시되거나 깨진다). 한글 등은 접근성 헬퍼 경로(setText)가 맡는다.
       // 알려진 한계: `input text` 는 `%s` 를 공백으로 해석하므로 리터럴 "%s" 는 전달할 수 없다(이스케이프 수단 없음).

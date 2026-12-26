@@ -71,6 +71,7 @@ describe('createIosBackend', () => {
     await backend.text(UDID, 'qa');
     await backend.keys(UDID, ['KEYCODE_ENTER']);
     await backend.button(UDID, 'back');
+    await backend.swipe(UDID, { x: 300, y: 900 }, { x: 300, y: 300 }, 300, 150); // 멈춰도 관성이 남는다: 천천히
     await backend.button(UDID, 'home');
     await backend.launchApp(UDID, 'com.apple.Preferences');
     await backend.terminateApp(UDID, 'com.apple.Preferences');
@@ -80,6 +81,7 @@ describe('createIosBackend', () => {
       { action: 'type', text: 'qa' },
       { action: 'key', key: 'return' },
       { action: 'swipe', fromX: 1, fromY: 448, toX: 276, toY: 448, durationMs: 300 },
+      { action: 'swipe', fromX: 100, fromY: 300, toX: 100, toY: 100, durationMs: 1200 },
       { action: 'button', button: 'home' },
     ]);
     expect(runner.state.apps).toEqual([{ action: 'launch', bundleId: 'com.apple.Preferences' }, { action: 'terminate', bundleId: 'com.apple.Preferences' }]);

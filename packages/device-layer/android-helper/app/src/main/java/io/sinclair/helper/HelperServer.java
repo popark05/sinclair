@@ -188,7 +188,7 @@ final class HelperServer extends Thread {
         return o.toString();
     }
 
-    /** POST /action: {"action":"tap","x":..,"y":..} | long_press(+durationMs) | swipe(fromX,fromY,toX,toY,durationMs) | type(text) */
+    /** POST /action: {"action":"tap","x":..,"y":..} | long_press(+durationMs) | swipe(fromX,fromY,toX,toY,durationMs,holdMs?) | type(text) */
     private AccessibilityInput.Outcome action(JSONObject a) throws Exception {
         String action = a.optString("action", "");
         switch (action) {
@@ -198,7 +198,7 @@ final class HelperServer extends Thread {
                 return AccessibilityInput.longPress(service, (float) a.getDouble("x"), (float) a.getDouble("y"), a.getLong("durationMs"));
             case "swipe":
                 return AccessibilityInput.swipe(service, (float) a.getDouble("fromX"), (float) a.getDouble("fromY"),
-                        (float) a.getDouble("toX"), (float) a.getDouble("toY"), a.getLong("durationMs"));
+                        (float) a.getDouble("toX"), (float) a.getDouble("toY"), a.getLong("durationMs"), a.optLong("holdMs", 0L));
             case "type":
                 return AccessibilityInput.type(service, a.getString("text"));
             default:

@@ -12,7 +12,7 @@ import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judg
 import { APP_CRASH_MAX, hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
-import { TRACE_SCHEMA, TRACE_LIMITS, traceArtifactKey, type Trace, type TraceStep, type TraceTurn } from '@sinclair/protocol';
+import { TRACE_SCHEMA, TRACE_LIMITS, traceArtifactKey, type Trace, type TraceStep, type TraceTurn, type TurnTiming } from '@sinclair/protocol';
 import { expect as makeExpect, AssertionError } from './expect.ts';
 import { drainRegistry, type Fixtures, type TestCase } from './test.ts';
 
@@ -233,11 +233,11 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   // 문자열 잎만 가린다: 직렬화한 글을 가리면 숫자처럼 보이는 값(PIN)이 키·숫자를 바꿔 JSON 을 깬다
   const hideDeep = <T>(v: T): T => { const a = secretBox.redactDeep(v); return pii ? pii.redactDeep(a) : a; };
   /** 트레이스의 act 턴: 툴·대상 ref·결과·사유·화면 변화(가림). 입력한 글자(type 의 text)는 남기지 않는다 */
-  const traceTurns = (history: readonly AgentTurn[]): TraceTurn[] => history.slice(0, TRACE_LIMITS.turns).map((h) => {
+  const traceTurns = (history: readonly AgentTurn[], timings: readonly TurnTiming[] = []): TraceTurn[] => history.slice(0, TRACE_LIMITS.turns).map((h, i) => {
     const ref = (h.call?.input as { ref?: unknown } | undefined)?.ref;
     const cut = (t: string) => hide(t).slice(0, TRACE_LIMITS.text);
     return { ...(h.call ? { tool: h.call.name } : {}), ...(typeof ref === 'string' && /^@[\w:.-]{1,40}$/.test(ref) ? { ref } : {}), result: h.result,
-      ...(h.detail ? { detail: cut(h.detail) } : {}), ...(h.change ? { change: cut(h.change) } : {}), ...(h.guard ? { guard: h.guard } : {}), ...(h.retargeted ? { retargeted: h.retargeted } : {}) };
+      ...(h.detail ? { detail: cut(h.detail) } : {}), ...(h.change ? { change: cut(h.change) } : {}), ...(h.guard ? { guard: h.guard } : {}), ...(h.retargeted ? { retargeted: h.retargeted } : {}), ...(timings[i] ? { timing: timings[i] } : {}) };
   });
   // 화면 이미지는 가릴 수 없다: 이미지를 모델에 보내는 실행기면 한 번 알린다
   if (pii && options.agent?.executor.pixels) warnings.push('화면 이미지를 모델에 보내는 실행기라 개인정보 가림이 이미지에는 적용되지 않는다(SINCLAIR_AGENT_MODEL_PIXELS)');
@@ -614,7 +614,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
             }
           }
           const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
-          onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live', ...(options.trace ? { turns: traceTurns(r.history) } : {}) });
+          onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live', ...(options.trace ? { turns: traceTurns(r.history, r.timings) } : {}) });
           if (prefix && key) consumed.push({ stepIndex: steps.length - 1, key });
           // 이어받은 act 의 녹화 = 재생이 한 앞 액션 + 에이전트가 이어서 한 액션(시작 전제는 원래 녹화의 것). 검증 뒤 커밋되면 옛 녹화를 덮어 고친다
           if (plannedEntry && key) staged.push({ stepIndex: steps.length - 1, key, entry: plannedEntry });

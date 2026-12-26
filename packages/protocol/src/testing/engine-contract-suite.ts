@@ -76,6 +76,14 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
       for (const e of engines.splice(0)) await e.dispose?.();
     });
 
+    it('screenReads 가 있으면 관찰마다 늘어난다', async () => {
+      const e = await fresh();
+      if (!e.screenReads) return;
+      const before = e.screenReads();
+      await e.observe();
+      expect(e.screenReads()).toBeGreaterThan(before);
+    });
+
     it('observe 는 ref 를 가진 루트와 그 아래 노드들을 준다', async () => {
       const e = await fresh();
       const o = await e.observe();

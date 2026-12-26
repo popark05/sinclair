@@ -38,7 +38,7 @@ export class HelperHttpError extends Error {
 export type HelperAction =
   | { action: 'tap'; x: number; y: number }
   | { action: 'long_press'; x: number; y: number; durationMs: number }
-  | { action: 'swipe'; fromX: number; fromY: number; toX: number; toY: number; durationMs: number }
+  | { action: 'swipe'; fromX: number; fromY: number; toX: number; toY: number; durationMs: number; holdMs?: number }
   | { action: 'type'; text: string };
 
 export interface HelperActionResult { ok: true; via: 'gesture' | 'set_text' }

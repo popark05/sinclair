@@ -35,6 +35,45 @@ describe('createMobileEngine', () => {
     expect(px.atomic).toBe(true);
   });
 
+  it('screenReads 는 기기에 화면을 물은 횟수: 관찰·스냅샷마다 1. 바로 앞에서 읽은 화면은 위치 확인의 첫 표본이 되어, 화면이 바뀌는 탭은 위치 확인 1 + 전환 대기 2', async () => {
+    const { engine } = setup();
+    await engine.observe();
+    await engine.observe({ pixels: true });
+    expect(engine.screenReads!()).toBe(2);
+    const [btn] = await engine.locate({ role: 'button', name: '로그인' });
+    const before = engine.screenReads!();
+    await engine.perform(btn!.ref, 'tap');
+    expect(engine.screenReads!() - before).toBe(3);
+  });
+
+  it('앞에서 읽은 화면이 오래됐거나 그 사이 입력이 있었으면 위치 확인을 처음부터 새로 읽는다', async () => {
+    const reads = async (between: (e: ReturnType<typeof setup>['engine']) => Promise<unknown>) => {
+      const { engine } = setup();
+      const [btn] = await engine.locate({ role: 'button', name: '로그인' });
+      await between(engine);
+      const before = engine.screenReads!();
+      await engine.perform(btn!.ref, 'tap');
+      return engine.screenReads!() - before;
+    };
+    expect(await reads(() => new Promise((r) => setTimeout(r, 400)))).toBe(4);
+    expect(await reads((e) => e.keyboard!.press('Tab'))).toBe(4);
+  });
+
+  it('앞에서 읽은 화면에 없던 노드도 새로 읽어 찾고, 그 화면과 자리가 다르면 멈출 때까지 기다린다', async () => {
+    const { backend, engine } = setup();
+    const at = (y: number, hidden = false): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: hidden ? [] : [{ ref: '@e1', role: 'button', name: '확인', rect: { x: 0, y, width: 100, height: 100 } }] });
+    backend.setScreen(at(300));
+    const [ok] = await engine.locate({ name: '확인' });
+    backend.setScreen(at(900)); // 읽은 뒤에 옮겨 갔다
+    await engine.perform(ok!.ref, 'tap');
+    expect(backend.calls).toEqual(['tap 50,950']);
+    backend.setScreen(at(0, true));
+    await engine.observe();
+    backend.setScreen(at(500)); // 잠깐 사라졌다 돌아왔다
+    await engine.perform(ok!.ref, 'tap');
+    expect(backend.calls.at(-1)).toBe('tap 50,550');
+  });
+
   it('perform tap 은 노드 rect 의 중심을 device.io.tap 으로 보내고, type 은 탭해 포커스한 뒤 device.io.text 를 보낸다', async () => {
     const { backend, engine } = setup();
     const [tb] = await engine.locate({ testId: 'username' });
@@ -394,15 +433,42 @@ describe('느린 스크롤·URL·같은 기술자', () => {
     for (const [from, to] of ys) { expect(Math.max(from!, to!)).toBeLessThan(1860); expect(Math.abs(from! - to!)).toBeGreaterThan(900); }
   });
 
-  it("scroll 'down:slow' 는 관성이 남지 않게 더 짧은 거리를 더 오래 민다", async () => {
+  it("scroll 'down:slow' 는 관성이 남지 않게 더 짧은 거리를 밀고 떼기 전에 멈춘다", async () => {
     const { backend, engine } = setup({ settleChangeMs: 0 });
     await engine.perform('@e0', 'scroll', 'down');
     await engine.perform('@e0', 'scroll', 'down:slow');
-    const parse = (c: string) => { const m = /swipe \d+,(-?\d+)->\d+,(-?\d+) (\d+)/.exec(c)!; return { dist: Number(m[1]) - Number(m[2]), ms: Number(m[3]) }; };
+    const parse = (c: string) => { const m = /swipe \d+,(-?\d+)->\d+,(-?\d+) \d+(?: hold (\d+))?/.exec(c)!; return { dist: Number(m[1]) - Number(m[2]), hold: Number(m[3] ?? 0) }; };
     const [fast, slow] = backend.calls.map(parse);
     expect(slow!.dist).toBeGreaterThan(0);
     expect(slow!.dist).toBeLessThan(fast!.dist);
-    expect(slow!.ms).toBeGreaterThan(fast!.ms * 2);
+    expect(fast!.hold).toBe(0);
+    expect(slow!.hold).toBeGreaterThanOrEqual(100); // Android 의 속도 계산 구간(100ms)보다 길어야 떼는 순간의 속도가 0 이다
+  });
+
+  /** 이름은 그대로고 자리만 바뀌는 목록(글자만 있는 행). shift 가 있으면 읽을 때마다 끝없이 움직인다 */
+  const slidingList = (settleChangeMs: number) => {
+    const { backend, engine } = setup({ settleChangeMs });
+    const at = (y: number): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [{ ref: '@e1', role: 'list', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [{ ref: '@e2', role: 'text', text: '행', rect: { x: 0, y, width: 1000, height: 100 } }] }] });
+    backend.setScreen(at(1500));
+    backend.onSwipe = () => at(700);
+    return { backend, engine, at };
+  };
+  it("scroll 'down:slow' 뒤에는 노드의 자리만 바뀌어도 바뀐 것으로 본다: 새 이름이 없다고 상한까지 기다리지 않는다", async () => {
+    const { engine } = slidingList(1500);
+    const start = Date.now();
+    await engine.perform('@e1', 'scroll', 'down:slow');
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+  it('자리가 끝없이 바뀌는 화면(자동으로 도는 배너)에서는 상한까지만 기다린다', async () => {
+    const { backend, engine, at } = slidingList(300);
+    let y = 700;
+    const dump = backend.dumpUi.bind(backend);
+    let moving = false;
+    backend.onSwipe = () => { moving = true; return at(y); };
+    backend.dumpUi = async () => { if (moving) backend.setScreen(at((y -= 7))); return dump(); };
+    const start = Date.now();
+    await engine.perform('@e1', 'scroll', 'down:slow');
+    expect(Date.now() - start).toBeLessThan(1000);
   });
 
   it('session.openUrl 은 device.url 로 간다', async () => {

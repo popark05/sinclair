@@ -122,6 +122,8 @@ export interface Engine {
     openUrl?(url: string): Promise<void> };
   /** 실패를 설명할 앱 로그·크래시(선택). 이 엔진이 마지막으로 연 앱의 것을 sinceMs 전부터. 연 앱을 모르면 undefined */
   diagnostics?(options: { sinceMs: number }): Promise<DeviceLogsResult | undefined>;
+  /** 지금까지 기기에 화면(트리·스크린샷)을 물은 횟수(선택). 턴 시간 분해에 쓴다 */
+  screenReads?(): number;
   dispose?(): Promise<void>;
 }
 

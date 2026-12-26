@@ -27,6 +27,8 @@ export interface MobileEngineOptions {
 
 const DEFAULT_STABILITY_TIMEOUT_MS = 2_000;
 const DEFAULT_STABILITY_POLL_MS = 100;
+/** 방금 읽은 화면을 위치 확인의 첫 표본으로 쓰는 나이 상한(ms). 부른 쪽이 읽고 곧바로 누르는 경우만 — iPhone 은 화면 한 번 읽기가 약 0.4초다 */
+const REUSE_ROOT_MS = 200;
 /** 실기기 화면 전환은 탭 뒤 보통 100~300ms 안에 트리에 나타난다. 그보다 넉넉히 */
 const DEFAULT_SETTLE_CHANGE_MS = 1_000;
 /** 앱 실행: 콜드 스타트는 수 초가 걸린다. 상한을 넘으면 그때 화면으로 넘어간다(실패 아님) */
@@ -40,9 +42,9 @@ const DEFAULT_LONG_PRESS_MS = 800;
 const DEFAULT_SWIPE_MS = 300;
 /** 스크롤 한 번에 움직이는 비율(노드 높이·너비 기준). 가장자리 관성을 피하려고 40%씩 */
 const SCROLL_FRACTION = 0.4;
-/** 느린 스크롤(`:slow`, scroll_to): 손을 뗄 때 속도가 낮아 관성으로 지나치지 않게 더 짧은 거리를 더 오래 민다. 한 번에 화면의 약 60% 라 항목을 건너뛰지 않는다 */
+/** 찾는 스크롤(`:slow`, scroll_to): 끝점에서 멈췄다 떼어 관성 없이 민 만큼만 움직인다(실기 SM-F936N: 1.2초로 천천히 밀어도 146px 를 더 가고 1.9초 뒤에 멈췄다. 멈췄다 떼면 0.5초). 한 번에 화면의 약 60% 라 항목을 건너뛰지 않는다 */
 const SLOW_SCROLL_FRACTION = 0.3;
-const SLOW_SWIPE_MS = 1_200;
+const HELD_SWIPE = { durationMs: 300, holdMs: 150 };
 /** scroll_to 가 미는 횟수 상한. 트리에 있는 노드는 화면 가까이에 있다(Android 는 안 보이는 노드를 싣지 않는다) */
 const MAX_SCROLL_TO = 20;
 /** scroll_to 한 번의 최소 거리(목록 높이·너비 비율): 너무 짧으면 드래그로 인식되지 않는다 */
@@ -86,6 +88,13 @@ function foregroundPackage(root: SemanticNode): string | undefined {
 function screenSignature(root: SemanticNode): string {
   const parts: string[] = [];
   forEachNode(root, (n) => { parts.push(`${n.role}|${n.name ?? ''}|${n.testId ?? ''}`); });
+  return parts.join('\n');
+}
+
+/** 화면 정체 + 노드의 자리: 스크롤이 내용을 움직였는지 */
+function placeSignature(root: SemanticNode): string {
+  const parts: string[] = [];
+  forEachNode(root, (n) => { parts.push(`${n.role}|${n.name ?? ''}|${n.testId ?? ''}|${n.rect?.x},${n.rect?.y},${n.rect?.width},${n.rect?.height}`); });
   return parts.join('\n');
 }
 
@@ -236,6 +245,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
 
   /** 디바이스 레이어 오류 → EngineError. 기기·헬퍼 문제는 device-unavailable, 파라미터 거부(비ASCII 등)는 not-actionable */
   async function call<M extends Parameters<DeviceRpc['call']>[0]>(method: M, params: Parameters<DeviceRpc['call']>[1]): Promise<unknown> {
+    lastRootAt = undefined;
     try {
       return await rpc.call(method, params as never);
     } catch (e) {
@@ -261,11 +271,16 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
 
   /** 가장 최근 dump. 액션 뒤 화면 변화를 잴 기준이 된다 */
   let lastRoot: SemanticNode | undefined;
+  let screenReads = 0;
+  /** lastRoot 를 다 읽은 시각. 그 뒤 기기에 다른 일을 시켰으면 undefined */
+  let lastRootAt: number | undefined;
 
   async function dump(): Promise<SemanticNode> {
+    screenReads++;
     const root = (await call('device.dump.ui', { deviceId })) as SemanticNode;
     remember(root);
     lastRoot = root;
+    lastRootAt = Date.now();
     return root;
   }
 
@@ -273,18 +288,22 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
    * 화면을 바꿀 수 있는 액션 뒤: 트리가 액션 전과 달라질 때까지(상한 changeMs), 달라졌으면 quietMs 동안 더 바뀌지 않을 때까지(전체 상한 totalMs) 기다린다.
    * 실기기는 탭 직후 관찰에 옛 화면이 보여 에이전트가 같은 탭을 반복했고, 앱 실행 직후 관찰에는 곧 사라질 실행 중 화면이 보였다.
    * 비교는 노드의 역할·이름·testId 만 — 재생 시간·광고 카운트다운 같은 글자, 애니메이션 rect 는 보지 않는다(그것 때문에 상한까지 기다리지 않게).
+   * places 는 관성 없는 스크롤 뒤에만: 자리 변화도 바뀐 것으로 본다(새 이름이 드러나지 않은 스크롤에서 상한까지 기다리지 않게). 자리가 끝없이 바뀌는 화면은 changeMs 까지만 본다.
    * 상한에 닿아도 실패가 아니다.
    */
-  async function settleAfter(before: SemanticNode | undefined, limits = { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0 }): Promise<void> {
+  async function settleAfter(before: SemanticNode | undefined, limits: { changeMs: number; totalMs: number; quietMs: number; places?: boolean } = { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0 }): Promise<void> {
     if (!before || limits.changeMs <= 0 || limits.totalMs <= 0) return;
     const start = Date.now();
     let prev = screenSignature(before);
+    let prevPlaces = limits.places ? placeSignature(before) : '';
     let changed = false;
     let lastChange = start;
     while (Date.now() - start < limits.totalMs) {
       await new Promise((r) => setTimeout(r, stabilityPollMs));
-      const sig = screenSignature(await dump());
-      if (sig !== prev) { changed = true; prev = sig; lastChange = Date.now(); continue; }
+      const root = await dump();
+      const sig = screenSignature(root);
+      const places = limits.places && Date.now() - start < limits.changeMs ? placeSignature(root) : prevPlaces;
+      if (sig !== prev || places !== prevPlaces) { prevPlaces = places; changed = true; prev = sig; lastChange = Date.now(); continue; }
       if (!changed) { if (Date.now() - start >= limits.changeMs) return; continue; }
       if (Date.now() - lastChange >= limits.quietMs) return; // 바뀐 뒤 한 번 이상 같은 화면 + 조용한 시간
     }
@@ -325,18 +344,20 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     return found;
   }
 
-  /** ref 를 현재 화면에서 다시 찾고, 좌표 액션이면 rect 가 두 번 연속 같을 때까지 기다린다 */
+  /** ref 를 현재 화면에서 다시 찾고, 좌표 액션이면 rect 가 두 번 연속 같을 때까지 기다린다. 부른 쪽이 방금 읽은 화면이 있으면 첫 표본으로 쓴다(마지막 표본은 늘 새로 읽은 화면) */
   async function resolveStable(ref: string, needsStableRect: boolean): Promise<SemanticNode> {
     const desc = descriptors.get(ref);
     const deadline = Date.now() + stabilityTimeoutMs;
-    let previous: SemanticNode | undefined;
-    for (;;) {
+    const recent = needsStableRect && lastRoot && lastRootAt !== undefined && Date.now() - lastRootAt <= REUSE_ROOT_MS ? lastRoot : undefined;
+    let previous = recent && resolveIn(recent, ref, desc);
+    if (previous) await new Promise((r) => setTimeout(r, stabilityPollMs));
+    for (let fresh = 1; ; fresh++) {
       const node = resolveIn(await dump(), ref, desc);
       if (!node) throw new EngineError('not-found', `현재 화면에 없는 노드: ${ref}`, { ref, descriptor: desc });
       if (!needsStableRect) return node;
       if (previous && sameRect(previous.rect, node.rect)) return node;
-      // 움직인다는 판정은 표본 둘 이상을 비교한 뒤에만: dump 하나가 기한보다 느린 기기(복잡한 화면·다른 호출자와 줄 서기)에서 멈춘 노드를 거부하지 않게
-      if (previous && Date.now() >= deadline) throw new EngineError('not-actionable', `노드가 계속 움직인다(${stabilityTimeoutMs}ms): ${ref}`, { ref, rect: node.rect });
+      // 움직인다는 판정은 새로 읽은 표본 둘 이상을 비교한 뒤에만: dump 하나가 기한보다 느린 기기(복잡한 화면·다른 호출자와 줄 서기)에서 멈춘 노드를 거부하지 않게
+      if (fresh >= 2 && Date.now() >= deadline) throw new EngineError('not-actionable', `노드가 계속 움직인다(${stabilityTimeoutMs}ms): ${ref}`, { ref, rect: node.rect });
       previous = node;
       await new Promise((r) => setTimeout(r, stabilityPollMs));
     }
@@ -413,7 +434,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       const span = v.dx ? a.width : a.height;
       const half = Math.round(Math.min(2 * SLOW_SCROLL_FRACTION * span, Math.max(MIN_SCROLL_TO_FRACTION * span, need.distance)) / 2);
       const mid = { x: Math.round(a.x + a.width / 2), y: Math.round(a.y + a.height / 2) };
-      await swipeBetween({ x: mid.x - v.dx * half, y: mid.y - v.dy * half }, { x: mid.x + v.dx * half, y: mid.y + v.dy * half }, SLOW_SWIPE_MS);
+      await swipeBetween({ x: mid.x - v.dx * half, y: mid.y - v.dy * half }, { x: mid.x + v.dx * half, y: mid.y + v.dy * half }, HELD_SWIPE);
       // 멈춘 뒤의 자리로 판단한다. 스크롤 중에는 rect 가 계속 바뀐다
       let next: SemanticNode | undefined, prev: SemanticNode | undefined;
       const deadline = Date.now() + stabilityTimeoutMs;
@@ -460,8 +481,8 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
 
   const tapAt = (p: { x: number; y: number }) => call('device.io.tap', { deviceId, x: p.x, y: p.y });
   const longPressAt = (p: { x: number; y: number }) => call('device.io.longpress', { deviceId, x: p.x, y: p.y, durationMs: longPressMs });
-  const swipeBetween = (from: { x: number; y: number }, to: { x: number; y: number }, durationMs = swipeMs) =>
-    call('device.io.swipe', { deviceId, fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs });
+  const swipeBetween = (from: { x: number; y: number }, to: { x: number; y: number }, how: { durationMs: number; holdMs?: number } = { durationMs: swipeMs }) =>
+    call('device.io.swipe', { deviceId, fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, ...how });
   const keys = (names: string[]) => call('device.io.keys', { deviceId, keys: names });
   const button = (name: DeviceButton) => call('device.io.button', { deviceId, button: name });
   /** 키 이름 표에 있거나 KEYCODE_ 로 시작하는 것만 받는다. 오타를 기기 레이어까지 보내지 않는다 */
@@ -475,10 +496,12 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     name: 'mobile',
     spiVersion: 1,
     actions: MOBILE_ACTIONS,
+    screenReads: () => screenReads,
 
     async observe(opts?: ObserveOptions): Promise<Observation> {
       assertOpen();
       if (!opts?.pixels) return { root: redactTree(await dump()) };
+      screenReads++;
       const snap = (await call('device.snapshot', { deviceId })) as SnapshotResult;
       remember(snap.root);
       return { root: redactTree(snap.root), pixels: Buffer.from(snap.screenshot.base64, 'base64'), atomic: snap.atomic };
@@ -545,8 +568,8 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
             half = Math.sign(dy) * Math.min(Math.abs(dy), Math.floor((open.bottom - open.top) / 2));
             y = Math.round(Math.min(open.bottom - Math.abs(half), Math.max(open.top + Math.abs(half), c.y)));
           }
-          await swipeBetween({ x: c.x - dx, y: y - half }, { x: c.x + dx, y: y + half }, parsed.slow ? SLOW_SWIPE_MS : swipeMs);
-          await settleAfter(before);
+          await swipeBetween({ x: c.x - dx, y: y - half }, { x: c.x + dx, y: y + half }, parsed.slow ? HELD_SWIPE : undefined);
+          await settleAfter(before, { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0, places: parsed.slow });
           return;
         }
         default:

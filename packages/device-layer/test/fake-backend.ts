@@ -21,7 +21,7 @@ export class FakeBackend implements DeviceBackend {
   }
   async tap(_: string, p: Point) { await this.rec(`tap ${p.x},${p.y}`); }
   async longPress(_: string, p: Point, d: number) { await this.rec(`longpress ${p.x},${p.y} ${d}`); }
-  async swipe(_: string, a: Point, b: Point) { await this.rec(`swipe ${a.x},${a.y}->${b.x},${b.y}`); }
+  async swipe(_: string, a: Point, b: Point, _ms: number, holdMs = 0) { await this.rec(`swipe ${a.x},${a.y}->${b.x},${b.y}${holdMs ? ` hold ${holdMs}` : ''}`); }
   async text(_: string, t: string) { await this.rec(`text ${t}`); }
   async keys(_: string, k: string[]) { await this.rec(`keys ${k.join('+')}`); }
   async button(_: string, b: string) { await this.rec(`button ${b}`); }

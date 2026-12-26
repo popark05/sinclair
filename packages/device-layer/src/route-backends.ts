@@ -36,7 +36,7 @@ export function routeBackends(backends: readonly DeviceBackend[], opts: RouteBac
     async snapshot(id) { return (await owner(id)).snapshot(id); },
     async tap(id, p) { return (await owner(id)).tap(id, p); },
     async longPress(id, p, ms) { return (await owner(id)).longPress(id, p, ms); },
-    async swipe(id, a, b, ms) { return (await owner(id)).swipe(id, a, b, ms); },
+    async swipe(id, a, b, ms, holdMs) { return (await owner(id)).swipe(id, a, b, ms, holdMs); },
     async text(id, t) { return (await owner(id)).text(id, t); },
     async keys(id, k) { return (await owner(id)).keys(id, k); },
     async button(id, name) { return (await owner(id)).button(id, name); },

@@ -63,6 +63,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
   let refs = new Map<string, number>();
   let nodes = new Map<string, SemanticNode>();
   let lastRoot: SemanticNode | undefined;
+  let screenReads = 0;
 
   /** screencast 를 받는 쪽(있으면 새 탭에도 다시 건다) */
   let castListener: ((f: { jpeg: Uint8Array; width: number; height: number }) => void) | undefined;
@@ -99,6 +100,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
   const dump = async (): Promise<SemanticNode> => {
     for (let attempt = 0; ; attempt++) {
       try {
+        screenReads++;
         const ax = (await cdp.send('Accessibility.getFullAXTree')) as { nodes: AxNode[] };
         const snap = (await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [], includeDOMRects: true })) as unknown as { documents: DomDoc[]; strings: string[] };
         const built = buildTree(ax.nodes, snap.documents[0]!, snap.strings, await page.title().catch(() => ''), viewport);
@@ -167,6 +169,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
     name: 'web',
     spiVersion: 1,
     actions: WEB_ACTIONS,
+    screenReads: () => screenReads,
     browserVersion: browser.version(),
     browserLabel: choice.label,
 
@@ -175,6 +178,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
       const root = redactTree(await dump());
       const location = page.url();
       if (!o?.pixels) return { root, location };
+      screenReads++;
       // 트리와 스크린샷은 같은 순간이 아니다(atomic false) — 녹화 앵커 검사는 트리로
       return { root, location, pixels: new Uint8Array(await page.screenshot()), atomic: false };
     },

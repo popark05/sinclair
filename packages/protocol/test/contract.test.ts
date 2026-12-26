@@ -72,6 +72,8 @@ describe('디바이스 RPC 파라미터 계약', () => {
     expect(Object.keys(tap).sort()).toEqual(['deviceId', 'x', 'y']);
     expect(Object.keys(swipe).sort()).toEqual(['deviceId', 'fromX', 'fromY', 'toX', 'toY']);
     expect(withDuration.durationMs).toBe(300);
+    const held: DeviceRpcParams['device.io.swipe'] = { ...swipe, durationMs: 300, holdMs: 150 }; // 떼기 전에 멈춤(선택)
+    expect(held.holdMs).toBe(150);
   });
 
   it('하드웨어 버튼 이름 목록은 spec 의 값과 일치하고, 기기 호출 파라미터는 모두 deviceId 를 가진다', () => {

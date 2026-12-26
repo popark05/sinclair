@@ -4,7 +4,7 @@
 import { iosScreenBinary, spawnIosScreen } from './ios-screen.ts';
 import { randomBytes } from 'node:crypto';
 import type { AppCrash, DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
-import type { DeviceBackend } from '../backend.ts';
+import { withoutHold, type DeviceBackend } from '../backend.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
 import { createUsbmuxClient, forwardPort, readLockdownValues, type UsbmuxClient } from './usbmux.ts';
 import { REBUILD_HINT } from './xctestrun.ts';
@@ -277,7 +277,8 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     async snapshot(udid): Promise<SnapshotResult> { const capturedAt = new Date().toISOString(); return { ...(await repeatable(udid, (r) => r.snapshot())), capturedAt }; },
     async tap(udid, p: Point) { await (await runner(udid)).tap(p); },
     async longPress(udid, p: Point, durationMs: number) { await (await runner(udid)).longPress(p, durationMs); },
-    async swipe(udid, a: Point, b: Point, durationMs: number) { await (await runner(udid)).swipe(a, b, durationMs); },
+    // XCUITest 의 끝 멈춤(thenHoldForDuration)은 관성을 없애지 못한다(실기 iOS 18.7: 0.3초 밀고 0.5초 멈춰도 손가락 거리의 두 배를 갔다). 1.2초로 밀면 민 만큼만 간다
+    async swipe(udid, a: Point, b: Point, durationMs: number, holdMs?: number) { await (await runner(udid)).swipe(a, b, withoutHold(durationMs, holdMs)); },
     async text(udid, text: string) { await typing(udid, (r) => r.type(text)); },
     async keys(udid, keys: string[]) {
       for (const k of keys) {

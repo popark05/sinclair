@@ -11,6 +11,19 @@ export type TraceMode = (typeof TRACE_MODES)[number];
 export const TRACE_LIMITS = { turns: 60, text: 300, error: 2000 } as const;
 
 export interface TraceRect { x: number; y: number; width: number; height: number }
+/** 턴 하나의 시간 분해(ms). 거부된 턴은 거부된 단계까지 */
+export interface TurnTiming {
+  /** 화면을 읽어 모델에 물을 준비까지. Incident 의 결정적 복구 포함 */
+  observeMs: number;
+  /** 모델의 답을 기다린 시간. 앞 답에 이어서 부른 호출이면 0 */
+  modelMs: number;
+  /** 답을 받은 뒤 실행 전까지: 호출 검사와 안전망의 재관찰 */
+  guardMs: number;
+  /** 엔진의 액션(위치 확인·전환 대기 포함) */
+  performMs: number;
+  /** 이 턴에 기기에 화면을 물은 횟수(엔진이 셀 때만) */
+  reads?: number;
+}
 export interface TraceTurn {
   tool?: string;
   /** 모델이 고른 대상(ref 모양일 때만) */
@@ -21,6 +34,7 @@ export interface TraceTurn {
   change?: string;
   guard?: 'gone' | 'ambiguous' | 'covered';
   retargeted?: string;
+  timing?: TurnTiming;
 }
 export interface TraceStep {
   index: number;
@@ -65,6 +79,10 @@ function closed(v: unknown, rules: Record<string, [boolean, (x: unknown) => bool
   }
   return true;
 }
+const timing = (v: unknown) => {
+  const errors: string[] = [];
+  return closed(v, { observeMs: [true, int], modelMs: [true, int], guardMs: [true, int], performMs: [true, int], reads: [false, int] }, 'timing', errors) && errors.length === 0;
+};
 const rect = (v: unknown) => isRecord(v) && ['x', 'y', 'width', 'height'].every((k) => typeof v[k] === 'number') && Object.keys(v).length === 4;
 
 export function parseTrace(input: unknown): { ok: true; value: Trace } | { ok: false; errors: string[] } {
@@ -80,7 +98,7 @@ export function parseTrace(input: unknown): { ok: true; value: Trace } | { ok: f
       }, `steps[${i}]`, errors)) return;
       if (Array.isArray(s.turns)) s.turns.forEach((t, j) => closed(t, {
         tool: [false, str], ref: [false, str], result: [true, (v) => v === 'ok' || v === 'rejected' || v === 'error'], detail: [false, str], change: [false, str],
-        guard: [false, (v) => v === 'gone' || v === 'ambiguous' || v === 'covered'], retargeted: [false, str],
+        guard: [false, (v) => v === 'gone' || v === 'ambiguous' || v === 'covered'], retargeted: [false, str], timing: [false, timing],
       }, `steps[${i}].turns[${j}]`, errors));
     });
   }

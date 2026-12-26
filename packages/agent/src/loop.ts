@@ -1,7 +1,7 @@
 // agent.act 툴 루프: 매 턴 화면을 관찰해 실행기(모델)에 다음 툴을 묻고, 닫힌 검사를 통과한 호출만 엔진에 실행한다.
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
-import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, isInSystemAlert, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason } from '@sinclair/protocol';
+import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, isInSystemAlert, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason, type TurnTiming } from '@sinclair/protocol';
 import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
@@ -101,6 +101,23 @@ export function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<
   return Promise.race([promise, aborted]).finally(() => signal.removeEventListener('abort', onAbort));
 }
 
+type Phase = Exclude<keyof TurnTiming, 'reads'>;
+/** 턴의 단계별 시간을 잰다: start 로 턴을 열고(관찰부터) enter 로 다음 단계로, read 는 지금까지의 값 */
+function turnWatch(engine: Engine): { start(): void; enter(phase: Phase): void; read(): TurnTiming } {
+  const zero = (): Record<Phase, number> => ({ observeMs: 0, modelMs: 0, guardMs: 0, performMs: 0 });
+  let spent = zero(), phase: Phase = 'observeMs', since = Date.now(), readsAtStart: number | undefined;
+  const enter = (next: Phase): void => {
+    const now = Date.now();
+    spent[phase] += Math.max(0, now - since); // 시계가 뒤로 가도 트레이스가 거부되지 않게
+    phase = next; since = now;
+  };
+  return {
+    start() { spent = zero(); phase = 'observeMs'; since = Date.now(); readsAtStart = engine.screenReads?.(); },
+    enter,
+    read() { enter(phase); return { ...spent, ...(readsAtStart !== undefined ? { reads: engine.screenReads!() - readsAtStart } : {}) }; },
+  };
+}
+
 export interface ActOptions {
   executor: StepExecutor; maxTurns?: number; timeoutMs?: number;
   /** Incident 결정적 복구 정책(권한 요청에 누를 버튼 등) */
@@ -135,6 +152,8 @@ export interface ActResult {
   /** 실패 사유 */
   reason?: string;
   history: AgentTurn[];
+  /** 턴마다의 시간 분해. history 와 같은 순서·길이. 턴 기록에 넣지 않는 까닭: 기록은 모델에 간다 */
+  timings?: TurnTiming[];
   /** 결정적으로 복구한 Incident(종류·복구 동작·횟수) */
   incidents?: Array<{ kind: IncidentKind; action: string; count: number }>;
   /** 녹화(recording-cache): 성공했고 기술자가 가림에 걸리지 않았을 때만. 실행한 툴 호출(대상 기술자·자리표시 글자)과 끝 anchor */
@@ -196,15 +215,16 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   // onTurn: 턴이 기록되는 순간 알린다(Studio 세션 타임라인). 기록 지점이 여럿이라 push 하나에 건다.
   // 그 턴에 모델이 본 화면도 함께(가리기 전 원본) — 대상 ref 를 그 화면에서 풀어 locator 를 만들 수 있게
   let turnScreen: SemanticNode | undefined;
-  if (opts.onTurn) {
-    const push = history.push.bind(history);
-    history.push = (...turns: AgentTurn[]): number => {
-      const start = history.length;
-      const n = push(...turns);
-      turns.forEach((t, i) => { try { opts.onTurn!(t, start + i, turnScreen); } catch { /* 보는 쪽의 오류가 루프를 멈추지 않게 */ } });
-      return n;
-    };
-  }
+  const timings: TurnTiming[] = [];
+  const watch = turnWatch(engine);
+  const push = history.push.bind(history);
+  history.push = (...turns: AgentTurn[]): number => {
+    const start = history.length;
+    const n = push(...turns);
+    const timing = watch.read();
+    turns.forEach((t, i) => { timings.push(timing); try { opts.onTurn?.(t, start + i, turnScreen); } catch { /* 보는 쪽의 오류가 루프를 멈추지 않게 */ } });
+    return n;
+  };
   let modelCalls = 0;
   let usage: StepUsage | undefined;
   const secrets = opts.secrets;
@@ -268,7 +288,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
     const r = recovered.get(key);
     if (r) r.count++; else recovered.set(key, { kind, action, count: 1 });
   };
-  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(startApp ? { startApp } : {}) });
+  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, timings, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(startApp ? { startApp } : {}) });
   const goalSecrets = new Set(SecretBox.mentioned(goal));
   const rp = opts.replayedPrefix;
   const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.${rp.gap ? ' 재생은 이번 실행의 값을 입력하기 직전에 멈췄다: 그 값을 지금 화면에서 읽어 입력하고, 그 뒤로는 목표에 남은 단계만 한다 — 목표가 입력까지면 칸에 값이 보일 때 done.' : ''}`) : undefined;
@@ -313,6 +333,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   };
   try {
     for (let turn = 0; turn < maxTurns; turn++) {
+      watch.start();
       if (Date.now() >= deadline) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
       let observed;
       try { observed = await raceAbort(engine.observe(pixels || guardPixels ? { pixels: true } : undefined), aborter.signal); } catch (err) {
@@ -409,6 +430,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
           const incident = [note, batchNote].filter(Boolean).join('\n') || undefined; note = undefined; batchNote = undefined;
           // 목표는 작성자의 글이라 개인정보 가림을 하지 않는다(작성자가 쓴 이메일·번호를 입력하는 목표가 있다) — 비밀값만
           const request = { goal: secrets ? secrets.redact(goal) : goal, ...(handOff ? { handOff } : {}), ...(incident ? { incident: hide(incident) } : {}), observation, history: history.map((h) => ({ ...h })), tools: toolSchemas(table), ...(appNotes ? { appNotes } : {}), ...(ex ? { mode: 'explore' as const } : {}), ...(pixels && observed.pixels ? { pixels: observed.pixels } : {}) };
+          watch.enter('modelMs');
           reply = await raceAbort(opts.executor.next(request, aborter.signal), aborter.signal);
         } catch (err) {
           if (err instanceof ModelConfigError) throw err; // 설정 문제는 테스트 실패가 아니다: 러너가 blocked 로 다룬다
@@ -417,6 +439,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
           const msg = hide(err instanceof Error ? err.message : String(err));
           return fail(`모델 호출 실패: ${msg.length > MAX_DETAIL ? `${msg.slice(0, MAX_DETAIL)}…` : msg}`);
         }
+        watch.enter('guardMs');
         usage = addUsage(usage, reply.usage);
         // 탐색의 토큰 예산: 넘으면 이번 호출을 실행하지 않고 끝낸다
         if (ex?.maxTokens !== undefined && usage && usage.inputTokens + usage.outputTokens >= ex.maxTokens) {
@@ -432,6 +455,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
           if (n < reply.more.length) batchNote = skippedNote(reply.more.slice(n), '이어서 부를 수 있는 것은 type·clear 뒤의 type·clear·tap·submit 뿐');
         }
       }
+      if (queued) watch.enter('guardMs');
       if (!call) {
         history.push({ result: 'rejected', detail: `툴을 부르지 않음 — 한 턴에 툴 하나를 불러야 함${said ? `: ${said.slice(0, MAX_DETAIL)}` : ''}` });
         continue;
@@ -526,6 +550,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       const callKey = callKeyOf(checked.call.name, input);
       ctx = { ...ctx, signal: aborter.signal };
       let outcome: void | string;
+      watch.enter('performMs');
       try {
         try {
           outcome = await spec.run(engine, input, ctx);

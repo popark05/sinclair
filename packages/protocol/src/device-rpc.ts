@@ -102,7 +102,7 @@ export interface DeviceParams { deviceId: string }
 export interface TapParams extends DeviceParams { x: number; y: number }
 export interface LongPressParams extends TapParams { /** 기본 800 */ durationMs?: number }
 /** 좌표 키는 camelCase (durationMs 와 같은 규칙) */
-export interface SwipeParams extends DeviceParams { fromX: number; fromY: number; toX: number; toY: number; /** 기본 300 */ durationMs?: number }
+export interface SwipeParams extends DeviceParams { fromX: number; fromY: number; toX: number; toY: number; /** 기본 300 */ durationMs?: number; /** 떼기 전에 끝점에서 멈추는 시간(기본 0). 관성이 없어 민 만큼만 움직인다. 멈출 수 없는 기기 경로는 대신 천천히 민다 */ holdMs?: number }
 export interface TextParams extends DeviceParams { text: string }
 /** KEYCODE_* 상수 또는 숫자 키코드 */
 export interface KeysParams extends DeviceParams { keys: string[] }

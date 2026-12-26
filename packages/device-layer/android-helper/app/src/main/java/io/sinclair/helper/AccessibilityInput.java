@@ -45,17 +45,29 @@ final class AccessibilityInput {
         return dispatch(service, p, Math.max(durationMs, TAP_DURATION_MS));
     }
 
-    static Outcome swipe(AccessibilityService service, float fromX, float fromY, float toX, float toY, long durationMs) throws InterruptedException {
+    /** holdMs 가 있으면 끝점에서 그만큼 멈췄다가 뗀다: 떼는 순간의 속도가 0 이라 목록이 관성으로 더 가지 않는다. */
+    static Outcome swipe(AccessibilityService service, float fromX, float fromY, float toX, float toY, long durationMs, long holdMs) throws InterruptedException {
         Path p = new Path();
         p.moveTo(fromX, fromY);
         p.lineTo(toX, toY);
-        return dispatch(service, p, Math.max(durationMs, TAP_DURATION_MS));
+        long ms = Math.max(durationMs, TAP_DURATION_MS);
+        if (holdMs <= 0) return dispatch(service, p, ms);
+        GestureDescription.StrokeDescription drag = new GestureDescription.StrokeDescription(p, 0L, ms, true);
+        Outcome moved = dispatch(service, drag, ms);
+        if (!moved.ok) return moved;
+        Path stay = new Path();
+        stay.moveTo(toX, toY);
+        // 이미 민 뒤다: 멈추기가 거부돼도 실패로 알리지 않는다(호스트가 shell 로 한 번 더 밀면 두 번 움직인다)
+        dispatch(service, drag.continueStroke(stay, 0L, holdMs, false), holdMs);
+        return moved;
     }
 
     private static Outcome dispatch(AccessibilityService service, Path path, long durationMs) throws InterruptedException {
-        GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0L, durationMs))
-                .build();
+        return dispatch(service, new GestureDescription.StrokeDescription(path, 0L, durationMs), durationMs);
+    }
+
+    private static Outcome dispatch(AccessibilityService service, GestureDescription.StrokeDescription stroke, long durationMs) throws InterruptedException {
+        GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
         CountDownLatch done = new CountDownLatch(1);
         AtomicBoolean completed = new AtomicBoolean(false);
         boolean accepted = service.dispatchGesture(gesture, new AccessibilityService.GestureResultCallback() {

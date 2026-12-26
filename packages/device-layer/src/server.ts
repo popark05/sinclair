@@ -46,7 +46,7 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
   d.register('device.io.longpress', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).longPress(id, point(p), num(p, 'durationMs', 800)); return null; });
   d.register('device.io.swipe', async (p) => {
     const id = str(p, 'deviceId');
-    await (await find(id)).swipe(id, point(p, 'from'), point(p, 'to'), num(p, 'durationMs', 300));
+    await (await find(id)).swipe(id, point(p, 'from'), point(p, 'to'), num(p, 'durationMs', 300), num(p, 'holdMs', 0));
     return null;
   });
   d.register('device.io.text', async (p) => { const id = str(p, 'deviceId'); await (await find(id)).text(id, str(p, 'text')); return null; });

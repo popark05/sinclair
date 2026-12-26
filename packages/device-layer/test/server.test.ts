@@ -60,6 +60,8 @@ describe('device.io.swipe 파라미터 키', () => {
     const ok = await d.handle(req('device.io.swipe', { deviceId: 'FAKE1', fromX: 0, fromY: 100, toX: 0, toY: 10 }));
     expect(ok.error).toBeUndefined();
     expect(b.calls).toEqual(['swipe 0,100->0,10']);
+    await d.handle(req('device.io.swipe', { deviceId: 'FAKE1', fromX: 0, fromY: 100, toX: 0, toY: 10, holdMs: 150 }));
+    expect(b.calls.at(-1)).toBe('swipe 0,100->0,10 hold 150');
     const bad = await d.handle(req('device.io.swipe', { deviceId: 'FAKE1', fromx: 0, fromy: 100, tox: 0, toy: 10 }));
     expect(bad.error?.code).toBe(RPC_ERRORS.invalidParams);
     expect(bad.error?.message).toContain('fromX');

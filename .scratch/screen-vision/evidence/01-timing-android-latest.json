@@ -1,0 +1,358 @@
+{
+ "at": "2026-12-25T23:46:39.473Z",
+ "passed": 5,
+ "of": 5,
+ "actMsMedian": 19613,
+ "share": {
+  "observeMs": 0.005,
+  "modelMs": 0.437,
+  "guardMs": 0.013,
+  "performMs": 0.545
+ },
+ "allTurnsMedian": {
+  "observeMs": 21,
+  "modelMs": 1685,
+  "guardMs": 29,
+  "performMs": 523,
+  "reads": 6
+ },
+ "okTapMedian": {
+  "n": 10,
+  "observeMs": 21,
+  "modelMs": 1521,
+  "guardMs": 57,
+  "performMs": 678,
+  "reads": 6
+ },
+ "runs": [
+  {
+   "test": "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #1",
+   "result": "passed",
+   "actMs": 18523,
+   "turns": [
+    {
+     "tool": "scroll_to",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 2118,
+     "guardMs": 0,
+     "performMs": 9217,
+     "reads": 32
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 19,
+     "modelMs": 1585,
+     "guardMs": 29,
+     "performMs": 966,
+     "reads": 7
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 20,
+     "modelMs": 1669,
+     "guardMs": 79,
+     "performMs": 842,
+     "reads": 7
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 17,
+     "modelMs": 1933,
+     "guardMs": 0,
+     "performMs": 1,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #2",
+   "result": "passed",
+   "actMs": 20459,
+   "turns": [
+    {
+     "tool": "scroll_to",
+     "result": "ok",
+     "observeMs": 13,
+     "modelMs": 2612,
+     "guardMs": 0,
+     "performMs": 9368,
+     "reads": 33
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 18,
+     "modelMs": 1723,
+     "guardMs": 22,
+     "performMs": 688,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 18,
+     "modelMs": 1609,
+     "guardMs": 123,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 27,
+     "modelMs": 1438,
+     "guardMs": 188,
+     "performMs": 506,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 16,
+     "modelMs": 2089,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #3",
+   "result": "passed",
+   "actMs": 19613,
+   "turns": [
+    {
+     "tool": "scroll_to",
+     "result": "ok",
+     "observeMs": 23,
+     "modelMs": 1701,
+     "guardMs": 0,
+     "performMs": 9189,
+     "reads": 32
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 19,
+     "modelMs": 1456,
+     "guardMs": 29,
+     "performMs": 791,
+     "reads": 7
+    },
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 22,
+     "modelMs": 1192,
+     "guardMs": 66,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 22,
+     "modelMs": 1334,
+     "guardMs": 168,
+     "performMs": 523,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 14,
+     "modelMs": 3064,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #4",
+   "result": "passed",
+   "actMs": 18914,
+   "turns": [
+    {
+     "tool": "scroll_to",
+     "result": "ok",
+     "observeMs": 26,
+     "modelMs": 1744,
+     "guardMs": 0,
+     "performMs": 9326,
+     "reads": 33
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 12,
+     "modelMs": 1269,
+     "guardMs": 28,
+     "performMs": 845,
+     "reads": 7
+    },
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 24,
+     "modelMs": 1651,
+     "guardMs": 75,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 25,
+     "modelMs": 1348,
+     "guardMs": 173,
+     "performMs": 522,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 43,
+     "modelMs": 1802,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #5",
+   "result": "passed",
+   "actMs": 20009,
+   "turns": [
+    {
+     "tool": "scroll_to",
+     "result": "ok",
+     "observeMs": 23,
+     "modelMs": 1840,
+     "guardMs": 0,
+     "performMs": 9217,
+     "reads": 33
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 21,
+     "modelMs": 1627,
+     "guardMs": 34,
+     "performMs": 668,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "rejected",
+     "observeMs": 16,
+     "modelMs": 1551,
+     "guardMs": 87,
+     "performMs": 0,
+     "reads": 2
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 25,
+     "modelMs": 2386,
+     "guardMs": 166,
+     "performMs": 487,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 19,
+     "modelMs": 1842,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "cycleId": "timing",
+  "total": {
+   "modelCalls": 24,
+   "inputTokens": 28633,
+   "outputTokens": 1610,
+   "cacheReadTokens": 76935,
+   "cacheWriteTokens": 3345,
+   "cacheHitRate": 0.706389503548704
+  },
+  "byTarget": {
+   "t": {
+    "modelCalls": 24,
+    "inputTokens": 28633,
+    "outputTokens": 1610,
+    "cacheReadTokens": 76935,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.706389503548704
+   }
+  },
+  "byTest": {
+   "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #1": {
+    "modelCalls": 4,
+    "inputTokens": 4497,
+    "outputTokens": 279,
+    "cacheReadTokens": 10035,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.5613357945964088
+   },
+   "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #2": {
+    "modelCalls": 5,
+    "inputTokens": 6034,
+    "outputTokens": 330,
+    "cacheReadTokens": 16725,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7348741157344347
+   },
+   "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #3": {
+    "modelCalls": 5,
+    "inputTokens": 6034,
+    "outputTokens": 339,
+    "cacheReadTokens": 16725,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7348741157344347
+   },
+   "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #4": {
+    "modelCalls": 5,
+    "inputTokens": 6034,
+    "outputTokens": 334,
+    "cacheReadTokens": 16725,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7348741157344347
+   },
+   "설정 > 휴대전화 정보 > 소프트웨어 정보 열기 #5": {
+    "modelCalls": 5,
+    "inputTokens": 6034,
+    "outputTokens": 328,
+    "cacheReadTokens": 16725,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.7348741157344347
+   }
+  },
+  "byModel": {
+   "claude-sonnet-5-5": {
+    "inputTokens": 28633,
+    "outputTokens": 1610,
+    "cacheReadTokens": 76935,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.706389503548704
+   }
+  },
+  "recording": {
+   "replayed": 0,
+   "handedOff": 0,
+   "live": 0,
+   "replayRate": null
+  }
+ }
+}
