@@ -29,6 +29,10 @@ final class TreeDumper {
     private static volatile long webGaveUpAt = -WEB_CONTENT_BACKOFF_MS;
     private int nextRef = 0;
     private boolean emptyWebView = false;
+    /** 지금 WebView 안이면 1 이상 */
+    private int webDepth = 0;
+    /** 보이지 않는 노드 안을 들여다보는 횟수의 상한(긴 웹 페이지의 화면 밖 행 때문에 dump 가 느려지지 않게) */
+    private int hiddenBudget = 400;
 
     TreeDumper(AccessibilityService service) {
         this.service = service;
@@ -175,6 +179,7 @@ final class TreeDumper {
 
         if (depth < MAX_DEPTH) {
             JSONArray children = new JSONArray();
+            if (role.equals("webview")) webDepth++;
             int count = node.getChildCount();
             for (int i = 0; i < count; i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
@@ -186,6 +191,7 @@ final class TreeDumper {
                     recycle(child);
                 }
             }
+            if (role.equals("webview")) webDepth--;
             if (children.length() > 0) o.put("children", children);
             else if (role.equals("webview")) emptyWebView = true;
         }
@@ -193,19 +199,23 @@ final class TreeDumper {
     }
 
     /**
-     * 보이지 않는다고 표시된 노드의 바로 아래에서 보이는 자식만 부모에 붙인다.
-     * Compose 는 AndroidView(WebView·지도 등)를 감싼 노드를 접근성 서비스가 켜져 있으면 일부러 보이지 않음으로 표시한다. 그대로 버리면 화면 전체가 WebView 인
-     * 앱의 트리가 빈다(실기 SM-F936N, Kia 앱). 보통의 숨은 뷰는 자식도 숨음이라 붙는 것이 없고, 화면 밖 페이지까지 읽지 않게 부모와 겹치는 것만 본다.
+     * 보이지 않는다고 표시된 노드 안에서 보이는 자식만 부모에 붙인다. 보통의 숨은 뷰는 자식도 숨음이라 붙는 것이 없다.
+     * - Compose 는 AndroidView(WebView·지도 등)를 감싼 노드를 접근성 서비스가 켜져 있으면 일부러 보이지 않음으로 표시한다. 그대로 버리면 화면 전체가
+     *   WebView 인 앱의 트리가 빈다(실기 SM-F936N, Kia 앱). 바로 아래만, 화면 밖 페이지까지 읽지 않게 부모와 겹치는 것만 본다.
+     * - 웹에서는 높이 0 인 틀 여러 겹 안에 내용이 떠 있기도 하다(같은 앱의 사용설명서). 화면 밖 행도 크기 0 이라 읽는 수에 상한(hiddenBudget)을 둔다.
      */
     private void addVisibleInside(AccessibilityNodeInfo hidden, AccessibilityNodeInfo parent, JSONArray out, int depth) throws JSONException {
         Rect b = boundsOf(hidden);
-        if (b.isEmpty() || !Rect.intersects(b, boundsOf(parent))) return;
+        if (b.isEmpty() ? webDepth == 0 : !Rect.intersects(b, boundsOf(parent))) return;
+        if (depth >= MAX_DEPTH) return;
         int count = hidden.getChildCount();
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < count && hiddenBudget > 0; i++) {
+            hiddenBudget--;
             AccessibilityNodeInfo child = hidden.getChild(i);
             if (child == null) continue;
             try {
                 if (child.isVisibleToUser()) out.put(toNode(child, depth));
+                else if (webDepth > 0 && boundsOf(child).isEmpty()) addVisibleInside(child, hidden, out, depth + 1);
             } finally {
                 recycle(child);
             }

@@ -1,0 +1,422 @@
+{
+ "app": "com.kia.oneapp.kr.qa (로그인, 차 연결됨)",
+ "model": "claude-sonnet-5-5 medium, 글만",
+ "note": "검색어 입력의 도착 확인은 전에는 조건이 틀렸다(스크롤하면 놓침). 전후 비교에서 뺀다",
+ "before(헬퍼 0.2.5)": [
+  [
+   {
+    "name": "사용설명서",
+    "ok": true,
+    "reached": true,
+    "ms": 12952,
+    "turns": [
+     "tap!",
+     "tap",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "점검 상태",
+    "ok": false,
+    "reached": true,
+    "ms": 39057,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "tap",
+     "scroll",
+     "scroll_to!",
+     "back",
+     "tap",
+     "scroll",
+     "back",
+     "tap",
+     "scroll"
+    ]
+   },
+   {
+    "name": "연말결산",
+    "ok": true,
+    "reached": true,
+    "ms": 18088,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "tap!",
+     "done"
+    ]
+   },
+   {
+    "name": "검색어 입력",
+    "ok": true,
+    "reached": false,
+    "ms": 33019,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "scroll",
+     "type!",
+     "tap",
+     "scroll",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "견적 RV",
+    "ok": true,
+    "reached": true,
+    "ms": 17450,
+    "turns": [
+     "tap!",
+     "tap",
+     "tap",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "경고등",
+    "ok": false,
+    "reached": true,
+    "ms": 38533,
+    "turns": [
+     "tap!",
+     "tap",
+     "tap",
+     "tap",
+     "scroll",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "scroll",
+     "back"
+    ]
+   }
+  ],
+  [
+   {
+    "name": "사용설명서",
+    "ok": true,
+    "reached": false,
+    "ms": 29684,
+    "turns": [
+     "back",
+     "tap",
+     "tap",
+     "tap",
+     "tap",
+     "back",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "점검 상태",
+    "ok": false,
+    "reached": false,
+    "ms": 40336,
+    "turns": [
+     "tap!",
+     "tap",
+     "scroll_to!",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "back"
+    ]
+   },
+   {
+    "name": "연말결산",
+    "ok": true,
+    "reached": true,
+    "ms": 25212,
+    "turns": [
+     "tap!",
+     "scroll_to",
+     "tap",
+     "scroll_to!",
+     "done"
+    ]
+   },
+   {
+    "name": "검색어 입력",
+    "ok": true,
+    "reached": false,
+    "ms": 26618,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "type!",
+     "tap",
+     "scroll",
+     "done"
+    ]
+   },
+   {
+    "name": "견적 RV",
+    "ok": true,
+    "reached": true,
+    "ms": 22388,
+    "turns": [
+     "tap!",
+     "tap",
+     "tap",
+     "tap!",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "경고등",
+    "ok": false,
+    "reached": false,
+    "ms": 36105,
+    "turns": [
+     "tap!",
+     "scroll_to",
+     "tap",
+     "tap",
+     "tap",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap"
+    ]
+   }
+  ]
+ ],
+ "after(헬퍼 0.2.6 + 빈 본문 대기)": [
+  [
+   {
+    "name": "사용설명서",
+    "ok": true,
+    "reached": true,
+    "ms": 22189,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "tap",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "점검 상태",
+    "ok": false,
+    "reached": true,
+    "ms": 56174,
+    "turns": [
+     "tap!",
+     "tap",
+     "tap",
+     "scroll_to!",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap"
+    ]
+   },
+   {
+    "name": "연말결산",
+    "ok": true,
+    "reached": true,
+    "ms": 26524,
+    "turns": [
+     "tap!",
+     "scroll_to",
+     "tap",
+     "scroll_to!",
+     "done"
+    ]
+   },
+   {
+    "name": "검색어 입력",
+    "ok": true,
+    "reached": false,
+    "ms": 42602,
+    "turns": [
+     "tap!",
+     "scroll!",
+     "tap",
+     "tap!",
+     "clear",
+     "type!",
+     "tap",
+     "tap",
+     "tap!",
+     "tap",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "견적 RV",
+    "ok": true,
+    "reached": true,
+    "ms": 24304,
+    "turns": [
+     "tap!",
+     "tap!",
+     "tap",
+     "tap",
+     "scroll",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "경고등",
+    "ok": true,
+    "reached": true,
+    "ms": 21221,
+    "turns": [
+     "scroll",
+     "tap",
+     "tap",
+     "tap",
+     "done"
+    ]
+   }
+  ],
+  [
+   {
+    "name": "사용설명서",
+    "ok": true,
+    "reached": true,
+    "ms": 22137,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "tap",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "점검 상태",
+    "ok": false,
+    "reached": false,
+    "ms": 45539,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "back",
+     "tap",
+     "back"
+    ]
+   },
+   {
+    "name": "연말결산",
+    "ok": true,
+    "reached": true,
+    "ms": 16137,
+    "turns": [
+     "tap!",
+     "scroll_to",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "검색어 입력",
+    "ok": true,
+    "reached": true,
+    "ms": 25878,
+    "turns": [
+     "tap!",
+     "scroll",
+     "tap",
+     "type!",
+     "tap",
+     "scroll",
+     "done"
+    ]
+   },
+   {
+    "name": "견적 RV",
+    "ok": true,
+    "reached": true,
+    "ms": 28256,
+    "turns": [
+     "tap!",
+     "tap",
+     "tap",
+     "scroll",
+     "scroll",
+     "tap",
+     "done"
+    ]
+   },
+   {
+    "name": "경고등",
+    "ok": true,
+    "reached": true,
+    "ms": 19790,
+    "turns": [
+     "scroll",
+     "tap",
+     "tap",
+     "tap",
+     "done"
+    ]
+   }
+  ]
+ ],
+ "점검 상태를 분명한 문장으로": [
+  [
+   {
+    "name": "점검 상태(분명한 문장)",
+    "ok": true,
+    "reached": true,
+    "ms": 16745,
+    "turns": [
+     "scroll_to",
+     "tap",
+     "tap",
+     "done"
+    ]
+   }
+  ],
+  [
+   {
+    "name": "점검 상태(분명한 문장)",
+    "ok": true,
+    "reached": true,
+    "ms": 18732,
+    "turns": [
+     "back",
+     "tap",
+     "tap",
+     "done"
+    ]
+   }
+  ]
+ ]
+}

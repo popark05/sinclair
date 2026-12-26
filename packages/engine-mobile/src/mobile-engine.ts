@@ -20,6 +20,8 @@ export interface MobileEngineOptions {
   settleChangeMs?: number;
   /** 앱 실행(session.open·restart) 뒤 화면이 잠잠해지기를 기다리는 전체 상한(ms). 스플래시·로딩을 지나 첫 화면까지. 0 이면 기다리지 않는다 */
   launchSettleMs?: number;
+  /** 동작 뒤 화면 본문이 아직 비어 있을 때(갓 열린 WebView 등) 내용을 기다리는 상한(ms). 0 이면 기다리지 않는다 */
+  blankWaitMs?: number;
   /** 롱프레스·스와이프 기본 시간(ms). Android 롱프레스 기준 500ms 보다 넉넉히 */
   longPressMs?: number;
   swipeMs?: number;
@@ -37,6 +39,12 @@ const DEFAULT_LAUNCH_SETTLE_MS = 8_000;
 const LAUNCH_CHANGE_MS = 1_500;
 /** 앱 실행: 스플래시가 잠깐 멈춰 있다가 바뀌기도 해서, 이만큼 안 바뀌어야 다 떴다고 본다 */
 const LAUNCH_QUIET_MS = 500;
+/** 갓 열린 WebView 의 내용은 탭 뒤 2~5초에 왔다(실기 SM-F936N, Kia 앱). 그 전의 빈 틀을 본 에이전트는 잘못 들어온 줄 알고 되돌아가기를 되풀이했다 */
+const DEFAULT_BLANK_WAIT_MS = 6_000;
+/** WebView 도 없이 머리글만 있는 화면은 짧게만 기다린다: 그림·지도처럼 원래 글자가 없는 화면일 수 있다 */
+const BLANK_FRAME_WAIT_MS = 1_500;
+/** 화면 위쪽 이만큼은 머리글로 본다(높이 비율) */
+const HEADER_FRACTION = 0.15;
 const DEFAULT_LONG_PRESS_MS = 800;
 /** 스와이프 한 번의 시간. 너무 빠르면 플링(관성)으로, 너무 느리면 드래그로 해석된다. adb shell input swipe 의 관례값 */
 const DEFAULT_SWIPE_MS = 300;
@@ -96,6 +104,26 @@ function placeSignature(root: SemanticNode): string {
   const parts: string[] = [];
   forEachNode(root, (n) => { parts.push(`${n.role}|${n.name ?? ''}|${n.testId ?? ''}|${n.rect?.x},${n.rect?.y},${n.rect?.width},${n.rect?.height}`); });
   return parts.join('\n');
+}
+
+/** 본문이 아직 없는 화면인가: 'web' = 큰 WebView 에 조작할 것이 없고 글자가 하나 이하(로딩 안내), 'frame' = 머리글 아래에 글자·이름이 하나도 없음 */
+function blankBody(root: SemanticNode): 'web' | 'frame' | undefined {
+  const screen = root.rect;
+  if (!screen || screen.width * screen.height <= 0) return undefined;
+  const says = (n: SemanticNode): boolean => !!(n.name ?? n.text ?? n.value ?? n.placeholder)?.trim();
+  let web: SemanticNode | undefined, body = false;
+  forEachNode(root, (n) => {
+    if (n.role === 'webview' && n.rect && n.rect.width * n.rect.height >= (screen.width * screen.height) / 4) web ??= n;
+    if (says(n) && n.rect && n.rect.y + n.rect.height / 2 > screen.y + screen.height * HEADER_FRACTION) body = true;
+  });
+  if (!web) return body ? undefined : 'frame';
+  let words = 0, controls = 0;
+  forEachNode(web, (n) => {
+    if (n === web) return;
+    if (says(n)) words++;
+    if (n.role === 'button' || n.role === 'link' || n.role === 'checkbox' || EDITABLE_ROLES.has(n.role)) controls++;
+  });
+  return words <= 1 && controls === 0 ? 'web' : undefined;
 }
 
 function sameDescriptor(a: Descriptor, b: Descriptor): boolean {
@@ -234,6 +262,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
   const launchSettleMs = options.launchSettleMs ?? DEFAULT_LAUNCH_SETTLE_MS;
   const longPressMs = options.longPressMs ?? DEFAULT_LONG_PRESS_MS;
   const swipeMs = options.swipeMs ?? DEFAULT_SWIPE_MS;
+  const blankWaitMs = options.blankWaitMs ?? DEFAULT_BLANK_WAIT_MS;
+  /** 기다려도 본문이 비어 있던 화면(그림·지도 등): 본문 있는 화면을 다시 볼 때까지 기다리지 않는다 */
+  let blankForGood = false;
   const descriptors = new Map<string, Descriptor>();
   let closed = false;
   /** 마지막으로 연 앱: 실패했을 때 그 앱의 로그를 본다(열리다 죽을 수 있어 실행 전에 적는다) */
@@ -289,6 +320,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
    * 실기기는 탭 직후 관찰에 옛 화면이 보여 에이전트가 같은 탭을 반복했고, 앱 실행 직후 관찰에는 곧 사라질 실행 중 화면이 보였다.
    * 비교는 노드의 역할·이름·testId 만 — 재생 시간·광고 카운트다운 같은 글자, 애니메이션 rect 는 보지 않는다(그것 때문에 상한까지 기다리지 않게).
    * places 는 관성 없는 스크롤 뒤에만: 자리 변화도 바뀐 것으로 본다(새 이름이 드러나지 않은 스크롤에서 상한까지 기다리지 않게). 자리가 끝없이 바뀌는 화면은 changeMs 까지만 본다.
+   * 잠잠해졌는데 본문이 비어 있으면(blankBody) 내용이 뜰 때까지 따로 blankWaitMs 까지 더 기다린다.
    * 상한에 닿아도 실패가 아니다.
    */
   async function settleAfter(before: SemanticNode | undefined, limits: { changeMs: number; totalMs: number; quietMs: number; places?: boolean } = { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0 }): Promise<void> {
@@ -298,13 +330,23 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     let prevPlaces = limits.places ? placeSignature(before) : '';
     let changed = false;
     let lastChange = start;
-    while (Date.now() - start < limits.totalMs) {
+    let blank: ReturnType<typeof blankBody>;
+    const waitsBlank = (): boolean => {
+      if (!blank || !changed || blankForGood) return false;
+      if (Date.now() - start < (blank === 'web' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS))) return true;
+      blankForGood = true;
+      return false;
+    };
+    while (Date.now() - start < limits.totalMs || waitsBlank()) {
       await new Promise((r) => setTimeout(r, stabilityPollMs));
       const root = await dump();
+      blank = blankBody(root);
+      if (!blank) blankForGood = false;
       const sig = screenSignature(root);
       const places = limits.places && Date.now() - start < limits.changeMs ? placeSignature(root) : prevPlaces;
       if (sig !== prev || places !== prevPlaces) { prevPlaces = places; changed = true; prev = sig; lastChange = Date.now(); continue; }
       if (!changed) { if (Date.now() - start >= limits.changeMs) return; continue; }
+      if (waitsBlank()) continue;
       if (Date.now() - lastChange >= limits.quietMs) return; // 바뀐 뒤 한 번 이상 같은 화면 + 조용한 시간
     }
   }

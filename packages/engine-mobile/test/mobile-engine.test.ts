@@ -5,7 +5,7 @@ import type { SemanticNode } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
 import { ScenarioBackend } from './scenario-backend.ts';
 
-function setup(opts: { stabilityTimeoutMs?: number; stabilityPollMs?: number; settleChangeMs?: number; launchSettleMs?: number } = {}) {
+function setup(opts: { stabilityTimeoutMs?: number; stabilityPollMs?: number; settleChangeMs?: number; launchSettleMs?: number; blankWaitMs?: number } = {}) {
   const backend = new ScenarioBackend();
   // 가짜 앱은 testId 에 패키지가 없어 '이미 떠 있음' 을 모른다: 실행 대기 상한을 짧게(실행 대기 자체는 그 테스트가 기본값으로 본다)
   const engine = createMobileEngine(rpcOverDispatcher(createDeviceServer([backend])), { deviceId: 'PHONE1', appId: 'com.example.app', launchSettleMs: 200, ...opts });
@@ -57,6 +57,45 @@ describe('createMobileEngine', () => {
     };
     expect(await reads(() => new Promise((r) => setTimeout(r, 400)))).toBe(4);
     expect(await reads((e) => e.keyboard!.press('Tab'))).toBe(4);
+  });
+
+  describe('탭 뒤 화면 본문이 아직 비어 있으면 내용이 뜰 때까지 기다린다', () => {
+    const R = (y: number, height: number) => ({ x: 0, y, width: 1080, height });
+    const frame = (...children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children: [{ ref: '@b', role: 'button', name: '뒤로', rect: R(80, 100) }, ...children] });
+    const web = (...children: SemanticNode[]): SemanticNode => frame({ ref: '@w', role: 'webview', rect: R(200, 2000), children }, { ref: '@c', role: 'button', name: '닫기', rect: R(2250, 100) });
+    const loaded = web({ ref: '@t', role: 'text', text: '차량 상태가 양호합니다', rect: R(300, 80) }, { ref: '@g', role: 'button', name: '정비 이력', rect: R(500, 100) });
+    /** 로그인 탭 뒤 dump 마다 stages 의 화면을 차례로(각각 몇 번) 보여 준다 */
+    const tapThrough = async (stages: Array<[SemanticNode, number]>, opts = {}) => {
+      const { backend, engine } = setup({ blankWaitMs: 1500, ...opts });
+      const [btn] = await engine.locate({ role: 'button', name: '로그인' });
+      const real = backend.dumpUi.bind(backend); const tap = backend.tap.bind(backend); let tapped = false;
+      backend.tap = async (id, p) => { tapped = true; await tap(id, p); };
+      backend.dumpUi = async () => {
+        if (!tapped) return real();
+        backend.dumps++;
+        const s = stages[0]!; if (stages.length > 1 && --s[1] < 0) stages.shift();
+        return structuredClone(stages[0]![0]);
+      };
+      const t0 = Date.now(); await engine.perform(btn!.ref, 'tap');
+      return { engine, backend, ms: Date.now() - t0, last: JSON.stringify((await engine.observe()).root) };
+    };
+    it('머리글만 있는 틀 → 빈 WebView → 로딩 글 하나 → 내용', async () => {
+      const r = await tapThrough([[frame(), 3], [web(), 3], [web({ ref: '@l', role: 'text', text: '처리하고 있습니다', rect: R(900, 80) }), 3], [loaded, 0]]);
+      expect(r.last).toContain('양호합니다');
+      expect(r.backend.dumps).toBeGreaterThanOrEqual(12);
+    });
+    it('끝내 비어 있으면 상한에서 끝나고, 내용 있는 화면을 볼 때까지 다시 기다리지 않는다', async () => {
+      const stages: Array<[SemanticNode, number]> = [[web(), 0]];
+      const r = await tapThrough(stages);
+      expect(r.ms).toBeGreaterThanOrEqual(1400);
+      // 이번에도 바뀌었지만 여전히 빈 화면
+      r.backend.tap = async () => { stages[0] = [web({ ref: '@v', role: 'view', name: '', testId: 'canvas', rect: R(300, 900) }), 0]; };
+      const t0 = Date.now(); await r.engine.perform('@c', 'tap');
+      expect(Date.now() - t0).toBeLessThan(1000);
+    });
+    it('본문이 있는 화면은 더 기다리지 않는다', async () => {
+      expect((await tapThrough([[loaded, 0]])).ms).toBeLessThan(700);
+    });
   });
 
   it('앞에서 읽은 화면에 없던 노드도 새로 읽어 찾고, 그 화면과 자리가 다르면 멈출 때까지 기다린다', async () => {
