@@ -1,6 +1,6 @@
 // 닫힌 툴 계약: 하나의 action spec 에서 모델용 스키마와 실행이 함께 나온다. 검사기는 스키마와 같은 판단을 한다.
 import { describe, it, expect } from 'vitest';
-import { ACTIONS, toolSchemas, checkToolCall } from '../src/index.ts';
+import { ACTIONS, VISION_ACTIONS, toolSchemas, checkToolCall } from '../src/index.ts';
 
 describe('action spec', () => {
   it('툴 열(tap·type·clear·submit·scroll·scroll_to·back·enter_secret·blocked·done) 모두 설명·인자 스키마·실행을 가진다', () => {
@@ -35,6 +35,13 @@ describe('action spec', () => {
     expect(ACTIONS.blocked.description).toMatch(/지어내지/);
     // 실기: '성공 여부를 알려줘' 목표에서 실패를 done 으로 보고해 세션이 "성공" 으로 보였다 — 이루지 못했으면 done 이 아니다
     expect(ACTIONS.done.description).toMatch(/이루지 못했으면.*blocked/);
+  });
+
+  it('look(screen-vision 06): 인자 없고 기기를 움직이지 않으며, 기본 툴 표에는 없다', async () => {
+    expect(toolSchemas(VISION_ACTIONS)).toEqual([{ name: 'look', description: expect.stringMatching(/세 번/), input_schema: { type: 'object', additionalProperties: false, required: [], properties: {} } }]);
+    await expect(VISION_ACTIONS.look.run()).resolves.toBeUndefined();
+    expect(checkToolCall({ name: 'look', input: {} })).toMatchObject({ ok: false });
+    expect(checkToolCall({ name: 'look', input: {} }, { ...ACTIONS, ...VISION_ACTIONS })).toMatchObject({ ok: true });
   });
 
   it('submit 은 그 입력란에서 Enter 를 누른다(엔진 press)', async () => {

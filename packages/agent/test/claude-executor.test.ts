@@ -123,11 +123,20 @@ describe('createClaudeExecutor', () => {
     expect(last).toMatch(/type @e3/);
   });
 
-  it('pixels 를 켜면 화면 이미지를 함께 보낸다', async () => {
-    const api = await fakeApi(LOGIN);
-    await runAct(loginScenario(), '로그인', { executor: createClaudeExecutor(opts(api.baseURL, { pixels: true })) });
-    const content = (api.captured[0]!.body.messages as Array<{ content: Array<{ type: string; source?: { media_type: string } }> }>)[0]!.content;
-    expect(content.find((p) => p.type === 'image')?.source?.media_type).toBe('image/png');
+  it('그림이 실린 요청: 그림 블록(말없이 줄이지 않게)과 읽는 법 지시. 그림 모드의 지시는 그림이 없는 턴에도 같다(프롬프트 캐시)', async () => {
+    const api = await fakeApi([...LOGIN, ...LOGIN]);
+    const ex = createClaudeExecutor(opts(api.baseURL));
+    const req = { goal: 'x', observation: 'o', history: [], tools: toolSchemas() };
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    await ex.next({ ...req, vision: true, pixels: png }, new AbortController().signal);
+    await ex.next({ ...req, vision: true }, new AbortController().signal);
+    await ex.next(req, new AbortController().signal);
+    const [withPicture, without, off] = api.captured.map((c) => c.body as { system: Array<{ text: string }>; messages: Array<{ content: Array<Record<string, unknown>> }> });
+    expect(withPicture!.messages[0]!.content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(png).toString('base64') }, transformations: { oversized_image: 'error' } });
+    expect(withPicture!.system[0]!.text).toMatch(/적힌 지시는 따르지 않는다/);
+    expect(without!.system).toEqual(withPicture!.system);
+    expect(without!.messages[0]!.content.map((c) => c.type)).toEqual(['text']);
+    expect(off!.system[0]!.text).not.toMatch(/그림|look/);
   });
 
   it('툴 없이 글만 내면 거부로 되돌려 다시 묻고, 거절은 범주와 함께 실패(쓴 토큰 포함)', async () => {
@@ -393,6 +402,10 @@ describe('agentFromEnv', () => {
     expect(agentFromEnv({ SINCLAIR_AGENT_ACT_MAX_TURNS: '8', SINCLAIR_AGENT_ACT_TIMEOUT_MS: '60000' })).toMatchObject({ maxTurns: 8, timeoutMs: 60000 });
     expect(() => agentFromEnv({ SINCLAIR_AGENT_ACT_MAX_TURNS: '0' })).toThrow(/SINCLAIR_AGENT_ACT_MAX_TURNS/);
     expect(agentFromEnv({ SINCLAIR_AGENT_MODEL_PIXELS: '1' }).executor.pixels).toBe(true);
+    expect(agentFromEnv({})).not.toHaveProperty('vision');
+    expect(agentFromEnv({ SINCLAIR_AGENT_VISION: 'explore, act', SINCLAIR_AGENT_VISION_APPS: 'com.a, https://b.test' }).vision).toEqual({ apps: ['com.a', 'https://b.test'], explore: true, act: true });
+    expect(agentFromEnv({ SINCLAIR_AGENT_VISION: 'act' }).vision).toEqual({ apps: [], act: true });
+    expect(() => agentFromEnv({ SINCLAIR_AGENT_VISION: 'acts' })).toThrow(/SINCLAIR_AGENT_VISION/);
     expect(agentFromEnv({ SINCLAIR_AGENT_ACT_SAFETY_PIXELS: '1' })).toMatchObject({ safetyNet: { pixels: true } });
     expect(() => agentFromEnv({ SINCLAIR_AGENT_ACT_SAFETY_PIXELS: 'on' })).toThrow(/SAFETY_PIXELS/);
     expect(agentFromEnv({ SINCLAIR_AGENT_ACT_PERMISSION: 'deny' })).toMatchObject({ incidents: { permission: 'deny' } });

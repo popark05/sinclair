@@ -623,11 +623,13 @@ describe('화면 개인정보 가림(러너 기록)', () => {
     vexpect(off.tests[0]!.error).toContain('example.com');
     const inner = scriptedExecutor([{ name: 'done', input: { summary: 'x' } }]);
     const visual: StepExecutor = { pixels: true, next: (r, sg) => inner.next(r, sg) };
-    const warned = await runTests([fixture('pii-screen.sinclair.ts')], { engine: screenWithPii(), timeoutMs: 300, agent: { executor: visual } });
+    const warned = await runTests([fixture('pii-screen.sinclair.ts')], { engine: screenWithPii(), timeoutMs: 300, agent: { executor: visual, vision: { apps: ['com.example.app'] } } });
     vexpect(warned.warnings?.join('\n')).toMatch(/화면 이미지.*개인정보/);
+    const noApps = await runTests([fixture('pii-screen.sinclair.ts')], { engine: screenWithPii(), timeoutMs: 300, agent: { executor: visual } });
+    vexpect(noApps.warnings?.join('\n')).toMatch(/허용한 앱이 없어 보내지 않는다/);
     const plain = await runTests([fixture('pii-screen.sinclair.ts')], { engine: screenWithPii(), timeoutMs: 300, agent: { executor: scriptedExecutor([{ name: 'done', input: { summary: 'x' } }]) } });
     vexpect(plain.warnings?.join('\n') ?? '').not.toMatch(/화면 이미지/);
-    const offWarn = await runTests([fixture('pii-screen.sinclair.ts')], { engine: screenWithPii(), timeoutMs: 300, agent: { executor: visual }, pii: false });
+    const offWarn = await runTests([fixture('pii-screen.sinclair.ts')], { engine: screenWithPii(), timeoutMs: 300, agent: { executor: visual, vision: { apps: ['com.example.app'] } }, pii: false });
     vexpect(offWarn.warnings?.join('\n') ?? '').not.toMatch(/화면 이미지/);
   });
 

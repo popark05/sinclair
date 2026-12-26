@@ -2,7 +2,7 @@
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
 import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, isInSystemAlert, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason, type TurnTiming } from '@sinclair/protocol';
-import { ACTIONS, EXPLORE_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
+import { ACTIONS, EXPLORE_ACTIONS, VISION_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
 import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, narrowByNear, targetLeaks, type ActRecording } from './recording.ts';
@@ -17,6 +17,7 @@ import { regionDiff, COVER_DIFF_THRESHOLD } from './pixels.ts';
 import { screenChange, screenMoved } from './ledger.ts';
 import type { AppNotes } from './app-notes.ts';
 import { DEFAULT_PII, type PiiFilter } from './pii.ts';
+import { BLOCK_TEXT, LOOK_LIMIT, sentRecord, takePicture, visionFor, whyFromTree, type Picture, type PictureRecord, type PictureWhy, type VisionOptions } from './vision.ts';
 import { appOf, appPackageOf, detectIncident, type IncidentKind, type IncidentPolicy, type IncidentRecovery } from './incidents.ts';
 
 /** 기본 턴 한도: 로그인·화면 이동 같은 목표는 대개 10턴 안에 끝난다. 20 이면 헤매는 모델을 멈추면서 정상 목표는 넉넉하다 */
@@ -135,6 +136,8 @@ export interface ActOptions {
   anchorsFrom?: SemanticNode;
   /** 앱 노트: act 시작 화면의 앱으로 한 번 읽어 매 턴 요청에 싣는다(비밀값 가림). 못 읽으면 없이 돈다 */
   appNotes?: AppNotes;
+  /** 화면 그림(screen-vision 06): 필요한 턴에만, 허용한 앱에서만. 없거나 이 용도가 꺼져 있으면 글만 보낸다 */
+  vision?: VisionOptions;
   /** 바깥 중지 신호: abort 되면 진행 중인 모델 호출·엔진 액션을 끊고 ok false, 사유 '중지됨' */
   signal?: AbortSignal;
   /** 턴이 기록될 때마다(거부·오류 턴 포함, 번호는 0 부터). 던져도 루프는 계속 */
@@ -162,6 +165,8 @@ export interface ActResult {
   notRecorded?: 'ambiguous-target' | 'leak';
   /** act 시작 화면의 foreground 앱(녹화 키·재생 전제) */
   startApp?: string;
+  /** 그림이 필요했던 턴: 보냈으면 크기, 막았으면 까닭(그림 모드일 때만, 그림 자체는 남기지 않는다) */
+  pictures?: PictureRecord[];
   /** 모델이 blocked 로 멈췄을 때: 사유와 필요한 비밀값 이름(있으면) */
   blocked?: { reason: string; secret?: string };
 }
@@ -201,7 +206,10 @@ export interface ExploreLoopState {
 }
 
 export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex?: ExploreLoopState): Promise<ActResult> {
-  const table: ToolTable = ex ? EXPLORE_ACTIONS : ACTIONS;
+  const vision = visionFor(ex ? 'explore' : 'act', opts.executor, opts.vision);
+  const hasSecrets = !!opts.secrets && opts.secrets.size > 0;
+  // look 은 턴마다 넣고 빼지 않는다(툴 목록이 바뀌면 프롬프트 캐시가 깨진다). 비밀값이 있는 테스트는 어느 화면도 보낼 수 없으니 처음부터 없다
+  const table: ToolTable = { ...(ex ? EXPLORE_ACTIONS : ACTIONS), ...(vision && !hasSecrets ? VISION_ACTIONS : {}) };
   const maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_ACT_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
@@ -254,6 +262,13 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   // 반복 고리: 실행한 호출(툴+대상)의 열. 길이 2~4 의 같은 묶음이 끝에서 세 번이면 알리고 네 번이면 멈춘다(실기 PIN 화면에서 tap 세 개를 다섯 번 돌았다)
   const executed: string[] = [];
   const cycleNoted = new Set<string>();
+  // 그림(screen-vision 06): 기록, look 횟수, look 이 찍어 다음 턴에 넘긴 것, 이 act 에서 그림을 보낸 적이 있는가, 앞 턴이 앱을 움직였는가·반복 고리였는가
+  const pictures: PictureRecord[] = [];
+  let looks = 0;
+  let looked: Extract<Picture, { image: unknown }> | undefined;
+  let sentPicture = false;
+  let acted = false;
+  let cycling = false;
   const cycleCheck = (): ActResult | undefined => {
     for (let k = 2; k <= CYCLE_MAX_LEN; k++) {
       const seq = executed.slice(-k);
@@ -264,6 +279,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       if (reps >= CYCLE_STOP) return fail(`Incident: 같은 호출 묶음(${what})이 네 번 반복 — 진척 없음`);
       if (reps >= CYCLE_NOTE && !cycleNoted.has(what)) {
         cycleNoted.add(what);
+        cycling = true;
         addNote(`Incident: 같은 호출 묶음(${what})이 세 번 반복됨 — 같은 화면을 돌고 있다. 다른 방법을 고르고, 목표에 없는 값(PIN 등)이나 사람이 할 단계 때문이면 blocked 를 불러라`);
         record('action-failed', '반복 고리 알림', false);
       }
@@ -288,13 +304,14 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
     const r = recovered.get(key);
     if (r) r.count++; else recovered.set(key, { kind, action, count: 1 });
   };
-  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, timings, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(startApp ? { startApp } : {}) });
+  const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, timings, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(startApp ? { startApp } : {}), ...(pictures.length ? { pictures } : {}) });
   const goalSecrets = new Set(SecretBox.mentioned(goal));
   const rp = opts.replayedPrefix;
   const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.${rp.gap ? ' 재생은 이번 실행의 값을 입력하기 직전에 멈췄다: 그 값을 지금 화면에서 읽어 입력하고, 그 뒤로는 목표에 남은 단계만 한다 — 목표가 입력까지면 칸에 값이 보일 때 done.' : ''}`) : undefined;
     const fail = (reason: string): ActResult => result({ ok: false, reason: opts.signal?.aborted ? '중지됨' : hide(reason) });
-  // 픽셀은 가릴 수 없다: 비밀값이 있는 테스트에서는 이미지를 보내지 않는다
-  const pixels = opts.executor.pixels === true && !(secrets && secrets.size > 0);
+  // 개인정보 가림을 꺼도 그림은 그 규칙으로 막는다: 글과 달리 고를 수 없이 화면 전체가 나간다
+  const pictureHide = pii?.enabled ? hideTree : (root: SemanticNode): SemanticNode => DEFAULT_PII.redactTree(root);
+  const picture = (before: SemanticNode): Promise<Picture> => takePicture((o) => raceAbort(engine.observe(o), aborter.signal), before, { mode: vision!, hasSecrets, hideTree: pictureHide }, aborter.signal);
   // 안전망의 픽셀 비교는 모델에 보내지 않고 로컬에서만 쓰므로 비밀값과 무관하다
   const guardPixels = opts.safetyNet?.pixels === true;
   const observeNow = (withPixels: boolean) => raceAbort(engine.observe(withPixels ? { pixels: true } : undefined), aborter.signal);
@@ -336,7 +353,11 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       watch.start();
       if (Date.now() >= deadline) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
       let observed;
-      try { observed = await raceAbort(engine.observe(pixels || guardPixels ? { pixels: true } : undefined), aborter.signal); } catch (err) {
+      // look 이 방금 찍은 화면이 있으면 그것이 이 턴의 관찰이다(그림과 트리가 짝이 맞는다)
+      const fromLook = looked; looked = undefined;
+      const stuckByCycle = cycling; cycling = false;
+      const actedBefore = acted; acted = false;
+      try { observed = fromLook?.observed ?? await observeNow(guardPixels); } catch (err) {
         if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
         throw err;
       }
@@ -377,7 +398,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         record(inc.kind, action);
         recoveredThisTurn = true;
         lastRecovered = inc.signature;
-        try { observed = await observeNow(pixels || guardPixels); } catch (err) {
+        try { observed = await observeNow(guardPixels); } catch (err) {
           if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
           throw err;
         }
@@ -390,7 +411,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       const shown = hideTree(observed.root);
       // Ledger: 앞 턴이 실행한 뒤 화면이 바뀐 부분을 그 턴의 기록에 붙인다(이전 관찰을 통째로 싣는 대신)
       const prevTurn = history.at(-1);
-      if (prevShown && prevTurn?.call && prevTurn.result !== 'rejected' && !prevTurn.change) {
+      const beforeAction = prevShown;
+      if (prevShown && prevTurn?.call && prevTurn.call.name !== 'look' && prevTurn.result !== 'rejected' && !prevTurn.change) {
         // 실행한 턴에는 늘 붙인다('없음' 도 — 계산하지 않은 것과 구별). 그 사이 Incident 복구가 있었으면 복구 뒤 화면이라고 밝힌다(모델이 자기 탭의 결과로 오해하지 않게)
         const change = screenChange(prevShown, shown) ?? '없음';
         const moved = change !== '없음' || screenMoved(prevShown, shown); // 숫자만 바뀐 것도 효과(요약에는 안 보임)
@@ -407,7 +429,6 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (noChangeInRow === noteAt) { addNote(`Incident: 같은 호출(${hide(key)})이 ${noteAt}번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
       }
       prevShown = shown;
-      const observation = renderObservation(shown);
       // 관찰하는 사이 한도가 지났으면 묻지 않는다(abort 가 리스너보다 먼저 와서 영영 기다리는 일이 없게 raceAbort 도 같은 검사를 한다)
       if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
       // 이어서 부른 호출이 남았으면 모델에 묻지 않고 그것을: 앞 호출이 됐고, 끼어든 일이 없고, 모델이 본 그 대상을 지금 화면에서 찾을 때만
@@ -423,13 +444,40 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       const queued = call !== undefined;
       let said = '';
       if (!call) {
+        let image = recoveredThisTurn ? undefined : fromLook?.image;
+        if (vision) {
+          const why: PictureWhy[] = [
+            ...(vision.always ? ['always' as const] : []), ...(fromLook ? ['look' as const] : []), ...whyFromTree(observed.root),
+            ...(prevTurn?.guard ? ['guard' as const] : []), ...(stuckByCycle || (actedBefore && noChangeInRow > 0) ? ['stuck' as const] : []),
+          ];
+          if (why.length && !image) {
+            let got: Picture;
+            try { got = await picture(observed.root); } catch { return fail(`시간 한도 ${timeoutMs}ms 에 닿음`); }
+            // 찍는 사이 뜬 창은 다음 관찰의 복구가 다룬다
+            if ('image' in got && detectIncident(got.observed.root, incidentCtx())?.signature !== detectIncident(observed.root, incidentCtx())?.signature) got = { blocked: 'moved' };
+            if ('blocked' in got) pictures.push({ turn: history.length, why, blocked: got.blocked });
+            else {
+              // 모델이 보는 트리는 그림과 짝인 것으로 바꾼다. 그 사이 화면이 바뀌었으면 앞 턴의 효과도 다시 본다
+              image = got.image; observed = got.observed; turnScreen = observed.root;
+              for (const t of shownTexts(observed.root)) seenText.add(t);
+              const now = hideTree(observed.root);
+              if (beforeAction && prevTurn?.change !== undefined && screenMoved(prevShown, now)) {
+                prevTurn.change = `${recoveredThisTurn ? 'Incident 복구 뒤: ' : ''}${screenChange(beforeAction, now) ?? '없음'}`;
+                noChangeInRow = 0; lastNoChangeCall = undefined;
+              }
+              prevShown = now;
+            }
+          }
+          if (image) { pictures.push(sentRecord(history.length, why, image)); sentPicture = true; }
+        }
+        const observation = renderObservation(prevShown);
         let reply: StepReply;
         try {
           modelCalls++;
           // 실행기가 시간 한도를 넘기면 기다리지 않는다. 스키마는 매번 새로(실행기가 고쳐도 다음 턴에 영향 없게)
           const incident = [note, batchNote].filter(Boolean).join('\n') || undefined; note = undefined; batchNote = undefined;
           // 목표는 작성자의 글이라 개인정보 가림을 하지 않는다(작성자가 쓴 이메일·번호를 입력하는 목표가 있다) — 비밀값만
-          const request = { goal: secrets ? secrets.redact(goal) : goal, ...(handOff ? { handOff } : {}), ...(incident ? { incident: hide(incident) } : {}), observation, history: history.map((h) => ({ ...h })), tools: toolSchemas(table), ...(appNotes ? { appNotes } : {}), ...(ex ? { mode: 'explore' as const } : {}), ...(pixels && observed.pixels ? { pixels: observed.pixels } : {}) };
+          const request = { goal: secrets ? secrets.redact(goal) : goal, ...(handOff ? { handOff } : {}), ...(incident ? { incident: hide(incident) } : {}), observation, history: history.map((h) => ({ ...h })), tools: toolSchemas(table), ...(appNotes ? { appNotes } : {}), ...(ex ? { mode: 'explore' as const } : {}), ...(vision && !hasSecrets ? { vision: true as const } : {}), ...(image ? { pixels: image.png } : {}) };
           watch.enter('modelMs');
           reply = await raceAbort(opts.executor.next(request, aborter.signal), aborter.signal);
         } catch (err) {
@@ -471,6 +519,22 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         history.push({ call, result: 'ok' });
         const name = checked.call.input.secret?.trim();
         return result({ ok: false, reason: `막힘: ${reason}`, blocked: { reason, ...(name && SECRET_NAME.test(name) ? { secret: name } : {}) } });
+      }
+      // look: 지금 찍어 보고, 보낼 수 있으면 다음 턴에 싣는다. 기기를 움직이지 않으므로 녹화·반복 검사에 들어가지 않는다
+      if (checked.call.name === 'look') {
+        if (looks >= LOOK_LIMIT) { history.push({ call, result: 'rejected', detail: `look 은 한 목표에 ${LOOK_LIMIT}번까지 — 트리로 골라라` }); continue; }
+        looks++;
+        let got: Picture;
+        watch.enter('observeMs');
+        try { got = await picture(observed.root); } catch { return fail(`시간 한도 ${timeoutMs}ms 에 닿음`); }
+        if ('blocked' in got) {
+          pictures.push({ turn: history.length, why: ['look'], blocked: got.blocked });
+          history.push({ call, result: 'rejected', detail: `그림을 보낼 수 없는 화면: ${BLOCK_TEXT[got.blocked]} — 트리로 골라라` });
+          continue;
+        }
+        looked = got;
+        history.push({ call, result: 'ok' });
+        continue;
       }
       // 자리표시는 type 의 text 에서만 실제 값으로 바뀐다. 다른 툴·필드(ref, summary…)에 쓰면 값이 엉뚱한 곳(탭 대상·기록)으로 새므로 거부
       const input = { ...checked.call.input };
@@ -592,6 +656,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       lastFailedCall = undefined; failedInRow = 0;
       history.push({ call, result: 'ok', ...(outcome ? { detail: hide(outcome).slice(0, MAX_DETAIL) } : {}), ...(retargeted ? { retargeted } : {}) });
       executed.push(callKey);
+      acted = true;
       { const c = cycleCheck(); if (c) return c; }
       if (ex && spec.terminal) {
         ex.endedBy = 'covered';
@@ -639,13 +704,15 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
             else {
               typedRun = { start: typedRun?.start ?? at, pieces: (typedRun?.pieces ?? 0) + 1, joined: (typedRun?.joined ?? '') + typed };
               if (!gap) {
-                const own = derivedReason(typed, goal, { shown: seenText, pixels });
+                const own = derivedReason(typed, goal, { shown: seenText, pixels: sentPicture });
                 const joined = typedRun.pieces >= 2 ? derivedJoinReason(typedRun.joined, goal, seenText) : undefined;
                 if (own) gap = { at, reason: own };
                 else if (joined) gap = { at: typedRun.start, reason: joined };
               }
             }
           } else if (name !== 'tap') typedRun = undefined;
+          // 찾는 글자도 그림에서 읽었을 수 있다(글만 본 act 의 녹화는 그대로)
+          if (sought !== undefined && sentPicture && !gap) { const own = derivedReason(sought, goal, { pixels: true }); if (own) gap = { at: recorded.length - 1, reason: own }; }
         }
       }
     }

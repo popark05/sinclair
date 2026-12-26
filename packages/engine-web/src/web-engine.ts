@@ -177,10 +177,13 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
       assertOpen();
       const root = redactTree(await dump());
       const location = page.url();
-      if (!o?.pixels) return { root, location };
+      /** 그림 뒤의 주소로: 찍는 사이 다른 곳으로 넘어갔을 수 있다. http(s) 가 아니면 앱을 모른다. 화면 키보드는 없다 */
+      const foreground = () => { const u = new URL(page.url()); return { ...(/^https?:$/.test(u.protocol) ? { app: u.origin } : {}), keyboardShown: false }; };
+      if (!o?.pixels) return { root, location, ...(o?.foreground ? { foreground: foreground() } : {}) };
       screenReads++;
       // 트리와 스크린샷은 같은 순간이 아니다(atomic false) — 녹화 앵커 검사는 트리로
-      return { root, location, pixels: new Uint8Array(await page.screenshot()), atomic: false };
+      const pixels = new Uint8Array(await page.screenshot());
+      return { root, location, pixels, atomic: false, ...(o.foreground ? { foreground: foreground() } : {}) };
     },
 
     async locate(query: LocatorQuery): Promise<SemanticNode[]> {

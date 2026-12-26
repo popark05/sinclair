@@ -2,6 +2,7 @@
 // 루프는 runLoop 를 탐색 상태와 함께 돌린다 — 안전망·Incident 복구·Ledger·비밀값·PII 가림을 act 와 그대로 공유한다.
 import { EXPLORE_ACTIONS_LIMITS, EXPLORE_ASSESSMENT_MAX, type AttemptArtifact, type Engine, type ExploreFinished, type Finding, type StepUsage } from '@sinclair/protocol';
 import { recordCrash } from './findings.ts';
+import type { PictureRecord } from './vision.ts';
 import { runLoop, type ActOptions, type ExploreLoopState } from './loop.ts';
 
 export interface ExploreBudget {
@@ -27,6 +28,8 @@ export interface ExploreResult {
   turns: number;
   modelCalls: number;
   usage?: StepUsage;
+  /** 그림이 필요했던 턴(그림 모드일 때만) */
+  pictures?: PictureRecord[];
   /** 실행한 액션 요약 전부(성공한 것만, 가림 적용, 상한) — 무엇을 건드렸는지 감사 */
   actions: string[];
 }
@@ -52,7 +55,7 @@ export async function runExplore(engine: Engine, goal: string, opts: ExploreOpti
   const skipped = ex.blockedNotes.length ? `\n건너뛴 영역: ${ex.blockedNotes.join(' / ')}` : '';
   return {
     findings: ex.findings, endedBy, assessment: `${head}${skipped}`.trim().slice(0, EXPLORE_ASSESSMENT_MAX),
-    turns: r.turns, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}),
+    turns: r.turns, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.pictures ? { pictures: r.pictures } : {}),
     actions: ex.executedSteps.slice(0, EXPLORE_ACTIONS_LIMITS.count).map((a) => a.slice(0, EXPLORE_ACTIONS_LIMITS.action)),
   };
 }

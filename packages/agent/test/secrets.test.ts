@@ -79,7 +79,8 @@ describe('runAct · 비밀값', () => {
     const seen: unknown[] = [];
     const inner = scriptedExecutor(script);
     const visual: StepExecutor = { pixels: true, next: (req, s) => { seen.push(req.pixels); return inner.next(req, s); } };
-    await runAct(plainLogin(), `비밀번호 ${P} 로 로그인`, { executor: visual, secrets: box() });
+    const r = await runAct(plainLogin(), `비밀번호 ${P} 로 로그인`, { executor: visual, secrets: box(), vision: { apps: ['com.example.app'], act: true } });
+    expect(r.pictures!.every((p) => p.blocked === 'secret')).toBe(true);
     expect(seen.every((p) => p === undefined)).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 // 계약 테스트: 상수 목록과 타입이 어긋나지 않는지, 명명 규칙이 지켜지는지 고정한다.
 import { describe, it, expect } from 'vitest';
+import { FakeEngine } from '../src/testing/index.ts';
 import {
   APP_CRASH_KINDS, APP_PERMISSIONS, APP_PERMISSION_STATES, type DeviceLogsResult, RUN_EVENT_TYPES, DEVICE_RPC_METHODS, ATTEMPT_RESULTS, CACHE_DECISIONS, NETWORK_MODES,
   capabilitiesOf, type Engine, type RunEvent, type ForegroundAppResult,
@@ -168,5 +169,13 @@ describe('Engine.observe 옵션 계약', () => {
     const withPixels = await engine.observe({ pixels: true });
     expect(withPixels.pixels?.length).toBe(1);
     expect(withPixels.atomic).toBe(true);
+  });
+
+  it('foreground 를 요청했을 때만 앞 화면 앱·키보드를 주고, 모르는 것은 뺀다(screen-vision 05: 그림을 보내도 되는 화면인지 정한다)', async () => {
+    const engine = new FakeEngine({ root: { ref: '@e0', role: 'root' } });
+    expect(await engine.observe({ pixels: true })).not.toHaveProperty('foreground');
+    expect((await engine.observe({ pixels: true, foreground: true })).foreground).toEqual({ keyboardShown: false }); // 연 앱이 없으면 app 을 모른다
+    await engine.session!.open('com.example.app');
+    expect((await engine.observe({ pixels: true, foreground: true })).foreground).toEqual({ app: 'com.example.app', keyboardShown: false });
   });
 });

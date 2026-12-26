@@ -3,7 +3,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { agentFromEnv, APP_NOTES_DIR, createAppNotes, ModelConfigError, type AgentSetup, type ExploreBudget } from '@sinclair/agent';
+import { agentFromEnv, APP_NOTES_DIR, createAppNotes, ModelConfigError, pictureSummary, type AgentSetup, type ExploreBudget } from '@sinclair/agent';
 import { runExploreRun, type Reporter } from '@sinclair/runner';
 import type { ExploreArgs, RunArgs } from './args.ts';
 import { ControlPlaneError, registerRun, type RegisteredRun } from './control-plane-client.ts';
@@ -87,7 +87,7 @@ export async function executeExplore(args: ExploreRunArgs, run: RegisteredRun, d
     if (args.uploadArtifacts !== 'off') await uploadArtifacts(args.controlPlane, run.runId, artifactsDir, report.events, { removeAfter: args.artifacts === undefined, log });
     if (report.infraError) { log(`탐색을 못 함(기기·설정): ${report.infraError}`); return EXIT.blocked; }
     const r = report.result!;
-    log(`끝: ${r.endedBy} · 발견 issue ${report.issues}, warning ${report.warnings} · 모델 ${r.modelCalls}회${r.usage ? ` · 토큰 ${r.usage.inputTokens}+${r.usage.outputTokens}` : ''}`);
+    log(`끝: ${r.endedBy} · 발견 issue ${report.issues}, warning ${report.warnings} · 모델 ${r.modelCalls}회${r.usage ? ` · 토큰 ${r.usage.inputTokens}+${r.usage.outputTokens}` : ''}${r.pictures ? ` · ${pictureSummary(r.pictures)}` : ''}`);
     if (r.assessment) log(`평가: ${r.assessment}`);
     if (r.endedBy === 'cancelled') return EXIT.cancelled;
     if (report.issues > 0) return EXIT.testsFailed;

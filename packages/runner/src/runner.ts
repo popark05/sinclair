@@ -8,7 +8,7 @@ import { crashLine, formatDeviceLog, readDeviceLog } from './device-log.ts';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type AppNotes, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
+import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type AppNotes, type JudgeResult, type PiiFilter, type StepExecutor, type VisionOptions, pictureSummary } from '@sinclair/agent';
 import { APP_CRASH_MAX, hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
@@ -69,7 +69,7 @@ export interface RunOptions {
   /** 취소 신호. abort 되면 진행 중 테스트는 끝까지 가고(러너는 테스트 중간 중단을 지원하지 않는다), 그 테스트의 남은 재시도와 다음 테스트들은 skipped 로 기록되며 run 은 cancelled 로 끝난다 */
   signal?: AbortSignal;
   /** agent.act 의 실행기(모델)와 한도. 없으면 agent.act 는 설정 오류로 실패한다 */
-  agent?: { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter | false; /** 앱 노트(사람이 쓴 앱별 지식): act 요청에만 참고로 싣는다. 판정(assert·waitFor·extract)에는 싣지 않는다 */ appNotes?: AppNotes };
+  agent?: { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter | false; /** 화면 그림(screen-vision 06): 켤 곳과 허용 앱 */ vision?: VisionOptions; /** 앱 노트(사람이 쓴 앱별 지식): act 요청에만 참고로 싣는다. 판정(assert·waitFor·extract)에는 싣지 않는다 */ appNotes?: AppNotes };
   /** 녹화 캐시(recording-cache): agent.act 가 한 액션을 기록해 두고 다음 실행에 재생한다. 없거나 mode off 면 끔. 기본 mode read-write */
   cache?: { store: CacheStore; mode?: CacheMode; /** 재생: 대상이 없을 때 기다리는 상한(기본 3초) */ findTimeoutMs?: number; /** 재생: 끝 anchor 를 기다리는 상한(기본 5초) */ endTimeoutMs?: number; /** 재생: 끝난 뒤 화면이 잠잠해지기를 기다리는 상한(기본 4초, 자동재생 화면은 여기까지 간다) */ settleCapMs?: number };
   /** failed 테스트를 다시 돌리는 횟수(기본 0, 최대 5). 시도마다 새 Attempt(attemptNo 2, 3…)로 보고하고 재시도 전에 앱을 다시 띄운다. blocked·skipped 는 재시도하지 않는다 */
@@ -240,7 +240,10 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       ...(h.detail ? { detail: cut(h.detail) } : {}), ...(h.change ? { change: cut(h.change) } : {}), ...(h.guard ? { guard: h.guard } : {}), ...(h.retargeted ? { retargeted: h.retargeted } : {}), ...(timings[i] ? { timing: timings[i] } : {}) };
   });
   // 화면 이미지는 가릴 수 없다: 이미지를 모델에 보내는 실행기면 한 번 알린다
-  if (pii && options.agent?.executor.pixels) warnings.push('화면 이미지를 모델에 보내는 실행기라 개인정보 가림이 이미지에는 적용되지 않는다(SINCLAIR_AGENT_MODEL_PIXELS)');
+  if (options.agent && (options.agent.executor.pixels || options.agent.vision?.act || options.agent.vision?.judge)) {
+    if (!options.agent.vision?.apps.length) warnings.push('화면 이미지를 켰지만 허용한 앱이 없어 보내지 않는다(SINCLAIR_AGENT_VISION_APPS)');
+    else if (pii) warnings.push('화면 이미지를 모델에 보낸다: 글에서 개인정보가 보이는 화면은 막지만, 사진·캔버스 속 개인정보는 가리지 못한다(SINCLAIR_AGENT_VISION)');
+  }
   // 발생 즉시 Reporter 로 넘긴다. Reporter 의 실패·지연이 테스트 실행을 막지 않도록 기다리지 않고 run 끝에 모아서 기다린다
   // 식별 필드는 가리지 않는다: testId(테스트 이름)의 번호가 가려지면 서로 다른 테스트가 control-plane 에서 하나로 합쳐진다
   const IDENTITY = ['eventId', 'runId', 'attemptId', 'testId', 'cycleId', 'targetId', 'deviceId', 'agentId'] as const;
@@ -482,6 +485,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const screen = createScreen(engine, { timeoutMs, onStep, reveal, beforeStep: gate });
     /** 판정 동사 하나 = 스텝 하나. 거짓·기한 초과·못 찾음은 판정 실패(assertion), 모델이 계약을 어긴 답은 agent, secure 는 엔진 오류(secure-read) 그대로.
      *  스텝에는 질문과 판정·근거만 남기고 추출한 값은 남기지 않는다(화면의 개인정보일 수 있다) */
+    const judgeVision = options.agent?.vision ? { vision: options.agent.vision } : {};
     async function judgeStep<V>(kind: 'assert' | 'waitFor' | 'extract', verb: string, question: string, run: (executor: StepExecutor) => Promise<JudgeResult<V>>): Promise<JudgeResult<V>> {
       if (!options.agent) throw new ModelConfigError(`${verb} 를 쓰려면 runTests 에 agent.executor(모델 실행기)가 필요함`);
       const head = `${verb} ${JSON.stringify(question)}`;
@@ -496,14 +500,16 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         onStep({ kind, instruction: head, durationMs: Date.now() - started, ...(p ? { modelCalls: p.modelCalls, ...(p.usage ? { usage: p.usage } : {}) } : {}), error: err instanceof Error ? err.message : String(err) });
         throw err;
       }
+      const picked = pictureSummary(r.pictures);
+      const pictures = picked ? ` [${picked}]` : '';
       const stats = { modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}) };
       if (r.ok) {
         // extract 는 근거 문구에도 값이 들어가므로(모델이 "합계 12,300원 에서 읽음" 처럼 쓴다) 근거 노드 ref 만 남긴다
         const done = kind === 'extract' ? `추출함 (${(r.sourceRefs ?? []).filter((x) => /^@[\w:.-]{1,40}$/.test(x)).slice(0, 5).join(', ')})` : `참: ${short(r.reason)}`;
-        onStep({ kind, instruction: `${head} → ${done}`, durationMs: Date.now() - started, ...stats });
+        onStep({ kind, instruction: `${head} → ${done}${pictures}`, durationMs: Date.now() - started, ...stats });
         return r;
       }
-      onStep({ kind, instruction: head, durationMs: Date.now() - started, ...stats, error: `${r.failure}: ${short(r.reason)}` });
+      onStep({ kind, instruction: `${head}${pictures}`, durationMs: Date.now() - started, ...stats, error: `${r.failure}: ${short(r.reason)}` });
       if (r.failure === 'invalid') throw new AgentActError(`${head} 실패: ${r.reason}`);
       throw new AssertionError(verb, question, r.failure, `${head} ${r.failure === 'false' ? '거짓' : r.failure === 'timeout' ? '기한 초과' : '찾지 못함'}: ${r.reason}`);
     }
@@ -574,7 +580,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           let r;
           acting++;
           try {
-            r = await runAct(engine, goal, { executor: options.agent.executor, signal: expiry.signal, ...(options.agent.appNotes ? { appNotes: options.agent.appNotes } : {}), secrets: secretBox, pii: pii ?? false, ...(prefix ? { replayedPrefix: { done: prefix.done, total: prefix.total, reason: prefix.reason, ...(prefix.gap ? { gap: prefix.gap } : {}) }, ...(prefix.startRoot ? { anchorsFrom: prefix.startRoot } : {}) } : {}), ...(options.agent.safetyNet ? { safetyNet: options.agent.safetyNet } : {}), ...(options.agent.incidents ? { incidents: options.agent.incidents } : {}), ...(options.agent.maxTurns !== undefined ? { maxTurns: options.agent.maxTurns } : {}), ...(options.agent.timeoutMs !== undefined ? { timeoutMs: options.agent.timeoutMs } : {}) });
+            r = await runAct(engine, goal, { executor: options.agent.executor, signal: expiry.signal, ...(options.agent.appNotes ? { appNotes: options.agent.appNotes } : {}), secrets: secretBox, pii: pii ?? false, ...(prefix ? { replayedPrefix: { done: prefix.done, total: prefix.total, reason: prefix.reason, ...(prefix.gap ? { gap: prefix.gap } : {}) }, ...(prefix.startRoot ? { anchorsFrom: prefix.startRoot } : {}) } : {}), ...(options.agent.vision ? { vision: options.agent.vision } : {}), ...(options.agent.safetyNet ? { safetyNet: options.agent.safetyNet } : {}), ...(options.agent.incidents ? { incidents: options.agent.incidents } : {}), ...(options.agent.maxTurns !== undefined ? { maxTurns: options.agent.maxTurns } : {}), ...(options.agent.timeoutMs !== undefined ? { timeoutMs: options.agent.timeoutMs } : {}) });
           } catch (err) {
             // 관찰 실패·인프라 오류(기기 없음 등)로 루프가 던져도 act 스텝은 남긴다(act 하나 = 스텝 하나). 오류는 그대로 올려 엔진 코드가 errorCode 가 된다
             const p = actProgressOf(err); // 던지기 전까지 쓴 모델 호출·토큰도 비용으로 남긴다
@@ -594,6 +600,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           }).join(', ');
           // 자동 복구한 Incident: 종류→복구 동작 ×횟수(버튼 문구는 시스템 창의 것이라 비밀값이 아니지만 길이를 묶는다)
           const incidents = r.incidents?.length ? ` [Incident: ${r.incidents.map((i) => `${i.kind}→${i.action.slice(0, 40)} ×${i.count}`).join(', ')}]` : '';
+          const picked = pictureSummary(r.pictures);
+          const pictures = picked ? ` [${picked}]` : '';
           // 녹화 계획: 저장할 항목, 못 하면 그 이유(recording-cache 11). 스텝 줄에 이유를 싣기 위해 스텝을 내기 전에 정한다
           // 이번 실행의 값(gap)을 입력한 act 는 그 앞까지만 항목이 된다(cacheableRecording). 이어받았으면 재생이 한 앞 액션이 앞에 붙는다.
           // 이어받은 부분이 첫 액션부터 gap 이면 에이전트 쪽은 비고, 항목은 재생한 앞 액션 + gap 표시다(재생이 그 자리에서 다시 이어받는다)
@@ -613,7 +621,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
               else plannedEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { ...(options.agentId ? { agentId: options.agentId } : {}) }, start, actions, end, ...(gap ? { gap } : {}), ...(about ? { about } : {}) };
             }
           }
-          const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
+          const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${pictures}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
           onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live', ...(options.trace ? { turns: traceTurns(r.history, r.timings) } : {}) });
           if (prefix && key) consumed.push({ stepIndex: steps.length - 1, key });
           // 이어받은 act 의 녹화 = 재생이 한 앞 액션 + 에이전트가 이어서 한 액션(시작 전제는 원래 녹화의 것). 검증 뒤 커밋되면 옛 녹화를 덮어 고친다
@@ -626,9 +634,9 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           }
           if (!r.ok) throw new AgentActError(`agent.act ${JSON.stringify(goal)} 실패: ${r.reason}`);
         },
-        assert: (statement) => judgeStep('assert', 'agent.assert', statement, (executor) => judgeAssert(engine, statement, { executor, secrets: secretBox, pii: pii ?? false })).then(() => undefined),
+        assert: (statement) => judgeStep('assert', 'agent.assert', statement, (executor) => judgeAssert(engine, statement, { executor, secrets: secretBox, pii: pii ?? false, ...judgeVision })).then(() => undefined),
         waitFor: (condition, o) => judgeStep('waitFor', 'agent.waitFor', condition, (executor) => judgeWaitFor(engine, condition, { executor, secrets: secretBox, pii: pii ?? false, ...o })).then(() => undefined),
-        extract: (what, type) => judgeStep('extract', 'agent.extract', what, (executor) => judgeExtract(engine, what, type, { executor, secrets: secretBox, pii: pii ?? false })).then((r) => r.value!),
+        extract: (what, type) => judgeStep('extract', 'agent.extract', what, (executor) => judgeExtract(engine, what, type, { executor, secrets: secretBox, pii: pii ?? false, ...judgeVision })).then((r) => r.value!),
       },
       attemptNo,
       secret(name) {

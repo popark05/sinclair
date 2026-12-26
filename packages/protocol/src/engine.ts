@@ -22,11 +22,16 @@ export interface Observation {
   pixels?: Uint8Array;
   /** pixels 가 있을 때, 트리와 같은 순간에 찍혔는지(device.snapshot 의 atomic). 아니면 앵커 검사에 쓰지 않는다 */
   atomic?: boolean;
+  /** `observe({ foreground: true })` 일 때만: 화면(그림)을 읽은 **뒤에** 기기에 물은 것. 모르는 항목은 뺀다.
+   *  app 은 앞 화면 앱의 id(웹은 origin) — 트리에서 추측한 값을 넣지 않는다 */
+  foreground?: { app?: string; keyboardShown?: boolean };
 }
 
 export interface ObserveOptions {
   /** true 면 스크린샷도 함께(비용이 크므로 기본 false) */
   pixels?: boolean;
+  /** true 면 앞 화면 앱과 화면 키보드도 묻는다. 그림을 모델에 보내도 되는 화면인지 정할 때(screen-vision 05) */
+  foreground?: boolean;
 }
 
 export const NODE_ACTIONS = [

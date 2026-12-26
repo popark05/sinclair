@@ -4,7 +4,7 @@ import {
   CHECKABLE_ROLES, describeSystemAlert, EngineError, findNodeByRef, isChecked, isInSystemAlert, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES, systemAlertOf,
   type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
 } from '@sinclair/protocol';
-import type { DeviceLogsResult, DeviceRpcParams } from '@sinclair/protocol';
+import type { DeviceLogsResult, DeviceRpcParams, ForegroundAppResult, KeyboardResult } from '@sinclair/protocol';
 import { RPC_ERRORS } from '@sinclair/device-layer';
 import { DeviceRpcError, DeviceRpcTransportError, type DeviceRpc } from './rpc.ts';
 
@@ -306,6 +306,13 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
   /** lastRoot 를 다 읽은 시각. 그 뒤 기기에 다른 일을 시켰으면 undefined */
   let lastRootAt: number | undefined;
 
+  /** 앞 화면 앱·키보드. 기기가 모르거나 묻지 못하면 뺀다 — 부르는 쪽이 모르는 화면으로 다룬다 */
+  async function foreground(): Promise<NonNullable<Observation['foreground']>> {
+    const app = (await call('device.apps.foreground', { deviceId }).catch(() => undefined) as ForegroundAppResult | undefined)?.appId;
+    const shown = (await call('device.io.keyboard', { deviceId }).catch(() => undefined) as KeyboardResult | undefined)?.shown;
+    return { ...(app ? { app } : {}), ...(typeof shown === 'boolean' ? { keyboardShown: shown } : {}) };
+  }
+
   async function dump(): Promise<SemanticNode> {
     screenReads++;
     const root = (await call('device.dump.ui', { deviceId })) as SemanticNode;
@@ -542,11 +549,11 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
 
     async observe(opts?: ObserveOptions): Promise<Observation> {
       assertOpen();
-      if (!opts?.pixels) return { root: redactTree(await dump()) };
+      if (!opts?.pixels) { const root = redactTree(await dump()); return { root, ...(opts?.foreground ? { foreground: await foreground() } : {}) }; }
       screenReads++;
       const snap = (await call('device.snapshot', { deviceId })) as SnapshotResult;
       remember(snap.root);
-      return { root: redactTree(snap.root), pixels: Buffer.from(snap.screenshot.base64, 'base64'), atomic: snap.atomic };
+      return { root: redactTree(snap.root), pixels: Buffer.from(snap.screenshot.base64, 'base64'), atomic: snap.atomic, ...(opts.foreground ? { foreground: await foreground() } : {}) };
     },
 
     async locate(query: LocatorQuery): Promise<SemanticNode[]> {

@@ -66,7 +66,7 @@ describe('createIosBackend', () => {
   it('화면(픽셀 트리·스냅샷)·입력(픽셀 → 포인트)·키·뒤로(왼쪽 가장자리 스와이프)·앱·앞 화면 앱', async () => {
     const { backend, runner } = await setup();
     expect(await backend.dumpUi(UDID)).toMatchObject({ role: 'root', children: [{ role: 'button', name: '설정', testId: 'settings', rect: { x: 30, y: 30 } }] });
-    expect(await backend.snapshot(UDID)).toMatchObject({ atomic: true, screenshot: { base64: Buffer.from('PNG!').toString('base64') } });
+    expect(await backend.snapshot(UDID)).toMatchObject({ atomic: false, screenshot: { base64: Buffer.from('PNG!').toString('base64') } });
     await backend.tap(UDID, { x: 300, y: 600 });
     await backend.text(UDID, 'qa');
     await backend.keys(UDID, ['KEYCODE_ENTER']);

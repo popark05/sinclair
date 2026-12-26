@@ -31,7 +31,7 @@ export class IosRunnerClient {
   async snapshot(): Promise<Omit<SnapshotResult, 'capturedAt'>> {
     const scale = await this.ensureScale();
     const r = await this.request('GET', '/snapshot') as { root: IosElement; alert?: IosElement; screenshot?: string };
-    return { root: toSemanticTree(r.root, scale, r.alert), ...(r.screenshot ? { screenshot: { format: 'png' as const, base64: r.screenshot }, atomic: true } : { screenshot: { format: 'png' as const, base64: '' }, atomic: false, detail: '러너가 스크린샷 없이 응답함' }) };
+    return { root: toSemanticTree(r.root, scale, r.alert), ...(r.screenshot ? { screenshot: { format: 'png' as const, base64: r.screenshot }, atomic: false, detail: '러너가 그림과 트리를 차례로 찍음' } : { screenshot: { format: 'png' as const, base64: '' }, atomic: false, detail: '러너가 스크린샷 없이 응답함' }) };
   }
   async tap(p: Point): Promise<void> { const s = await this.ensureScale(); await this.request('POST', '/action', { action: 'tap', ...this.pt(p, s) }); }
   async longPress(p: Point, durationMs: number): Promise<void> { const s = await this.ensureScale(); await this.request('POST', '/action', { action: 'long_press', ...this.pt(p, s), durationMs }); }

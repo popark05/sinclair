@@ -39,7 +39,8 @@ describe('IosRunnerClient', () => {
     const root = await c.dump();
     expect(root).toMatchObject({ role: 'root', rect: { width: 1242, height: 2688 }, children: [{ role: 'button', name: 'OK', rect: { x: 30, y: 30 } }] });
     const snap = await c.snapshot();
-    expect(snap).toMatchObject({ atomic: true, screenshot: { format: 'png', base64: Buffer.from('PNG').toString('base64') } });
+    // 러너는 트리와 그림을 차례로 찍는다: 같은 순간이라고 말하지 않는다(screen-vision 05)
+    expect(snap).toMatchObject({ atomic: false, detail: expect.stringMatching(/차례로/), screenshot: { format: 'png', base64: Buffer.from('PNG').toString('base64') } });
     await c.tap({ x: 300, y: 600 });
     await c.swipe({ x: 540, y: 2000 }, { x: 540, y: 600 }, 300);
     await c.type('안녕');

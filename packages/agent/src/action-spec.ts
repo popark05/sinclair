@@ -100,6 +100,15 @@ export const ACTIONS = {
 
 export type ActionName = keyof typeof ACTIONS;
 
+/** 그림 모드(screen-vision 06)에서만 더하는 툴. 기기를 움직이지 않고 녹화하지 않는다 — 루프가 화면을 찍어 다음 턴에 싣는다 */
+export const VISION_ACTIONS = {
+  look: {
+    description: '지금 화면의 그림을 다음 턴에 함께 받는다(앱은 움직이지 않는다). 트리만으로 어느 것이 맞는지 알 수 없을 때만 쓴다 — 이름 없는 아이콘, 색·모양으로만 보이는 상태. 한 목표에 세 번까지이고, 개인정보가 보이는 화면 등에서는 거부된다.',
+    params: {},
+    run: async () => {},
+  },
+} satisfies Record<string, ActionSpec>;
+
 /**
  * 탐색(spec 0003)에만 있는 툴. 탐색 툴 표 = act 툴 − done + 이것들. restart_app 말고는 화면을 건드리지 않는다.
  * report_finding 은 루프가 발견으로 기록하고(재현 단계는 루프가 실행한 액션 요약을 붙인다), restart_app 은 앱을 다시 띄우며, end_exploration 은 탐색을 끝낸다
@@ -136,7 +145,7 @@ const { done: _done, ...ACT_WITHOUT_DONE } = ACTIONS;
 /** 탐색의 닫힌 툴 표: act 툴에서 done 을 빼고(탐색은 '목표 달성' 이 아니라 덮고 끝낸다) 탐색 툴을 더한다 */
 export const EXPLORE_ACTIONS = { ...ACT_WITHOUT_DONE, ...EXPLORE_ONLY_ACTIONS };
 
-export type ToolName = ActionName | keyof typeof EXPLORE_ONLY_ACTIONS;
+export type ToolName = ActionName | keyof typeof EXPLORE_ONLY_ACTIONS | keyof typeof VISION_ACTIONS;
 /** 루프가 쓰는 툴 표(act 또는 탐색) */
 export type ToolTable = Readonly<Partial<Record<ToolName, ActionSpec>>>;
 export interface ToolCall { name: string; input: unknown }

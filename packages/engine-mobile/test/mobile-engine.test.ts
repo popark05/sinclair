@@ -35,6 +35,22 @@ describe('createMobileEngine', () => {
     expect(px.atomic).toBe(true);
   });
 
+  it('foreground 는 스냅샷을 찍은 뒤에 기기에 묻고, 기기가 모르면 뺀다(screen-vision 05)', async () => {
+    const { backend, engine } = setup();
+    const order: string[] = [];
+    const snapshot = backend.snapshot.bind(backend);
+    backend.snapshot = async () => { order.push('snapshot'); return snapshot(); };
+    expect((await engine.observe({ pixels: true, foreground: true })).foreground).toEqual({}); // 앱·키보드를 모르는 기기
+    order.length = 0;
+    Object.assign(backend, { foregroundApp: async () => { order.push('foreground'); return 'com.example.app'; }, keyboardShown: async () => { order.push('keyboard'); return true; } });
+    expect((await engine.observe({ pixels: true, foreground: true })).foreground).toEqual({ app: 'com.example.app', keyboardShown: true });
+    expect(order[0]).toBe('snapshot');
+    expect(await engine.observe({ pixels: true })).not.toHaveProperty('foreground');
+    // 물어보다 실패하면 모르는 것으로(그림을 보내지 않는 쪽)
+    Object.assign(backend, { foregroundApp: async () => { throw new Error('끊김'); } });
+    expect((await engine.observe({ foreground: true })).foreground).toEqual({ keyboardShown: true });
+  });
+
   it('screenReads 는 기기에 화면을 물은 횟수: 관찰·스냅샷마다 1. 바로 앞에서 읽은 화면은 위치 확인의 첫 표본이 되어, 화면이 바뀌는 탭은 위치 확인 1 + 전환 대기 2', async () => {
     const { engine } = setup();
     await engine.observe();

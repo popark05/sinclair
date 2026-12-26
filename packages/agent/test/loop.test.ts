@@ -183,15 +183,12 @@ describe('runAct · 모델 사용량과 설정', () => {
     await expect(runAct(login(), '로그인', { executor: noKey })).rejects.toBeInstanceOf(ModelConfigError);
   });
 
-  it('화면 이미지는 실행기가 원할 때만 요청에 싣는다(기본: 트리만)', async () => {
-    const plain = scriptedExecutor(script);
-    await runAct(login(), '로그인', { executor: plain });
-    expect(plain.requests[0]).not.toHaveProperty('pixels');
-    const seen: Array<Uint8Array | undefined> = [];
-    const inner = scriptedExecutor(script);
-    const visual: StepExecutor = { pixels: true, next: (req, signal) => { seen.push(req.pixels); return inner.next(req, signal); } };
-    await runAct(login(), '로그인', { executor: visual });
-    expect(seen[0]?.slice(0, 4)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  it('화면 이미지는 켜고 앱을 허용했을 때만(기본: 트리만). 실행기가 원해도 허용 앱이 없으면 보내지 않는다 — 켠 경우는 vision.test.ts', async () => {
+    for (const pixels of [false, true]) {
+      const plain = { ...scriptedExecutor(script), pixels };
+      await runAct(login(), '로그인', { executor: plain });
+      for (const r of plain.requests) { expect(r).not.toHaveProperty('pixels'); expect(r).not.toHaveProperty('vision'); expect(r.tools.map((t) => t.name)).not.toContain('look'); }
+    }
   });
 });
 

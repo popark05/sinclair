@@ -49,6 +49,12 @@ export function packageOf(root: SemanticNode): string | undefined {
   return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
+/** 화면에 섞여 보이는, 목록에 없는 앱(resource-id 패키지). 틀 자원('android')은 앱이 아니다 — 상태 표시줄·알림 창(systemui)은 다른 앱으로 친다 */
+export function foreignPackage(root: SemanticNode, allowed: ReadonlySet<string>): string | undefined {
+  for (const n of nodes(root)) { const p = pkgOf(n.testId); if (p && p !== 'android' && !allowed.has(p)) return p; }
+  return undefined;
+}
+
 function pick(all: SemanticNode[], ids: string[], names: string[]): SemanticNode | undefined {
   for (const id of ids) { const n = all.find((x) => idOf(x.testId) === id); if (n) return n; }
   for (const name of names) { const n = all.find((x) => labelOf(x).toLowerCase() === name); if (n) return n; }
