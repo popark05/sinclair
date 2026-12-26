@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createAndroidBackend, parseScreenState, parseForegroundApp, HELPER_VERSION, type AndroidBackendOptions } from '../src/android/android-backend.ts';
@@ -61,6 +62,30 @@ describe('AndroidBackend 종료 (실기기 데몬이 "데몬 종료" 뒤에도 3
     await backend.close();
     await new Promise((r) => setImmediate(r));
     expect(timers()).toBeLessThanOrEqual(before);
+  });
+});
+
+describe('AndroidBackend 터널 (EverMock 은 USB 를 잡지 않고, 기기의 통신은 이 연결로 호스트 프록시에 닿는다)', () => {
+  it('기기의 포트를 호스트 포트로 잇고, close 하면 규칙을 지운다(두 번 닫아도 된다)', async () => {
+    const { phone, backend } = setup();
+    const server = net.createServer((s) => { s.on('error', () => {}); s.on('data', (d) => s.write(d.toString().toUpperCase())); });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    cleanups.push(() => { server.close(); });
+    const port = (server.address() as net.AddressInfo).port;
+    await backend.listDevices();
+    const tunnel = await backend.openTunnel('PHONE1', port);
+    expect(tunnel.devicePort).toBe(port);
+    const app = (await phone.connectReverse(port))!;
+    await app.send('hello');
+    expect((await app.readBytes(5))?.toString()).toBe('HELLO');
+    await tunnel.close();
+    await tunnel.close();
+    expect(phone.currentReverses().size).toBe(0);
+  });
+
+  it('모르는 기기는 거부한다', async () => {
+    const { backend } = setup();
+    await expect(backend.openTunnel('없는기기', 8080)).rejects.toThrow(/기기/);
   });
 });
 

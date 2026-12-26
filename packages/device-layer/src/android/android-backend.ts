@@ -138,7 +138,13 @@ export interface AndroidBackend extends DeviceBackend {
   /** 진단용 shell(출력 문자열) */
   shell(deviceId: string, command: string): Promise<string>;
   stream(deviceId: string, opts?: DeviceStreamOptions): Promise<DeviceStream>;
+  /**
+   * 기기의 127.0.0.1:<devicePort> 를 이 PC 의 127.0.0.1:<hostPort> 로 잇는다(adb reverse). 기본은 같은 번호.
+   * 규칙은 이 연결에 묶여 있어 USB 를 놓으면 사라진다 — 그래서 프록시(EverMock)가 아니라 기기를 쥔 쪽이 연다. 재연결하면 다시 깔린다
+   */
+  openTunnel(deviceId: string, hostPort: number, devicePort?: number): Promise<DeviceTunnel>;
 }
+export interface DeviceTunnel { readonly devicePort: number; close(): Promise<void> }
 
 export function createAndroidBackend(options: AndroidBackendOptions = {}): AndroidBackend {
   const entries = new Map<string, TrackedDevice>();
@@ -618,6 +624,10 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     },
     shell: async (id, command) => (await dadbFor(id).shell(command)).output,
     stream: (id, opts) => openStream(dadbFor(id), opts ?? {}),
+    openTunnel: async (id, hostPort, devicePort = hostPort) => {
+      const rule = await dadbFor(id).reverse(`tcp:${devicePort}`, `tcp:${hostPort}`);
+      return { devicePort: rule.devicePort, close: () => rule.close() };
+    },
     async close(): Promise<void> {
       const all = [...entries.values()];
       entries.clear();
