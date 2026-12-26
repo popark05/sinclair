@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { FakeEngine } from '@sinclair/protocol/testing';
 import { EngineError, type SemanticNode } from '@sinclair/protocol';
 import { runAct, scriptedExecutor, type ToolCall } from '../src/index.ts';
+import { detectIncident } from '../src/incidents.ts';
 import { APP, PERMISSION, CRASH, LAUNCHER } from './fixtures/incident-screens.ts';
 
 const DONE_SCREEN: SemanticNode = { ref: '@r', role: 'root', children: [{ ref: '@d1', role: 'text', testId: 'com.shop:id/done', text: '결제 완료' }] };
@@ -45,6 +46,28 @@ describe('Incident 복구 · 루프', () => {
     expect(engine.performed.filter((p) => p.ref === '@p2')).toHaveLength(2); // 두 번 눌러도 그대로라 멈췄다
     expect(exec.requests[1]!.incident).toMatch(/권한 요청/);
     expect(exec.requests).toHaveLength(2);
+  });
+
+  // 실기 SM-F936N, Kia 북미 QA판 홈의 도움말: 모달 창이라 Android 가 뒤 화면을 접근성 창 목록에서 뺀다. 트리에는 글자 하나만 남는다
+  const TOOLTIP: SemanticNode = { ref: '@r', role: 'group', rect: { x: 53, y: 1373, width: 646, height: 133 }, children: [{ ref: '@t1', role: 'group', rect: { x: 53, y: 1373, width: 646, height: 133 }, children: [{ ref: '@t2', role: 'text', text: 'Press and hold the control icon to edit.', rect: { x: 90, y: 1426, width: 572, height: 48 } }] }] };
+
+  it('글자만 있는 작은 창이 화면을 가리면 스스로 닫지 않고 모델에게 한 번만 알린다', async () => {
+    const engine = new FakeEngine({ root: TOOLTIP });
+    const exec = scriptedExecutor([{ name: 'scroll', input: { ref: '@t1', direction: 'down' } }, done]);
+    const r = await runAct(engine, '결제', { executor: exec });
+    expect(exec.requests[0]!.incident).toMatch(/Press and hold.*뒤 화면.*back/s);
+    expect(exec.requests.slice(1).some((q) => /뒤 화면/.test(q.incident ?? ''))).toBe(false);
+    expect(r.ok).toBe(true); // 창이 남아 있어도(처리 중 창) 실패로 끝내지 않는다
+    expect(engine.performed.map((x) => x.action)).toEqual(['scroll']); // 모델이 시킨 것뿐
+    expect(engine.sessionCalls).toEqual([]);
+  });
+
+  it('누를 것이 있는 창, 진행 표시가 있는 창, 화면 전체는 가리는 창으로 보지 않는다', () => {
+    const plus = (n: SemanticNode): SemanticNode => ({ ...TOOLTIP, children: [...TOOLTIP.children!, n] });
+    expect(detectIncident(TOOLTIP, {})?.kind).toBe('popup');
+    expect(detectIncident(plus({ ref: '@b', role: 'button', text: 'Close' }), {})).toBeUndefined();
+    expect(detectIncident(plus({ ref: '@s', role: 'slider' }), {})).toBeUndefined();
+    expect(detectIncident({ ...TOOLTIP, rect: { x: 0, y: 0, width: 1812, height: 2176 } }, {})).toBeUndefined();
   });
 
   it('종류별 상한을 넘기면(권한 요청 넷이 연달아) 모델에게 알린다', async () => {

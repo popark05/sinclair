@@ -29,7 +29,7 @@ export const DEFAULT_ACT_TIMEOUT_MS = 120_000;
  *  턴을 태우다 agent 실패로 뭉개지 않게(Verdict 에서 blocked 로 보여야 한다) */
 const CORRECTABLE: ReadonlySet<EngineErrorCode> = new Set(['not-found', 'not-actionable', 'unsupported-action', 'ambiguous']);
 /** Incident 종류별 결정적 복구 상한(act 하나): 권한 요청은 카메라·마이크처럼 연달아 뜰 수 있어 3, 그 밖은 두 번 해도 안 되면 다른 원인이라 2 */
-const INCIDENT_LIMIT: Record<Exclude<IncidentKind, 'action-failed' | 'system-alert'>, number> = { permission: 3, 'app-error': 2, 'left-app': 2, keyboard: 2 };
+const INCIDENT_LIMIT: Record<Exclude<IncidentKind, 'action-failed' | 'system-alert' | 'popup'>, number> = { permission: 3, 'app-error': 2, 'left-app': 2, keyboard: 2 };
 /** 같은 호출의 연속 실패: 이만큼이면 모델에게 알리고, 한 번 더면 act 를 멈춘다. 거부된 턴(실행 안 함)은 끊지 않는다 */
 const SAME_CALL_FAILS_NOTE = 2;
 /** 같은 호출이 성공했지만 화면을 바꾸지 않음(진척 없음): 이만큼 연달아면 모델에게 알리고, NO_CHANGE_STOP 이면 act 를 멈춘다.
@@ -380,8 +380,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (!inc) break;
         // 앱이 앞에서 사라졌거나 오류 창이 떴다: 복구가 흔적을 지우기 전에 죽은 것인지 본다
         if (ex && (inc.kind === 'left-app' || inc.kind === 'app-error') && !informed.has(inc.signature)) await noteCrash(ex);
-        // 다른 앱으로의 이동(결정적 복구 없음)은 목표의 일부일 수 있다: 한 번 알리고, 그 앱에 머무는 동안 다시 알리거나 실패시키지 않는다
-        if (inc.kind === 'left-app' && !inc.recovery) {
+        // 다른 앱으로의 이동(결정적 복구 없음)은 목표의 일부일 수 있고, 글자만 있는 창은 처리 중일 수 있다: 한 번 알리고, 그대로여도 다시 알리거나 실패시키지 않는다
+        if ((inc.kind === 'left-app' || inc.kind === 'popup') && !inc.recovery) {
           if (!informed.has(inc.signature)) { informed.add(inc.signature); addNote(`Incident: ${inc.summary}`); record(inc.kind, '모델에 알림', false); }
           break;
         }
