@@ -100,7 +100,7 @@ export const ACTIONS = {
 
 export type ActionName = keyof typeof ACTIONS;
 
-/** 그림 모드(screen-vision 06)에서만 더하는 툴. 기기를 움직이지 않고 녹화하지 않는다 — 루프가 화면을 찍어 다음 턴에 싣는다 */
+/** 그림 모드(screen-vision 06)의 탐색에만 더하는 툴. 기기를 움직이지 않고 녹화하지 않는다 — 루프가 화면을 찍어 다음 턴에 싣는다 */
 export const VISION_ACTIONS = {
   look: {
     description: '지금 화면의 그림을 다음 턴에 함께 받는다(앱은 움직이지 않는다). 트리를 보고도 누를 대상을 고를 수 없을 때만 쓴다(그림이 이미 온 턴·화면 확인용으로는 쓰지 않는다) — 이름 없는 아이콘, 색·모양으로만 보이는 상태. 한 목표에 세 번까지이고, 개인정보가 보이는 화면 등에서는 거부된다.',

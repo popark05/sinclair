@@ -208,8 +208,9 @@ export interface ExploreLoopState {
 export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex?: ExploreLoopState): Promise<ActResult> {
   const vision = visionFor(ex ? 'explore' : 'act', opts.executor, opts.vision);
   const hasSecrets = !!opts.secrets && opts.secrets.size > 0;
-  // look 은 턴마다 넣고 빼지 않는다(툴 목록이 바뀌면 프롬프트 캐시가 깨진다). 비밀값이 있는 테스트는 어느 화면도 보낼 수 없으니 처음부터 없다
-  const table: ToolTable = { ...(ex ? EXPLORE_ACTIONS : ACTIONS), ...(vision && !hasSecrets ? VISION_ACTIONS : {}) };
+  // look 은 탐색에만: act 에서는 첫 턴마다 습관처럼 불러 턴만 버렸고, 자동으로 보내는 그림으로 충분했다(실기 Kia 48번, 아이콘 시험 9/9).
+  // 턴마다 넣고 빼지 않는다(툴 목록이 바뀌면 프롬프트 캐시가 깨진다). 비밀값이 있는 테스트는 어느 화면도 보낼 수 없으니 처음부터 없다
+  const table: ToolTable = ex ? { ...EXPLORE_ACTIONS, ...(vision && !hasSecrets ? VISION_ACTIONS : {}) } : ACTIONS;
   const maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_ACT_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;

@@ -41,6 +41,14 @@ async function act(engine: FakeEngine, script: ToolCall[], opts: Omit<Partial<Ac
   return { r, requests: executor.requests, sent: executor.requests.map((q) => q.pixels !== undefined) };
 }
 
+/** 탐색(look 이 있는 쪽) */
+async function explore(engine: FakeEngine, script: ToolCall[]) {
+  const executor = scriptedExecutor([...script, { name: 'end_exploration', input: { assessment: '끝' } }]);
+  const r = await runExplore(engine, '목표', { executor, budget: { maxTurns: 10, timeoutMs: 5000 }, vision: { apps: [APP], explore: true } });
+  const last = executor.requests.at(-1)!;
+  return { r, history: last.history, sent: executor.requests.map((q) => q.pixels !== undefined), tools: executor.requests.map((q) => q.tools.some((t) => t.name === 'look')) };
+}
+
 describe('보낼 그림', () => {
   it('긴 변 1440 으로 줄이고 늘리지는 않는다. 그림 픽셀 → 기기 → 그림 왕복 오차는 1px 이하(세로·가로·펼친 폴더블·웹 배율)', () => {
     for (const [w, h, screenRect] of [[904, 2316, undefined], [2316, 904, undefined], [1856, 2160, undefined], [1600, 1200, { x: 0, y: 0, width: 800, height: 600 }]] as const) {
@@ -75,7 +83,7 @@ describe('그림을 보내는 때', () => {
     expect(asked.every((o) => !o?.pixels)).toBe(true);
     expect(r).not.toHaveProperty('pictures');
     expect(requests[0]!.vision).toBe(true);
-    expect(requests.map((q) => q.tools.some((t) => t.name === 'look'))).toEqual([true, true]); // 목록은 턴마다 같다
+    expect(requests.map((q) => q.tools.some((t) => t.name === 'look'))).toEqual([false, false]); // act 에는 look 이 없다
   });
 
   it('이름 없는 컨트롤, 조작 대상이 거의 없는 화면', async () => {
@@ -96,19 +104,21 @@ describe('그림을 보내는 때', () => {
     expect(gone.r.pictures![0]!.why).toEqual(['guard']);
   });
 
-  it('look: 다음 턴에 그림을 받고, 세 번까지이며, 기기를 움직이지 않고 녹화하지 않는다', async () => {
+  it('look(탐색에만): 다음 턴에 그림을 받고, 세 번까지이며, 기기를 움직이지 않는다. 툴 목록은 턴마다 같다', async () => {
     const { engine } = engineOf(PLAIN);
-    const { r, sent } = await act(engine, [look, look, look, look, done]);
+    const { history, sent, tools, r } = await explore(engine, [look, look, look, look]);
     expect(sent).toEqual([false, true, true, true, false]);
-    expect(r.history.map((h) => h.result)).toEqual(['ok', 'rejected', 'rejected', 'rejected', 'ok']);
+    expect(history.map((h) => h.result)).toEqual(['ok', 'rejected', 'rejected', 'rejected']);
+    expect(tools.every(Boolean)).toBe(true);
     expect(engine.performed).toEqual([]);
-    expect(r.recording!.actions).toEqual([]);
+    expect(r.actions).toEqual([]);
+    expect((await act(engineOf(PLAIN).engine, [look, done])).r.history[0]).toMatchObject({ result: 'rejected', detail: expect.stringMatching(/모르는 툴/) });
   });
 
-  it('그림을 이미 받은 턴의 look 은 새 그림이 아니라 거부다. 다음 턴에도 그림이 이어져 그것을 보고 고를 수 있다(실기 Kia: 켠 12번 모두 look 을 두 번 이어 불렀다)', async () => {
+  it('그림을 이미 받은 턴의 look 은 새 그림이 아니라 거부다. 다음 턴에도 그림이 이어져 그것을 보고 고를 수 있다', async () => {
     const { engine, asked } = engineOf(ICON);
-    const { r, sent } = await act(engine, [look, tap('@i'), done]);
-    expect(r.history[0]).toMatchObject({ result: 'rejected', detail: expect.stringMatching(/이미 함께 받았다/) });
+    const { history, sent, r } = await explore(engine, [look, tap('@i')]);
+    expect(history[0]).toMatchObject({ result: 'rejected', detail: expect.stringMatching(/이미 함께 받았다/) });
     expect(sent.slice(0, 2)).toEqual([true, true]);
     expect(asked.filter((o) => o?.pixels).length).toBe(r.pictures!.length); // look 이 따로 찍지 않는다
   });
@@ -179,8 +189,8 @@ describe('그림을 막는 때: 실행기에 그림이 가지 않고 까닭이 �
   });
 
   it('막힌 화면의 look 은 까닭과 함께 거부된다', async () => {
-    const { r } = await act(engineOf(PLAIN, shotOnly((o) => ({ ...o, foreground: { app: 'com.bank', keyboardShown: false } }))).engine, [look, done]);
-    expect(r.history[0]).toMatchObject({ result: 'rejected', detail: expect.stringMatching(/허용하지 않은 앱/) });
+    const { r, history } = await explore(engineOf(PLAIN, shotOnly((o) => ({ ...o, foreground: { app: 'com.bank', keyboardShown: false } }))).engine, [look]);
+    expect(history[0]).toMatchObject({ result: 'rejected', detail: expect.stringMatching(/허용하지 않은 앱/) });
     expect(pictureSummary(r.pictures)).toBe('그림 막힘 1턴(app-not-allowed)');
   });
 });
@@ -190,9 +200,6 @@ describe('그림과 녹화', () => {
   const typing: ToolCall[] = [tap('@s'), { name: 'type', input: { ref: '@m', text: '77' } }, done];
 
   it('첫 그림 뒤부터는 목표에 없는 입력이 gap(pixels) 이다 — 그 턴에 그림이 없어도(지난 턴 기록을 타고 온다)', async () => {
-    const { r, sent } = await act(engineOf(form(false)).engine, [look, { name: 'type', input: { ref: '@m', text: '77' } }, done]);
-    expect(sent.slice(0, 2)).toEqual([false, true]);
-    expect(r.recording!.gap).toEqual({ at: 0, reason: 'pixels' });
     let first = true; // 첫 턴만 아이콘이 있는 화면
     const { engine } = engineOf(form(true), (o) => (first ? o : { ...o, root: screen(...form(false).children!, { ref: '@t', role: 'text', name: '저장됨', rect: rect(60) }) }));
     const perform = engine.perform.bind(engine);
@@ -212,11 +219,10 @@ describe('그림과 녹화', () => {
   });
 
   it('그림을 본 뒤 목표에 없는 글자로 찾은 scroll_to 도 gap 이다', async () => {
-    const rows = screen({ ref: '@l', role: 'list', rect: { x: 0, y: 0, width: 40, height: 80 }, children: [button('@a', '첫 항목', 0), button('@b', '이벤트 카드', 20), button('@c', '끝', 40)] });
+    const rows = (icon: boolean) => screen({ ref: '@l', role: 'list', rect: { x: 0, y: 0, width: 40, height: 80 }, children: [button('@a', '첫 항목', 0), button('@b', '이벤트 카드', 20), button('@c', '끝', 40)] }, ...(icon ? [button('@i', undefined, 60)] : []));
     const find: ToolCall = { name: 'scroll_to', input: { label: '이벤트 카드', direction: 'down' } };
-    const seen = await act(engineOf(rows).engine, [look, find, done]);
-    expect(seen.r.recording!.gap).toEqual({ at: 0, reason: 'pixels' });
-    expect((await act(engineOf(rows).engine, [look, find, done], {}, '이벤트 카드를 찾는다')).r.recording!.gap).toBeUndefined();
-    expect((await act(engineOf(rows).engine, [find, done])).r.recording!.gap).toBeUndefined();
+    expect((await act(engineOf(rows(true)).engine, [find, done])).r.recording!.gap).toEqual({ at: 0, reason: 'pixels' });
+    expect((await act(engineOf(rows(true)).engine, [find, done], {}, '이벤트 카드를 찾는다')).r.recording!.gap).toBeUndefined();
+    expect((await act(engineOf(rows(false)).engine, [find, done])).r.recording!.gap).toBeUndefined();
   });
 });

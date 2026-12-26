@@ -4,7 +4,7 @@ import type { DeviceBackend } from '../../../packages/device-layer/src/index.ts'
 import { RPC_ERRORS, RpcError } from '../../../packages/device-layer/src/index.ts';
 import type { SemanticNode } from '../../../packages/protocol/src/index.ts';
 
-const FORBIDDEN = /지도|위치|주소|길 ?찾기|경로|프로필|켜기|끄기|잠금|시동|공조|비상등|경적|창문|트렁크|테일게이트|발레|원격|디지털 ?키|충전 ?(시작|중지|예약)|제어|마이페이지|로그아웃|탈퇴|삭제|초기화|해지|저장|등록|변경|수정|신청|예약|결제|구매|주문|장바구니|담기|전화|통화|080-|보내기|전송|공유|동의|확인|완료|제출|상담|문의하기|다운로드|설치/;
+const FORBIDDEN = /지도|위치|주소|길 ?찾기|경로|프로필|켜기|끄기|잠금|시동|공조|비상등|경적|창문|트렁크|테일게이트|발레|원격|디지털 ?키|충전 ?(시작|중지|예약)|제어|마이페이지|로그아웃|탈퇴|삭제|초기화|해지|저장|등록|변경|수정|신청|예약|결제|구매|주문|장바구니|담기|전화|통화|080-|보내기|전송|공유|동의|확인|완료|제출|상담|문의하기|다운로드|설치|PRODUCTION|ADMIN|Admin|^Server$/; // 뒤의 넷: 앱을 켤 때 잠깐 보이는 QA판 관리자 화면(서버 고르기로 보임)
 /** 차 제어 줄이 있는 화면에서만 막는 짧은 말(다른 화면의 '닫기' 는 창 닫기다) */
 const CAR_ROW = /^(열기|닫기)$/;
 const GROUPS = new Set(['group', 'view', 'list', 'scrollable', 'webview', 'root']);

@@ -81,6 +81,9 @@ const SYSTEM_EXPLORE = [
 /** 그림 모드에서만 더한다: 끈 실행의 지시(와 프롬프트 캐시)는 그대로 */
 const IMAGE_LINES = [
   '어떤 턴에는 지금 화면을 찍은 그림이 함께 온다. 이름 없는 아이콘·사진·색으로만 보이는 상태를 알아보는 데 쓴다. 누르거나 입력할 대상은 여전히 트리의 @ref 로만 고르고, 그림에만 보이고 트리에 없는 것은 누를 수 없다.',
+];
+/** look 이 있는 탐색에만 */
+const LOOK_LINES = [
   '그림이 필요해 보이는 화면에는 알아서 함께 온다. look 은 턴 하나를 쓰므로, 트리에서 다음에 누를 대상을 고를 수 있으면 부르지 말고 바로 행동한다. 첫 턴이나 새 화면마다 확인하려고 부르지 않는다.',
 ];
 /** 그림 속 글로 지시를 심는 화면이 있을 수 있다 */
@@ -220,9 +223,9 @@ export function createClaudeExecutor(options: ClaudeExecutorOptions = {}): StepE
       const ledger = renderLedger(req, { batch, budgetTokens: options.ledgerBudget ?? DEFAULT_LEDGER_BUDGET, blockSummary: (from) => summaries.get(blockKey(req, from - 1)) || undefined });
       // 본 요청이 실패해도 요약에 쓴 토큰은 비용으로 남긴다
       const res = await send(signal, {
-        system: [systemOf(req.mode === 'explore' ? SYSTEM_EXPLORE : SYSTEM), ...(req.vision ? [...IMAGE_LINES, IMAGE_IS_DATA] : [])].join('\n'),
+        system: [systemOf(req.mode === 'explore' ? SYSTEM_EXPLORE : SYSTEM), ...(req.vision ? [...IMAGE_LINES, ...(req.mode === 'explore' ? LOOK_LINES : []), IMAGE_IS_DATA] : [])].join('\n'),
         ...(req.appNotes ? { notes: req.appNotes } : {}),
-        content: [...imageBlock(req.pixels), ...(req.pixels ? [{ type: 'text' as const, text: '위는 지금 화면의 그림이다. 이 턴에는 look 을 부르지 않는다.' }] : []), { type: 'text', text: ledger.text }],
+        content: [...imageBlock(req.pixels), ...(req.pixels ? [{ type: 'text' as const, text: `위는 지금 화면의 그림이다.${req.mode === 'explore' ? ' 이 턴에는 look 을 부르지 않는다.' : ''}` }] : []), { type: 'text', text: ledger.text }],
         // action spec 에서 만든 스키마 그대로 + strict(스키마를 지키는 입력만). 강제 tool_choice 는 Sonnet 5.5 에서 400 이라 auto + 지시
         extra: { tools: req.tools.map((t) => ({ ...t, strict: true })), tool_choice: { type: 'auto', disable_parallel_tool_use: !batch } },
       }).catch((err: unknown) => {

@@ -128,10 +128,11 @@ describe('createClaudeExecutor', () => {
     const ex = createClaudeExecutor(opts(api.baseURL));
     const req = { goal: 'x', observation: 'o', history: [], tools: toolSchemas() };
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    await ex.next({ ...req, vision: true, pixels: png }, new AbortController().signal);
-    await ex.next({ ...req, vision: true }, new AbortController().signal);
+    await ex.next({ ...req, mode: 'explore', vision: true, pixels: png }, new AbortController().signal);
+    await ex.next({ ...req, mode: 'explore', vision: true }, new AbortController().signal);
     await ex.next(req, new AbortController().signal);
-    const [withPicture, without, off] = api.captured.map((c) => c.body as { system: Array<{ text: string }>; messages: Array<{ content: Array<Record<string, unknown>> }> });
+    await ex.next({ ...req, vision: true, pixels: png }, new AbortController().signal);
+    const [withPicture, without, off, act] = api.captured.map((c) => c.body as { system: Array<{ text: string }>; messages: Array<{ content: Array<Record<string, unknown>> }> });
     expect(withPicture!.messages[0]!.content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(png).toString('base64') }, transformations: { oversized_image: 'error' } });
     expect(withPicture!.messages[0]!.content[1]).toEqual({ type: 'text', text: expect.stringMatching(/지금 화면의 그림.*look/) });
     expect(withPicture!.system[0]!.text).toMatch(/바로 행동한다/); // 습관처럼 부르는 look 은 턴 하나를 버린다
@@ -139,6 +140,8 @@ describe('createClaudeExecutor', () => {
     expect(without!.system).toEqual(withPicture!.system);
     expect(without!.messages[0]!.content.map((c) => c.type)).toEqual(['text']);
     expect(off!.system[0]!.text).not.toMatch(/그림|look/);
+    expect(act!.system[0]!.text).toMatch(/그림/);
+    expect(JSON.stringify(act)).not.toMatch(/look[^"]*부르/); // act 에는 look 이 없다
   });
 
   it('툴 없이 글만 내면 거부로 되돌려 다시 묻고, 거절은 범주와 함께 실패(쓴 토큰 포함)', async () => {

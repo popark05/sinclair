@@ -488,6 +488,24 @@ describe('느린 스크롤·URL·같은 기술자', () => {
     for (const [from, to] of ys) { expect(Math.max(from!, to!)).toBeLessThan(1860); expect(Math.abs(from! - to!)).toBeGreaterThan(900); }
   });
 
+  it('스크롤되지 않는 작은 묶음을 scroll 하면 그것을 담은 스크롤 영역을 민다: 묶음 높이만큼만 가지 않는다', async () => {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    backend.setScreen({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [
+      { ref: '@e1', role: 'scrollable', rect: { x: 0, y: 0, width: 1000, height: 1800 }, children: [
+        { ref: '@e2', role: 'group', rect: { x: 0, y: 1000, width: 1000, height: 200 }, children: [{ ref: '@e3', role: 'text', text: '점검 항목', rect: { x: 0, y: 1000, width: 500, height: 100 } }] },
+        // 가로 카드 줄 안의 카드: 세로는 본문이, 가로는 카드 줄이 움직인다
+        { ref: '@e4', role: 'list', rect: { x: 0, y: 1300, width: 1000, height: 200 }, children: [{ ref: '@e5', role: 'group', rect: { x: 0, y: 1300, width: 300, height: 200 } }] },
+      ] },
+      { ref: '@e6', role: 'group', rect: { x: 0, y: 1800, width: 1000, height: 200 } },
+    ] });
+    for (const [ref, dir] of [['@e1', 'down:slow'], ['@e2', 'down:slow'], ['@e5', 'down:slow'], ['@e4', 'right'], ['@e5', 'right'], ['@e6', 'down:slow']] as const) await engine.perform(ref, 'scroll', dir);
+    const [pane, group, card, row, cardRight, bar] = backend.calls;
+    expect(group).toBe(pane);
+    expect(card).toBe(pane);
+    expect(cardRight).toBe(row);
+    expect(bar).not.toBe(pane); // 담은 스크롤 영역이 없으면 그 노드 안에서
+  });
+
   it("scroll 'down:slow' 는 관성이 남지 않게 더 짧은 거리를 밀고 떼기 전에 멈춘다", async () => {
     const { backend, engine } = setup({ settleChangeMs: 0 });
     await engine.perform('@e0', 'scroll', 'down');

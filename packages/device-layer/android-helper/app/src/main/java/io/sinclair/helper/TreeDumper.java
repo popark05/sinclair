@@ -240,6 +240,8 @@ final class TreeDumper {
         if (simple.contains("SeekBar") || simple.contains("ProgressBar")) return "slider";
         if (simple.contains("Spinner")) return "combobox";
         if (simple.contains("TabLayout") || simple.endsWith("TabView") || simple.endsWith("Tab")) return "tab";
+        // Compose 의 스크롤 영역은 클래스가 그냥 View 다. 이것을 놓치면 밀 곳을 몰라 화면 전체나 작은 묶음을 민다(실기 SM-F936N, Kia 앱)
+        if (node.isScrollable()) return "scrollable";
         if (node.isClickable()) return "button";
         return node.getChildCount() > 0 ? "group" : "view";
     }

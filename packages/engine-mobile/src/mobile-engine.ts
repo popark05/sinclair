@@ -166,6 +166,16 @@ function ancestorsOf(root: SemanticNode, target: SemanticNode): SemanticNode[] {
   return walk(root, []) ?? [];
 }
 
+/**
+ * `scroll` 이 실제로 밀 노드. 스크롤되지 않는 묶음·글자를 받으면 그것을 담은 스크롤 영역이다 — 노드 높이만큼만 밀면 한 번에 몇십 px 씩만 가
+ * 에이전트가 턴을 다 썼다(실기 SM-F936N, 높이 196px 묶음). 세로는 가장 높은 조상(본문), 가로는 가장 안쪽(카드 줄). 담은 영역이 없으면 노드 그대로.
+ */
+function scrollTargetOf(root: SemanticNode, node: SemanticNode, vertical: boolean): SemanticNode {
+  if (node === root || SCROLLABLE_ROLES.has(node.role)) return node;
+  const panes = ancestorsOf(root, node).filter((a) => a !== root && a.rect && SCROLLABLE_ROLES.has(a.role));
+  return (vertical ? panes.reduce<SemanticNode | undefined>((best, a) => (!best || a.rect!.height > best.rect!.height ? a : best), undefined) : panes.at(-1)) ?? node;
+}
+
 /** 바로 보는 노드의 높이 상한(스크롤 영역 높이의 비율)과, 영역 끝에서 떨어져도 되는 거리(상태 표시줄 자리) */
 const BAR_MAX_FRACTION = 0.2;
 const BAR_EDGE_FRACTION = 0.1;
@@ -603,17 +613,17 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         case 'press': { const before = lastRoot; await keys([keyCode(arg ?? 'Enter')]); await settleAfter(before); return; }
         case 'scroll_to': await scrollTo(ref, node); return;
         case 'scroll': {
-          const r = node.rect!;
-          const c = center(node);
           const parsed = parseScrollArg(arg);
           if (!parsed) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
           const v = SCROLL_VECTORS[parsed.direction];
+          const pane = lastRoot ? scrollTargetOf(lastRoot, node, v.dy !== 0) : node;
+          const r = pane.rect!, c = center(pane);
           const fraction = parsed.slow ? SLOW_SCROLL_FRACTION : SCROLL_FRACTION;
           const dx = Math.round(r.width * fraction) * v.dx, dy = Math.round(r.height * fraction) * v.dy;
           const before = lastRoot;
           let y = c.y, half = dy;
           if (dy !== 0 && before) {
-            const open = openSpan(before, node, c.x);
+            const open = openSpan(before, pane, c.x);
             half = Math.sign(dy) * Math.min(Math.abs(dy), Math.floor((open.bottom - open.top) / 2));
             y = Math.round(Math.min(open.bottom - Math.abs(half), Math.max(open.top + Math.abs(half), c.y)));
           }
