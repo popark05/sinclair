@@ -1,0 +1,102 @@
+{
+ "at": "2026-12-25",
+ "device": "Android SM-F956N …4L9W(Android 17, 펼침)",
+ "charters": "2026-11-29 (2) 의 Android 9개 그대로",
+ "by": "이 저장소를 고친 에이전트가 직접(새 에이전트 아님). 확정까지 정답표·정답 테스트·지난 보고서를 읽지 않음. 단 스킬 이력으로 재시작·음수 수량 결함은 알고 시작(편향)",
+ "discardedRuns": [
+  {
+   "cycle": "bugbash-202612250711",
+   "ended": {
+    "covered": 6,
+    "budget-turns": 2,
+    "blocked": 1
+   },
+   "findings": 7,
+   "tokens": {
+    "input": 272795,
+    "output": 21742
+   },
+   "why": "targetSdk 36 앱이 Android 17 에서 화면 끝까지 그려져 제목 표시줄이 첫 줄을 덮음 → 샘플 targetSdk 34"
+  },
+  {
+   "cycle": "bugbash-202612250723",
+   "ended": {
+    "covered": 9
+   },
+   "findings": 8,
+   "tokens": {
+    "input": 241102,
+    "output": 18172
+   },
+   "why": "음성 입력 앱의 떠 있는 버블이 탭을 가로챔 → 사람이 버블을 끔"
+  }
+ ],
+ "run": {
+  "cycle": "bugbash-202612250742",
+  "ended": {
+   "blocked": 1,
+   "covered": 8
+  },
+  "findings": 11,
+  "tokens": {
+   "input": 213280,
+   "output": 18680
+  }
+ },
+ "confirm": [
+  {
+   "testId": "결제 버튼 문구가 결재하기로 잘못 적혀 있다 @bugbash",
+   "outcome": "reproduced",
+   "actModelCalls": 7
+  },
+  {
+   "testId": "빈 장바구니에서도 결제할 수 있다 @bugbash",
+   "outcome": "reproduced",
+   "actModelCalls": 3
+  },
+  {
+   "testId": "없는 쿠폰 코드를 적용해도 안내가 없다 @bugbash",
+   "outcome": "reproduced",
+   "actModelCalls": 9
+  },
+  {
+   "testId": "수량 1 에서 줄이면 0 이하가 된다 @bugbash",
+   "outcome": "reproduced",
+   "actModelCalls": 9
+  },
+  {
+   "testId": "앱을 다시 열면 장바구니가 비어 있다 @bugbash",
+   "outcome": "reproduced",
+   "actModelCalls": 9
+  },
+  {
+   "testId": "장바구니에서 수량을 늘려도 상품 금액과 합계가 그대로다 @bugbash",
+   "outcome": "reproduced",
+   "actModelCalls": 9
+  }
+ ],
+ "confirmTokens": {
+  "input": 35801,
+  "output": 5475
+ },
+ "scoring": {
+  "planted": 6,
+  "confirmedPlanted": [
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6"
+  ],
+  "falsePositives": 0,
+  "discarded": 1,
+  "notes": [
+   "D3 은 탐색이 발견으로 남기지 않았다: 재시작 뒤 \"장바구니 (0)\" 을 보고도 버튼을 잘못 눌러 비었다고 평가. 액션 기록을 사람 몫의 단계에서 보고 후보로 올림",
+   "버린 발견: 결제 금액이 틀리다 — 이미 보고된 발견에 적힌 금액을 자기 화면의 값으로 착각",
+   "화면 점검(이름 없는 컨트롤)·크래시 발견은 0(이 앱에는 심은 것이 없음). scroll_to 는 한 번 쓰임"
+  ]
+ },
+ "fixedBuild": "미수행 — 확정 직후 폰의 USB 디버깅이 꺼짐",
+ "codeDuringRun": "e5c2599 로 시작. 탐색 중 16:46~16:47 에 다른 작업(screen-vision 01, 턴 시간 재기)이 같은 폴더의 agent·engine-mobile·runner 를 바꿔, 뒤의 탐색과 확정은 그 코드로 돌았다"
+}

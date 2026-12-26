@@ -14,7 +14,7 @@ android {
     defaultConfig {
         applicationId = "io.sinclair.sample.shop"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 34 // 35 이상은 화면 끝까지 그려져(Android 15+) 제목 표시줄이 첫 줄을 덮는다. 심은 결함이 아니라 측정을 막는다
         versionCode = if (fixed) 2 else 1
         versionName = if (fixed) "1.0-fixed" else "1.0-defects"
         buildConfigField("boolean", "FIXED", fixed.toString())
