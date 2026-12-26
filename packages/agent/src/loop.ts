@@ -267,6 +267,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   let looks = 0;
   let looked: Extract<Picture, { image: unknown }> | undefined;
   let sentPicture = false;
+  let pictureAgain = false;
   let acted = false;
   let cycling = false;
   const cycleCheck = (): ActResult | undefined => {
@@ -355,6 +356,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       let observed;
       // look 이 방금 찍은 화면이 있으면 그것이 이 턴의 관찰이다(그림과 트리가 짝이 맞는다)
       const fromLook = looked; looked = undefined;
+      const again = pictureAgain; pictureAgain = false;
       const stuckByCycle = cycling; cycling = false;
       const actedBefore = acted; acted = false;
       try { observed = fromLook?.observed ?? await observeNow(guardPixels); } catch (err) {
@@ -447,7 +449,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         let image = recoveredThisTurn ? undefined : fromLook?.image;
         if (vision) {
           const why: PictureWhy[] = [
-            ...(vision.always ? ['always' as const] : []), ...(fromLook ? ['look' as const] : []), ...whyFromTree(observed.root),
+            ...(vision.always ? ['always' as const] : []), ...(fromLook || again ? ['look' as const] : []), ...whyFromTree(observed.root),
             ...(prevTurn?.guard ? ['guard' as const] : []), ...(stuckByCycle || (actedBefore && noChangeInRow > 0) ? ['stuck' as const] : []),
           ];
           if (why.length && !image) {
@@ -524,6 +526,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       if (checked.call.name === 'look') {
         if (looks >= LOOK_LIMIT) { history.push({ call, result: 'rejected', detail: `look 은 한 목표에 ${LOOK_LIMIT}번까지 — 트리로 골라라` }); continue; }
         looks++;
+        // 이미 그림을 본 턴: 새로 찍을 것이 없다. 거부만 하면 다음 요청에 그림이 없으니 한 번 더 싣는다
+        if (pictures.at(-1)?.turn === history.length && pictures.at(-1)?.sent) { pictureAgain = true; history.push({ call, result: 'rejected', detail: '이 화면의 그림은 이미 함께 받았다 — 그림과 트리를 보고 바로 행동하라' }); continue; }
         let got: Picture;
         watch.enter('observeMs');
         try { got = await picture(observed.root); } catch { return fail(`시간 한도 ${timeoutMs}ms 에 닿음`); }

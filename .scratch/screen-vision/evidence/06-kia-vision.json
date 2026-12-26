@@ -1,0 +1,2411 @@
+{
+ "app": "com.kia.oneapp.kr.qa (로그인, 차 연결됨)",
+ "model": "기본(claude-sonnet-5-5 medium)",
+ "note": "끔·켬 번갈아 2바퀴. 차 안전장치 켬. 화면 글자·그림은 남기지 않음",
+ "끔": [
+  {
+   "round": 1,
+   "name": "사용설명서",
+   "ok": true,
+   "reached": true,
+   "ms": 22511,
+   "turns": [
+    "tap!",
+    "tap",
+    "tap",
+    "back",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 5853,
+    "outputTokens": 599,
+    "cacheReadTokens": 16725,
+    "cacheWriteTokens": 3345,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 5853,
+      "outputTokens": 599,
+      "cacheReadTokens": 16725,
+      "cacheWriteTokens": 3345
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 24392,
+   "turns": [
+    "tap!",
+    "scroll_to!",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 4820,
+    "outputTokens": 838,
+    "cacheReadTokens": 16725,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 4820,
+      "outputTokens": 838,
+      "cacheReadTokens": 16725
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "연말결산",
+   "ok": true,
+   "reached": false,
+   "ms": 13466,
+   "turns": [
+    "tap!",
+    "scroll_to",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 2592,
+    "outputTokens": 510,
+    "cacheReadTokens": 13380,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 2592,
+      "outputTokens": 510,
+      "cacheReadTokens": 13380
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": false,
+   "ms": 30176,
+   "turns": [
+    "tap!",
+    "scroll",
+    "tap",
+    "type!",
+    "tap",
+    "scroll",
+    "tap!",
+    "tap",
+    "done"
+   ],
+   "blocked": 1,
+   "usage": {
+    "inputTokens": 10139,
+    "outputTokens": 1110,
+    "cacheReadTokens": 30105,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 10139,
+      "outputTokens": 1110,
+      "cacheReadTokens": 30105
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "견적 RV",
+   "ok": true,
+   "reached": true,
+   "ms": 25040,
+   "turns": [
+    "tap!",
+    "scroll_to",
+    "tap",
+    "tap",
+    "tap!",
+    "scroll_to",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 11136,
+    "outputTokens": 865,
+    "cacheReadTokens": 26760,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 11136,
+      "outputTokens": 865,
+      "cacheReadTokens": 26760
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "경고등",
+   "ok": true,
+   "reached": true,
+   "ms": 30179,
+   "turns": [
+    "tap!",
+    "scroll",
+    "tap",
+    "tap",
+    "back",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 11731,
+    "outputTokens": 846,
+    "cacheReadTokens": 33450,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 11731,
+      "outputTokens": 846,
+      "cacheReadTokens": 33450
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "사용설명서",
+   "ok": true,
+   "reached": true,
+   "ms": 20172,
+   "turns": [
+    "tap!",
+    "tap",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 5439,
+    "outputTokens": 536,
+    "cacheReadTokens": 16725,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 5439,
+      "outputTokens": 536,
+      "cacheReadTokens": 16725
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 19951,
+   "turns": [
+    "scroll_to",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 4071,
+    "outputTokens": 592,
+    "cacheReadTokens": 13380,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 4071,
+      "outputTokens": 592,
+      "cacheReadTokens": 13380
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "연말결산",
+   "ok": true,
+   "reached": true,
+   "ms": 26093,
+   "turns": [
+    "tap!",
+    "scroll_to",
+    "tap",
+    "scroll_to!",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 3814,
+    "outputTokens": 629,
+    "cacheReadTokens": 16725,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 3814,
+      "outputTokens": 629,
+      "cacheReadTokens": 16725
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": true,
+   "ms": 37021,
+   "turns": [
+    "tap!",
+    "scroll",
+    "tap",
+    "clear",
+    "type!",
+    "tap",
+    "tap",
+    "tap",
+    "scroll",
+    "back",
+    "done"
+   ],
+   "blocked": 1,
+   "usage": {
+    "inputTokens": 13359,
+    "outputTokens": 1432,
+    "cacheReadTokens": 36795,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 13359,
+      "outputTokens": 1432,
+      "cacheReadTokens": 36795
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "견적 RV",
+   "ok": true,
+   "reached": true,
+   "ms": 24834,
+   "turns": [
+    "scroll",
+    "tap",
+    "tap",
+    "scroll_to",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 9158,
+    "outputTokens": 544,
+    "cacheReadTokens": 20070,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 9158,
+      "outputTokens": 544,
+      "cacheReadTokens": 20070
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "경고등",
+   "ok": true,
+   "reached": true,
+   "ms": 20613,
+   "turns": [
+    "tap!",
+    "scroll",
+    "tap",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 6101,
+    "outputTokens": 603,
+    "cacheReadTokens": 20070,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 6101,
+      "outputTokens": 603,
+      "cacheReadTokens": 20070
+     }
+    }
+   }
+  }
+ ],
+ "켬": [
+  {
+   "round": 1,
+   "name": "사용설명서",
+   "ok": true,
+   "reached": true,
+   "ms": 22026,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "scroll_to",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 42074
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 506245
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 7006,
+    "outputTokens": 557,
+    "cacheReadTokens": 18775,
+    "cacheWriteTokens": 3755,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 7006,
+      "outputTokens": 557,
+      "cacheReadTokens": 18775,
+      "cacheWriteTokens": 3755
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 25066,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30446
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 474800
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 116747
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 6946,
+    "outputTokens": 386,
+    "cacheReadTokens": 18775,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 6946,
+      "outputTokens": 386,
+      "cacheReadTokens": 18775
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "연말결산",
+   "ok": true,
+   "reached": true,
+   "ms": 24597,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "look",
+    "scroll",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30324
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 476268
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 18964
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 34159
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 7878,
+    "outputTokens": 628,
+    "cacheReadTokens": 22530,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 7878,
+      "outputTokens": 628,
+      "cacheReadTokens": 22530
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": true,
+   "ms": 37524,
+   "turns": [
+    "look",
+    "look",
+    "tap!",
+    "tap",
+    "look!",
+    "clear",
+    "type!",
+    "tap",
+    "look!",
+    "tap",
+    "done"
+   ],
+   "blocked": 1,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 18592
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 480321
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed",
+      "guard"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 509053
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "few-controls",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 18384
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "look"
+     ],
+     "blocked": "keyboard"
+    }
+   ],
+   "usage": {
+    "inputTokens": 15644,
+    "outputTokens": 1075,
+    "cacheReadTokens": 41305,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 15644,
+      "outputTokens": 1075,
+      "cacheReadTokens": 41305
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "견적 RV",
+   "ok": true,
+   "reached": true,
+   "ms": 23470,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "tap",
+    "look",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30029
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 439113
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 370494
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 140329
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 13108,
+    "outputTokens": 427,
+    "cacheReadTokens": 26285,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 13108,
+      "outputTokens": 427,
+      "cacheReadTokens": 26285
+     }
+    }
+   }
+  },
+  {
+   "round": 1,
+   "name": "경고등",
+   "ok": true,
+   "reached": true,
+   "ms": 24222,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30029
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 473830
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 8585,
+    "outputTokens": 499,
+    "cacheReadTokens": 26285,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 8585,
+      "outputTokens": 499,
+      "cacheReadTokens": 26285
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "사용설명서",
+   "ok": true,
+   "reached": true,
+   "ms": 21225,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30323
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 141153
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 7814,
+    "outputTokens": 594,
+    "cacheReadTokens": 22530,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 7814,
+      "outputTokens": 594,
+      "cacheReadTokens": 22530
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 22172,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30323
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 136101
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 6396,
+    "outputTokens": 630,
+    "cacheReadTokens": 18775,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 6396,
+      "outputTokens": 630,
+      "cacheReadTokens": 18775
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "연말결산",
+   "ok": true,
+   "reached": true,
+   "ms": 20568,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "look",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30393
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 142837
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 34216
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 270645
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 7515,
+    "outputTokens": 384,
+    "cacheReadTokens": 18775,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 7515,
+      "outputTokens": 384,
+      "cacheReadTokens": 18775
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": true,
+   "ms": 25537,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "type!",
+    "tap",
+    "look",
+    "tap",
+    "done"
+   ],
+   "blocked": 1,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 16928
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 82577
+     }
+    },
+    {
+     "turn": 6,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 181164
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 10826,
+    "outputTokens": 737,
+    "cacheReadTokens": 30040,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 10826,
+      "outputTokens": 737,
+      "cacheReadTokens": 30040
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "견적 RV",
+   "ok": true,
+   "reached": true,
+   "ms": 27658,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "tap",
+    "tap!",
+    "look",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30214
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 138359
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 370606
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "guard"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 93509
+     }
+    },
+    {
+     "turn": 6,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 140505
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 15323,
+    "outputTokens": 607,
+    "cacheReadTokens": 30040,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 15323,
+      "outputTokens": 607,
+      "cacheReadTokens": 30040
+     }
+    }
+   }
+  },
+  {
+   "round": 2,
+   "name": "경고등",
+   "ok": true,
+   "reached": true,
+   "ms": 19479,
+   "turns": [
+    "look",
+    "look",
+    "tap",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 30214
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 562,
+      "height": 1440,
+      "bytes": 117880
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 7376,
+    "outputTokens": 359,
+    "cacheReadTokens": 22530,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 7376,
+      "outputTokens": 359,
+      "cacheReadTokens": 22530
+     }
+    }
+   }
+  }
+ ],
+ "켬(look 수정 뒤)": [
+  {
+   "round": 3,
+   "name": "사용설명서",
+   "ok": true,
+   "reached": true,
+   "ms": 33528,
+   "turns": [
+    "look",
+    "look!",
+    "tap",
+    "tap!",
+    "scroll_to!",
+    "tap",
+    "scroll_to",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 1,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 37374
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 937752
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "unnamed",
+      "guard"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267721
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267721
+     }
+    },
+    {
+     "turn": 6,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 207123
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 22057,
+    "outputTokens": 863,
+    "cacheReadTokens": 34794,
+    "cacheWriteTokens": 3866,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 22057,
+      "outputTokens": 863,
+      "cacheReadTokens": 34794,
+      "cacheWriteTokens": 3866
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 25295,
+   "turns": [
+    "look",
+    "scroll_to",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 72046
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 936117
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267721
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 11044,
+    "outputTokens": 755,
+    "cacheReadTokens": 19330,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 11044,
+      "outputTokens": 755,
+      "cacheReadTokens": 19330
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "연말결산",
+   "ok": true,
+   "reached": true,
+   "ms": 21630,
+   "turns": [
+    "look",
+    "scroll_to",
+    "tap",
+    "look!",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 37267
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 937732
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 73734
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 296441
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 12417,
+    "outputTokens": 535,
+    "cacheReadTokens": 19330,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 12417,
+      "outputTokens": 535,
+      "cacheReadTokens": 19330
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": true,
+   "ms": 25942,
+   "turns": [
+    "look",
+    "scroll_to",
+    "tap",
+    "tap",
+    "look",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 53882
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 935900
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 302944
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 11549,
+    "outputTokens": 861,
+    "cacheReadTokens": 23196,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 11549,
+      "outputTokens": 861,
+      "cacheReadTokens": 23196
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "견적 RV",
+   "ok": true,
+   "reached": true,
+   "ms": 31115,
+   "turns": [
+    "look",
+    "scroll",
+    "tap",
+    "tap",
+    "tap!",
+    "look!",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 37406
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 659342
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "guard"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 334553
+     }
+    },
+    {
+     "turn": 6,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 336730
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 19167,
+    "outputTokens": 581,
+    "cacheReadTokens": 30928,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 19167,
+      "outputTokens": 581,
+      "cacheReadTokens": 30928
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "경고등",
+   "ok": false,
+   "reached": false,
+   "ms": 41083,
+   "turns": [
+    "look",
+    "tap",
+    "look",
+    "tap",
+    "look!",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 87965
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "look",
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267725
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 206728
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 177733
+     }
+    },
+    {
+     "turn": 10,
+     "why": [
+      "stuck"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 125983
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 28383,
+    "outputTokens": 1365,
+    "cacheReadTokens": 46392,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 28383,
+      "outputTokens": 1365,
+      "cacheReadTokens": 46392
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "사용설명서",
+   "ok": false,
+   "reached": true,
+   "ms": 46648,
+   "turns": [
+    "look",
+    "scroll",
+    "tap",
+    "scroll_to!",
+    "scroll!",
+    "tap",
+    "back",
+    "tap",
+    "look!",
+    "tap",
+    "tap",
+    "tap"
+   ],
+   "blocked": 2,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 53780
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267836
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267813
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267836
+     }
+    },
+    {
+     "turn": 6,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 59166
+     }
+    },
+    {
+     "turn": 7,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267836
+     }
+    },
+    {
+     "turn": 8,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 206762
+     }
+    },
+    {
+     "turn": 9,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 177908
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 32022,
+    "outputTokens": 1335,
+    "cacheReadTokens": 46392,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 32022,
+      "outputTokens": 1335,
+      "cacheReadTokens": 46392
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 26715,
+   "turns": [
+    "look",
+    "scroll_to",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 65792
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 936211
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267525
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 11044,
+    "outputTokens": 728,
+    "cacheReadTokens": 19330,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 11044,
+      "outputTokens": 728,
+      "cacheReadTokens": 19330
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "연말결산",
+   "ok": true,
+   "reached": true,
+   "ms": 18396,
+   "turns": [
+    "look",
+    "scroll",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 37106
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 5226,
+    "outputTokens": 456,
+    "cacheReadTokens": 15464,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 5226,
+      "outputTokens": 456,
+      "cacheReadTokens": 15464
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": true,
+   "ms": 30381,
+   "turns": [
+    "look",
+    "scroll",
+    "tap",
+    "clear",
+    "type!",
+    "tap",
+    "tap",
+    "scroll",
+    "done"
+   ],
+   "blocked": 1,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 53484
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 11879,
+    "outputTokens": 1102,
+    "cacheReadTokens": 34794,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 11879,
+      "outputTokens": 1102,
+      "cacheReadTokens": 34794
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "견적 RV",
+   "ok": true,
+   "reached": true,
+   "ms": 31545,
+   "turns": [
+    "look",
+    "scroll",
+    "tap",
+    "tap",
+    "scroll",
+    "scroll",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look",
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 72028
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 659354
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 15727,
+    "outputTokens": 829,
+    "cacheReadTokens": 30928,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 15727,
+      "outputTokens": 829,
+      "cacheReadTokens": 30928
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "경고등",
+   "ok": false,
+   "reached": false,
+   "ms": 44463,
+   "turns": [
+    "look",
+    "tap",
+    "scroll_to!",
+    "scroll!",
+    "tap",
+    "look!",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap"
+   ],
+   "blocked": 2,
+   "pictures": [
+    {
+     "turn": 1,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 58830
+     }
+    },
+    {
+     "turn": 2,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267727
+     }
+    },
+    {
+     "turn": 3,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267745
+     }
+    },
+    {
+     "turn": 4,
+     "why": [
+      "unnamed"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 267739
+     }
+    },
+    {
+     "turn": 5,
+     "why": [
+      "few-controls"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 174904
+     }
+    },
+    {
+     "turn": 6,
+     "why": [
+      "look"
+     ],
+     "sent": {
+      "width": 1199,
+      "height": 1440,
+      "bytes": 177751
+     }
+    }
+   ],
+   "usage": {
+    "inputTokens": 30302,
+    "outputTokens": 1494,
+    "cacheReadTokens": 46392,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 30302,
+      "outputTokens": 1494,
+      "cacheReadTokens": 46392
+     }
+    }
+   }
+  }
+ ],
+ "끔(look 수정 뒤)": [
+  {
+   "round": 3,
+   "name": "사용설명서",
+   "ok": true,
+   "reached": true,
+   "ms": 29193,
+   "turns": [
+    "tap!",
+    "tap",
+    "tap",
+    "back",
+    "scroll_to!",
+    "scroll",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 1,
+   "usage": {
+    "inputTokens": 11846,
+    "outputTokens": 960,
+    "cacheReadTokens": 30105,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 11846,
+      "outputTokens": 960,
+      "cacheReadTokens": 30105
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 19652,
+   "turns": [
+    "scroll_to",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 3812,
+    "outputTokens": 742,
+    "cacheReadTokens": 13380,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 3812,
+      "outputTokens": 742,
+      "cacheReadTokens": 13380
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "연말결산",
+   "ok": true,
+   "reached": true,
+   "ms": 27418,
+   "turns": [
+    "scroll_to",
+    "tap",
+    "scroll_to!",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 2865,
+    "outputTokens": 541,
+    "cacheReadTokens": 13380,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 2865,
+      "outputTokens": 541,
+      "cacheReadTokens": 13380
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": true,
+   "ms": 25876,
+   "turns": [
+    "tap!",
+    "scroll",
+    "tap",
+    "type!",
+    "tap",
+    "scroll",
+    "done"
+   ],
+   "blocked": 1,
+   "usage": {
+    "inputTokens": 6637,
+    "outputTokens": 742,
+    "cacheReadTokens": 23415,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 6637,
+      "outputTokens": 742,
+      "cacheReadTokens": 23415
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "견적 RV",
+   "ok": false,
+   "reached": false,
+   "ms": 43915,
+   "turns": [
+    "tap!",
+    "tap!",
+    "tap",
+    "tap",
+    "scroll",
+    "scroll!",
+    "tap",
+    "tap!",
+    "tap",
+    "tap",
+    "tap!",
+    "tap"
+   ],
+   "blocked": 2,
+   "usage": {
+    "inputTokens": 21536,
+    "outputTokens": 1542,
+    "cacheReadTokens": 40140,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 21536,
+      "outputTokens": 1542,
+      "cacheReadTokens": 40140
+     }
+    }
+   }
+  },
+  {
+   "round": 3,
+   "name": "경고등",
+   "ok": false,
+   "reached": false,
+   "ms": 39964,
+   "turns": [
+    "tap!",
+    "tap",
+    "scroll_to!",
+    "scroll!",
+    "tap",
+    "scroll_to!",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap"
+   ],
+   "blocked": 2,
+   "usage": {
+    "inputTokens": 16019,
+    "outputTokens": 1103,
+    "cacheReadTokens": 40140,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 16019,
+      "outputTokens": 1103,
+      "cacheReadTokens": 40140
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "사용설명서",
+   "ok": true,
+   "reached": true,
+   "ms": 30281,
+   "turns": [
+    "tap!",
+    "tap",
+    "scroll_to!",
+    "scroll!",
+    "tap!",
+    "tap",
+    "scroll_to",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 3,
+   "usage": {
+    "inputTokens": 12725,
+    "outputTokens": 1103,
+    "cacheReadTokens": 33450,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 12725,
+      "outputTokens": 1103,
+      "cacheReadTokens": 33450
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "점검 상태",
+   "ok": true,
+   "reached": true,
+   "ms": 19762,
+   "turns": [
+    "scroll_to",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 3808,
+    "outputTokens": 525,
+    "cacheReadTokens": 13380,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 3808,
+      "outputTokens": 525,
+      "cacheReadTokens": 13380
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "연말결산",
+   "ok": true,
+   "reached": true,
+   "ms": 26915,
+   "turns": [
+    "tap!",
+    "scroll_to",
+    "tap",
+    "scroll_to!",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 3453,
+    "outputTokens": 820,
+    "cacheReadTokens": 16725,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 3453,
+      "outputTokens": 820,
+      "cacheReadTokens": 16725
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "검색어 입력",
+   "ok": true,
+   "reached": true,
+   "ms": 30363,
+   "turns": [
+    "tap!",
+    "scroll",
+    "tap",
+    "type!",
+    "tap",
+    "tap",
+    "tap",
+    "done"
+   ],
+   "blocked": 1,
+   "usage": {
+    "inputTokens": 8094,
+    "outputTokens": 965,
+    "cacheReadTokens": 26760,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 8094,
+      "outputTokens": 965,
+      "cacheReadTokens": 26760
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "견적 RV",
+   "ok": true,
+   "reached": true,
+   "ms": 24179,
+   "turns": [
+    "tap!",
+    "scroll",
+    "tap",
+    "tap",
+    "tap!",
+    "tap",
+    "done"
+   ],
+   "blocked": 0,
+   "usage": {
+    "inputTokens": 9136,
+    "outputTokens": 722,
+    "cacheReadTokens": 23415,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 9136,
+      "outputTokens": 722,
+      "cacheReadTokens": 23415
+     }
+    }
+   }
+  },
+  {
+   "round": 4,
+   "name": "경고등",
+   "ok": false,
+   "reached": false,
+   "ms": 37606,
+   "turns": [
+    "tap!",
+    "scroll!",
+    "tap",
+    "scroll_to!",
+    "scroll!",
+    "scroll",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap",
+    "tap"
+   ],
+   "blocked": 2,
+   "usage": {
+    "inputTokens": 18710,
+    "outputTokens": 1313,
+    "cacheReadTokens": 40140,
+    "byModel": {
+     "claude-sonnet-5-5": {
+      "inputTokens": 18710,
+      "outputTokens": 1313,
+      "cacheReadTokens": 40140
+     }
+    }
+   }
+  }
+ ]
+}

@@ -100,8 +100,17 @@ describe('그림을 보내는 때', () => {
     const { engine } = engineOf(PLAIN);
     const { r, sent } = await act(engine, [look, look, look, look, done]);
     expect(sent).toEqual([false, true, true, true, false]);
+    expect(r.history.map((h) => h.result)).toEqual(['ok', 'rejected', 'rejected', 'rejected', 'ok']);
     expect(engine.performed).toEqual([]);
     expect(r.recording!.actions).toEqual([]);
+  });
+
+  it('그림을 이미 받은 턴의 look 은 새 그림이 아니라 거부다. 다음 턴에도 그림이 이어져 그것을 보고 고를 수 있다(실기 Kia: 켠 12번 모두 look 을 두 번 이어 불렀다)', async () => {
+    const { engine, asked } = engineOf(ICON);
+    const { r, sent } = await act(engine, [look, tap('@i'), done]);
+    expect(r.history[0]).toMatchObject({ result: 'rejected', detail: expect.stringMatching(/이미 함께 받았다/) });
+    expect(sent.slice(0, 2)).toEqual([true, true]);
+    expect(asked.filter((o) => o?.pixels).length).toBe(r.pictures!.length); // look 이 따로 찍지 않는다
   });
 
   it('실행기가 매 턴 원하면(SINCLAIR_AGENT_MODEL_PIXELS) 허용한 앱에서 매 턴', async () => {
