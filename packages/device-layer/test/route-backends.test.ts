@@ -32,6 +32,14 @@ describe('routeBackends', () => {
     await expect(r.tap('NOPE', { x: 0, y: 0 })).rejects.toThrow(/기기를 찾을 수 없음/);
   });
 
+  it('목록이 실패한 백엔드는 빼되 이유를 알린다(onListError)', async () => {
+    const broken = Object.assign(new FakeBackend([]), { platform: 'ios' as const, listDevices: async () => { throw new Error('USB 를 놓지 않음'); } });
+    const errors: string[] = [];
+    const r = routeBackends([new FakeBackend(['ANDROID1']), broken], { onListError: (p, m) => errors.push(`${p}: ${m}`) });
+    expect((await r.listDevices()).map((d) => d.id)).toEqual(['ANDROID1']);
+    expect(errors).toEqual(['ios: USB 를 놓지 않음']);
+  });
+
   it('목록이 답하지 않는 백엔드는 기한 뒤 빼고(onListTimeout) 나머지 기기는 보인다 — 한 플랫폼이 멈춰도 데몬의 목록이 멈추지 않게', async () => {
     const stuck = new FakeBackend(['X']);
     stuck.listDevices = () => new Promise(() => {});

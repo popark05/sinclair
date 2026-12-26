@@ -145,6 +145,7 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 - **에이전트가 맞는 버튼을 누르고 되돌아가기를 되풀이하면 빈 틀을 본 것이다.** WebView 내용은 탭 뒤 2~5초에 오는데 전환 대기는 빈 틀에서 "잠잠하다" 고 끝났다. engine-mobile 이 본문이 빌 동안 더 기다린다(`blankBody`). 2026-12-26.
 - **실제 차가 연결된 앱을 좌표로 누르지 않는다.** Kia 앱은 로그인하면 홈 배치가 바뀌어, 전에 검색이던 자리가 창문 '열기' 가 됐다. 자동 조작은 `.scratch/screen-vision/bench/car-guard.ts` 처럼 기기로 가는 입력을 막는 장치를 지나게 한다. 2026-12-26.
 - **Compose 의 스크롤 영역은 클래스 이름으로 알 수 없다**(그냥 `android.view.View`). 헬퍼가 클래스만 보던 동안 Compose 화면의 트리에는 스크롤 영역이 하나도 없었다 — `isScrollable` 을 본다(헬퍼 0.2.7). `scroll` 은 받은 묶음이 아니라 그것을 담은 스크롤 영역을 민다(`scrollTargetOf`). 2026-12-26.
+- **두 프로세스가 Android USB 를 함께 열면 '점유됨' 으로 막히지 않고 서로의 데이터를 빼앗는다**(macOS, 실기 SM-F936N). 깨진 ADB 헤더가 보이면 다른 프로그램이 폰을 열었는지 먼저 본다(`ioreg` 의 `IOUserClientCreator`). EverMock 과는 표시 파일로 피한다(`usb-hold.ts`) — `Dadb` 를 직접 열거하는 새 코드도 `holdUsb` 를 거친다. 2026-12-27.
 
 ## 참고 프로젝트에서 가져올 것 (2026-11-07 분석 요약)
 

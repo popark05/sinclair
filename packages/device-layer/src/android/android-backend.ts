@@ -12,6 +12,7 @@ import { readAndroidLogs } from './app-logs.ts';
 import { HELPER_PACKAGE, HELPER_SERVICE, HELPER_VERSION, HelperHttpError, HelperSession, type HelperAction } from './helper-client.ts';
 import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
+import { holdUsb, type UsbHold, type UsbHoldOptions } from './usb-hold.ts';
 import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException } from '../adb/errors.ts';
 import type { UsbBackend } from '../adb/transport/usb-discovery.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
@@ -83,6 +84,8 @@ export interface AndroidBackendOptions {
   dadb?: DadbListOptions;
   /** USB 백엔드(테스트용). */
   usbBackend?: UsbBackend;
+  /** EverMock 과 USB 를 다투지 않는 약속(usb-hold.ts). 기본은 진짜 USB 일 때 켬 */
+  usbHold?: UsbHoldOptions | false;
   /** 목록 캐시 유효 시간(ms). 기본 2초. */
   listCacheMs?: number;
   /** 첫 목록 응답에서 연결 판정을 기다리는 시간(ms). */
@@ -241,9 +244,14 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     return refreshing;
   }
 
+  const holdOptions = options.usbHold ?? (options.usbBackend ? false : {});
+  let hold: UsbHold | undefined;
+  let heldSerials = '';
   async function refreshNow(): Promise<DeviceInfo[]> {
+    if (holdOptions && !hold) hold = await holdUsb(holdOptions); // 열거보다 먼저. 실패하면 다음 목록에서 다시 한다
     const found = await Dadb.list({ ...dadbOptions, ...usbBackendOption });
     const serials = new Set(found.map((d) => d.serial));
+    if (hold && [...serials].join() !== heldSerials) { heldSerials = [...serials].join(); hold.setDevices([...serials]); }
     for (const [serial, entry] of entries) {
       if (!serials.has(serial)) {
         entries.delete(serial);
@@ -634,6 +642,9 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
       lastList = undefined;
       await Promise.allSettled(all.map((e) => e.session?.close()));
       await Promise.allSettled(all.map((e) => e.dadb.close()));
+      hold?.release(); // USB 를 다 닫은 뒤에
+      hold = undefined;
+      heldSerials = '';
     },
   };
 }
