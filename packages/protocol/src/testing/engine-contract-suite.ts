@@ -291,6 +291,16 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
       if (e.session) await e.session.back();
     });
 
+    it('performAt 탭은 그 자리의 노드를 누른다(screen-vision 08)', async () => {
+      const e = await fresh();
+      const r = (await only(e, scenario.navButton, 'navButton')).rect;
+      if (!e.performAt || !r) return;
+      await e.performAt(Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2), 'tap');
+      const deadline = Date.now() + navTimeoutMs;
+      while ((await e.locate(scenario.afterNav)).length === 0 && Date.now() < deadline) await new Promise((ok) => setTimeout(ok, NAV_POLL_MS));
+      await only(e, scenario.afterNav, 'afterNav');
+    });
+
     it('keyboard.shown 이 있으면 불리언을 돌려주고, dismiss 뒤에는 false 다', async () => {
       const e = await fresh();
       if (!e.keyboard?.shown) return; // 선택: 키보드 상태를 모르는 엔진은 구현하지 않는다(에이전트는 그러면 키보드 복구를 하지 않는다)

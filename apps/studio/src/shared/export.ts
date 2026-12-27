@@ -36,7 +36,7 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
     lines.push(`  // 목표: ${rec.goal.replace(/\n/g, ' ')}`);
     if (opts.appId) { fixtures.add('app'); lines.push(`  await app.restart(${jsString(opts.appId)});`); }
     // 녹화 액션은 성공한 툴 호출(done 제외)과 같은 순서다 — 턴의 locator 와 짝짓는다
-    const okTurns = rec.turns.filter((t) => t.result === 'ok' && t.tool && t.tool !== 'done');
+    const okTurns = rec.turns.filter((t) => t.result === 'ok' && t.tool && t.tool !== 'done' && t.tool !== 'look');
     const actions = rec.result?.recording?.actions ?? [];
     /** 아직 코드로 옮기지 않은 스크롤의 방향과 요약(scroll·scroll_to): 다음 대상을 찾는 스크롤로 옮긴다 */
     let scrolled: { direction: string; what: string } | undefined;

@@ -17,12 +17,14 @@ export interface VisionOptions {
   apps: readonly string[];
   /** 켤 곳. 실행기의 pixels 가 true 면 셋 모두에서, 필요한 턴이 아니라 매 턴 */
   explore?: boolean; act?: boolean; judge?: boolean;
+  /** 트리에 없는 대상을 그림의 좌표로 누르는 툴 tap_at(screen-vision 08, 기본 꺼짐). 실수로 눌러도 되는 앱에서만 켠다 — 실제 차·결제가 연결된 앱에서는 켜지 않는다 */
+  tapAt?: boolean;
 }
 export type VisionUse = 'explore' | 'act' | 'judge';
 export interface VisionMode { apps: ReadonlySet<string>; always: boolean }
 
-/** 보낸 까닭: 매 턴 설정, 모델의 look, 조작 대상이 거의 없음, 이름 없는 컨트롤, 안전망 거부, 진척 없음·반복 고리 */
-export type PictureWhy = 'always' | 'look' | 'few-controls' | 'unnamed' | 'guard' | 'stuck';
+/** 보낸 까닭: 매 턴 설정, 모델의 look, 조작 대상이 거의 없음, 이름 없는 컨트롤, 안전망 거부, 진척 없음·반복 고리, 앞 턴이 좌표 탭(효과가 트리에 안 보인다) */
+export type PictureWhy = 'always' | 'look' | 'few-controls' | 'unnamed' | 'guard' | 'stuck' | 'tap-at';
 /** 막은 까닭. secret: 테스트에 비밀값, redacted: 글 가림에 걸린 화면, secure-field: 비밀번호 칸, keyboard: 화면 키보드(추천 줄),
  *  app-unknown·app-not-allowed: 허용 목록, moved: 찍는 사이 화면이 바뀜, bad-image: 비었거나 풀 수 없음, capture-failed: 엔진이 찍지 못함 */
 export type PictureBlock = 'secret' | 'redacted' | 'secure-field' | 'keyboard' | 'app-unknown' | 'app-not-allowed' | 'moved' | 'bad-image' | 'capture-failed';

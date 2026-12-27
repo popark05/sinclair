@@ -638,12 +638,15 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
 
     async performAt(x, y, action, to) {
       assertOpen();
+      const before = await dump(); // 좌표는 대상을 다시 찾아 확인할 수 없다: 지금 화면으로 본다
+      assertUncovered(before);
       if (action === 'tap') await tapAt({ x, y });
       else if (action === 'long_press') await longPressAt({ x, y });
       else {
         if (!to) throw new EngineError('not-actionable', 'drag_to 에는 목적지 좌표가 필요하다');
         await swipeBetween({ x, y }, to);
       }
+      await settleAfter(before);
     },
 
     keyboard: {

@@ -124,6 +124,12 @@ export class FakeEngine implements Engine {
   async performAt(x: number, y: number, action: 'tap' | 'long_press' | 'drag_to'): Promise<void> {
     this.assertOpen();
     this.performed.push({ ref: `@${x},${y}`, action });
+    if (action !== 'tap') return;
+    let hit: SemanticNode | undefined;
+    const visit = (n: SemanticNode): void => { const r = n.rect; if (r && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) hit = n; for (const c of n.children ?? []) visit(c); };
+    visit(this.visibleRoot());
+    const next = hit && this.options.onTap?.(clone(hit), this);
+    if (next) this.root = clone(next);
   }
 
   readonly keyboard = {

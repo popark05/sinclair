@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loginScenario, FakeEngine, LOGIN_SCREEN, HOME_SCREEN } from '@sinclair/protocol/testing';
 import type { SemanticNode } from '@sinclair/protocol';
-import { createClaudeExecutor, claudeOptionsFromEnv, probeClaude, runAct, runExplore, exploreToolSchemas, judgeAssert, judgeExtract, SecretBox, secretPlaceholder, toolSchemas, DEFAULT_AGENT_MODEL, ModelConfigError, type ClaudeExecutorOptions } from '../src/index.ts';
+import { TAP_AT_ACTIONS, VISION_ACTIONS, ACTIONS, createClaudeExecutor, claudeOptionsFromEnv, probeClaude, runAct, runExplore, exploreToolSchemas, judgeAssert, judgeExtract, SecretBox, secretPlaceholder, toolSchemas, DEFAULT_AGENT_MODEL, ModelConfigError, type ClaudeExecutorOptions } from '../src/index.ts';
 
 const KEY = 'sk-ant-test-0123456789abcdef';
 type Reply = { status?: number; body: unknown };
@@ -123,13 +123,23 @@ describe('createClaudeExecutor', () => {
     expect(last).toMatch(/type @e3/);
   });
 
+  it('tap_at 을 켠 실행의 지시: 트리에 있으면 @ref, 없을 때만 tap_at(screen-vision 08)', async () => {
+    const api = await fakeApi([...LOGIN]);
+    await createClaudeExecutor(opts(api.baseURL)).next({ goal: 'x', observation: 'o', history: [], tools: toolSchemas({ ...ACTIONS, ...VISION_ACTIONS, ...TAP_AT_ACTIONS }), vision: true }, new AbortController().signal);
+    const body = api.captured[0]!.body as { system: Array<{ text: string }>; tools: Array<{ name: string; strict: boolean; input_schema: unknown }> };
+    expect(body.system[0]!.text).toMatch(/트리에 없는 대상만 tap_at/);
+    expect(body.system[0]!.text).not.toMatch(/누를 수 없다/);
+    expect(body.tools.find((t) => t.name === 'tap_at')).toMatchObject({ strict: true, input_schema: { properties: { x: { type: 'integer' } } } });
+  });
+
   it('그림이 실린 요청: 그림 블록(말없이 줄이지 않게)과 읽는 법 지시. 그림 모드의 지시는 그림이 없는 턴에도 같다(프롬프트 캐시)', async () => {
     const api = await fakeApi([...LOGIN, ...LOGIN]);
     const ex = createClaudeExecutor(opts(api.baseURL));
     const req = { goal: 'x', observation: 'o', history: [], tools: toolSchemas() };
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    await ex.next({ ...req, mode: 'explore', vision: true, pixels: png }, new AbortController().signal);
-    await ex.next({ ...req, mode: 'explore', vision: true }, new AbortController().signal);
+    const withLook = [...toolSchemas(), ...toolSchemas(VISION_ACTIONS)];
+    await ex.next({ ...req, tools: withLook, mode: 'explore', vision: true, pixels: png }, new AbortController().signal);
+    await ex.next({ ...req, tools: withLook, mode: 'explore', vision: true }, new AbortController().signal);
     await ex.next(req, new AbortController().signal);
     await ex.next({ ...req, vision: true, pixels: png }, new AbortController().signal);
     const [withPicture, without, off, act] = api.captured.map((c) => c.body as { system: Array<{ text: string }>; messages: Array<{ content: Array<Record<string, unknown>> }> });
@@ -140,6 +150,7 @@ describe('createClaudeExecutor', () => {
     expect(without!.system).toEqual(withPicture!.system);
     expect(without!.messages[0]!.content.map((c) => c.type)).toEqual(['text']);
     expect(off!.system[0]!.text).not.toMatch(/그림|look/);
+    expect(act!.system[0]!.text).toMatch(/트리에 없는 것은 누를 수 없다/);
     expect(act!.system[0]!.text).toMatch(/그림/);
     expect(JSON.stringify(act)).not.toMatch(/look[^"]*부르/); // act 에는 look 이 없다
   });

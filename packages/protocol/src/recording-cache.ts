@@ -33,9 +33,15 @@ export interface CacheAction {
  * - minted-token: 코드·참조번호처럼 숫자가 든 한 덩어리가 화면에 한 단어로 보였다
  * - date: 날짜·시각(모델이 오늘을 기준으로 셈한 값)
  * - pixels: 모델이 스크린샷을 받았고, 값이 목표에 적힌 것이 아니다(그림에서 읽었을 수 있다)
+ * - visual-target: 값이 아니라 대상이다 — 트리에 없어 그림의 좌표로 눌렀다(screen-vision 08). 좌표는 저장하지 않는다
+ * 옛 버전은 모르는 이유를 녹화 없음으로 읽는다: 이유를 더하면 control-plane 을 노드보다 먼저 배포한다
  */
-export const CACHE_GAP_REASONS = ['whole-node', 'minted-token', 'date', 'pixels'] as const;
+export const CACHE_GAP_REASONS = ['whole-node', 'minted-token', 'date', 'pixels', 'visual-target'] as const;
 export type CacheGapReason = (typeof CACHE_GAP_REASONS)[number];
+/** 사람에게 보일 이유(재생 보고·이어받기 안내·Studio 가 같은 말을 쓴다) */
+export function gapText(reason: CacheGapReason): string {
+  return reason === 'visual-target' ? '트리에 없어 그림으로 찾아야 하는 대상' : `이번 실행의 값(${reason})`;
+}
 
 /**
  * 재생 끝 확인의 근거(결과 화면 기준).

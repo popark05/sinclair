@@ -1,4 +1,4 @@
-export { ACTIONS, EXPLORE_ACTIONS, VISION_ACTIONS, toolSchemas, exploreToolSchemas, checkToolCall, type ActionSpec, type ActionName, type ToolName, type ParamSpec, type ToolCall, type CheckedCall, type ToolSchema } from './action-spec.ts';
+export { ACTIONS, EXPLORE_ACTIONS, TAP_AT_ACTIONS, VISION_ACTIONS, toolSchemas, exploreToolSchemas, checkToolCall, type ActionSpec, type ActionName, type ToolName, type ParamSpec, type ToolCall, type CheckedCall, type ToolSchema } from './action-spec.ts';
 export { runExplore, type ExploreOptions, type ExploreResult, type ExploreBudget } from './explore.ts';
 export { renderObservation } from './observe.ts';
 export { scriptedExecutor, ModelConfigError, ModelCallError, type JudgeRequest, type JudgeReply, type StepExecutor, type StepRequest, type StepReply, type AgentTurn, type ScriptedExecutor } from './executor.ts';

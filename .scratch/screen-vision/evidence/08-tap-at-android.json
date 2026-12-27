@@ -1,0 +1,90 @@
+{
+ "at": "2026-12-27T00:41:30.011Z",
+ "device": "…TSJW",
+ "rows": [
+  {
+   "page": "keypad",
+   "rep": 0,
+   "right": true,
+   "log": "누른 기록: 7",
+   "ms": 4564,
+   "turns": 2,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    2226,
+    0
+   ]
+  },
+  {
+   "page": "keypad",
+   "rep": 1,
+   "right": true,
+   "log": "누른 기록: 7",
+   "ms": 4568,
+   "turns": 2,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    2413,
+    0
+   ]
+  },
+  {
+   "page": "keypad",
+   "rep": 2,
+   "right": true,
+   "log": "누른 기록: 7",
+   "ms": 3892,
+   "turns": 2,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    2319,
+    0
+   ]
+  },
+  {
+   "page": "rowicon",
+   "rep": 0,
+   "right": true,
+   "log": "누른 기록: 예약이 바뀌었습니다 지우기",
+   "ms": 3953,
+   "turns": 2,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    2362,
+    0
+   ]
+  },
+  {
+   "page": "rowicon",
+   "rep": 1,
+   "right": true,
+   "log": "누른 기록: 예약이 바뀌었습니다 지우기",
+   "ms": 3953,
+   "turns": 2,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    2317,
+    0
+   ]
+  },
+  {
+   "page": "rowicon",
+   "rep": 2,
+   "right": true,
+   "log": "누른 기록: 예약이 바뀌었습니다 지우기",
+   "ms": 4108,
+   "turns": 2,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    2572,
+    0
+   ]
+  }
+ ]
+}

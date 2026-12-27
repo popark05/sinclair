@@ -1,8 +1,8 @@
 // agent.act 툴 루프: 매 턴 화면을 관찰해 실행기(모델)에 다음 툴을 묻고, 닫힌 검사를 통과한 호출만 엔진에 실행한다.
 // 잘못된 호출(검사 실패)과 엔진 오류는 실행하지 않거나 실패한 채로 다음 턴의 기록에 실어 모델이 고치게 하고, 턴 한도에 센다.
 // done 이면 성공, 턴·시간 한도에 닿거나 실행기가 던지면 실패(사유).
-import { EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, isInSystemAlert, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason, type TurnTiming } from '@sinclair/protocol';
-import { ACTIONS, EXPLORE_ACTIONS, VISION_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
+import { CACHE_LIMITS, EngineError, EXPLORE_ASSESSMENT_MAX, FINDING_LIMITS, gapText, isInSystemAlert, type AttemptArtifact, type Engine, type EngineErrorCode, type Finding, type SemanticNode, type StepUsage, type CacheAction, type CacheGapReason, type TurnTiming } from '@sinclair/protocol';
+import { ACTIONS, EXPLORE_ACTIONS, TAP_AT_ACTIONS, VISION_ACTIONS, checkToolCall, toolSchemas, type ActionContext, type ActionSpec, type ToolCall, type ToolTable } from './action-spec.ts';
 import { ModelConfigError, ModelCallError, type AgentTurn, type StepExecutor, type StepReply } from './executor.ts';
 import { renderObservation } from './observe.ts';
 import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, narrowByNear, targetLeaks, type ActRecording } from './recording.ts';
@@ -14,6 +14,8 @@ import { addUsage } from './usage.ts';
 import { SecretBox, SECRET_NAME, secretPlaceholder } from './secrets.ts';
 import { describeTarget, relocate } from './relocate.ts';
 import { regionDiff, COVER_DIFF_THRESHOLD } from './pixels.ts';
+import { nodeAt, sameAround } from './tap-at.ts';
+import type { Point, SentImage } from './image.ts';
 import { screenChange, screenMoved } from './ledger.ts';
 import type { AppNotes } from './app-notes.ts';
 import { DEFAULT_PII, type PiiFilter } from './pii.ts';
@@ -49,7 +51,9 @@ const BATCH_CONTINUES: ReadonlySet<string> = new Set(['type', 'clear']);
 const BATCH_ALLOWED: ReadonlySet<string> = new Set(['type', 'clear', 'tap', 'submit']);
 /** 같은 호출인가를 보는 이름: 툴과 대상(ref, 없으면 찾는 글자) */
 function callKeyOf(name: string, input: unknown): string {
-  const { ref, label } = (input ?? {}) as { ref?: unknown; label?: unknown };
+  const { ref, label, x, y } = (input ?? {}) as Record<string, unknown>;
+  // 좌표는 부를 때마다 몇 픽셀씩 다르다: 20px 칸으로
+  if (name === 'tap_at') return `${name} (${[x, y].map((v) => Math.round(Number(v) / 20) * 20).join(',')})`;
   return `${name}${typeof ref === 'string' && ref ? ` ${ref}` : typeof label === 'string' ? ` ${JSON.stringify(label)}` : ''}`;
 }
 /** 탐색 하나가 자동 점검으로 남기는 warning 상한: 모델이 찾은 발견이 묻히지 않게 */
@@ -210,7 +214,9 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   const hasSecrets = !!opts.secrets && opts.secrets.size > 0;
   // look 은 탐색에만: act 에서는 첫 턴마다 습관처럼 불러 턴만 버렸고, 자동으로 보내는 그림으로 충분했다(실기 Kia 48번, 아이콘 시험 9/9).
   // 턴마다 넣고 빼지 않는다(툴 목록이 바뀌면 프롬프트 캐시가 깨진다). 비밀값이 있는 테스트는 어느 화면도 보낼 수 없으니 처음부터 없다
-  const table: ToolTable = ex ? { ...EXPLORE_ACTIONS, ...(vision && !hasSecrets ? VISION_ACTIONS : {}) } : ACTIONS;
+  // 좌표 탭을 켜면 act 에도 look 을 둔다: 줄 끝의 그려진 아이콘처럼 트리가 멀쩡해 보이는 화면에서는 그림이 저절로 오지 않는다
+  const tapAt = !!vision && !hasSecrets && opts.vision?.tapAt === true && !!engine.performAt;
+  const table: ToolTable = { ...(ex ? EXPLORE_ACTIONS : ACTIONS), ...(vision && !hasSecrets && (ex || tapAt) ? VISION_ACTIONS : {}), ...(tapAt ? TAP_AT_ACTIONS : {}) };
   const maxTurns = opts.maxTurns ?? DEFAULT_MAX_TURNS;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_ACT_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
@@ -309,7 +315,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, timings, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(startApp ? { startApp } : {}), ...(pictures.length ? { pictures } : {}) });
   const goalSecrets = new Set(SecretBox.mentioned(goal));
   const rp = opts.replayedPrefix;
-  const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.${rp.gap ? ' 재생은 이번 실행의 값을 입력하기 직전에 멈췄다: 그 값을 지금 화면에서 읽어 입력하고, 그 뒤로는 목표에 남은 단계만 한다 — 목표가 입력까지면 칸에 값이 보일 때 done.' : ''}`) : undefined;
+  const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.${rp.gap === 'visual-target' ? ` 재생은 ${gapText(rp.gap)} 앞에서 멈췄다: 다음은 그 대상을 그림에서 찾아 누르는 일이다.` : rp.gap ? ' 재생은 이번 실행의 값을 입력하기 직전에 멈췄다: 그 값을 지금 화면에서 읽어 입력하고, 그 뒤로는 목표에 남은 단계만 한다 — 목표가 입력까지면 칸에 값이 보일 때 done.' : ''}`) : undefined;
     const fail = (reason: string): ActResult => result({ ok: false, reason: opts.signal?.aborted ? '중지됨' : hide(reason) });
   // 개인정보 가림을 꺼도 그림은 그 규칙으로 막는다: 글과 달리 고를 수 없이 화면 전체가 나간다
   const pictureHide = pii?.enabled ? hideTree : (root: SemanticNode): SemanticNode => DEFAULT_PII.redactTree(root);
@@ -419,7 +425,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         // 실행한 턴에는 늘 붙인다('없음' 도 — 계산하지 않은 것과 구별). 그 사이 Incident 복구가 있었으면 복구 뒤 화면이라고 밝힌다(모델이 자기 탭의 결과로 오해하지 않게)
         const change = screenChange(prevShown, shown) ?? '없음';
         const moved = change !== '없음' || screenMoved(prevShown, shown); // 숫자만 바뀐 것도 효과(요약에는 안 보임)
-        prevTurn.change = recoveredThisTurn ? `Incident 복구 뒤: ${change}` : change;
+        const byPoint = prevTurn.call.name === 'tap_at'; // 캔버스 안의 변화는 트리에 안 보인다
+        prevTurn.change = recoveredThisTurn ? `Incident 복구 뒤: ${change}` : byPoint && !moved ? '트리에는 없음 — 효과는 그림으로 확인' : change;
         // 진척 없음: 성공한 같은 호출이 연달아 화면을 바꾸지 않으면(복구가 끼지 않은 턴만) 모델에게 알리고, 계속되면 멈춘다
         const key = callKeyOf(prevTurn.call.name, prevTurn.call.input);
         // 녹화에서 헛동작 빼기: 앞 턴이 녹화에 넣은 탭·길게 누르기·스크롤이 화면을 바꾸지 못했으면 재생할 이유가 없다(재생 땐 그 대상을 못 찾아 이어받게 된다)
@@ -427,8 +434,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         lastRecorded = undefined;
         if (prevTurn.result === 'ok' && !moved && !recoveredThisTurn) { noChangeInRow = key === lastNoChangeCall ? noChangeInRow + 1 : 1; lastNoChangeCall = key; }
         else { noChangeInRow = 0; lastNoChangeCall = undefined; }
-        if (noChangeInRow >= NO_CHANGE_STOP) return fail(`Incident: 같은 호출(${hide(key)})이 네 번 연달아 화면을 바꾸지 않음 — 진척 없음`);
-        const noteAt = prevTurn.call.name === 'tap' ? NO_CHANGE_NOTE_TAP : NO_CHANGE_NOTE;
+        if (noChangeInRow >= NO_CHANGE_STOP && !byPoint) return fail(`Incident: 같은 호출(${hide(key)})이 네 번 연달아 화면을 바꾸지 않음 — 진척 없음`);
+        const noteAt = prevTurn.call.name === 'tap' || byPoint ? NO_CHANGE_NOTE_TAP : NO_CHANGE_NOTE;
         if (noChangeInRow === noteAt) { addNote(`Incident: 같은 호출(${hide(key)})이 ${noteAt}번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
       }
       prevShown = shown;
@@ -445,6 +452,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         else { batchNote = skippedNote(batch.calls, why ?? '그 사이 대상이 사라졌거나 하나로 정해지지 않음'); batch = undefined; }
       }
       const queued = call !== undefined;
+      /** 이번 턴에 모델이 받은 그림(tap_at 의 좌표계) */
+      let sentImage: SentImage | undefined;
       let said = '';
       if (!call) {
         let image = recoveredThisTurn ? undefined : fromLook?.image;
@@ -452,6 +461,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
           const why: PictureWhy[] = [
             ...(vision.always ? ['always' as const] : []), ...(fromLook || again ? ['look' as const] : []), ...whyFromTree(observed.root),
             ...(prevTurn?.guard ? ['guard' as const] : []), ...(stuckByCycle || (actedBefore && noChangeInRow > 0) ? ['stuck' as const] : []),
+            ...(actedBefore && prevTurn?.call?.name === 'tap_at' ? ['tap-at' as const] : []),
           ];
           if (why.length && !image) {
             let got: Picture;
@@ -471,7 +481,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
               prevShown = now;
             }
           }
-          if (image) { pictures.push(sentRecord(history.length, why, image)); sentPicture = true; }
+          if (image) { pictures.push(sentRecord(history.length, why, image)); sentPicture = true; sentImage = image; }
         }
         const observation = renderObservation(prevShown);
         let reply: StepReply;
@@ -545,6 +555,32 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       const input = { ...checked.call.input };
       const misplaced = Object.entries(input).find(([k, v]) => !(checked.call.name === 'type' && k === 'text') && /\{\{secret:/.test(v));
       if (misplaced) { history.push({ call, result: 'rejected', detail: `비밀값 자리표시는 type 의 text 에만 쓸 수 있음(${checked.call.name}.${misplaced[0]})` }); continue; }
+      // tap_at: 이번 턴의 그림에서 고른 점만. 누르기 직전에 다시 찍어 막는 규칙·끼어든 창·점 주변을 보고, 하나라도 어긋나거나 알 수 없으면 누르지 않는다
+      let point: Point | undefined;
+      let pointed: ReturnType<typeof nodeAt>;
+      if (checked.call.name === 'tap_at') {
+        // 다음 턴에는 그림을 싣는다(거부된 까닭을 보고 다시 고르게)
+        const refuse = (detail: string, guard?: AgentTurn['guard']): void => { pictureAgain = true; history.push({ call: call!, result: 'rejected', ...(guard ? { guard } : {}), detail }); };
+        if (!sentImage) { refuse('이번 턴에는 그림이 오지 않았다 — 다음 턴에 오는 그림을 보고 다시 고르라'); continue; }
+        const p = { x: Number(input.x), y: Number(input.y) };
+        if (p.x >= sentImage.width || p.y >= sentImage.height) { refuse(`그림 밖의 좌표(그림은 ${sentImage.width}×${sentImage.height})`); continue; }
+        const at = sentImage.toDevice(p);
+        let got: Picture;
+        try { got = await picture(observed.root); } catch { return fail(`시간 한도 ${timeoutMs}ms 에 닿음`); }
+        if ('blocked' in got) { refuse(`안전망: 누르기 직전의 화면을 확인할 수 없음(${BLOCK_TEXT[got.blocked]}). 실행하지 않았다`, 'covered'); continue; }
+        const now = got.observed;
+        if (detectIncident(now.root, incidentCtx())?.signature !== detectIncident(observed.root, incidentCtx())?.signature) { refuse('안전망: 실행 직전에 끼어든 창이 있음. 실행하지 않았다 — 다음 화면에서 다시 골라라', 'covered'); continue; }
+        pointed = nodeAt(observed.root, at);
+        point = at;
+        if (pointed) {
+          // 노드 안의 점: 노드가 옮겨 갔으면 점도 같이 옮긴다. 누르는 곳은 노드 가운데가 아니라 모델이 고른 점이다(목록 행 끝의 트리에 없는 아이콘)
+          const where = relocate(describeTarget(observed.root, pointed.node.ref)!, now.root);
+          const to = where.kind === 'same' || where.kind === 'moved' ? findRef(now.root, where.ref)?.rect : undefined;
+          if (!to) { refuse('안전망: 그 자리의 노드가 사라졌거나 하나로 정해지지 않음. 실행하지 않았다', where.kind === 'ambiguous' ? 'ambiguous' : 'gone'); continue; }
+          point = { x: at.x + to.x - pointed.node.rect!.x, y: at.y + to.y - pointed.node.rect!.y };
+        }
+        if (!sameAround(observed, at, now, point)) { refuse('안전망: 고른 자리의 화면이 그 사이 바뀌었거나 비교할 수 없음. 실행하지 않았다', 'covered'); continue; }
+      }
       // 탐색의 발견: 모델이 쓴 요약·기대(가림 적용, 상한에서 자름) + 루프가 실행한 액션 요약(재현 단계) + 그 순간의 화면
       if (ex && checked.call.name === 'report_finding') {
         const summary = hide((input.summary ?? '').trim()).slice(0, FINDING_LIMITS.summary);
@@ -617,7 +653,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         if (where.kind === 'moved') { input.ref = where.ref; retargeted = where.ref; }
       }
       const callKey = callKeyOf(checked.call.name, input);
-      ctx = { ...ctx, signal: aborter.signal };
+      ctx = { ...ctx, signal: aborter.signal, ...(point ? { point } : {}) };
       let outcome: void | string;
       watch.enter('performMs');
       try {
@@ -674,13 +710,21 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         const direction = checked.call.input.direction as 'up' | 'down' | undefined;
         // 스크롤 대상은 역할만: 이름 없는 목록의 라벨은 첫 자식 글자(맨 위에 우연히 있던 계정 이름 등)라 식별에 쓸모없고 발견을 따라 Console 까지 새어 나간다(실기기 설정 앱)
         const target = node ? (checked.call.name === 'scroll' ? { role: node.role } : cacheTargetOf(node)) : undefined;
-        ex.executedSteps.push(hide(actionSummary({ tool: checked.call.name as CacheAction['tool'], ...(target ? { target } : {}), ...(checked.call.input.label !== undefined ? { text: checked.call.input.label } : {}), ...(direction ? { direction } : {}) }))); // 가림은 여기서 한 번: 재현 단계와 감사 기록(actions) 둘 다 쓴다
+        ex.executedSteps.push(hide(actionSummary({ tool: checked.call.name as CacheAction['tool'], ...(target ? { target } : {}), ...(checked.call.input.label !== undefined ? { text: checked.call.input.label } : {}), ...(direction ? { direction } : {}) }) + (point ? ` "${checked.call.input.what}"` : ''))); // 가림은 여기서 한 번: 재현 단계와 감사 기록(actions) 둘 다 쓴다
       }
       if (spec.terminal) {
         const from = opts.anchorsFrom ?? startRoot;
         const gone = recordable ? goneAnchors(from, observed.root, hide) : [];
         const recording: ActRecording | undefined = recordable ? { actions: recorded, end: { anchors: endAnchors(from, observed.root, hide), ...(gone.length ? { gone } : {}) }, ...(gap ? { gap } : {}) } : undefined;
         return result({ ok: true, ...(checked.call.input.summary ? { summary: checked.call.input.summary } : {}), ...(recording ? { recording } : {}), ...(!recording && notRecorded ? { notRecorded } : {}) });
+      }
+      // 좌표 탭: 노드 가운데를 눌렀으면 그 노드의 탭과 같다. 아니면 좌표를 저장하지 않고 여기서 녹화를 끊는다 — 재생은 앞까지 하고 이어받는다.
+      // 트리에 효과가 안 보이는 것이 정상이라 헛동작으로 빼지 않는다(lastRecorded 를 두지 않는다)
+      if (recordable && point) {
+        const t = pointed?.centered && !targetLeaks(pointed.target, hide) ? pointed.target : undefined;
+        recorded.push({ tool: 'tap', ...(t ? { target: t } : {}), summary: t ? actionSummary({ tool: 'tap', target: t }) : hide(`tap_at "${checked.call.input.what ?? ''}"`).slice(0, CACHE_LIMITS.summary) });
+        if (!t && !gap) gap = { at: recorded.length - 1, reason: 'visual-target' };
+        continue;
       }
       // 시스템 알림창을 치운 탭은 녹화하지 않는다: 재생 때는 그 창이 없다(떠 있으면 엔진이 거부해 에이전트가 이어받는다)
       if (recordable && !(checked.call.input.ref !== undefined && isInSystemAlert(observed.root, checked.call.input.ref))) {

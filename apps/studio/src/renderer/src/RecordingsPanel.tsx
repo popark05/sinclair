@@ -94,7 +94,7 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange }: 
           <List aria-label="녹화 목록" density="compact">
             {items.map((s) => (
               <ListItem key={s.key} label={`${s.about?.testId ?? `(찾기 정보 없음) ${s.key.slice(0, 12)}…`} · ${s.about?.instruction ?? ''}`}
-                description={`스텝 ${s.actions}${s.gap ? ' · 이번 실행 값 앞까지' : ''}${s.edits ? ` · 고침 ${s.edits}` : ''}${s.deleted ? ' · 지워짐' : ''} · ${when(s.updatedAt)}${s.recordedBy.agentId ? ` · ${s.recordedBy.agentId}` : ''}`}
+                description={`스텝 ${s.actions}${s.gap ? ' · 앞부분만' : ''}${s.edits ? ` · 고침 ${s.edits}` : ''}${s.deleted ? ' · 지워짐' : ''} · ${when(s.updatedAt)}${s.recordedBy.agentId ? ` · ${s.recordedBy.agentId}` : ''}`}
                 onClick={() => void openItem(s)} />
             ))}
           </List>
@@ -103,7 +103,7 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange }: 
       {open ? (
         <Stack direction="vertical" gap={2}>
           <Heading level={3} maxLines={2}>{open.summary.about?.testId ?? open.key.slice(0, 12)} · {open.summary.about?.instruction ?? ''}</Heading>
-          <Text type="supporting" color="secondary">시작 앱 {open.draft.start.app ?? '(모름)'} · 녹화 {when(open.draft.createdAt)}{open.draft.recordedBy.agentId ? ` · ${open.draft.recordedBy.agentId}` : ''}{open.draft.gap ? ' · 이번 실행 값 앞까지만(재생 뒤 에이전트가 이어받음)' : ''}{open.deleted ? ' · 지워진 녹화(앞 모습)' : ''}</Text>
+          <Text type="supporting" color="secondary">시작 앱 {open.draft.start.app ?? '(모름)'} · 녹화 {when(open.draft.createdAt)}{open.draft.recordedBy.agentId ? ` · ${open.draft.recordedBy.agentId}` : ''}{open.draft.gap ? ` · ${open.draft.gap.reason === 'visual-target' ? '트리에 없는 대상' : '이번 실행 값'} 앞까지만(재생 뒤 에이전트가 이어받음)` : ''}{open.deleted ? ' · 지워진 녹화(앞 모습)' : ''}</Text>
           <table aria-label="녹화 스텝" style={styles.table}>
             <thead><tr><th style={styles.cell}>#</th><th style={styles.cell}>툴</th><th style={styles.cell}>대상</th><th style={styles.cell}>입력</th><th style={styles.cell} /></tr></thead>
             <tbody>{open.draft.actions.map((a, i) => (

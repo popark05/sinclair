@@ -129,6 +129,19 @@ describe('createMobileEngine', () => {
     expect(backend.calls.at(-1)).toBe('tap 50,550');
   });
 
+  it('performAt tap 은 화면이 바뀔 때까지 기다리고, 시스템 알림창이 떠 있으면 누르지 않는다(screen-vision 08)', async () => {
+    const { backend, engine } = setup();
+    const [login] = await engine.locate({ role: 'button', name: '로그인' });
+    backend.screenLagDumps = 3; // 탭 뒤 세 번은 옛 화면
+    const r = login!.rect!;
+    await engine.performAt!(r.x + r.width / 2, r.y + r.height / 2, 'tap');
+    expect(await engine.locate({ role: 'button', name: '로그인' })).toEqual([]);
+    const taps = backend.calls.length;
+    backend.setScreen({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1080, height: 2400 }, children: [{ ref: '@d', role: 'dialog', name: '위치를 허용할까요?', testId: 'system-alert', rect: { x: 100, y: 900, width: 800, height: 400 }, children: [{ ref: '@ok', role: 'button', name: '허용', rect: { x: 100, y: 1200, width: 800, height: 100 } }] }] });
+    await expect(engine.performAt!(500, 500, 'tap')).rejects.toMatchObject({ code: 'not-actionable', message: expect.stringMatching(/시스템 알림창/) });
+    expect(backend.calls.length).toBe(taps);
+  });
+
   it('perform tap 은 노드 rect 의 중심을 device.io.tap 으로 보내고, type 은 탭해 포커스한 뒤 device.io.text 를 보낸다', async () => {
     const { backend, engine } = setup();
     const [tb] = await engine.locate({ testId: 'username' });
