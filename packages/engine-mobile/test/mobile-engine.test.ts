@@ -112,6 +112,45 @@ describe('createMobileEngine', () => {
     it('본문이 있는 화면은 더 기다리지 않는다', async () => {
       expect((await tapThrough([[loaded, 0]])).ms).toBeLessThan(700);
     });
+
+    // screen-vision 14: WebView 가 없는 앱의 시작·로딩 화면(실기 SM-F936N: 화면 전체 크기 묶음 하나에 로딩 글, 노드 7~10개)
+    const full = (...children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children });
+    const native = full({ ref: '@h', role: 'text', text: '차량 관리', rect: R(100, 80) }, { ref: '@g', role: 'button', name: '정비 이력', rect: R(500, 100) });
+    /** 글은 앱마다 달라 규칙이 기대지 않는다. 묶음 이름과 자식 글자가 같은 것은 글 하나다 */
+    const loading = full({ ref: '@l', role: 'group', name: '잠시만요', rect: R(0, 2400), children: [{ ref: '@i', role: 'image', rect: R(1000, 200) }, { ref: '@t', role: 'text', text: '잠시만요', rect: R(1250, 80) }] });
+    const progress = full({ ref: '@p', role: 'slider', value: '0.0', rect: R(1100, 100) }, { ref: '@t', role: 'text', text: '45%', rect: R(1250, 80) }); // Android ProgressBar 의 역할은 slider
+    const splash = full({ ref: '@logo', role: 'image', rect: R(1000, 300) });
+
+    it('WebView 가 없어도 조작할 것 없이 글 하나뿐인 로딩 화면은 내용이 뜰 때까지 기다린다', async () => {
+      for (const s of [loading, progress]) expect((await tapThrough([[s, 6], [native, 0]])).last).toContain('정비 이력');
+    });
+    it('앱 실행: 500ms 넘게 멈춰 있는 시작 화면과 로딩 화면을 지나 첫 화면에서 끝난다', async () => {
+      const { backend, engine } = setup({ launchSettleMs: 8_000 });
+      const stages: Array<[SemanticNode, number]> = [[splash, 9], [loading, 9], [native, Infinity]];
+      const real = backend.dumpUi.bind(backend); let launched = false;
+      const launch = backend.launchApp.bind(backend);
+      backend.launchApp = async (id, a) => { await launch(id, a); launched = true; };
+      backend.dumpUi = async () => { if (!launched) return real(); if (stages[0]![1]-- <= 0) stages.shift(); return structuredClone(stages[0]![0]); };
+      await engine.session!.restart();
+      expect(JSON.stringify((await engine.observe()).root)).toContain('정비 이력');
+    });
+    it('원래 글 하나뿐인 화면(완료 안내)은 상한에서 끝나고, 되풀이해 기다리지 않는다', async () => {
+      const done = (text: string) => full({ ref: '@c', role: 'text', text, rect: R(1100, 100) });
+      const stages: Array<[SemanticNode, number]> = [[done('완료되었습니다'), 0]];
+      const r = await tapThrough(stages);
+      expect(r.ms).toBeGreaterThanOrEqual(1400);
+      expect(r.ms).toBeLessThan(2500);
+      r.backend.tap = async () => { stages[0] = [full({ ref: '@c', role: 'group', name: '감사합니다', rect: R(0, 2400) }), 0]; };
+      const t0 = Date.now(); await r.engine.perform('@c', 'tap');
+      expect(Date.now() - t0).toBeLessThan(1000);
+    });
+    it('글이 적어도 조작할 것이 있거나 글이 둘이거나 화면을 덮지 않는 작은 창이면 더 기다리지 않는다', async () => {
+      const text = (ref: string, t: string, y: number): SemanticNode => ({ ref, role: 'text', text: t, rect: R(y, 80) });
+      const oneButton = full(text('@t', '완료되었습니다', 1100), { ref: '@b', role: 'button', name: '확인', rect: R(2200, 100) });
+      const emptyList = full(text('@h', '알림', 100), text('@t', '새 알림이 없습니다', 1100));
+      const bubble: SemanticNode = { ref: '@e0', role: 'root', rect: { x: 200, y: 900, width: 600, height: 200 }, children: [{ ref: '@t', role: 'text', text: '여기를 눌러 보세요', rect: { x: 220, y: 950, width: 560, height: 80 } }] };
+      for (const s of [oneButton, emptyList, bubble]) expect((await tapThrough([[s, 0]])).ms).toBeLessThan(700);
+    });
   });
 
   it('앞에서 읽은 화면에 없던 노드도 새로 읽어 찾고, 그 화면과 자리가 다르면 멈출 때까지 기다린다', async () => {
