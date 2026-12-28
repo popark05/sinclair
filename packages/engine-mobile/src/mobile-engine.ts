@@ -481,6 +481,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
   async function scrollTo(ref: string, first: SemanticNode): Promise<SemanticNode> {
     const desc = { ...describe(first) };
     let node = first;
+    let full = false; // 짧게 밀어 안 움직인 뒤에는 최대 거리로 민다: 한 장씩 넘어가는 카드 줄은 짧은 스와이프를 제자리로 튕긴다
     for (let i = 0; ; i++) {
       const root = lastRoot!;
       const need = scrollNeeded(root, node);
@@ -491,7 +492,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       if (i >= MAX_SCROLL_TO) return giveUp(`${MAX_SCROLL_TO}번 밀어도`);
       const v = SCROLL_VECTORS[need.direction];
       const span = v.dx ? a.width : a.height;
-      const half = Math.round(Math.min(2 * SLOW_SCROLL_FRACTION * span, Math.max(MIN_SCROLL_TO_FRACTION * span, need.distance)) / 2);
+      const longest = 2 * SLOW_SCROLL_FRACTION * span;
+      const length = full ? longest : Math.min(longest, Math.max(MIN_SCROLL_TO_FRACTION * span, need.distance));
+      const half = Math.round(length / 2);
       const mid = { x: Math.round(a.x + a.width / 2), y: Math.round(a.y + a.height / 2) };
       await swipeBetween({ x: mid.x - v.dx * half, y: mid.y - v.dy * half }, { x: mid.x + v.dx * half, y: mid.y + v.dy * half }, HELD_SWIPE);
       // 멈춘 뒤의 자리로 판단한다. 스크롤 중에는 rect 가 계속 바뀐다
@@ -506,7 +509,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       } while (!(prev && sameRect(prev.rect, next.rect)) && Date.now() < deadline);
       const moved = !sameRect(next.rect, node.rect);
       node = next;
-      if (!moved) return giveUp('목록 끝이라');
+      if (moved) continue;
+      if (seen || length >= longest) return giveUp('목록 끝이라');
+      full = true;
     }
   }
 

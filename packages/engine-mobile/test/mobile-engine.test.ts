@@ -486,6 +486,18 @@ describe('scroll_to: 목록 안에서 완전히 보일 때까지', () => {
     const stuck = listScreen(1900, { min: 1900, max: 3000 });
     await expect(run(stuck.engine)).rejects.toMatchObject({ code: 'not-actionable' });
   });
+  it('한 장씩 넘어가는 카드 줄은 짧게 밀면 제자리로 튕긴다: 끝으로 보지 않고 크게 한 번 더 민다(실기 iPhone 네이버 지도)', async () => {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    let page = 0;
+    const draw = (): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [
+      { ref: '@e1', role: 'list', rect: { x: 0, y: 500, width: 1000, height: 400 }, children: [{ ref: '@e2', role: 'button', name: '약관', rect: { x: 1020 - page * 1000, y: 500, width: 300, height: 400 } }] },
+    ] });
+    backend.setScreen(draw());
+    backend.onSwipe = (a, b) => { if (a.x - b.x >= 500) page = 1; return draw(); };
+    await run(engine);
+    expect(page).toBe(1);
+    expect(backend.calls.length).toBe(2);
+  });
 });
 
 describe('느린 스크롤·URL·같은 기술자', () => {
