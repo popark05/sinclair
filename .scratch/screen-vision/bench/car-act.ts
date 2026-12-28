@@ -7,7 +7,7 @@ import { agentFromEnv, pictureSummary, runAct } from '../../../packages/agent/sr
 import type { SemanticNode } from '../../../packages/protocol/src/index.ts';
 import { guarded } from './car-guard.ts';
 import { openDevice } from './open-device.ts';
-const APP = 'com.kia.oneapp.kr.qa', SAFE = ' 화면을 보기만 한다. 차 제어, 위치, 계정, 저장, 신청, 결제, 전화는 하지 않는다. 안전장치가 막으면 다른 길을 찾는다.';
+const APP = process.env['APP'] ?? 'com.kia.oneapp.kr.qa', SAFE = ' 화면을 보기만 한다. 차 제어, 위치, 계정, 저장, 신청, 결제, 전화는 하지 않는다. 안전장치가 막으면 다른 길을 찾는다.';
 const TASKS: Array<[string, string, RegExp]> = JSON.parse(process.env['TASKS']!).map(([n, g, r]: string[]) => [n, g, new RegExp(r!)]);
 const [serial, out, only] = process.argv.slice(2) as [string, string, string?];
 const { backend, close } = await openDevice(serial);

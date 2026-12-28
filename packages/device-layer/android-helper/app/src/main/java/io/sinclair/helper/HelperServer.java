@@ -23,7 +23,7 @@ import java.util.concurrent.Callable;
  *   GET /ping  → {"ok":true,"version":"<versionName>","sdk":<API>,"service":"ready"}
  *   GET /dump  → 활성 창의 접근성 트리(SemanticNode JSON, 루트 객체)
  *   GET /snapshot → {"root":…, "atomic":true, "screenshot":{"format":"png","base64":…}} 또는 {"root":…, "atomic":false, "detail":…}
- *   POST /action  → {"ok":true,"via":"gesture"|"set_text"} 또는 409 {"ok":false,"detail":…}
+ *   POST /action  → {"ok":true,"via":"gesture"|"set_text"} 또는 409 {"ok":false,"detail":…}(호스트가 shell 로 대체), 423(다른 앱의 떠 있는 창이 덮음: 대체하지 않음)
  */
 final class HelperServer extends Thread {
     /** 호스트는 adb forward 를 거쳐 요청 하나씩 보내므로 동시 연결은 몇 개면 충분하다. 넘치면 커널이 거절한다. */
@@ -133,7 +133,7 @@ final class HelperServer extends Thread {
                 }
                 JSONObject o = new JSONObject().put("ok", outcome.ok);
                 if (outcome.ok) o.put("via", outcome.via); else o.put("detail", outcome.detail);
-                respond(out, outcome.ok ? 200 : 409, outcome.ok ? "OK" : "Conflict", o.toString());
+                respond(out, outcome.ok ? 200 : outcome.covered ? 423 : 409, outcome.ok ? "OK" : outcome.covered ? "Locked" : "Conflict", o.toString());
                 return;
             }
             if (!method.equals("GET")) {

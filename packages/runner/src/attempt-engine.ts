@@ -42,7 +42,7 @@ export function attemptEngine(target: Engine): AttemptEngine {
   };
 }
 
-/** 러너의 정리(화면 저장·앱 재시작) 하나를 기한 안에서 돌린다. 기한이 지나면 엔진을 닫아 늦게 풀린 정리가 다음 테스트의 기기를 건드리지 못하게 하고 던진다 */
+/** 러너가 스스로 하는 기기 호출 하나를 기한 안에서. 넘기면 던지고, 늦게 온 결과는 버린다 */
 export async function withinDeadline<T>(target: Engine, limitMs: number, run: (engine: Engine) => Promise<T>): Promise<T> {
   const guard = attemptEngine(target);
   let timer: NodeJS.Timeout | undefined;

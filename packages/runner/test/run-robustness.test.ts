@@ -1,6 +1,6 @@
 // 한 파일·한 테스트의 문제가 Run 전체를 끊지 않는다: 파일 로드 실패, 끝나지 않는 테스트. 그리고 app.openUrl.
 import { describe, it, expect } from 'vitest';
-import * as fs from 'node:fs';
+import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { EngineError, type RunEvent, type SemanticNode } from '@sinclair/protocol';
@@ -59,6 +59,48 @@ describe('테스트 기한(testTimeoutMs)', () => {
     expect(log).toEqual(['locate 시작', 'locate 끝', 'restart']);
   });
 
+  it('실패한 뒤의 정리(화면 저장·restart)가 끝나지 않아도 기한 뒤에는 다음으로 간다. 늦게 풀린 정리는 기기를 더 건드리지 못한다(실기: USB 디버깅이 꺼져 17분 넘게 멈춤)', async () => {
+    const log: string[] = []; let release = (): void => {};
+    class Stuck extends FakeEngine {
+      override async observe(o?: Parameters<FakeEngine['observe']>[0]) { if (o?.pixels && !log.length) { log.push('화면 저장 시작'); await new Promise<void>((r) => { release = r; }); } return super.observe(o); }
+    }
+    const engine = new Stuck({ root: LOGIN_SCREEN });
+    const restart = engine.session.restart;
+    (engine.session as { restart: typeof restart }).restart = async (t) => { log.push('restart'); return restart(t); };
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sinclair-cleanup-'));
+    const t0 = Date.now();
+    const report = await runTests([fixture('hang.sinclair.ts')], { engine, artifactsDir: dir, testTimeoutMs: 200, cleanupTimeoutMs: 300, ...QUICK });
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(report.tests.map((t) => t.result)).toEqual(['failed', 'passed']);
+    release(); await new Promise((r) => setTimeout(r, 100));
+    expect(log).toEqual(['화면 저장 시작']); // 멈춘 정리의 restart 가 뒤늦게 나가지 않는다
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('기한 뒤에 늦게 온 실패 화면은 끝난 시도에 붙지 않고 파일도 남기지 않는다', async () => {
+    let release = (): void => {};
+    class Stuck extends FakeEngine {
+      private first = true;
+      override async observe(o?: Parameters<FakeEngine['observe']>[0]) { if (o?.pixels && this.first) { this.first = false; await new Promise<void>((r) => { release = r; }); } return super.observe(o); }
+    }
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sinclair-cleanup-'));
+    const report = await runTests([fixture('hang.sinclair.ts')], { engine: new Stuck({ root: LOGIN_SCREEN }), artifactsDir: dir, testTimeoutMs: 200, cleanupTimeoutMs: 300, ...QUICK });
+    release(); await new Promise((r) => setTimeout(r, 100));
+    expect(report.tests[0]!.artifacts).toEqual([]);
+    expect(await fs.readdir(dir)).toEqual([]);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('트레이스 화면 저장이 끝나지 않아도 시도가 끝난다(runner-agent 는 기본으로 트레이스를 켜고, 실패 뒤 정리보다 먼저 이것을 기다린다)', async () => {
+    class NoPixels extends FakeEngine {
+      override async observe(o?: Parameters<FakeEngine['observe']>[0]) { return o?.pixels ? new Promise<never>(() => {}) : super.observe(o); }
+    }
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sinclair-trace-'));
+    const report = await runTests([fixture('trace-step.sinclair.ts')], { engine: new NoPixels({ root: LOGIN_SCREEN }), trace: { dir, mode: 'on' }, cleanupTimeoutMs: 200, ...QUICK });
+    expect(report.tests[0]).toMatchObject({ result: 'passed', warnings: [expect.stringMatching(/트레이스 화면 저장 실패.*200ms/)] });
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
   it('기한 순간 act 의 조작이 오래 걸려도 그 act 의 모델 호출이 기록에 남는다', async () => {
     class SlowTap extends FakeEngine {
       override async perform(...a: Parameters<FakeEngine['perform']>) { await new Promise((r) => setTimeout(r, 1500)); return super.perform(...a); }
@@ -83,63 +125,6 @@ describe('테스트 기한(testTimeoutMs)', () => {
     const debug = await runTests([fixture('hang.sinclair.ts')], { engine: loginScenario(), testTimeoutMs: 100, debug: {}, ...QUICK });
     expect(debug.tests.map((t) => t.result)).toEqual(['passed', 'passed']);
     await expect(runTests([], { engine: loginScenario(), testTimeoutMs: -1 })).rejects.toBeInstanceOf(RangeError);
-  });
-});
-
-describe('실패 뒤 정리의 기한(cleanupTimeoutMs)', () => {
-  const never = (): Promise<never> => new Promise(() => {});
-  const artifactsDir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-cleanup-'));
-  const OPTS = { ...QUICK, cleanupTimeoutMs: 200 } as const;
-  const failThenPass = [fixture('fail-then-pass.sinclair.ts')];
-
-  it('실패 화면 저장이 끝나지 않아도 앱을 다시 띄우고 다음 테스트로 간다. 늦게 온 화면은 끝난 시도에 붙지 않는다', async () => {
-    let answer: (() => void) | undefined;
-    class StuckShot extends FakeEngine {
-      override async observe(o?: Parameters<FakeEngine['observe']>[0]) {
-        if (o?.pixels && !answer) await new Promise<void>((r) => { answer = r; });
-        return super.observe(o);
-      }
-    }
-    const engine = new StuckShot({ root: LOGIN_SCREEN });
-    const dir = artifactsDir();
-    const report = await runTests(failThenPass, { engine, artifactsDir: dir, ...OPTS });
-    expect(report.tests.map((t) => t.result)).toEqual(['failed', 'passed']);
-    expect(report.tests[0]).toMatchObject({ errorCode: 'error', error: '일부러 실패', artifacts: [], warnings: [expect.stringMatching(/아티팩트 저장 실패.*200ms/)] });
-    expect(engine.sessionCalls.filter((c) => c.startsWith('restart'))).toHaveLength(1);
-    answer!();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(report.tests[0]!.artifacts).toEqual([]);
-    expect(fs.readdirSync(dir)).toEqual([]);
-  }, 5_000);
-
-  it('앱 재시작이 끝나지 않아도 시도는 원래 오류로 끝나고, 늦게 풀린 재시작은 다음 테스트의 기기를 건드리지 않는다', async () => {
-    const engine = loginScenario();
-    const calls: string[] = [];
-    let release: ((e: Error) => void) | undefined;
-    const s = engine.session as { restart: typeof engine.session.restart; open: typeof engine.session.open };
-    const open = s.open;
-    s.open = async (t) => { calls.push('open'); return open(t); };
-    // 늦게 unsupported-action 으로 끝나면 러너는 open 으로 대신하려 한다: 기한 뒤에는 그 open 이 기기로 가면 안 된다
-    s.restart = () => { calls.push('restart'); return new Promise((_, reject) => { release = reject; }); };
-    const report = await runTests(failThenPass, { engine, ...OPTS });
-    expect(report.tests.map((t) => [t.result, t.errorCode])).toEqual([['failed', 'error'], ['passed', undefined]]);
-    expect(report.tests[0]!.warnings).toEqual([expect.stringMatching(/restart 실패.*200ms/)]);
-    release!(new EngineError('unsupported-action', '늦음'));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(calls).toEqual(['open', 'restart', 'open']);
-    expect(report.events.at(-1)).toMatchObject({ type: 'run.finished', state: 'finished' });
-  }, 5_000);
-
-  it('트레이스 화면 저장이 끝나지 않아도 시도가 끝난다', async () => {
-    class NoPixels extends FakeEngine {
-      override async observe(o?: Parameters<FakeEngine['observe']>[0]) { return o?.pixels ? never() : super.observe(o); }
-    }
-    const report = await runTests([fixture('trace-step.sinclair.ts')], { engine: new NoPixels({ root: LOGIN_SCREEN }), trace: { dir: artifactsDir(), mode: 'on' }, ...OPTS });
-    expect(report.tests[0]).toMatchObject({ result: 'passed', warnings: [expect.stringMatching(/트레이스 화면 저장 실패.*200ms/)] });
-  }, 5_000);
-
-  it('잘못된 값은 거부한다', async () => {
-    for (const cleanupTimeoutMs of [0, -1, NaN, 3_000_000_000]) await expect(runTests([], { engine: loginScenario(), cleanupTimeoutMs })).rejects.toBeInstanceOf(RangeError);
   });
 });
 

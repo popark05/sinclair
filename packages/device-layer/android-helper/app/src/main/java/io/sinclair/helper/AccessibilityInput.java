@@ -3,10 +3,17 @@ package io.sinclair.helper;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.Region;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,8 +28,12 @@ final class AccessibilityInput {
         final boolean ok;
         final String via;
         final String detail;
-        private Outcome(boolean ok, String via, String detail) { this.ok = ok; this.via = via; this.detail = detail; }
+        /** 다른 앱의 떠 있는 창이 덮음: 호스트가 shell 로 다시 누르면 안 된다(같은 창이 받는다). */
+        final boolean covered;
+        private Outcome(boolean ok, String via, String detail) { this(ok, via, detail, false); }
+        private Outcome(boolean ok, String via, String detail, boolean covered) { this.ok = ok; this.via = via; this.detail = detail; this.covered = covered; }
         static Outcome done(String via) { return new Outcome(true, via, null); }
+        static Outcome covered(String detail) { return new Outcome(false, null, detail, true); }
         static Outcome refused(String detail) { return new Outcome(false, null, detail); }
     }
 
@@ -33,13 +44,56 @@ final class AccessibilityInput {
 
     private AccessibilityInput() {}
 
+    /**
+     * 덮개로 세지 않는 앱. Samsung 의 가장자리 패널 손잡이(launcher·cocktailbar 의 창)는 터치를 받는 영역으로 나오지만 탭은 아래 앱에 닿는다(실기 SM-F936N).
+     */
+    private static final Set<String> PASSES_TOUCH = new HashSet<>(Arrays.asList(
+            "com.android.systemui", "com.sec.android.app.launcher", "com.samsung.android.app.cocktailbarservice"));
+
+    /**
+     * 활성 창보다 위에 있는 다른 앱의 창이 이 점의 터치를 받는지(음성 입력 버블이 탭을 받아 마이크가 켜진 적이 있다, 실기). 받으면 이유, 아니면 null.
+     * 안드로이드는 터치를 받지 않는 창을 목록에서 빼고, 영역(region)은 실제로 터치를 받는 곳이다. 시스템 UI·키보드·내용을 알 수 없는 창은 보지 않는다.
+     */
+    private static String coverAt(AccessibilityService service, int x, int y) {
+        AccessibilityNodeInfo active = service.getRootInActiveWindow();
+        if (active == null || active.getPackageName() == null) return null;
+        String app = active.getPackageName().toString();
+        List<AccessibilityWindowInfo> windows = service.getWindows();
+        int layer = Integer.MAX_VALUE;
+        for (AccessibilityWindowInfo w : windows) if (w.getId() == active.getWindowId()) layer = w.getLayer();
+        for (AccessibilityWindowInfo w : windows) {
+            if (w.getLayer() <= layer || w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD || !receives(w, x, y)) continue;
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null || root.getPackageName() == null) continue;
+            String owner = root.getPackageName().toString();
+            if (owner.equals(app) || PASSES_TOUCH.contains(owner) || owner.equals(service.getPackageName())) continue;
+            return "다른 앱(" + owner + ")의 떠 있는 창이 덮고 있음";
+        }
+        return null;
+    }
+
+    private static boolean receives(AccessibilityWindowInfo w, int x, int y) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Region region = new Region();
+            w.getRegionInScreen(region);
+            return region.contains(x, y);
+        }
+        Rect bounds = new Rect();
+        w.getBoundsInScreen(bounds);
+        return bounds.contains(x, y);
+    }
+
     static Outcome tap(AccessibilityService service, float x, float y) throws InterruptedException {
+        String cover = coverAt(service, Math.round(x), Math.round(y));
+        if (cover != null) return Outcome.covered(cover);
         Path p = new Path();
         p.moveTo(x, y);
         return dispatch(service, p, TAP_DURATION_MS);
     }
 
     static Outcome longPress(AccessibilityService service, float x, float y, long durationMs) throws InterruptedException {
+        String cover = coverAt(service, Math.round(x), Math.round(y));
+        if (cover != null) return Outcome.covered(cover);
         Path p = new Path();
         p.moveTo(x, y);
         return dispatch(service, p, Math.max(durationMs, TAP_DURATION_MS));

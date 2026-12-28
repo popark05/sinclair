@@ -81,10 +81,11 @@ export const ACTIONS = {
       const value = ctx?.secret?.(name!);
       if (value === undefined) throw new EngineError('not-actionable', `쓸 수 없는 비밀값: ${name} — 목표에 주어진 자리표시만 쓸 수 있음`);
       await enterSecret(engine, r!, value);
+      return '모두 넣었다. 다 넣으면 스스로 넘어가는 화면은 확인하는 몇 초 동안 그대로 보인다 — 틀렸다는 글이 없으면 다시 넣지 말고 화면이 바뀌는지 본다';
     },
   },
   blocked: {
-    description: '목표를 더 진행할 수 없을 때 멈춘다: 목표에 주어지지 않은 비밀값(PIN·비밀번호·인증번호)이 필요하거나, 사람만 할 수 있는 단계(본인인증·캡차·생체인증·실물 확인)를 만났을 때. 값을 지어내지 않는다 — 추측한 숫자를 누르지 말고 이것을 부른다.',
+    description: '목표를 더 진행할 수 없을 때 멈춘다: 목표에 주어지지 않은 비밀값(PIN·비밀번호·인증번호)이 필요하거나, 사람만 할 수 있는 단계(본인인증·캡차·생체인증·실물 확인)를 만났거나, 한 일의 결과나 지금 상태를 화면으로 알 수 없을 때. 값을 지어내지 않는다 — 추측한 숫자를 누르지 말고 이것을 부른다.',
     params: {
       reason: { type: 'string', description: '무엇 때문에 막혔는지(지금 화면의 근거)' },
       secret: { type: 'string', description: '필요한 비밀값에 붙일 이름(대문자·숫자·_, 예: SIMPLE_PIN). 비밀값 때문이 아니면 빈 문자열' },
