@@ -20,7 +20,7 @@ export interface MobileEngineOptions {
   settleChangeMs?: number;
   /** 앱 실행(session.open·restart) 뒤 화면이 잠잠해지기를 기다리는 전체 상한(ms). 스플래시·로딩을 지나 첫 화면까지. 0 이면 기다리지 않는다 */
   launchSettleMs?: number;
-  /** 동작 뒤 화면 본문이 아직 비어 있을 때(갓 열린 WebView 등) 내용을 기다리는 상한(ms). 0 이면 기다리지 않는다 */
+  /** 동작·앱 실행 뒤 화면 본문이 아직 비어 있을 때(갓 열린 WebView, 시작·로딩 화면) 내용을 기다리는 상한(ms). 0 이면 기다리지 않는다 */
   blankWaitMs?: number;
   /** 롱프레스·스와이프 기본 시간(ms). Android 롱프레스 기준 500ms 보다 넉넉히 */
   longPressMs?: number;
@@ -39,7 +39,8 @@ const DEFAULT_LAUNCH_SETTLE_MS = 8_000;
 const LAUNCH_CHANGE_MS = 1_500;
 /** 앱 실행: 스플래시가 잠깐 멈춰 있다가 바뀌기도 해서, 이만큼 안 바뀌어야 다 떴다고 본다 */
 const LAUNCH_QUIET_MS = 500;
-/** 갓 열린 WebView 의 내용은 탭 뒤 2~5초에 왔다(실기 SM-F936N, Kia 앱). 그 전의 빈 틀을 본 에이전트는 잘못 들어온 줄 알고 되돌아가기를 되풀이했다 */
+/** 갓 열린 WebView 의 내용은 탭 뒤 2~5초에 왔다(실기 SM-F936N, Kia 앱). 그 전의 빈 틀을 본 에이전트는 잘못 들어온 줄 알고 되돌아가기를 되풀이했다.
+ *  WebView 없는 시작·로딩 화면도 같은 상한을 쓴다(머무는 시간은 아직 재지 않았다 — screen-vision 14) */
 const DEFAULT_BLANK_WAIT_MS = 6_000;
 /** WebView 도 없이 머리글만 있는 화면은 짧게만 기다린다: 그림·지도처럼 원래 글자가 없는 화면일 수 있다 */
 const BLANK_FRAME_WAIT_MS = 1_500;
@@ -106,8 +107,28 @@ function placeSignature(root: SemanticNode): string {
   return parts.join('\n');
 }
 
-/** 본문이 아직 없는 화면인가: 'web' = 큰 WebView 에 조작할 것이 없고 글자가 하나 이하(로딩 안내), 'frame' = 머리글 아래에 글자·이름이 하나도 없음 */
-function blankBody(root: SemanticNode): 'web' | 'frame' | undefined {
+const isControl = (n: SemanticNode): boolean => n.role === 'button' || n.role === 'link' || n.role === 'tab' || n.role === 'menuitem' || CHECKABLE_ROLES.has(n.role) || EDITABLE_ROLES.has(n.role);
+
+/**
+ * 화면 전체에 조작할 것이 없고 글이 하나 이하인가(시작 화면·로딩 화면). 글의 내용은 보지 않는다. 묶음의 이름과 그 안의 글자가 같으면 글 하나다.
+ * slider 는 조작할 것으로도 글로도 세지 않는다: Android 의 진행 표시(ProgressBar)가 slider 로 온다.
+ * 화면을 덮지 않는 작은 창(도움말 말풍선)은 기다려도 바뀌지 않는다 — 에이전트의 Incident popup 이 다룬다.
+ */
+function isLoadingScreen(root: SemanticNode): boolean {
+  if (root.rect!.x > 0 && root.rect!.y > 0) return false;
+  const words = new Set<string>();
+  let controls = 0;
+  forEachNode(root, (n) => {
+    if (isControl(n)) controls++;
+    if (n.role === 'slider') return;
+    for (const s of [n.name, n.text, n.value]) if (s?.trim()) words.add(s.trim());
+  });
+  return controls === 0 && words.size <= 1;
+}
+
+/** 본문이 아직 없는 화면인가: 'web' = 큰 WebView 에 조작할 것이 없고 글자가 하나 이하(로딩 안내), 'loading' = WebView 없이 화면 전체가 그렇다, 'frame' = 머리글 아래에 글자·이름이 하나도 없음.
+ *  scrolled: 스크롤은 새 화면을 열지 않으니 글이 적은 목록을 'loading' 으로 보지 않는다 */
+function blankBody(root: SemanticNode, scrolled = false): 'web' | 'loading' | 'frame' | undefined {
   const screen = root.rect;
   if (!screen || screen.width * screen.height <= 0) return undefined;
   const says = (n: SemanticNode): boolean => !!(n.name ?? n.text ?? n.value ?? n.placeholder)?.trim();
@@ -116,7 +137,7 @@ function blankBody(root: SemanticNode): 'web' | 'frame' | undefined {
     if (n.role === 'webview' && n.rect && n.rect.width * n.rect.height >= (screen.width * screen.height) / 4) web ??= n;
     if (says(n) && n.rect && n.rect.y + n.rect.height / 2 > screen.y + screen.height * HEADER_FRACTION) body = true;
   });
-  if (!web) return body ? undefined : 'frame';
+  if (!web) return !scrolled && isLoadingScreen(root) ? 'loading' : body ? undefined : 'frame';
   let words = 0, controls = 0;
   forEachNode(web, (n) => {
     if (n === web) return;
@@ -340,7 +361,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
    * 잠잠해졌는데 본문이 비어 있으면(blankBody) 내용이 뜰 때까지 따로 blankWaitMs 까지 더 기다린다.
    * 상한에 닿아도 실패가 아니다.
    */
-  async function settleAfter(before: SemanticNode | undefined, limits: { changeMs: number; totalMs: number; quietMs: number; places?: boolean } = { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0 }): Promise<void> {
+  async function settleAfter(before: SemanticNode | undefined, limits: { changeMs: number; totalMs: number; quietMs: number; places?: boolean; scrolled?: boolean } = { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0 }): Promise<void> {
     if (!before || limits.changeMs <= 0 || limits.totalMs <= 0) return;
     const start = Date.now();
     let prev = screenSignature(before);
@@ -350,14 +371,14 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     let blank: ReturnType<typeof blankBody>;
     const waitsBlank = (): boolean => {
       if (!blank || !changed || blankForGood) return false;
-      if (Date.now() - start < (blank === 'web' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS))) return true;
+      if (Date.now() - start < (blank === 'frame' ? Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS) : blankWaitMs)) return true;
       blankForGood = true;
       return false;
     };
     while (Date.now() - start < limits.totalMs || waitsBlank()) {
       await new Promise((r) => setTimeout(r, stabilityPollMs));
       const root = await dump();
-      blank = blankBody(root);
+      blank = blankBody(root, limits.scrolled);
       if (!blank) blankForGood = false;
       const sig = screenSignature(root);
       const places = limits.places && Date.now() - start < limits.changeMs ? placeSignature(root) : prevPlaces;
@@ -628,7 +649,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
             y = Math.round(Math.min(open.bottom - Math.abs(half), Math.max(open.top + Math.abs(half), c.y)));
           }
           await swipeBetween({ x: c.x - dx, y: y - half }, { x: c.x + dx, y: y + half }, parsed.slow ? HELD_SWIPE : undefined);
-          await settleAfter(before, { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0, places: parsed.slow });
+          await settleAfter(before, { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0, places: parsed.slow, scrolled: true });
           return;
         }
         default:

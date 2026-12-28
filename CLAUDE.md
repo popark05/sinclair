@@ -143,6 +143,7 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 
 - **화면은 멀쩡한데 앱 안 WebView 만 트리에서 비면 헬퍼부터 본다.** Compose 는 WebView 를 감싼 노드를 일부러 '보이지 않음' 으로 표시하고, Chromium 은 `typeWindowContentChanged` 를 받는 서비스가 있어야, 그것도 처음 물어본 뒤에야 내용을 내준다(실기 Android 16, Kia 앱). `uiautomator` 로 봐도 비어 있어 앱 탓으로 보이기 쉽다(`TreeDumper.java`, 헬퍼 0.2.5). 웹 내용은 높이 0 인 틀 안에 떠 있기도 하다(0.2.6). 2026-12-26.
 - **에이전트가 맞는 버튼을 누르고 되돌아가기를 되풀이하면 빈 틀을 본 것이다.** WebView 내용은 탭 뒤 2~5초에 오는데 전환 대기는 빈 틀에서 "잠잠하다" 고 끝났다. engine-mobile 이 본문이 빌 동안 더 기다린다(`blankBody`). 2026-12-26.
+- **Android 의 진행 표시(`ProgressBar`)는 트리에 `slider` 로 온다.** 조작할 것으로 세면 로딩 화면이 '조작할 것이 있는 화면' 이 된다. 로딩 화면을 가르는 규칙(`mobile-engine.ts` `isLoadingScreen`)은 slider 를 빼고, 앱의 로딩 문구가 아니라 조작할 것 0·글 하나 이하로 본다. 실기 확인은 아직이다(screen-vision 14). 2026-12-28.
 - **실제 차가 연결된 앱을 좌표로 누르지 않는다.** Kia 앱은 로그인하면 홈 배치가 바뀌어, 전에 검색이던 자리가 창문 '열기' 가 됐다. 자동 조작은 `.scratch/screen-vision/bench/car-guard.ts` 처럼 기기로 가는 입력을 막는 장치를 지나게 한다. 2026-12-26.
 - **Compose 의 스크롤 영역은 클래스 이름으로 알 수 없다**(그냥 `android.view.View`). 헬퍼가 클래스만 보던 동안 Compose 화면의 트리에는 스크롤 영역이 하나도 없었다 — `isScrollable` 을 본다(헬퍼 0.2.7). `scroll` 은 받은 묶음이 아니라 그것을 담은 스크롤 영역을 민다(`scrollTargetOf`). 2026-12-26.
 - **두 프로세스가 Android USB 를 함께 열면 '점유됨' 으로 막히지 않고 서로의 데이터를 빼앗는다**(macOS, 실기 SM-F936N). 깨진 ADB 헤더가 보이면 다른 프로그램이 폰을 열었는지 먼저 본다(`ioreg` 의 `IOUserClientCreator`). EverMock 과는 표시 파일로 피한다(`usb-hold.ts`) — `Dadb` 를 직접 열거하는 새 코드도 `holdUsb` 를 거친다. 2026-12-27.
