@@ -114,6 +114,13 @@ describe('createMobileEngine', () => {
       const r = await tapThrough([[bare('group'), 8], [loaded, 0]], { blankWaitMs: 4000 });
       expect(r.last).toContain('양호합니다');
     });
+    it('화면을 다 덮은 이름 있는 묶음 위에 머리글 자리의 배너만 있으면 아직 로딩이다(실기 Kia 북미 앱 Control 탭: 9초)', async () => {
+      const cover = (y: number): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children: [{ ref: '@l', role: 'group', name: 'Loading, please wait.', rect: R(0, 2400), children: [{ ref: '@n', role: 'button', rect: R(y, 120), children: [{ ref: '@nt', role: 'text', text: '최신 정보를 가져오는 중', rect: R(y + 30, 40) }] }] }] });
+      expect((await tapThrough([[cover(240), 25], [loaded, 0]], { blankWaitMs: 2000 })).last).toContain('양호합니다'); // 보통 상한보다 오래
+      expect((await tapThrough([[cover(1200), 0]], { blankWaitMs: 2000 })).ms).toBeLessThan(700); // 가운데 버튼이 있으면 내용이다
+      const empty = frame({ ref: '@t', role: 'text', text: '알림이 없습니다', rect: R(1100, 60) });
+      expect((await tapThrough([[empty, 0]], { blankWaitMs: 2000 })).ms).toBeLessThan(700); // 빈 목록 안내는 덮은 것이 아니다
+    }, 15_000);
     it('끝내 글 하나뿐인 화면(완료 안내)은 상한에서 끝나고, 사진 한 장은 짧게만 기다린다', async () => {
       const done = await tapThrough([[bare('text'), 0]], { blankWaitMs: 2200 });
       expect(done.ms).toBeGreaterThanOrEqual(2100);

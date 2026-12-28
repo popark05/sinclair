@@ -4,7 +4,7 @@
 
 **Blocked by:** 12
 
-**Status:** ready-for-human (구현·실기 확인 완료)
+**Status:** done (구현·실기 확인 완료)
 
 - [x] engine-mobile: 큰 WebView 에 조작할 것이 없고 글자가 하나 이하면 6초(`blankWaitMs`)까지, WebView 없이 머리글뿐이면 1.5초까지 더 기다린다. 끝내 비어 있으면 본문 있는 화면을 볼 때까지 다시 기다리지 않는다
 - [x] 헬퍼: WebView 안에서는 높이 0 인 틀 여러 겹을 지나 보이는 노드까지 읽는다(상한 400개)

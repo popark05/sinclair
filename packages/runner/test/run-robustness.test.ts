@@ -1,5 +1,7 @@
 // 한 파일·한 테스트의 문제가 Run 전체를 끊지 않는다: 파일 로드 실패, 끝나지 않는 테스트. 그리고 app.openUrl.
 import { describe, it, expect } from 'vitest';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { EngineError, type RunEvent, type SemanticNode } from '@sinclair/protocol';
 import { FakeEngine, loginScenario, LOGIN_SCREEN } from '@sinclair/protocol/testing';
@@ -55,6 +57,24 @@ describe('테스트 기한(testTimeoutMs)', () => {
     (engine.session as { restart: typeof restart }).restart = async (t) => { log.push('restart'); return restart(t); };
     await runTests([fixture('sample.sinclair.ts')], { engine, testTimeoutMs: 100, ...QUICK });
     expect(log).toEqual(['locate 시작', 'locate 끝', 'restart']);
+  });
+
+  it('실패한 뒤의 정리(화면 저장·restart)가 끝나지 않아도 기한 뒤에는 다음으로 간다. 늦게 풀린 정리는 기기를 더 건드리지 못한다(실기: USB 디버깅이 꺼져 17분 넘게 멈춤)', async () => {
+    const log: string[] = []; let release = (): void => {};
+    class Stuck extends FakeEngine {
+      override async observe(o?: Parameters<FakeEngine['observe']>[0]) { if (o?.pixels && !log.length) { log.push('화면 저장 시작'); await new Promise<void>((r) => { release = r; }); } return super.observe(o); }
+    }
+    const engine = new Stuck({ root: LOGIN_SCREEN });
+    const restart = engine.session.restart;
+    (engine.session as { restart: typeof restart }).restart = async (t) => { log.push('restart'); return restart(t); };
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sinclair-cleanup-'));
+    const t0 = Date.now();
+    const report = await runTests([fixture('hang.sinclair.ts')], { engine, artifactsDir: dir, testTimeoutMs: 200, cleanupTimeoutMs: 300, ...QUICK });
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(report.tests.map((t) => t.result)).toEqual(['failed', 'passed']);
+    release(); await new Promise((r) => setTimeout(r, 100));
+    expect(log).toEqual(['화면 저장 시작']); // 멈춘 정리의 restart 가 뒤늦게 나가지 않는다
+    await fs.rm(dir, { recursive: true, force: true });
   });
 
   it('기한 순간 act 의 조작이 오래 걸려도 그 act 의 모델 호출이 기록에 남는다', async () => {

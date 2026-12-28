@@ -15,13 +15,15 @@ const SEARCH_HINT = /검색해 ?보세요$/;
 const label = (n: SemanticNode): string => [n.name, n.text, n.value].filter(Boolean).join(' ');
 const all = (n: SemanticNode): SemanticNode[] => [n, ...(n.children ?? []).flatMap(all)];
 
-/** 이 점을 눌러도 되는가. 안 되면 이유 */
-export function refuses(root: SemanticNode, x: number, y: number, needName = true): string | undefined {
+/** 이 점을 눌러도 되는가. 안 되면 이유. allow: 차 조작 과제에서만 — 가장 안쪽 버튼의 글자 전체("Hazard Lights Turn On")가 맞으면 금지어를 보지 않는다 */
+export function refuses(root: SemanticNode, x: number, y: number, needName = true, allow?: RegExp): string | undefined {
   const nodes = all(root), screen = (root.rect?.width ?? 0) * (root.rect?.height ?? 0);
   if (!screen || nodes.length < 5) return '화면을 읽지 못함';
   const carRow = nodes.some((n) => /잠금/.test(label(n)));
   const under = nodes.filter((n) => n.rect && n !== root && n.rect.width * n.rect.height < screen / 4
     && x >= n.rect.x && x < n.rect.x + n.rect.width && y >= n.rect.y && y < n.rect.y + n.rect.height);
+  const inner = under.filter((n) => !GROUPS.has(n.role) && n.role !== 'text').at(-1);
+  if (allow && inner && allow.test(all(inner).map(label).filter((s) => s.trim()).join(' '))) return undefined;
   // 누를 수 있는 노드는 그 안의 글자 모두, 묶음은 자기 글자만(탭 바 전체가 '제어' 때문에 막히지 않게)
   const words = under.flatMap((n) => (GROUPS.has(n.role) ? [label(n)] : all(n).map(label))).filter((s) => s.trim() && !SEARCH_HINT.test(s));
   const bad = words.find((w) => FORBIDDEN.test(w) || FORBIDDEN_EN.test(w) || (carRow && CAR_ROW.test(w.trim())));
@@ -30,13 +32,13 @@ export function refuses(root: SemanticNode, x: number, y: number, needName = tru
   return undefined;
 }
 
-export function guarded(backend: DeviceBackend, log: (s: string) => void = (s) => console.error('차 안전장치:', s)): DeviceBackend {
+export function guarded(backend: DeviceBackend, log: (s: string) => void = (s) => console.error('차 안전장치:', s), allow?: RegExp): DeviceBackend {
   const deny = (why: string): never => { log(why); throw new RpcError(RPC_ERRORS.invalidParams, `안전장치가 막음(${why}). 이 대상은 쓸 수 없다`); };
   // 화면이 늦게 바뀌어 버튼이 그 자리로 들어올 수 있다: 간격을 두고 두 번 본다
   const check = async (id: string, x: number, y: number, needName = true): Promise<void> => {
     for (let i = 0; i < 2; i++) {
       if (i) await new Promise((r) => setTimeout(r, 150));
-      const why = refuses(await backend.dumpUi(id), x, y, needName); if (why) deny(why);
+      const why = refuses(await backend.dumpUi(id), x, y, needName, allow); if (why) deny(why);
     }
   };
   const over: Partial<DeviceBackend> = {

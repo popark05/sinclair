@@ -112,9 +112,10 @@ function placeSignature(root: SemanticNode): string {
 
 /**
  * 본문이 아직 없는 화면인가. 'loading' = 큰 WebView(없으면 화면 전체)에 조작할 것이 없고 글자가 하나 이하(로딩 안내), 'frame' = 머리글 아래에 글자·이름이 하나도 없음.
+ * 'cover' = 이름 있는 묶음이 화면을 다 덮고 그 밖에는 머리글 자리의 것(배너)뿐.
  * 이름 하나가 그림의 것이면 사진 보기일 수 있어 'frame' 으로 짧게만 기다린다.
  */
-function blankBody(root: SemanticNode): 'loading' | 'frame' | undefined {
+function blankBody(root: SemanticNode): 'loading' | 'cover' | 'frame' | undefined {
   if (!root.children?.length) return 'frame'; // 창이 바뀌는 사이: 활성 창이 없으면 크기도 모르는 노드 하나만 온다
   const screen = root.rect;
   if (!screen || screen.width * screen.height <= 0) return undefined;
@@ -125,6 +126,13 @@ function blankBody(root: SemanticNode): 'loading' | 'frame' | undefined {
     if (says(n) && n.rect && n.rect.y + n.rect.height / 2 > screen.y + screen.height * HEADER_FRACTION) body = true;
   });
   if (!web && !body) return 'frame';
+  const inHeader = (n: SemanticNode): boolean => !!n.rect && n.rect.y + n.rect.height / 2 <= screen.y + screen.height * HEADER_FRACTION;
+  const covers = (n: SemanticNode): boolean => n.role === 'group' && !!n.rect && n.rect.width * n.rect.height >= screen.width * screen.height * 0.95;
+  if (!web) {
+    const below: SemanticNode[] = [];
+    forEachNode(root, (n) => { if (n !== root && !inHeader(n) && (says(n) || BODY_CONTROLS.has(n.role) || SCROLLABLE_ROLES.has(n.role))) below.push(n); });
+    if (below.length === 1 && says(below[0]!) && covers(below[0]!)) return 'cover';
+  }
   const area = web ?? root;
   const words: SemanticNode[] = [];
   let controls = 0;
@@ -361,7 +369,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     let blank: ReturnType<typeof blankBody>;
     const waitsBlank = (): boolean => {
       if (!blank || !changed || blankForGood) return false;
-      if (Date.now() - start < (limits.blankMs ?? (blank === 'loading' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS)))) return true;
+      if (Date.now() - start < (limits.blankMs ?? (blank === 'cover' ? 2 * blankWaitMs : blank === 'loading' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS)))) return true;
       blankForGood = true;
       return false;
     };
