@@ -39,6 +39,8 @@ const DEFAULT_LAUNCH_SETTLE_MS = 8_000;
 const LAUNCH_CHANGE_MS = 1_500;
 /** 앱 실행: 스플래시가 잠깐 멈춰 있다가 바뀌기도 해서, 이만큼 안 바뀌어야 다 떴다고 본다 */
 const LAUNCH_QUIET_MS = 500;
+/** 앱 실행: 본문이 빈 화면은 실행 상한의 이만큼까지(기본 12초) */
+const LAUNCH_BLANK_FACTOR = 1.5;
 /** 갓 열린 WebView 의 내용은 탭 뒤 2~5초에 왔다(실기 SM-F936N, Kia 앱). 그 전의 빈 틀을 본 에이전트는 잘못 들어온 줄 알고 되돌아가기를 되풀이했다 */
 const DEFAULT_BLANK_WAIT_MS = 6_000;
 /** WebView 도 없이 머리글만 있는 화면은 짧게만 기다린다: 그림·지도처럼 원래 글자가 없는 화면일 수 있다 */
@@ -113,6 +115,7 @@ function placeSignature(root: SemanticNode): string {
  * 이름 하나가 그림의 것이면 사진 보기일 수 있어 'frame' 으로 짧게만 기다린다.
  */
 function blankBody(root: SemanticNode): 'loading' | 'frame' | undefined {
+  if (!root.children?.length) return 'frame'; // 창이 바뀌는 사이: 활성 창이 없으면 크기도 모르는 노드 하나만 온다
   const screen = root.rect;
   if (!screen || screen.width * screen.height <= 0) return undefined;
   const says = (n: SemanticNode): boolean => !!(n.name ?? n.text ?? n.value ?? n.placeholder)?.trim();
@@ -353,7 +356,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     const start = Date.now();
     let prev = screenSignature(before);
     let prevPlaces = limits.places ? placeSignature(before) : '';
-    let changed = false;
+    let changed = !before.children?.length; // 활성 창이 없던 순간이 기준이면 비교할 화면이 없다
     let lastChange = start;
     let blank: ReturnType<typeof blankBody>;
     const waitsBlank = (): boolean => {
@@ -376,8 +379,8 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     }
   }
 
-  /** 앱 실행 뒤: 스플래시·로딩을 지나 잠잠해질 때까지. 본문이 빈 화면은 시작 화면일 때가 많아 실행 상한까지 기다린다(실기 Kia 앱: 머리글에만 글이 있는 화면이 약 4초) */
-  const settleLaunch = (before: SemanticNode) => settleAfter(before, { changeMs: Math.min(LAUNCH_CHANGE_MS, launchSettleMs), totalMs: launchSettleMs, quietMs: LAUNCH_QUIET_MS, blankMs: blankWaitMs && launchSettleMs });
+  /** 앱 실행 뒤: 스플래시·로딩을 지나 잠잠해질 때까지. 본문이 빈 화면은 시작 화면일 때가 많아 더 길게 기다린다(실기 Kia 앱: 내용이 켠 뒤 4.6~7.9초에 왔다) */
+  const settleLaunch = (before: SemanticNode) => { blankForGood = false; return settleAfter(before, { changeMs: Math.min(LAUNCH_CHANGE_MS, launchSettleMs), totalMs: launchSettleMs, quietMs: LAUNCH_QUIET_MS, blankMs: blankWaitMs && launchSettleMs * LAUNCH_BLANK_FACTOR }); };
 
   const appOrThrow = (target: string | undefined, what: string): string => {
     const appId = target ?? options.appId;
