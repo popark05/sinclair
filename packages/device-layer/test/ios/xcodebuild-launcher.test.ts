@@ -44,6 +44,9 @@ describe('xcodebuildLauncher', () => {
     expect(exitReason(['Error Domain=com.apple.dt.deviceprep Code=-3 "Unlock 누군가의 iPhone to Continue"'])).toMatch(/잠금을 풀/);
     expect(exitReason(['Developer App Certificate is not trusted'])).toMatch(/VPN 및 기기 관리/);
     expect(exitReason(['xcodebuild: error: Unable to find a destination matching the provided destination specifier'])).toMatch(/기기를 찾지 못함/);
+    // 실기(iOS 27.2): 신뢰하지 않은 인증서의 오류에는 'invalid code signature' 도 함께 나온다. 다시 빌드해도 풀리지 않는다
+    expect(exitReason(['The application could not be launched because the Developer App Certificate is not trusted.', 'Unable to launch x because it has an invalid code signature, inadequate entitlements or its profile has not been explicitly trusted by the user.'])).toMatch(/VPN 및 기기 관리/);
+    expect(exitReason(['Failed to install embedded profile for x : 0xe8008012 (This provisioning profile cannot be installed on this device.)'])).toMatch(/등록되지 않은 기기.*build\.sh/);
     expect(exitReason(['foo', 'error: something odd', 'bar'])).toBe('error: something odd');
     expect(exitReason([])).toBeUndefined();
   });

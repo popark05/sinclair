@@ -27,6 +27,13 @@ describe('devicectlAppInstalled', () => {
     expect(await installed('U1', 'com.x')).toBeUndefined();
   });
 
+  it('성공이라면서 빈 목록이면 모름 — 시스템 앱이 늘 있으니 빈 iPhone 은 없다(iOS 27.2 + Xcode 26.3 실기)', async () => {
+    const { devicectlApps } = await import('../../src/ios/devicectl.ts');
+    const apps = devicectlApps({ run: okRunner([], []) });
+    expect(await apps.installed('U1', 'com.apple.Maps')).toBeUndefined();
+    expect(await apps.list('U1')).toBeUndefined();
+  });
+
   it('목록(devicectlApps.list)과 설치 확인이 같은 캐시를 쓴다', async () => {
     const { devicectlApps } = await import('../../src/ios/devicectl.ts');
     const calls: string[][] = [];
