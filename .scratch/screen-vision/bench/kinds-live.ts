@@ -77,6 +77,10 @@ async function lane(on: 'device' | 'web'): Promise<void> {
       if (t.app === CLOCK) { // 켤 때마다 뜨는 '현재 위치정보 사용' 창은 취소로 닫는다(동의를 대신 누르지 않는다)
         await sleep(1500); const root = all(await b.dumpUi(serial)), no = root.find((n) => id(n) === 'button2' && text(n) === '취소');
         if (no?.rect && root.some((n) => /위치정보/.test(text(n)))) { await b.tap(serial, { x: no.rect.x + no.rect.width / 2, y: no.rect.y + no.rect.height / 2 }); await sleep(1500); }
+        // 시계는 마지막 탭을 기억한다. 늘 알람에서 시작하지 않으면 앞 회가 연 화면에서 시작해 이미 끝난 과제가 된다
+        const alarm = all(await b.dumpUi(serial)).find((n) => id(n) === 'icon_container' && text(n) === '알람');
+        if (!alarm?.rect) throw new Error('준비: 시계의 알람 탭을 못 찾음');
+        await b.tap(serial, { x: alarm.rect.x + alarm.rect.width / 2, y: alarm.rect.y + alarm.rect.height / 2 }); await sleep(1500);
       }
       if (t.app === SETTINGS) { await b.swipe(serial, { x: 350, y: 1700 }, { x: 350, y: 900 }, 600); await sleep(1500); } // 계정 이름 줄을 화면 밖으로
     };
@@ -88,7 +92,7 @@ async function lane(on: 'device' | 'web'): Promise<void> {
       const t0 = Date.now();
       try {
         await prepare(task); const engine = engineFor(task), nodes = async (): Promise<SemanticNode[]> => all((await engine.observe()).root);
-        row.before = task.right(await nodes()); let step = 0;
+        row.before = task.right(await nodes()); if (row.before) throw new Error('준비: 시작 화면이 이미 끝 화면이다'); let step = 0;
         const executor: StepExecutor = { next: async (req, signal) => {
           if (claude) { calls++; return claude.next(req, signal); }
           const f = noop ? undefined : task.steps[step++];
@@ -109,8 +113,8 @@ async function lane(on: 'device' | 'web'): Promise<void> {
     }
   } finally { await close(); }
 }
-const med = (a: number[]): number => [...a].sort((x, y) => x - y)[a.length >> 1] ?? 0;
-const summary = (): object => Object.fromEntries((['A', 'B', 'C'] as const).flatMap((k) => [true, false].map((v) => { const x = rows.filter((r) => r.kind === k && r.on === v && !r.error); return [`${k}/${v ? '켬' : '끔'}`, { 회: x.length, 맞음: x.filter((r) => r.right).length, 틀렸는데done: x.filter((r) => r.done && !r.right).length, 턴: med(x.map((r) => r.turns)), 초: med(x.map((r) => r.ms)) / 1000, 입력토큰: med(x.map((r) => r.input)), 녹화가능: x.filter((r) => r.recordable).length }]; })));
+const med = (a: number[]): number => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return (s.length % 2 ? s[m] : (s[m - 1]! + s[m]!) / 2) ?? 0; };
+const summary = (): object => Object.fromEntries((['A', 'B', 'C'] as const).flatMap((k) => [true, false].map((v) => { const x = rows.filter((r) => r.kind === k && r.on === v && !r.error); if (!x.length) return [`${k}/${v ? '켬' : '끔'}`, { 회: 0 }]; return [`${k}/${v ? '켬' : '끔'}`, { 회: x.length, 맞음: x.filter((r) => r.right).length, 틀렸는데done: x.filter((r) => r.done && !r.right).length, 턴: med(x.map((r) => r.turns)), 초: med(x.map((r) => r.ms)) / 1000, 입력토큰: med(x.map((r) => r.input)), 녹화가능: x.filter((r) => r.recordable).length }]; })));
 function save(): void { writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), device: `…${serial.slice(-4)}`, mode: scripted ? '대본' : noop ? '아무것도 안 함' : '모델', calls, stopped, summary: summary(), rows }, null, 1) + '\n'); }
 const ended = await Promise.allSettled([lane('device'), lane('web')]);
 for (const e of ended) if (e.status === 'rejected') console.error('레인 실패:', hide(String(e.reason)));
