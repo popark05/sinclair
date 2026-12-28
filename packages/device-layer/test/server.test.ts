@@ -11,6 +11,19 @@ describe('디바이스 JSON-RPC 서버', () => {
     expect((r.result as unknown[]).map((x: any) => x.id)).toEqual(['A', 'B']);
   });
 
+  it('한 백엔드의 목록이 실패해도 다른 백엔드의 기기는 보이고 쓸 수 있다', async () => {
+    const broken = new FakeBackend(['A']);
+    broken.listDevices = async () => { throw new Error('EverMock 이 Android USB 를 놓지 않음'); };
+    const d = createDeviceServer([broken, new FakeBackend(['IPHONE'])]);
+    expect(((await d.handle(req('devices.list'))).result as Array<{ id: string }>).map((x) => x.id)).toEqual(['IPHONE']);
+    expect((await d.handle(req('device.dump.ui', { deviceId: 'IPHONE' }))).result).toMatchObject({ ref: '@e0' });
+    // 못 찾은 기기는 실패한 백엔드의 것일 수 있다: '없음' 이 아니라 그 까닭을 알린다
+    expect((await d.handle(req('device.dump.ui', { deviceId: 'A' }))).error?.message).toContain('EverMock');
+    // 보일 기기가 하나도 없으면 빈 목록이 아니라 까닭을 준다
+    const none = createDeviceServer([broken, new FakeBackend([])]);
+    expect((await none.handle(req('devices.list'))).error?.message).toContain('EverMock');
+  });
+
   it('알 수 없는 메서드와 미구현 메서드는 -32601', async () => {
     const d = createDeviceServer([new FakeBackend()]);
     expect((await d.handle(req('device.hack'))).error?.code).toBe(RPC_ERRORS.methodNotFound);
