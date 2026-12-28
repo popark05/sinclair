@@ -128,7 +128,7 @@ final class TreeDumper {
         return new JSONObject().put("x", r.left).put("y", r.top).put("width", Math.max(0, r.width())).put("height", Math.max(0, r.height()));
     }
 
-    /** WebView 는 안드로이드 뷰와 그 안 Chromium 문서 뿌리가 같은 자리에 겹쳐 나온다. 둘이면 스크롤 대상이 애매해지므로 안쪽만 남긴다. */
+    /** WebView 는 안드로이드 뷰와 그 안 Chromium 문서 뿌리가 같은 자리에 겹쳐 나온다. 둘이면 스크롤 대상이 애매해지므로 안쪽만 남긴다(바깥의 resource-id 는 toNode 가 옮긴다). */
     private static AccessibilityNodeInfo webDocumentOf(AccessibilityNodeInfo node) {
         if (node.getChildCount() != 1) return null;
         AccessibilityNodeInfo child = node.getChild(0);
@@ -142,7 +142,13 @@ final class TreeDumper {
         if (role.equals("webview")) {
             AccessibilityNodeInfo document = webDocumentOf(node);
             if (document != null) {
-                try { return toNode(document, depth); } finally { recycle(document); }
+                try {
+                    JSONObject merged = toNode(document, depth);
+                    // 앱이 준 resource-id 는 바깥 뷰에만 있다: 버리면 그 testId 로 찾던 테스트가 깨지고, 화면에 이 id 뿐인 앱은 어느 앱인지도 모르게 된다
+                    String viewId = node.getViewIdResourceName();
+                    if (viewId != null && !viewId.isEmpty()) merged.put("testId", viewId);
+                    return merged;
+                } finally { recycle(document); }
             }
         }
         JSONObject o = new JSONObject();

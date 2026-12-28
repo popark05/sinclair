@@ -141,7 +141,7 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 - **웹의 `div` 행은 접근성 트리에 남지 않는다.** 글자와 버튼이 부모 하나 아래 납작하게 늘어서, 행 묶음을 전제한 규칙은 페이크 트리에서만 통과했다(실제 Chrome 에서 드러남). 트리 모양에 기대는 규칙은 `*.browser.test.ts` 로 여러 마크업을 본다(`engine-web/test/near.browser.test.ts`). 2026-12-25.
 - **XCUITest 는 버튼 하나를 똑같은 형제 둘로 주기도 하고, 누를 수 있는 행은 행 자체가 버튼이다**(App Store, 실기 iOS 18). '정확히 하나' 를 요구하는 locator·녹화가 여럿으로 보고 실패했다. `ios-tree.ts` 가 똑같은 형제를 하나로 줄이고, 행을 찾는 규칙은 대상을 감싼 같은 역할을 세지 않는다. 2026-12-25.
 
-- **화면은 멀쩡한데 앱 안 WebView 만 트리에서 비면 헬퍼부터 본다.** Compose 는 WebView 를 감싼 노드를 일부러 '보이지 않음' 으로 표시하고, Chromium 은 `typeWindowContentChanged` 를 받는 서비스가 있어야, 그것도 처음 물어본 뒤에야 내용을 내준다(실기 Android 16, Kia 앱). `uiautomator` 로 봐도 비어 있어 앱 탓으로 보이기 쉽다(`TreeDumper.java`, 헬퍼 0.2.5). 웹 내용은 높이 0 인 틀 안에 떠 있기도 하다(0.2.6). 2026-12-26.
+- **화면은 멀쩡한데 앱 안 WebView 만 트리에서 비면 헬퍼부터 본다.** Compose 는 WebView 를 감싼 노드를 일부러 '보이지 않음' 으로 표시하고, Chromium 은 `typeWindowContentChanged` 를 받는 서비스가 있어야, 그것도 처음 물어본 뒤에야 내용을 내준다(실기 Android 16, Kia 앱). `uiautomator` 로 봐도 비어 있어 앱 탓으로 보이기 쉽다(`TreeDumper.java`, 헬퍼 0.2.5). 웹 내용은 높이 0 인 틀 안에 떠 있기도 하다(0.2.6). 겹친 WebView 는 안쪽만 남기되 바깥의 resource-id 를 옮긴다(0.2.8). 2026-12-26.
 - **에이전트가 맞는 버튼을 누르고 되돌아가기를 되풀이하면 빈 틀을 본 것이다.** WebView 내용은 탭 뒤 2~5초에 오는데 전환 대기는 빈 틀에서 "잠잠하다" 고 끝났다. engine-mobile 이 본문이 빌 동안 더 기다린다(`blankBody`). 2026-12-26.
 - **실제 차가 연결된 앱을 좌표로 누르지 않는다.** Kia 앱은 로그인하면 홈 배치가 바뀌어, 전에 검색이던 자리가 창문 '열기' 가 됐다. 자동 조작은 `.scratch/screen-vision/bench/car-guard.ts` 처럼 기기로 가는 입력을 막는 장치를 지나게 한다. 2026-12-26.
 - **Compose 의 스크롤 영역은 클래스 이름으로 알 수 없다**(그냥 `android.view.View`). 헬퍼가 클래스만 보던 동안 Compose 화면의 트리에는 스크롤 영역이 하나도 없었다 — `isScrollable` 을 본다(헬퍼 0.2.7). `scroll` 은 받은 묶음이 아니라 그것을 담은 스크롤 영역을 민다(`scrollTargetOf`). 2026-12-26.
