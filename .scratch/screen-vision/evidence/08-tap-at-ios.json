@@ -1,0 +1,96 @@
+{
+ "at": "2026-12-28T01:16:33.440Z",
+ "device": "…802E",
+ "rows": [
+  {
+   "page": "keypad",
+   "rep": 0,
+   "right": true,
+   "log": "누른 기록: 7",
+   "ms": 6575,
+   "turns": 3,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    0,
+    3383,
+    0
+   ]
+  },
+  {
+   "page": "keypad",
+   "rep": 1,
+   "right": true,
+   "log": "누른 기록: 7",
+   "ms": 7297,
+   "turns": 3,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    0,
+    3886,
+    0
+   ]
+  },
+  {
+   "page": "keypad",
+   "rep": 2,
+   "right": true,
+   "log": "누른 기록: 7",
+   "ms": 7190,
+   "turns": 3,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    0,
+    3627,
+    0
+   ]
+  },
+  {
+   "page": "rowicon",
+   "rep": 0,
+   "right": true,
+   "log": "누른 기록: 예약이 바뀌었습니다 지우기",
+   "ms": 7104,
+   "turns": 3,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    0,
+    3526,
+    0
+   ]
+  },
+  {
+   "page": "rowicon",
+   "rep": 1,
+   "right": true,
+   "log": "누른 기록: 예약이 바뀌었습니다 지우기",
+   "ms": 7298,
+   "turns": 3,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    0,
+    3741,
+    0
+   ]
+  },
+  {
+   "page": "rowicon",
+   "rep": 2,
+   "right": true,
+   "log": "누른 기록: 예약이 바뀌었습니다 지우기",
+   "ms": 7086,
+   "turns": 3,
+   "refused": [],
+   "blocked": [],
+   "perTurn": [
+    0,
+    3547,
+    0
+   ]
+  }
+ ]
+}
