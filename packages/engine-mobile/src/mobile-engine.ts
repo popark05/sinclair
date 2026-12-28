@@ -20,7 +20,7 @@ export interface MobileEngineOptions {
   settleChangeMs?: number;
   /** 앱 실행(session.open·restart) 뒤 화면이 잠잠해지기를 기다리는 전체 상한(ms). 스플래시·로딩을 지나 첫 화면까지. 0 이면 기다리지 않는다 */
   launchSettleMs?: number;
-  /** 동작·앱 실행 뒤 화면 본문이 아직 비어 있을 때(갓 열린 WebView, 시작·로딩 화면) 내용을 기다리는 상한(ms). 0 이면 기다리지 않는다 */
+  /** 동작 뒤 화면 본문이 아직 비어 있을 때(갓 열린 WebView 등) 내용을 기다리는 상한(ms). 0 이면 기다리지 않는다 */
   blankWaitMs?: number;
   /** 롱프레스·스와이프 기본 시간(ms). Android 롱프레스 기준 500ms 보다 넉넉히 */
   longPressMs?: number;
@@ -39,8 +39,7 @@ const DEFAULT_LAUNCH_SETTLE_MS = 8_000;
 const LAUNCH_CHANGE_MS = 1_500;
 /** 앱 실행: 스플래시가 잠깐 멈춰 있다가 바뀌기도 해서, 이만큼 안 바뀌어야 다 떴다고 본다 */
 const LAUNCH_QUIET_MS = 500;
-/** 갓 열린 WebView 의 내용은 탭 뒤 2~5초에 왔다(실기 SM-F936N, Kia 앱). 그 전의 빈 틀을 본 에이전트는 잘못 들어온 줄 알고 되돌아가기를 되풀이했다.
- *  WebView 없는 시작·로딩 화면도 같은 상한을 쓴다(머무는 시간은 아직 재지 않았다 — screen-vision 14) */
+/** 갓 열린 WebView 의 내용은 탭 뒤 2~5초에 왔다(실기 SM-F936N, Kia 앱). 그 전의 빈 틀을 본 에이전트는 잘못 들어온 줄 알고 되돌아가기를 되풀이했다 */
 const DEFAULT_BLANK_WAIT_MS = 6_000;
 /** WebView 도 없이 머리글만 있는 화면은 짧게만 기다린다: 그림·지도처럼 원래 글자가 없는 화면일 수 있다 */
 const BLANK_FRAME_WAIT_MS = 1_500;
@@ -62,6 +61,8 @@ const MIN_SCROLL_TO_FRACTION = 0.1;
 /** 이 엔진이 지원하는 액션. drag/select 는 디바이스 RPC 에 대응이 없다 */
 const MOBILE_ACTIONS: readonly NodeAction[] = NODE_ACTIONS.filter((a) => a !== 'drag' && a !== 'select');
 const EDITABLE_ROLES = new Set(['textbox', 'searchbox', 'combobox']);
+/** 하나라도 있으면 로딩 화면이 아니다. slider 는 넣지 않는다: Android 의 진행 표시(ProgressBar)가 slider 로 온다 */
+const BODY_CONTROLS: ReadonlySet<string> = new Set(['button', 'link', 'checkbox', 'switch', 'radio', 'tab', 'menuitem', 'option', ...EDITABLE_ROLES]);
 /** secure 칸(값이 보이지 않음)을 비울 때 보내는 지우기 키 수 — 비밀번호·PIN 길이를 넉넉히 덮는다 */
 const SECURE_CLEAR_KEYS = 64;
 
@@ -107,28 +108,12 @@ function placeSignature(root: SemanticNode): string {
   return parts.join('\n');
 }
 
-const isControl = (n: SemanticNode): boolean => n.role === 'button' || n.role === 'link' || n.role === 'tab' || n.role === 'menuitem' || CHECKABLE_ROLES.has(n.role) || EDITABLE_ROLES.has(n.role);
-
 /**
- * 화면 전체에 조작할 것이 없고 글이 하나 이하인가(시작 화면·로딩 화면). 글의 내용은 보지 않는다. 묶음의 이름과 그 안의 글자가 같으면 글 하나다.
- * slider 는 조작할 것으로도 글로도 세지 않는다: Android 의 진행 표시(ProgressBar)가 slider 로 온다.
- * 화면을 덮지 않는 작은 창(도움말 말풍선)은 기다려도 바뀌지 않는다 — 에이전트의 Incident popup 이 다룬다.
+ * 본문이 아직 없는 화면인가. 'loading' = 큰 WebView(없으면 화면 전체)에 조작할 것이 없고 글자가 하나 이하(로딩 안내), 'frame' = 머리글 아래에 글자·이름이 하나도 없음.
+ * 묶음 이름과 그 안의 글자가 같으면 글 하나로 세고, 진행 표시(slider)의 값은 세지 않는다. 화면을 덮지 않는 작은 창(말풍선)은 기다려도 바뀌지 않는다.
+ * 이름 하나가 그림의 것이면 사진 보기일 수 있어 'frame' 으로 짧게만 기다린다.
  */
-function isLoadingScreen(root: SemanticNode): boolean {
-  if (root.rect!.x > 0 && root.rect!.y > 0) return false;
-  const words = new Set<string>();
-  let controls = 0;
-  forEachNode(root, (n) => {
-    if (isControl(n)) controls++;
-    if (n.role === 'slider') return;
-    for (const s of [n.name, n.text, n.value]) if (s?.trim()) words.add(s.trim());
-  });
-  return controls === 0 && words.size <= 1;
-}
-
-/** 본문이 아직 없는 화면인가: 'web' = 큰 WebView 에 조작할 것이 없고 글자가 하나 이하(로딩 안내), 'loading' = WebView 없이 화면 전체가 그렇다, 'frame' = 머리글 아래에 글자·이름이 하나도 없음.
- *  scrolled: 스크롤은 새 화면을 열지 않으니 글이 적은 목록을 'loading' 으로 보지 않는다 */
-function blankBody(root: SemanticNode, scrolled = false): 'web' | 'loading' | 'frame' | undefined {
+function blankBody(root: SemanticNode): 'loading' | 'frame' | undefined {
   const screen = root.rect;
   if (!screen || screen.width * screen.height <= 0) return undefined;
   const says = (n: SemanticNode): boolean => !!(n.name ?? n.text ?? n.value ?? n.placeholder)?.trim();
@@ -137,14 +122,18 @@ function blankBody(root: SemanticNode, scrolled = false): 'web' | 'loading' | 'f
     if (n.role === 'webview' && n.rect && n.rect.width * n.rect.height >= (screen.width * screen.height) / 4) web ??= n;
     if (says(n) && n.rect && n.rect.y + n.rect.height / 2 > screen.y + screen.height * HEADER_FRACTION) body = true;
   });
-  if (!web) return !scrolled && isLoadingScreen(root) ? 'loading' : body ? undefined : 'frame';
-  let words = 0, controls = 0;
-  forEachNode(web, (n) => {
-    if (n === web) return;
-    if (says(n)) words++;
-    if (n.role === 'button' || n.role === 'link' || n.role === 'checkbox' || EDITABLE_ROLES.has(n.role)) controls++;
+  if (!web && !body) return 'frame';
+  if (!web && screen.x > 0 && screen.y > 0) return undefined;
+  const area = web ?? root;
+  const words = new Map<string, SemanticNode>();
+  let controls = 0;
+  forEachNode(area, (n) => {
+    if (n === area) return;
+    if (says(n) && n.role !== 'slider') words.set((n.name ?? n.text ?? n.value ?? n.placeholder)!.trim(), n);
+    if (BODY_CONTROLS.has(n.role) || (!web && SCROLLABLE_ROLES.has(n.role))) controls++; // 스크롤 영역이 있으면 내용이 온 것이다
   });
-  return words <= 1 && controls === 0 ? 'web' : undefined;
+  if (words.size > 1 || controls > 0) return undefined;
+  return !web && [...words.values()][0]?.role === 'image' ? 'frame' : 'loading';
 }
 
 function sameDescriptor(a: Descriptor, b: Descriptor): boolean {
@@ -361,7 +350,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
    * 잠잠해졌는데 본문이 비어 있으면(blankBody) 내용이 뜰 때까지 따로 blankWaitMs 까지 더 기다린다.
    * 상한에 닿아도 실패가 아니다.
    */
-  async function settleAfter(before: SemanticNode | undefined, limits: { changeMs: number; totalMs: number; quietMs: number; places?: boolean; scrolled?: boolean } = { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0 }): Promise<void> {
+  async function settleAfter(before: SemanticNode | undefined, limits: { changeMs: number; totalMs: number; quietMs: number; places?: boolean; /** 본문이 빈 화면을 기다리는 상한(종류와 상관없이). 없으면 종류마다 */ blankMs?: number } = { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0 }): Promise<void> {
     if (!before || limits.changeMs <= 0 || limits.totalMs <= 0) return;
     const start = Date.now();
     let prev = screenSignature(before);
@@ -371,14 +360,14 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     let blank: ReturnType<typeof blankBody>;
     const waitsBlank = (): boolean => {
       if (!blank || !changed || blankForGood) return false;
-      if (Date.now() - start < (blank === 'frame' ? Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS) : blankWaitMs)) return true;
+      if (Date.now() - start < (limits.blankMs ?? (blank === 'loading' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS)))) return true;
       blankForGood = true;
       return false;
     };
     while (Date.now() - start < limits.totalMs || waitsBlank()) {
       await new Promise((r) => setTimeout(r, stabilityPollMs));
       const root = await dump();
-      blank = blankBody(root, limits.scrolled);
+      blank = blankBody(root);
       if (!blank) blankForGood = false;
       const sig = screenSignature(root);
       const places = limits.places && Date.now() - start < limits.changeMs ? placeSignature(root) : prevPlaces;
@@ -389,8 +378,8 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     }
   }
 
-  /** 앱 실행 뒤: 스플래시·로딩을 지나 잠잠해질 때까지 */
-  const settleLaunch = (before: SemanticNode) => settleAfter(before, { changeMs: Math.min(LAUNCH_CHANGE_MS, launchSettleMs), totalMs: launchSettleMs, quietMs: LAUNCH_QUIET_MS });
+  /** 앱 실행 뒤: 스플래시·로딩을 지나 잠잠해질 때까지. 본문이 빈 화면은 시작 화면일 때가 많아 실행 상한까지 기다린다(실기 Kia 앱: 머리글에만 글이 있는 화면이 약 4초) */
+  const settleLaunch = (before: SemanticNode) => settleAfter(before, { changeMs: Math.min(LAUNCH_CHANGE_MS, launchSettleMs), totalMs: launchSettleMs, quietMs: LAUNCH_QUIET_MS, blankMs: blankWaitMs && launchSettleMs });
 
   const appOrThrow = (target: string | undefined, what: string): string => {
     const appId = target ?? options.appId;
@@ -502,6 +491,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
   async function scrollTo(ref: string, first: SemanticNode): Promise<SemanticNode> {
     const desc = { ...describe(first) };
     let node = first;
+    let full = false; // 짧게 밀어 안 움직인 뒤에는 최대 거리로 민다: 한 장씩 넘어가는 카드 줄은 짧은 스와이프를 제자리로 튕긴다
     for (let i = 0; ; i++) {
       const root = lastRoot!;
       const need = scrollNeeded(root, node);
@@ -512,7 +502,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       if (i >= MAX_SCROLL_TO) return giveUp(`${MAX_SCROLL_TO}번 밀어도`);
       const v = SCROLL_VECTORS[need.direction];
       const span = v.dx ? a.width : a.height;
-      const half = Math.round(Math.min(2 * SLOW_SCROLL_FRACTION * span, Math.max(MIN_SCROLL_TO_FRACTION * span, need.distance)) / 2);
+      const longest = 2 * SLOW_SCROLL_FRACTION * span;
+      const length = full ? longest : Math.min(longest, Math.max(MIN_SCROLL_TO_FRACTION * span, need.distance));
+      const half = Math.round(length / 2);
       const mid = { x: Math.round(a.x + a.width / 2), y: Math.round(a.y + a.height / 2) };
       await swipeBetween({ x: mid.x - v.dx * half, y: mid.y - v.dy * half }, { x: mid.x + v.dx * half, y: mid.y + v.dy * half }, HELD_SWIPE);
       // 멈춘 뒤의 자리로 판단한다. 스크롤 중에는 rect 가 계속 바뀐다
@@ -527,7 +519,9 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       } while (!(prev && sameRect(prev.rect, next.rect)) && Date.now() < deadline);
       const moved = !sameRect(next.rect, node.rect);
       node = next;
-      if (!moved) return giveUp('목록 끝이라');
+      if (moved) continue;
+      if (seen || length >= longest) return giveUp('목록 끝이라');
+      full = true;
     }
   }
 
@@ -649,7 +643,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
             y = Math.round(Math.min(open.bottom - Math.abs(half), Math.max(open.top + Math.abs(half), c.y)));
           }
           await swipeBetween({ x: c.x - dx, y: y - half }, { x: c.x + dx, y: y + half }, parsed.slow ? HELD_SWIPE : undefined);
-          await settleAfter(before, { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0, places: parsed.slow, scrolled: true });
+          await settleAfter(before, { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0, places: parsed.slow });
           return;
         }
         default:
