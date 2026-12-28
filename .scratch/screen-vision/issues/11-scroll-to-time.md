@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-human (Android 완료. iPhone 은 멈추기가 통하지 않아 되돌림)
+**Status:** done (Android 완료. iPhone 은 멈추기가 통하지 않아 되돌림)
 
 - [x] 한 번 밀기의 시간을 나눠 잰다: 느린 스와이프 1.2초(`SLOW_SWIPE_MS`), 전환 대기, 찾기, 마지막 자리 맞춤. 스크립트로만 재므로 모델 비용 없음
 - [x] 가장 큰 몫부터 고친다. 관성으로 목표를 지나치지 않는 것이 느린 스와이프의 이유이므로(CLAUDE.md "알려진 실수") 속도를 올리면 지나침을 함께 잰다

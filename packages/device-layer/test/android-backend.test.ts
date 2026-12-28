@@ -726,6 +726,14 @@ describe('AndroidBackend 입력 경로 선택 (접근성 제스처 우선, shell
     expect(off.phone.shellCommands).toContain("input text 'ascii%sonly'");
   });
 
+  it('누를 점을 다른 앱의 떠 있는 창이 덮고 있으면 거부하고 shell 로 다시 누르지 않는다(실기: 음성 입력 버블이 탭을 받아 마이크가 켜짐)', async () => {
+    const { phone, backend, events } = await inputSetup();
+    phone.helper.coveredBy = 'com.other.bubble';
+    await expect(backend.tap('PHONE1', { x: 1, y: 2 })).rejects.toMatchObject({ code: RPC_ERRORS.invalidParams, message: expect.stringContaining('com.other.bubble') });
+    expect(events).toEqual([]);
+    expect(phone.shellCommands.filter((c) => c.startsWith('input'))).toEqual([]);
+  });
+
   it('포커스된 입력 필드가 없으면 헬퍼가 409 를 주고 ASCII 텍스트는 shell 로 떨어진다', async () => {
     const { phone, backend, events } = await inputSetup((p) => { p.helper.focusedText = null; });
     await backend.text('PHONE1', 'hi');

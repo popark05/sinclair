@@ -3,7 +3,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { IosRunnerClient } from '../../src/ios/runner-client.ts';
+import { ACTION_TIMEOUT_MS, IosRunnerClient } from '../../src/ios/runner-client.ts';
 
 let server: http.Server | undefined;
 afterEach(async () => { await new Promise((r) => (server ? server.close(r) : r(undefined))); server = undefined; });
@@ -60,3 +60,6 @@ describe('IosRunnerClient', () => {
     await expect(new IosRunnerClient(f.port, 'wrong').ping()).rejects.toThrow(/401/);
   });
 });
+
+// 실기 iOS 27(screen-vision 17): XCUITest 는 움직이는 앱이 잠잠해지기를 60초까지 기다린 뒤 입력을 낸다. 그 전에 포기하면 실패라고 해 놓은 입력이 뒤늦게 눌린다
+it('입력의 기한은 XCUITest 의 60초 대기보다 길다', () => { expect(ACTION_TIMEOUT_MS).toBeGreaterThan(65_000); });

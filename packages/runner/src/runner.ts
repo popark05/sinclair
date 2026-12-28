@@ -79,6 +79,8 @@ export interface RunOptions {
   /** 테스트 시도 하나의 전체 기한(ms, 기본 10분, 0 이면 끔). 넘기면 failed(test-timeout)로 끝내고 앱을 다시 띄워 다음으로 간다 — 멈춘 테스트가 기기를 계속 붙잡지 않게.
    *  debug 가 있으면 사람이 멈춰 둔 시간이 섞이므로 재지 않는다 */
   testTimeoutMs?: number;
+  /** 실패한 시도의 정리(화면·로그 저장, 앱 다시 띄우기) 전체 기한(ms, 기본 3분). 기기가 응답하지 않으면 남은 정리를 건너뛰고 다음으로 간다 */
+  cleanupTimeoutMs?: number;
   /** 테스트 파일 하나를 불러오는 기한 ms(기본 60초). 최상위 await 가 끝나지 않는 파일이 Run 을 멈추지 않게 */
   loadTimeoutMs?: number;
   /** 식별자(제어 평면의 Run/Cycle 과 맞출 때). runId 는 없으면 생성, cycleId/deviceId 는 모르면 이벤트에서 생략 */
@@ -142,6 +144,8 @@ export interface RunReport {
 const DEFAULT_TIMEOUT_MS = 10_000;
 /** 에이전트 목표 하나의 기본 한도가 2분이라 목표 몇 개와 결정적 스텝이 넉넉히 들어간다 */
 export const DEFAULT_TEST_TIMEOUT_MS = 600_000;
+/** 가장 긴 기기 호출(앱 실행 130초) 하나는 끝까지 기다릴 만큼 */
+const DEFAULT_CLEANUP_TIMEOUT_MS = 180_000;
 /** 기한 뒤 진행 중이던 agent.act 가 멈추며 모델 비용을 스텝으로 남길 여유 */
 const TIMEOUT_GRACE_MS = 1_000;
 /** 기한 순간 이미 기기로 간 호출을 기다리는 상한: 디바이스 RPC 한 번의 기한과 같다 */
@@ -217,6 +221,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   const halt = (): void => { stopped = true; cutShort = true; };
   if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) throw new RangeError(`retries 는 0~${MAX_RETRIES} 의 정수여야 함: ${retries}`);
   const testTimeoutMs = options.debug ? 0 : options.testTimeoutMs ?? DEFAULT_TEST_TIMEOUT_MS;
+  const cleanupTimeoutMs = options.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS;
+  if (!(cleanupTimeoutMs > 0 && cleanupTimeoutMs <= MAX_TIMER_MS)) throw new RangeError(`cleanupTimeoutMs 는 0 보다 크고 ${MAX_TIMER_MS} 이하여야 함: ${cleanupTimeoutMs}`);
   if (!(testTimeoutMs >= 0 && testTimeoutMs <= MAX_TIMER_MS)) throw new RangeError(`testTimeoutMs 는 0 이상 ${MAX_TIMER_MS} 이하여야 함: ${testTimeoutMs}`);
   const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
   const events: RunEvent[] = [];
@@ -696,11 +702,20 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       // 기기가 없거나 모델 실행기 설정이 틀렸으면 테스트 판정이 아니다(재시도해도 같다)
       const deviceGone = error instanceof EngineError && error.code === 'device-unavailable';
       const blocked = deviceGone || error instanceof ModelConfigError || error instanceof SecretMissingError || error instanceof AgentBlockedError;
-      await capture(attemptId).catch((err: unknown) => attemptWarnings.push(`아티팩트 저장 실패: ${errorMessage(err)}`));
-      // restart 가 앱을 다시 띄우기 전에. 기기·설정 문제로 막힌 시도는 앱 탓이 아니니 읽지 않는다
-      if (!blocked) await captureLog(attemptId).catch((err: unknown) => attemptWarnings.push(`앱 로그를 읽지 못함: ${errorMessage(err)}`));
-      // 실패한 시도가 남긴 앱 상태를 바로 버린다(재시도·다음 테스트·마지막 테스트 모두). 기기가 없으면 restart 도 안 되므로 건너뛴다
-      if (!deviceGone) await session('restart', undefined, options.engine).catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
+      const cleaning = attemptEngine(options.engine);
+      const cleanup = async (): Promise<void> => {
+        await capture(attemptId, cleaning.engine).catch((err: unknown) => attemptWarnings.push(`아티팩트 저장 실패: ${errorMessage(err)}`));
+        // restart 가 앱을 다시 띄우기 전에. 기기·설정 문제로 막힌 시도는 앱 탓이 아니니 읽지 않는다
+        if (!blocked) await captureLog(attemptId, cleaning.engine).catch((err: unknown) => attemptWarnings.push(`앱 로그를 읽지 못함: ${errorMessage(err)}`));
+        // 실패한 시도가 남긴 앱 상태를 바로 버린다(재시도·다음 테스트·마지막 테스트 모두). 기기가 없으면 restart 도 안 되므로 건너뛴다
+        if (!deviceGone) await session('restart', undefined, cleaning.engine).catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
+      };
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<'late'>((r) => { timer = setTimeout(() => r('late'), cleanupTimeoutMs); });
+      try {
+        // 문을 닫으면 늦게 풀린 정리의 다음 호출은 기기로 가지 않는다(다음 테스트의 앱을 다시 띄우지 않게)
+        if ((await Promise.race([cleanup(), late])) === 'late') { cleaning.close(); attemptWarnings.push(`정리가 기한 ${cleanupTimeoutMs}ms 안에 끝나지 않아 건너뜀 — 기기가 응답하지 않을 수 있고, 앱이 실패한 화면에 남아 있을 수 있음`); }
+      } finally { clearTimeout(timer); }
       const cache = await settleCache(error);
       return end(finish(blocked ? 'blocked' : 'failed', error, cache));
     }
@@ -722,8 +737,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       });
     }
 
-    async function captureLog(id: string): Promise<void> {
-      const log = await readDeviceLog(options.engine, Date.now() - started);
+    async function captureLog(id: string, on: Engine): Promise<void> {
+      const log = await readDeviceLog(on, Date.now() - started);
       if (!log) return;
       appCrash = crashLine(log);
       if (appCrash) appCrash = hide(appCrash).slice(0, APP_CRASH_MAX);
@@ -736,9 +751,9 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       artifacts.push({ kind: 'device-log', key });
     }
 
-    async function capture(id: string): Promise<void> {
+    async function capture(id: string, on: Engine): Promise<void> {
       if (!options.artifactsDir) return;
-      const obs = await options.engine.observe({ pixels: true });
+      const obs = await on.observe({ pixels: true });
       await fs.mkdir(options.artifactsDir, { recursive: true });
       const treeKey = `${id}.screen-tree.json`;
       // 트리는 값 일치로 가린다(secure 가 아닌 칸에 입력한 비밀값). 스크린샷 픽셀은 가릴 수 없다 — 아티팩트 디렉터리는 비밀로 다룬다

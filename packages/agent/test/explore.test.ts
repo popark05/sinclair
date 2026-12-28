@@ -40,6 +40,18 @@ describe('runExplore · 툴과 요청', () => {
     expect(r.findings[0]!.steps).toEqual(['tap button "로그인"', 'restart_app']);
   });
 
+  it('다시 띄운 뒤 같은 글의 숫자가 달라졌으면 모델에게 알린다(실기: 장바구니가 비었는데 버튼을 잘못 눌렀다고 여김). 시각은 보지 않는다', async () => {
+    const cart = (n: number, clock: string) => ({ ref: '@r', role: 'root', rect: { x: 0, y: 0, width: 100, height: 200 }, children: [{ ref: '@c', role: 'button', name: `장바구니 (${n})` }, { ref: '@k', role: 'text', text: clock }, { ref: '@a', role: 'button', name: '담기' }] });
+    const engine = new FakeEngine({ root: LOGIN_SCREEN, onTap: () => cart(3, '갱신 10:01'), screens: { 'com.app': cart(0, '갱신 10:02') } });
+    await engine.session!.open('com.app');
+    const executor = scriptedExecutor([{ name: 'tap', input: { ref: '@a' } }, { name: 'restart_app', input: {} }, { name: 'tap', input: { ref: '@a' } }, end()]);
+    await runExplore(engine, '재시작 뒤 상태', { executor, budget });
+    expect(executor.requests[1]!.incident ?? '').not.toContain('장바구니'); // 담아서 바뀐 것은 재시작 탓이 아니다
+    expect(executor.requests[2]!.incident).toContain('"장바구니 (3)" → "장바구니 (0)"');
+    expect(executor.requests[2]!.incident).not.toContain('갱신');
+    expect(executor.requests[3]!.incident ?? '').not.toContain('장바구니'); // 한 번만
+  });
+
   it('done 은 탐색에 없는 툴이라 거부되고 탐색은 계속된다', async () => {
     const { executor, result } = run([{ name: 'done', input: { summary: 'x' } }, end()]);
     const r = await result;
