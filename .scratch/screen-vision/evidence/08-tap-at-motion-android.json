@@ -1,0 +1,18 @@
+{
+ "at": "2026-12-27T00:58:26.816Z",
+ "synthetic": [],
+ "device": [
+  {
+   "app": "com.google.android.apps.maps",
+   "거부한 점 %(2번)": "0, 0"
+  },
+  {
+   "app": "com.nhn.android.nmap",
+   "거부한 점 %(2번)": "3, 29"
+  },
+  {
+   "app": "com.sec.android.app.clockpackage",
+   "거부한 점 %(2번)": "0, 0"
+  }
+ ]
+}

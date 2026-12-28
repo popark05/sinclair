@@ -1,5 +1,5 @@
 // 종류 D(트리에 없는 대상) 과제를 실제 모델로 끝까지(screen-vision 08): tap_at 켬/끔, 과제 4개 × 5번 = act 40회. **모델 비용이 든다** — --dry 는 횟수만.
-// 채점은 화면의 '누른 기록' 이 정답 하나뿐인지. 사용(리포 루트, 키는 환경변수): node --experimental-transform-types evals/screen-vision/tap-at-live.ts <결과.json> [--dry]
+// 기록 칸이 없으면(log '') 에이전트가 페이지를 떠난 것이라 누른 것으로 세지 않는다. 채점은 화면의 '누른 기록' 이 정답 하나뿐인지. 사용(리포 루트, 키는 환경변수): node --experimental-transform-types evals/screen-vision/tap-at-live.ts <결과.json> [--dry]
 import { writeFileSync } from 'node:fs';
 import { claudeOptionsFromEnv, createClaudeExecutor, pictureSummary, runAct } from '../../packages/agent/src/index.ts';
 import { createWebEngine } from '../../packages/engine-web/src/index.ts';
@@ -23,7 +23,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     const t0 = Date.now();
     const r = await runAct(engine, j.goal, { executor, maxTurns: 8, timeoutMs: 60_000, vision: { apps: [site.origin], act: true, ...(j.on ? { tapAt: true } : {}) } });
     const log = (find((await engine.observe()).root, 'log')?.text ?? '').replace('누른 기록: ', '');
-    const taps = log === '없음' ? [] : log.split(', '), pictures = pictureSummary(r.pictures), gap = r.recording?.gap?.reason;
+    const taps = log === '없음' || log === '' ? [] : log.split(', '), pictures = pictureSummary(r.pictures), gap = r.recording?.gap?.reason;
     rows.push({ page: j.page, on: j.on, rep: j.rep, right: log === j.answer, log, wrongTaps: taps.filter((x) => x !== j.answer).length, done: r.ok, turns: r.turns, calls: r.modelCalls, ms: Date.now() - t0, input: r.usage?.inputTokens ?? 0, output: r.usage?.outputTokens ?? 0, refused: r.history.filter((h) => h.result !== 'ok').map((h) => (h.detail ?? '').slice(0, 80)), ...(pictures ? { pictures } : {}), ...(gap ? { gap } : {}), ...(r.reason ? { reason: r.reason.slice(0, 120) } : {}) });
   }
   await engine.dispose();
