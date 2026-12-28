@@ -12,9 +12,11 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
   const d = new RpcDispatcher();
 
   const find = async (deviceId: string): Promise<DeviceBackend> => {
+    let failure: { error: unknown } | undefined;
     for (const b of backends) {
-      if ((await b.listDevices()).some((x) => x.id === deviceId)) return b;
+      try { if ((await b.listDevices()).some((x) => x.id === deviceId)) return b; } catch (error) { failure ??= { error }; }
     }
+    if (failure) throw failure.error; // 실패한 백엔드의 기기일 수 있다: '없음' 이 아니라 그 까닭을 알린다
     throw new RpcError(RPC_ERRORS.deviceNotFound, `기기를 찾을 수 없음: ${deviceId}`);
   };
   const str = (p: Record<string, unknown>, k: string): string => {
@@ -33,7 +35,14 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
 
   d.register('server.info', async () => ({ version: SERVER_VERSION, platforms: backends.map((b) => b.platform) }));
   const mark = (info: DeviceInfo): DeviceInfo => (opts.inUse?.(info.id) ? { ...info, inUse: true } : info);
-  d.register('devices.list', async () => (await Promise.all(backends.map((b) => b.listDevices()))).flat().map(mark));
+  // 한 백엔드의 실패(예: EverMock 이 Android USB 를 놓지 않음)가 다른 플랫폼의 기기를 가리지 않게. 보일 기기가 없을 때만 까닭을 던진다
+  d.register('devices.list', async () => {
+    const lists = await Promise.allSettled(backends.map(async (b) => b.listDevices()));
+    const devices = lists.flatMap((l) => (l.status === 'fulfilled' ? l.value : []));
+    const failed = lists.find((l) => l.status === 'rejected');
+    if (!devices.length && failed) throw failed.reason;
+    return devices.map(mark);
+  });
   d.register('device.info', async (p) => mark(await (await find(str(p, 'deviceId'))).info(str(p, 'deviceId'))));
   d.register('device.screenshot', async (p) => {
     const id = str(p, 'deviceId');
