@@ -87,8 +87,8 @@ describe('Incident 복구 · 루프', () => {
     let keyboardUp = false, dismissed = 0;
     engine.keyboard.dismiss = async () => { dismissed++; keyboardUp = false; };
     engine.perform = async (ref, a, arg) => { if (a === 'type') keyboardUp = true; if (a === 'tap' && keyboardUp) throw new EngineError('not-actionable', '키보드에 가려짐'); return perform(ref, a, arg); };
-    const r = await runAct(engine, '검색', { executor: scriptedExecutor([{ name: 'type', input: { ref: '@f', text: '사과' } }, { name: 'tap', input: { ref: '@go' } }, done]) });
-    expect(r).toMatchObject({ ok: true, turns: 3, incidents: [{ kind: 'keyboard', action: '키보드 내림', count: 1 }] });
+    const r = await runAct(engine, '검색', { executor: scriptedExecutor([{ name: 'type', input: { ref: '@f', text: '사과' } }, { name: 'tap', input: { ref: '@go' } }, done, done]) }); // 화면이 그대로라 첫 done 은 되묻는다(screen-vision 19)
+    expect(r).toMatchObject({ ok: true, turns: 4, incidents: [{ kind: 'keyboard', action: '키보드 내림', count: 1 }] });
     expect(dismissed).toBe(1);
     expect(r.history[1]).toMatchObject({ result: 'ok' });
   });

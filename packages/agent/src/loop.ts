@@ -630,7 +630,9 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       const doubt = ex ? undefined : checked.call.name === 'tap' && target ? (() => {
         const said = wordsOf(findRef(observed.root, target.ref)), wrong = oppositeOf(goal, said);
         return wrong && { key: `tap ${said}`, detail: `이 버튼은 '${wrong.button}' 이고 목표는 '${wrong.want}' 라 반대다. 실행하지 않았다 — 이미 목표 상태인지 화면에서 확인하고, 알 수 없으면 blocked 를 불러라` };
-      })() : checked.call.name === 'done' && UNCONFIRMED.test(input.summary ?? '') ? { key: 'done', detail: '결과를 확인하지 못했으면 done 이 아니다 — 화면에서 확인할 방법을 찾고, 없으면 blocked 를 불러라' } : undefined;
+      })() : checked.call.name === 'done' && UNCONFIRMED.test(input.summary ?? '') ? { key: 'done', detail: '결과를 확인하지 못했으면 done 이 아니다 — 화면에서 확인할 방법을 찾고, 없으면 blocked 를 불러라' }
+        // 목표가 누르는 것 자체일 수 있어 한 번만. 다시 누르면 되돌릴 수 없는 일이 두 번 일어날 수 있다
+        : checked.call.name === 'done' && history.at(-1)?.call?.name === 'tap' && history.at(-1)!.result === 'ok' && noChangeInRow > 0 ? { key: 'done', detail: '방금 누른 것이 화면을 바꾸지 않았다. 탭의 ok 는 눌렀다는 뜻일 뿐 앱이 받았다는 뜻이 아니다 — 다시 누르지 말고, 화면에 결과의 근거가 있으면 그것을 summary 에 적어 done 을, 없으면 blocked 를 불러라(목표가 누르는 것 자체였으면 done)' } : undefined;
       if (doubt && !doubted.has(doubt.key)) { doubted.add(doubt.key); history.push({ call, result: 'rejected', detail: hide(doubt.detail) }); continue; }
       if (target) {
         // 이어서 부른 호출은 방금 관찰한 화면에서 대상을 찾았다: 모델이 생각하는 틈이 없어 다시 볼 것이 없다

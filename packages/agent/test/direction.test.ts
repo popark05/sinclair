@@ -35,6 +35,16 @@ describe('반대 방향 버튼·확인하지 못한 done', () => {
     expect((await run('비상등을 끈다', [tap('@1'), tap('@1')])).taps).toEqual(['@1']);
     expect((await run('비상등을 켠다', [tap('@1')])).taps).toEqual(['@1']);
   });
+  it('누른 뒤 화면이 그대로인데 바로 done 이면 한 번 돌려보낸다: 탭의 ok 는 앱이 받았다는 뜻이 아니다. 화면이 바뀌었으면 그대로 끝난다', async () => {
+    const said = done('버튼을 한 번 눌러 요청이 접수되었습니다.');
+    const { r, taps } = await run('비상등을 켠다', [tap('@1'), said, { name: 'blocked', input: { reason: '접수 표시가 없음', secret: '' } }]);
+    expect(r.history[1]).toMatchObject({ result: 'rejected', detail: expect.stringMatching(/다시 누르지 말고/) });
+    expect(r.ok).toBe(false);
+    expect(taps).toEqual(['@1']);
+    expect((await run('비상등 버튼을 한 번 누른다', [tap('@1'), said, said])).r.ok).toBe(true); // 누르는 것 자체가 목표면 다시 끝낸다
+    const moved = new FakeEngine({ root: root(card('@1', 'Hazard Lights', 'Turn On')), onTap: () => root(card('@1', 'Hazard Lights', 'Turn Off')) });
+    expect((await runAct(moved, '비상등을 켠다', { executor: scriptedExecutor([tap('@1'), said]), maxTurns: 2 })).ok).toBe(true);
+  });
   it('확인하지 못했다고 쓴 done 은 한 번 돌려보낸다', async () => {
     const vague = done('Turn On 을 한 번 눌렀습니다. 다만 접수를 알리는 화면은 확인하지 못했습니다.');
     const { r } = await run('비상등을 켠다', [vague, { name: 'blocked', input: { reason: '결과를 알 수 없음', secret: '' } }]);

@@ -95,8 +95,8 @@ describe('그림을 보내는 때', () => {
   });
 
   it('앞 턴이 화면을 바꾸지 못했거나(진척 없음) 안전망에 막혔으면', async () => {
-    const stuck = await act(engineOf(PLAIN).engine, [tap('@a'), done]);
-    expect(stuck.sent).toEqual([false, true]);
+    const stuck = await act(engineOf(PLAIN).engine, [tap('@a'), done, done]); // 화면이 그대로라 첫 done 은 되묻는다(screen-vision 19)
+    expect(stuck.sent).toEqual([false, true, false]);
     expect(stuck.r.pictures![0]!.why).toEqual(['stuck']);
     // 모델이 고른 뒤 실행 직전(두 번째 관찰)에 대상이 사라짐
     const gone = await act(engineOf(PLAIN, (o, _opt, n) => (n >= 1 ? { ...o, root: screen(button('@c', '열기', 0), button('@b', '취소', 20)) } : o)).engine, [tap('@a'), done]);
