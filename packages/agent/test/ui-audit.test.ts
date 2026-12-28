@@ -20,6 +20,31 @@ describe('unnamedControls', () => {
     const row = (ref: string, named = true): SemanticNode => ({ ref, role: 'button', ...(named ? { children: [text(`${ref}t`, ref)] } : {}) });
     expect(refs(root([{ ref: '@l', role: 'list', children: [row('@1', false), row('@2'), row('@3', false), row('@4'), row('@5', false)] }]))).toEqual(['@3']);
   });
+  // 줄: 화면 가로를 다 쓰고 y 에서 height 만큼, 오른쪽에 이름 없는 아이콘 하나
+  const line = (ref: string, y: number, height = 100): SemanticNode => ({ ref: `${ref}row`, role: 'listitem', rect: { x: 0, y, width: 1000, height }, children: [text(`${ref}t`, ref), icon(ref, { rect: { x: 900, y: y + 10, width: 80, height: Math.max(0, height - 20) } })] });
+  const list = (y: number, height: number, children: SemanticNode[], over: Partial<SemanticNode> = {}): SemanticNode => ({ ref: '@l', role: 'list', rect: { x: 0, y, width: 1000, height }, children, ...over });
+  it('화면 안에 모두 들어온 목록은 첫·마지막 줄도 본다(줄이 둘뿐이어도)', () => {
+    expect(refs(root([list(200, 300, [line('@1', 200), line('@2', 300), line('@3', 400)])]))).toEqual(['@1', '@2', '@3']);
+    expect(refs(root([list(200, 200, [line('@1', 200), line('@2', 300)])]))).toEqual(['@1', '@2']);
+    // 줄 높이가 달라도 목록 가장자리에서 떨어져 있으면 잘리지 않았다(안쪽 여백). 줄이 하나여도
+    expect(refs(root([list(200, 300, [line('@1', 220, 150)])]))).toEqual(['@1']);
+  });
+  it('가장자리에서 잘린 줄은 보지 않는다: 보이는 만큼으로 줄어든 줄(Android)과 밖으로 나간 줄(iOS·웹)', () => {
+    expect(refs(root([list(200, 260, [line('@1', 200, 30), line('@2', 230), line('@3', 330), line('@4', 430, 30)])]))).toEqual(['@2', '@3']);
+    expect(refs(root([list(200, 300, [line('@1', 150), line('@2', 250), line('@3', 350), line('@4', 450)])]))).toEqual(['@2', '@3']);
+    // 목록은 화면보다 길고 마지막 줄이 화면 아래에 걸쳤다
+    expect(refs(root([list(1750, 300, [line('@1', 1750), line('@2', 1850), line('@3', 1950)])]))).toEqual(['@1', '@2']);
+  });
+  it('바깥 스크롤 영역이 자른 안쪽 목록의 줄도 보지 않는다', () => {
+    const inner = list(400, 300, [line('@1', 400), line('@2', 500), line('@3', 600)]);
+    const outer: SemanticNode = { ref: '@o', role: 'scrollable', rect: { x: 0, y: 100, width: 1000, height: 550 }, children: [{ ref: '@h', role: 'text', text: '머리', rect: { x: 0, y: 100, width: 1000, height: 300 } }, { ref: '@g', role: 'group', rect: { x: 0, y: 400, width: 1000, height: 200 }, children: [inner] }, { ref: '@f', role: 'text', text: '끝', rect: { x: 0, y: 640, width: 1000, height: 10 } }] };
+    expect(refs(root([outer]))).toEqual(['@1', '@2']);
+  });
+  it('가로 목록은 가로로 본다: 양 끝이 똑같이 삐져나온 카드는 잘린 것이다', () => {
+    const card = (ref: string, x: number, width: number): SemanticNode => ({ ref, role: 'button', rect: { x, y: 200, width, height: 300 } });
+    expect(refs(root([list(200, 300, [card('@1', 0, 60), card('@2', 80, 840), card('@3', 940, 60)])]))).toEqual(['@2']);
+    expect(refs(root([list(200, 300, [card('@1', 0, 300), card('@2', 350, 300), card('@3', 700, 300)])]))).toEqual(['@1', '@2', '@3']);
+  });
   it('시스템 알림창 안은 앱의 것이 아니다', () => {
     expect(refs(root([{ ref: '@s', role: 'dialog', testId: 'system-alert', children: [icon('@x')] }]))).toEqual([]);
   });

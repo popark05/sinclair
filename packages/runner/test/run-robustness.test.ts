@@ -1,5 +1,7 @@
 // 한 파일·한 테스트의 문제가 Run 전체를 끊지 않는다: 파일 로드 실패, 끝나지 않는 테스트. 그리고 app.openUrl.
 import { describe, it, expect } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { EngineError, type RunEvent, type SemanticNode } from '@sinclair/protocol';
 import { FakeEngine, loginScenario, LOGIN_SCREEN } from '@sinclair/protocol/testing';
@@ -81,6 +83,63 @@ describe('테스트 기한(testTimeoutMs)', () => {
     const debug = await runTests([fixture('hang.sinclair.ts')], { engine: loginScenario(), testTimeoutMs: 100, debug: {}, ...QUICK });
     expect(debug.tests.map((t) => t.result)).toEqual(['passed', 'passed']);
     await expect(runTests([], { engine: loginScenario(), testTimeoutMs: -1 })).rejects.toBeInstanceOf(RangeError);
+  });
+});
+
+describe('실패 뒤 정리의 기한(cleanupTimeoutMs)', () => {
+  const never = (): Promise<never> => new Promise(() => {});
+  const artifactsDir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-cleanup-'));
+  const OPTS = { ...QUICK, cleanupTimeoutMs: 200 } as const;
+  const failThenPass = [fixture('fail-then-pass.sinclair.ts')];
+
+  it('실패 화면 저장이 끝나지 않아도 앱을 다시 띄우고 다음 테스트로 간다. 늦게 온 화면은 끝난 시도에 붙지 않는다', async () => {
+    let answer: (() => void) | undefined;
+    class StuckShot extends FakeEngine {
+      override async observe(o?: Parameters<FakeEngine['observe']>[0]) {
+        if (o?.pixels && !answer) await new Promise<void>((r) => { answer = r; });
+        return super.observe(o);
+      }
+    }
+    const engine = new StuckShot({ root: LOGIN_SCREEN });
+    const dir = artifactsDir();
+    const report = await runTests(failThenPass, { engine, artifactsDir: dir, ...OPTS });
+    expect(report.tests.map((t) => t.result)).toEqual(['failed', 'passed']);
+    expect(report.tests[0]).toMatchObject({ errorCode: 'error', error: '일부러 실패', artifacts: [], warnings: [expect.stringMatching(/아티팩트 저장 실패.*200ms/)] });
+    expect(engine.sessionCalls.filter((c) => c.startsWith('restart'))).toHaveLength(1);
+    answer!();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(report.tests[0]!.artifacts).toEqual([]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  }, 5_000);
+
+  it('앱 재시작이 끝나지 않아도 시도는 원래 오류로 끝나고, 늦게 풀린 재시작은 다음 테스트의 기기를 건드리지 않는다', async () => {
+    const engine = loginScenario();
+    const calls: string[] = [];
+    let release: ((e: Error) => void) | undefined;
+    const s = engine.session as { restart: typeof engine.session.restart; open: typeof engine.session.open };
+    const open = s.open;
+    s.open = async (t) => { calls.push('open'); return open(t); };
+    // 늦게 unsupported-action 으로 끝나면 러너는 open 으로 대신하려 한다: 기한 뒤에는 그 open 이 기기로 가면 안 된다
+    s.restart = () => { calls.push('restart'); return new Promise((_, reject) => { release = reject; }); };
+    const report = await runTests(failThenPass, { engine, ...OPTS });
+    expect(report.tests.map((t) => [t.result, t.errorCode])).toEqual([['failed', 'error'], ['passed', undefined]]);
+    expect(report.tests[0]!.warnings).toEqual([expect.stringMatching(/restart 실패.*200ms/)]);
+    release!(new EngineError('unsupported-action', '늦음'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toEqual(['open', 'restart', 'open']);
+    expect(report.events.at(-1)).toMatchObject({ type: 'run.finished', state: 'finished' });
+  }, 5_000);
+
+  it('트레이스 화면 저장이 끝나지 않아도 시도가 끝난다', async () => {
+    class NoPixels extends FakeEngine {
+      override async observe(o?: Parameters<FakeEngine['observe']>[0]) { return o?.pixels ? never() : super.observe(o); }
+    }
+    const report = await runTests([fixture('trace-step.sinclair.ts')], { engine: new NoPixels({ root: LOGIN_SCREEN }), trace: { dir: artifactsDir(), mode: 'on' }, ...OPTS });
+    expect(report.tests[0]).toMatchObject({ result: 'passed', warnings: [expect.stringMatching(/트레이스 화면 저장 실패.*200ms/)] });
+  }, 5_000);
+
+  it('잘못된 값은 거부한다', async () => {
+    for (const cleanupTimeoutMs of [0, -1, NaN, 3_000_000_000]) await expect(runTests([], { engine: loginScenario(), cleanupTimeoutMs })).rejects.toBeInstanceOf(RangeError);
   });
 });
 
