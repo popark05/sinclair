@@ -1,6 +1,6 @@
 // tap_at 을 실제 지도 앱에서(screen-vision 08): 경주 지도의 장소 표시(트리에 없음)를 눌러 정보를 연다. 과제마다 켬 3번·끔 1번(Android 지도 2개 act 24회, iPhone 네이버 지도 12회).
 // **모델 비용이 든다** — --script 는 모델 대신 정답 자리를 누르는 확인용, --dry 는 횟수만. 화면 글·그림은 저장하지 않는다.
-// 사용(리포 루트): node --experimental-transform-types .scratch/screen-vision/bench/maps-live.ts <시리얼> <결과.json> [--script|--dry] [--resume(결과 파일의 끝난 회는 건너뛴다)]
+// 사용(리포 루트): node --experimental-transform-types .scratch/screen-vision/bench/maps-live.ts <시리얼> <결과.json> [--script|--dry] [--resume(결과 파일의 끝난 회는 건너뛰고 오류로 끝난 회는 다시)]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createDeviceServer, RPC_ERRORS, RpcError, type DeviceBackend } from '../../../packages/device-layer/src/index.ts';
 import { createMobileEngine, rpcOverDispatcher } from '../../../packages/engine-mobile/src/index.ts';
@@ -50,7 +50,7 @@ async function prepare(app: string): Promise<void> {
 }
 const claude = scripted ? undefined : createClaudeExecutor(claudeOptionsFromEnv());
 const rows: Array<Record<string, unknown> & { app: string; on: boolean; right: boolean; taps: number; done: boolean; ms: number; calls: number }> = [], tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-if (process.argv.includes('--resume')) { const d = JSON.parse(readFileSync(out, 'utf8')) as { rows: typeof rows; tokens: typeof tokens }; rows.push(...d.rows); Object.assign(tokens, d.tokens); jobs.splice(0, rows.length); }
+if (process.argv.includes('--resume')) { const d = JSON.parse(readFileSync(out, 'utf8')) as { rows: typeof rows; tokens: typeof tokens }; rows.push(...d.rows.filter((r) => !r.error)); Object.assign(tokens, d.tokens); const done = new Set(rows.map((r) => `${r.place}|${r.on}|${r.rep}`)); jobs.splice(0, jobs.length, ...jobs.filter((j) => !done.has(`${j.place}|${j.on}|${j.rep}`))); }
 let lastTap = '';
 for (const j of jobs) {
   await prepare(j.app);

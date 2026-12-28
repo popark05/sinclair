@@ -1,12 +1,12 @@
 {
- "at": "2026-12-28T02:55:26.632Z",
+ "at": "2026-12-28T03:42:41.742Z",
  "device": "…802E",
  "scripted": false,
  "tokens": {
-  "input": 96566,
-  "output": 4532,
-  "cacheRead": 94442,
-  "cacheWrite": 8720
+  "input": 140994,
+  "output": 6918,
+  "cacheRead": 126176,
+  "cacheWrite": 12246
  },
  "rows": [
   {
@@ -56,45 +56,6 @@
    "refused": [],
    "pictures": "그림 1턴(unnamed), 그림 막힘 1턴(moved)",
    "gap": "visual-target"
-  },
-  {
-   "app": "nhn",
-   "place": "첨성대",
-   "on": false,
-   "rep": 0,
-   "right": false,
-   "taps": 0,
-   "done": false,
-   "calls": 0,
-   "ms": 89239,
-   "error": "기기 …: device.io.swipe 실패: iOS 러너 응답 시간 초과(/action, 30000ms)",
-   "lastTap": ""
-  },
-  {
-   "app": "nhn",
-   "place": "경주핑크뮬리",
-   "on": false,
-   "rep": 0,
-   "right": false,
-   "taps": 0,
-   "done": false,
-   "calls": 0,
-   "ms": 58259,
-   "error": "기기 …: device.io.swipe 실패: iOS 러너 응답 시간 초과(/action, 30000ms)",
-   "lastTap": ""
-  },
-  {
-   "app": "nhn",
-   "place": "천마총노상주차장",
-   "on": false,
-   "rep": 0,
-   "right": false,
-   "taps": 0,
-   "done": false,
-   "calls": 0,
-   "ms": 58779,
-   "error": "기기 …: device.io.swipe 실패: iOS 러너 응답 시간 초과(/action, 30000ms)",
-   "lastTap": ""
   },
   {
    "app": "nhn",
@@ -191,7 +152,68 @@
    "refused": [],
    "pictures": "그림 1턴(unnamed), 그림 막힘 1턴(moved)",
    "gap": "visual-target"
+  },
+  {
+   "app": "nhn",
+   "place": "첨성대",
+   "on": false,
+   "rep": 0,
+   "right": false,
+   "before": false,
+   "taps": 0,
+   "done": false,
+   "turns": 6,
+   "calls": 6,
+   "ms": 84242,
+   "refused": [
+    "not-actionable: 기기 …: 안전장치가 막음(막은 말). 이 대상은 쓸 수 없다",
+    "not-actionable: 기기 …: 안전장치가 막음(막은 말). 이 대상은 쓸 수 없다"
+   ],
+   "blocked": [
+    "막은 말",
+    "막은 말"
+   ],
+   "pictures": "그림 6턴(unnamed, stuck)"
+  },
+  {
+   "app": "nhn",
+   "place": "경주핑크뮬리",
+   "on": false,
+   "rep": 0,
+   "right": false,
+   "before": false,
+   "taps": 0,
+   "done": false,
+   "turns": 2,
+   "calls": 3,
+   "ms": 89972,
+   "refused": [
+    "not-found: down 으로 15번 밀었지만 아직 없음(끝은 아니다) — 더 보려면 다시 부른다",
+    "not-actionable: 기기 …: 안전장치가 막음(막은 말). 이 대상은 쓸 수 없다"
+   ],
+   "blocked": [
+    "막은 말"
+   ],
+   "pictures": "그림 3턴(unnamed)"
+  },
+  {
+   "app": "nhn",
+   "place": "천마총노상주차장",
+   "on": false,
+   "rep": 0,
+   "right": false,
+   "before": false,
+   "taps": 0,
+   "done": false,
+   "turns": 2,
+   "calls": 2,
+   "ms": 93089,
+   "refused": [
+    "not-found: down 으로 15번 밀었지만 아직 없음(끝은 아니다) — 더 보려면 다시 부른다",
+    "시간 한도 90000ms"
+   ],
+   "pictures": "그림 2턴(unnamed)"
   }
  ],
- "note": "끔 3회는 결과가 아니라 측정 실패다: scroll_to 도중 iOS 러너가 멈췄다(티켓 17). 처음 시도의 끔 1회도 tap 에서 같은 시간 초과로 끝나 다시 쟀다. 오류로 끝난 회의 모델 토큰은 tokens 에 들어 있지만 처음 시도의 것은 빠졌다."
+ "note": "끔 3회는 러너 0.4.1(티켓 17 고침) 뒤에 다시 쟀다. 그 전의 끔 4회는 러너가 멈춰 결과로 치지 않고 뺐다(3회의 토큰은 tokens 에 들어 있고, 맨 처음 1회의 것은 빠졌다). 끔의 막힘은 이 대본의 안전장치 때문이기도 하다."
 }

@@ -22,6 +22,8 @@ describe('rpcOverHttp 의 전송 실패', () => {
   });
   it('앱 실행·종료·URL 은 온보딩과 겹쳐 더 오래 기다리고 나머지는 30초', () => {
     expect(httpTimeoutMs('device.dump.ui')).toBe(30_000);
+    // 입력은 디바이스 레이어(iOS 러너 75초)보다 먼저 포기하지 않는다: 포기한 뒤 눌리면 실패라고 해 놓은 일이 일어난다
+    for (const m of ['device.io.tap', 'device.io.swipe', 'device.io.text'] as const) expect(httpTimeoutMs(m), m).toBeGreaterThan(75_000);
     for (const m of ['device.apps.launch', 'device.apps.terminate', 'device.url'] as const) expect(httpTimeoutMs(m), m).toBeGreaterThan(120_000);
   });
 });
