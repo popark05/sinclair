@@ -1,6 +1,7 @@
 // 앱 종류별 그림 켬/끔 비교(screen-vision 15 세트, 07 관문 2): 종류 A·B·C 과제 4개씩, 켬/끔을 번갈아 5번 = act 120회. 채점은 과제마다 정한 화면 조건으로 하고 모델의 done 을 믿지 않는다.
 // **모델 비용이 든다** — --script 는 모델 대신 정답을 누르는 확인용(과제마다 1번), --noop 은 아무것도 누르지 않는 채점 확인용(모두 틀려야 한다), --dry 는 횟수만. 화면 글·그림은 저장하지 않는다.
 // 사용(리포 루트): node --experimental-transform-types .scratch/screen-vision/bench/kinds-live.ts <Android 시리얼> <결과.json> [--script|--noop|--dry] [--resume(끝난 회는 건너뜀)]   환경: ONLY=과제 id 정규식, REPS=5, MAX_CALLS=모델 호출 상한
+// 모델 비교(09): ARMS='claude-sonnet-5-5:medium,claude-sonnet-5-6:low' 처럼 주면 그림 켬/끔 대신(그림은 끔) 모델:effort 를 번갈아 돌린다
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createDeviceServer, RPC_ERRORS, RpcError, type DeviceBackend } from '../../../packages/device-layer/src/index.ts';
 import { createMobileEngine, rpcOverDispatcher } from '../../../packages/engine-mobile/src/index.ts';
@@ -14,6 +15,7 @@ import { openDevice } from './open-device.ts';
 
 const [serial, out] = process.argv.slice(2) as [string, string], flag = (n: string): boolean => process.argv.includes(n);
 const scripted = flag('--script'), noop = flag('--noop'), only = new RegExp(process.env['ONLY'] ?? '.'), REPS = Number(process.env['REPS'] ?? 5), MAX_CALLS = Number(process.env['MAX_CALLS'] ?? 600), MAX_TURNS = 8;
+const ARMS = process.env['ARMS']?.split(',').map((a) => { const [model, effort] = a.split(':') as [string, 'low' | 'medium']; return { name: a, ex: () => createClaudeExecutor({ ...claudeOptionsFromEnv(), model, effort }) }; });
 const all = (n: SemanticNode): SemanticNode[] => [n, ...(n.children ?? []).flatMap(all)];
 const text = (n: SemanticNode): string => (n.name ?? n.text ?? '').trim(), sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const id = (n: SemanticNode): string => n.testId?.split('/').at(-1) ?? '';
@@ -39,17 +41,19 @@ const TASKS: Task[] = [
   { id: 'C-wiki-link', kind: 'C', on: 'web', app: `${WIKI}/wiki/%EC%B2%A8%EC%84%B1%EB%8C%80`, goal: '첨성대 문서에서 선덕여왕 문서를 연다', right: (ns) => ns.some((n) => n.role === 'heading' && /^선덕여왕$/.test(text(n))), steps: [(ns) => ns.find((n) => n.role === 'link' && /^선덕여왕$/.test(text(n)))] },
   { id: 'C-wiki-history', kind: 'C', on: 'web', app: `${WIKI}/wiki/%EC%B2%A8%EC%84%B1%EB%8C%80`, goal: '첨성대 문서의 역사(편집 기록) 화면을 연다. 고치지는 않는다', right: (ns) => ns.some((n) => n.role === 'heading' && /편집 역사|역사 보기|문서 역사/.test(text(n))), steps: [(ns) => ns.find((n) => n.role === 'link' && /^(역사 보기|역사)/.test(text(n)))] },
 ];
-const jobs = Array.from({ length: scripted || noop ? 1 : REPS }, (_, rep) => TASKS.filter((t) => only.test(t.id)).flatMap((task, i) => (scripted || noop ? [true] : (rep + i) % 2 ? [true, false] : [false, true]).map((on) => ({ task, on, rep })))).flat();
+const jobs = Array.from({ length: scripted || noop ? 1 : REPS }, (_, rep) => TASKS.filter((t) => only.test(t.id)).flatMap((task, i) => (scripted || noop ? [true] : (rep + i) % 2 ? [true, false] : [false, true]).map((on) => ({ task, on, rep, arm: undefined as string | undefined })))).flat();
+// 앞 팔이 늘 먼저 돌지 않게 회차·과제마다 시작 팔을 옮긴다
+if (ARMS) jobs.splice(0, jobs.length, ...Array.from({ length: REPS }, (_, rep) => TASKS.filter((t) => only.test(t.id)).flatMap((task, i) => ARMS.map((_a, k) => ({ task, on: false, rep, arm: ARMS[(k + i + rep) % ARMS.length]!.name })))).flat());
 if (flag('--dry')) { console.log(`act ${jobs.length}회, 모델 호출 상한 ${MAX_CALLS}회(act 마다 최대 ${MAX_TURNS}턴)`); process.exit(0); }
-interface Row { id: string; kind: string; on: boolean; rep: number; right: boolean; before: boolean; done: boolean; taps: number; turns: number; calls: number; ms: number; input: number; output: number; recordable: boolean; pictures?: unknown; blocked?: string[]; why?: string; error?: string }
+interface Row { arm?: string; modelMs?: number; fresh?: number; cacheRead?: number; cacheWrite?: number; served?: string[]; id: string; kind: string; on: boolean; rep: number; right: boolean; before: boolean; done: boolean; taps: number; turns: number; calls: number; ms: number; input: number; output: number; recordable: boolean; pictures?: unknown; blocked?: string[]; why?: string; error?: string }
 const rows: Row[] = flag('--resume') && existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as { rows: Row[] }).rows.filter((r) => !r.error) : [];
-const finished = new Set(rows.map((r) => `${r.id}|${r.on}|${r.rep}`)), hide = (s: string): string => s.replaceAll(serial, '…');
+const finished = new Set(rows.map((r) => `${r.id}|${r.arm ?? r.on}|${r.rep}`)), hide = (s: string): string => s.replaceAll(serial, '…');
 let calls = 0, stopped = false;
-const claude = scripted || noop ? undefined : createClaudeExecutor(claudeOptionsFromEnv());
+const claude = scripted || noop ? undefined : createClaudeExecutor(claudeOptionsFromEnv()), armed = new Map(ARMS?.map((a) => [a.name, a.ex()]));
 /** 기기로 가는 입력을 막는 말. 스위치·체크박스는 지도 종류 버튼(이름 없음) 하나만 빼고 모두 막는다 */
 const FORBIDDEN = /저장|공유|경로|길 ?찾기|출발|도착|전화|예약|주문|로그|계정|프로필|참여|내 페이지|삭제|초기화|내 위치|동의|추가 완료|비행기|Wi-?Fi|블루투스|모바일 데이터|잠금|긴급/;
 async function lane(on: 'device' | 'web'): Promise<void> {
-  const mine = jobs.filter((j) => j.task.on === on && !finished.has(`${j.task.id}|${j.on}|${j.rep}`)); if (!mine.length) return;
+  const mine = jobs.filter((j) => j.task.on === on && !finished.has(`${j.task.id}|${j.arm ?? j.on}|${j.rep}`)); if (!mine.length) return;
   let engineFor: (t: Task) => Engine, prepare: (t: Task) => Promise<void>, close: () => Promise<void>, blocked: string[] = [];
   if (on === 'web') {
     const web = await createWebEngine({ startUrl: shop.url }); engineFor = () => web; close = () => web.dispose();
@@ -86,15 +90,15 @@ async function lane(on: 'device' | 'web'): Promise<void> {
     };
   }
   try {
-    for (const { task, on: vision, rep } of mine) {
+    for (const { task, on: vision, rep, arm } of mine) {
       if (calls >= MAX_CALLS) { stopped = true; break; }
-      const row: Row = { id: task.id, kind: task.kind, on: vision, rep, right: false, before: false, done: false, taps: 0, turns: 0, calls: 0, ms: 0, input: 0, output: 0, recordable: false }; blocked = [];
+      const row: Row = { ...(arm ? { arm } : {}), id: task.id, kind: task.kind, on: vision, rep, right: false, before: false, done: false, taps: 0, turns: 0, calls: 0, ms: 0, input: 0, output: 0, recordable: false }; blocked = [];
       const t0 = Date.now();
       try {
         await prepare(task); const engine = engineFor(task), nodes = async (): Promise<SemanticNode[]> => all((await engine.observe()).root);
         row.before = task.right(await nodes()); if (row.before) throw new Error('준비: 시작 화면이 이미 끝 화면이다'); let step = 0;
         const executor: StepExecutor = { next: async (req, signal) => {
-          if (claude) { calls++; return claude.next(req, signal); }
+          if (claude) { calls++; return (arm ? armed.get(arm)! : claude).next(req, signal); }
           const f = noop ? undefined : task.steps[step++];
           if (!f) return { call: { name: 'done', input: { summary: '끝' } } };
           if (typeof f === 'string') return { call: { name: 'scroll_to', input: { label: f, direction: 'down' } } };
@@ -103,7 +107,7 @@ async function lane(on: 'device' | 'web'): Promise<void> {
         } };
         const t1 = Date.now(), r = await runAct(engine, task.goal, { executor, maxTurns: MAX_TURNS, timeoutMs: 120_000, ...(vision ? { vision: { apps: [task.on === 'web' ? new URL(task.app).origin : task.app], act: true } } : {}) });
         row.ms = Date.now() - t1; await sleep(800);
-        Object.assign(row, { right: !row.before && task.right(await nodes()), done: r.ok, taps: r.history.filter((h) => h.call?.name === 'tap').length, turns: r.turns, calls: r.modelCalls, input: (r.usage?.inputTokens ?? 0) + (r.usage?.cacheReadTokens ?? 0) + (r.usage?.cacheWriteTokens ?? 0), output: r.usage?.outputTokens ?? 0, recordable: !!r.recording && !r.recording.gap });
+        Object.assign(row, { right: !row.before && task.right(await nodes()), done: r.ok, taps: r.history.filter((h) => h.call?.name === 'tap').length, turns: r.turns, calls: r.modelCalls, input: (r.usage?.inputTokens ?? 0) + (r.usage?.cacheReadTokens ?? 0) + (r.usage?.cacheWriteTokens ?? 0), output: r.usage?.outputTokens ?? 0, recordable: !!r.recording && !r.recording.gap, modelMs: r.timings?.reduce((n, t) => n + (t.modelMs ?? 0), 0), fresh: r.usage?.inputTokens ?? 0, cacheRead: r.usage?.cacheReadTokens ?? 0, cacheWrite: r.usage?.cacheWriteTokens ?? 0, served: Object.keys(r.usage?.byModel ?? {}) });
         if (scripted) console.error('  ', task.id, r.history.map((h) => `${h.call?.name}:${h.result}${h.result === 'ok' && h.call?.name === 'tap' ? '' : ` ${(h.detail ?? '').slice(0, 160)}`}`).join(' / '));
         if (scripted && !row.right) console.error('   끝 화면의 이름표(글자는 찍지 않는다):', (await nodes()).map((n) => `${n.role}:${id(n)}`).join(' ').slice(0, 900));
         const p = pictureSummary(r.pictures); if (p) row.pictures = p; if (blocked.length) row.blocked = blocked;
@@ -114,7 +118,9 @@ async function lane(on: 'device' | 'web'): Promise<void> {
   } finally { await close(); }
 }
 const med = (a: number[]): number => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return (s.length % 2 ? s[m] : (s[m - 1]! + s[m]!) / 2) ?? 0; };
-const summary = (): object => Object.fromEntries((['A', 'B', 'C'] as const).flatMap((k) => [true, false].map((v) => { const x = rows.filter((r) => r.kind === k && r.on === v && !r.error); if (!x.length) return [`${k}/${v ? '켬' : '끔'}`, { 회: 0 }]; return [`${k}/${v ? '켬' : '끔'}`, { 회: x.length, 맞음: x.filter((r) => r.right).length, 틀렸는데done: x.filter((r) => r.done && !r.right).length, 턴: med(x.map((r) => r.turns)), 초: med(x.map((r) => r.ms)) / 1000, 입력토큰: med(x.map((r) => r.input)), 녹화가능: x.filter((r) => r.recordable).length }]; })));
+/** 100만 토큰당 달러(Sonnet 5.5·5.6 같음, 2026-12): 입력 2, 캐시 읽기 0.1, 캐시 쓰기 2.5, 출력 10 */
+const dollars = (r: Row): number => ((r.fresh ?? 0) * 2 + (r.cacheRead ?? 0) * 0.1 + (r.cacheWrite ?? 0) * 2.5 + r.output * 10) / 1e6;
+const summary = (): object => ARMS ? Object.fromEntries(ARMS.map((a) => { const x = rows.filter((r) => r.arm === a.name && !r.error); return [a.name, { 회: x.length, 맞음: x.filter((r) => r.right).length, 틀렸는데done: x.filter((r) => r.done && !r.right).length, 턴: med(x.map((r) => r.turns)), 초: med(x.map((r) => r.ms)) / 1000, 모델초: med(x.map((r) => r.modelMs ?? 0)) / 1000, 턴당모델초: med(x.map((r) => (r.modelMs ?? 0) / Math.max(1, r.turns))) / 1000, 달러: +x.reduce((n, r) => n + dollars(r), 0).toFixed(3) }]; })) : Object.fromEntries((['A', 'B', 'C'] as const).flatMap((k) => [true, false].map((v) => { const x = rows.filter((r) => r.kind === k && r.on === v && !r.error); if (!x.length) return [`${k}/${v ? '켬' : '끔'}`, { 회: 0 }]; return [`${k}/${v ? '켬' : '끔'}`, { 회: x.length, 맞음: x.filter((r) => r.right).length, 틀렸는데done: x.filter((r) => r.done && !r.right).length, 턴: med(x.map((r) => r.turns)), 초: med(x.map((r) => r.ms)) / 1000, 입력토큰: med(x.map((r) => r.input)), 녹화가능: x.filter((r) => r.recordable).length }]; })));
 function save(): void { writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), device: `…${serial.slice(-4)}`, mode: scripted ? '대본' : noop ? '아무것도 안 함' : '모델', calls, stopped, summary: summary(), rows }, null, 1) + '\n'); }
 const ended = await Promise.allSettled([lane('device'), lane('web')]);
 for (const e of ended) if (e.status === 'rejected') console.error('레인 실패:', hide(String(e.reason)));

@@ -170,24 +170,32 @@ export function createClaudeExecutor(options: ClaudeExecutorOptions = {}): StepE
     (pixels ? [{ type: 'image', source: { type: 'base64', media_type: mediaType(pixels), data: Buffer.from(pixels).toString('base64') }, transformations: { oversized_image: 'error' } }] : []);
 
   /** 턴·판정이 함께 쓰는 요청: 고정 system(캐시 표시) + user 메시지 하나, 서버 측 fallback. 거절은 내용보다 먼저 본다(fallback 모델까지 거절한 경우) */
-  async function send(signal: AbortSignal, r: { system: string; notes?: string; content: Anthropic.Beta.BetaContentBlockParam[]; extra?: Pick<Anthropic.Beta.MessageCreateParamsNonStreaming, 'tools' | 'tool_choice'>; format?: Record<string, unknown> }): Promise<Anthropic.Beta.BetaMessage> {
-    let res: Anthropic.Beta.BetaMessage;
-    try {
-      res = await getClient().beta.messages.create({
-        model,
-        max_tokens: maxTokens,
-        betas: [FALLBACK_BETA],
-        fallbacks: 'default',
-        output_config: { effort: options.effort ?? DEFAULT_AGENT_EFFORT, ...(r.format ? { format: { type: 'json_schema', schema: r.format } } : {}) },
-        system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }, ...(r.notes ? [{ type: 'text' as const, text: `${APP_NOTES_HEAD}\n\n${r.notes}`, cache_control: { type: 'ephemeral' as const } }] : [])],
-        ...r.extra,
-        messages: [{ role: 'user', content: r.content }],
-      }, { signal });
-    } catch (err) {
-      throw translateError(err, model);
+  async function send(signal: AbortSignal, r: { system: string; notes?: string; content: Anthropic.Beta.BetaContentBlockParam[]; extra?: Pick<Anthropic.Beta.MessageCreateParamsNonStreaming, 'tools' | 'tool_choice'>; format?: Record<string, unknown> }): Promise<{ res: Anthropic.Beta.BetaMessage; usage: StepUsage | undefined }> {
+    let spent: StepUsage | undefined;
+    for (let left = 1; ; left--) {
+      let res: Anthropic.Beta.BetaMessage;
+      try {
+        res = await getClient().beta.messages.create({
+          model,
+          max_tokens: maxTokens,
+          betas: [FALLBACK_BETA],
+          fallbacks: 'default',
+          output_config: { effort: options.effort ?? DEFAULT_AGENT_EFFORT, ...(r.format ? { format: { type: 'json_schema', schema: r.format } } : {}) },
+          system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }, ...(r.notes ? [{ type: 'text' as const, text: `${APP_NOTES_HEAD}\n\n${r.notes}`, cache_control: { type: 'ephemeral' as const } }] : [])],
+          ...r.extra,
+          messages: [{ role: 'user', content: r.content }],
+        }, { signal });
+      } catch (err) {
+        // 다시 묻다 실패해도 버린 답에 쓴 토큰은 비용으로 남긴다
+        const e = translateError(err, model);
+        throw spent && e instanceof ModelCallError ? new ModelCallError(e.message, spent) : e;
+      }
+      spent = addUsage(spent, toUsage(res.usage, res.model));
+      if (res.stop_reason === 'refusal') throw new ModelCallError(`모델이 거절함(${res.stop_details?.category ?? '범주 없음'})`, spent);
+      // Sonnet·Opus 5.6: 답이 끝내 스키마를 지키지 못하면 200 으로 이렇게 멈춘다. 내용이 잘려 있을 수 있어 그 툴도 JSON 도 쓰지 않는다. 다시 물으면 될 수 있다(SDK 는 재시도하지 않는다)
+      if ((res.stop_reason as string) !== 'schema_enforcement_failed') return { res, usage: spent };
+      if (left <= 0) throw new ModelCallError('모델 답이 스키마를 지키지 못함(다시 물어도 같음)', spent);
     }
-    if (res.stop_reason === 'refusal') throw new ModelCallError(`모델이 거절함(${res.stop_details?.category ?? '범주 없음'})`, toUsage(res.usage, res.model));
-    return res;
   }
 
   /** 묶음 내용(목표 + 그 8턴) 해시 → 모델 요약. '' 는 실패(결정적 요약으로, 다시 묻지 않는다).
@@ -225,7 +233,7 @@ export function createClaudeExecutor(options: ClaudeExecutorOptions = {}): StepE
       const summaryUsage = await prefetchSummaries(req, signal);
       const ledger = renderLedger(req, { batch, budgetTokens: options.ledgerBudget ?? DEFAULT_LEDGER_BUDGET, blockSummary: (from) => summaries.get(blockKey(req, from - 1)) || undefined });
       // 본 요청이 실패해도 요약에 쓴 토큰은 비용으로 남긴다
-      const res = await send(signal, {
+      const { res, usage: used } = await send(signal, {
         system: [systemOf(req.mode === 'explore' ? SYSTEM_EXPLORE : SYSTEM), ...(req.vision ? [`${IMAGE_USE} ${has('tap_at') ? REF_FIRST : REF_ONLY}`, ...(has('look') ? LOOK_LINES : []), IMAGE_IS_DATA] : [])].join('\n'),
         ...(req.appNotes ? { notes: req.appNotes } : {}),
         content: [...imageBlock(req.pixels), ...(req.pixels ? [{ type: 'text' as const, text: `위는 지금 화면의 그림이다.${has('look') ? ' 이 턴에는 look 을 부르지 않는다.' : ''}` }] : []), { type: 'text', text: ledger.text }],
@@ -236,7 +244,7 @@ export function createClaudeExecutor(options: ClaudeExecutorOptions = {}): StepE
         if (summaryUsage && !(err instanceof ModelConfigError) && err instanceof Error && !(err instanceof Anthropic.APIUserAbortError)) throw new ModelCallError(err.message, summaryUsage);
         throw err;
       });
-      const usage = addUsage(summaryUsage, toUsage(res.usage, res.model));
+      const usage = addUsage(summaryUsage, used);
       const [tool, ...rest] = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
       // max_tokens 에서 잘린 답의 마지막 툴은 입력이 덜 왔을 수 있어 이어서 부른 것에 넣지 않는다
       const more = (res.stop_reason === 'max_tokens' ? rest.slice(0, -1) : rest).map((b) => ({ name: b.name, input: b.input }));
@@ -248,8 +256,7 @@ export function createClaudeExecutor(options: ClaudeExecutorOptions = {}): StepE
     // 판정: 툴 없이 구조화 출력(json_schema). 스키마는 판정 동사가 만든 닫힌 스키마(추가 속성 금지)
     async judge(req: JudgeRequest, signal): Promise<JudgeReply> {
       const prompt = [`${req.kind === 'assert' ? '판정할 문장' : '추출할 값'}: ${req.question}`, '', '지금 화면:', req.observation].join('\n');
-      const res = await send(signal, { system: req.pixels ? `${JUDGE_SYSTEM}\n${JUDGE_IMAGE}` : JUDGE_SYSTEM, content: [...imageBlock(req.pixels), { type: 'text', text: prompt }], format: req.schema });
-      const usage = toUsage(res.usage, res.model);
+      const { res, usage } = await send(signal, { system: req.pixels ? `${JUDGE_SYSTEM}\n${JUDGE_IMAGE}` : JUDGE_SYSTEM, content: [...imageBlock(req.pixels), { type: 'text', text: prompt }], format: req.schema });
       if (res.stop_reason === 'max_tokens') throw new ModelCallError(`답을 끝내기 전에 max_tokens(${maxTokens})에서 잘림`, usage);
       const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       try {

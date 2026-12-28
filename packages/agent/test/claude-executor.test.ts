@@ -168,6 +168,22 @@ describe('createClaudeExecutor', () => {
     expect(f).toMatchObject({ ok: false, modelCalls: 1, reason: expect.stringMatching(/거절.*general_harms/), usage: { inputTokens: 80, outputTokens: 0 } });
   });
 
+  it('답이 스키마를 지키지 못해 멈추면(Sonnet 5.6) 그 답의 툴을 실행하지 않고 한 번만 다시 묻는다. 두 번 다 그러면 실패(쓴 토큰은 모두 센다)', async () => {
+    const broken: Reply = { body: { ...(toolUse('tap', { ref: '@e4' }).body as object), stop_reason: 'schema_enforcement_failed' } };
+    const engine = loginScenario();
+    const api = await fakeApi([broken, ...LOGIN]);
+    const r = await runAct(engine, '로그인', { executor: createClaudeExecutor(opts(api.baseURL)) });
+    expect(r).toMatchObject({ ok: true, turns: 4, usage: { inputTokens: 3300, outputTokens: 155 } });
+    expect(r.history.map((h) => h.call?.name)).toEqual(['type', 'type', 'tap', 'done']);
+    expect(api.captured).toHaveLength(5);
+
+    const api2 = await fakeApi([broken]);
+    const f = await runAct(loginScenario(), '로그인', { executor: createClaudeExecutor(opts(api2.baseURL)) });
+    expect(f).toMatchObject({ ok: false, reason: expect.stringMatching(/스키마/), usage: { inputTokens: 2400, outputTokens: 80 } });
+    expect(f.history.some((h) => h.call)).toBe(false);
+    expect(api2.captured).toHaveLength(2);
+  });
+
   it('일시 오류(5xx·429)는 재시도하고, 그 밖의 API 오류는 재시도하지 않는다', async () => {
     const overloaded: Reply = { status: 529, body: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } } };
     const api = await fakeApi([overloaded, ...LOGIN]);
@@ -247,6 +263,12 @@ describe('createClaudeExecutor · judge(판정 동사)', () => {
     const r = await judgeExtract(loginScenario(), '화면 제목', 'string', { executor: createClaudeExecutor(opts(api.baseURL)) });
     expect(r).toMatchObject({ ok: true, value: 'Sinclair 로그인' });
     expect(api.captured[0]!.body).toMatchObject({ output_config: { format: { schema: { properties: { value: { type: 'string' } } } } } });
+  });
+
+  it('판정도 스키마 실패로 멈춘 답은 읽지 않고 한 번 다시 묻는다', async () => {
+    const wrong = jsonReply({ pass: true, reason: '잘린 답' }, { stop_reason: 'schema_enforcement_failed' });
+    const api = await fakeApi([wrong, jsonReply({ pass: false, reason: '없음' })]);
+    expect(await judgeAssert(loginScenario(), 'x', { executor: createClaudeExecutor(opts(api.baseURL)) })).toMatchObject({ ok: false, reason: '없음', usage: { inputTokens: 1000 } });
   });
 
   it('거절·JSON 이 아닌 답은 invalid 판정(쓴 토큰 포함)', async () => {
