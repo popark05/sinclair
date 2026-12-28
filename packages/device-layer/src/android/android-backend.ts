@@ -521,6 +521,8 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
         reportInput({ deviceId, action, route: 'helper' });
         return;
       } catch (e) {
+        // 423: 다른 앱의 떠 있는 창이 그 점을 덮고 있다. shell 로 눌러도 그 창이 받으므로 대체하지 않는다
+        if (e instanceof HelperHttpError && e.status === 423) throw new RpcError(RPC_ERRORS.invalidParams, `누를 자리를 ${e.detail}. 누르지 않았다`);
         fallback = e instanceof HelperHttpError && e.status === 409
           ? { kind: 'refused', detail: e.detail }
           : { kind: 'unavailable', detail: `헬퍼 호출 실패: ${e instanceof Error ? e.message : String(e)}` };

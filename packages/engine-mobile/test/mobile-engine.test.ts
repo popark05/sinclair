@@ -114,6 +114,13 @@ describe('createMobileEngine', () => {
       const r = await tapThrough([[bare('group'), 8], [loaded, 0]], { blankWaitMs: 4000 });
       expect(r.last).toContain('양호합니다');
     });
+    it('화면을 다 덮은 이름 있는 묶음 위에 머리글 자리의 배너만 있으면 아직 로딩이다(실기 Kia 북미 앱 Control 탭: 9초)', async () => {
+      const cover = (y: number): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children: [{ ref: '@l', role: 'group', name: 'Loading, please wait.', rect: R(0, 2400), children: [{ ref: '@n', role: 'button', rect: R(y, 120), children: [{ ref: '@nt', role: 'text', text: '최신 정보를 가져오는 중', rect: R(y + 30, 40) }] }] }] });
+      expect((await tapThrough([[cover(240), 25], [loaded, 0]], { blankWaitMs: 2000 })).last).toContain('양호합니다'); // 보통 상한보다 오래
+      expect((await tapThrough([[cover(1200), 0]], { blankWaitMs: 2000 })).ms).toBeLessThan(700); // 가운데 버튼이 있으면 내용이다
+      const empty = frame({ ref: '@t', role: 'text', text: '알림이 없습니다', rect: R(1100, 60) });
+      expect((await tapThrough([[empty, 0]], { blankWaitMs: 2000 })).ms).toBeLessThan(700); // 빈 목록 안내는 덮은 것이 아니다
+    }, 15_000);
     it('끝내 글 하나뿐인 화면(완료 안내)은 상한에서 끝나고, 사진 한 장은 짧게만 기다린다', async () => {
       const done = await tapThrough([[bare('text'), 0]], { blankWaitMs: 2200 });
       expect(done.ms).toBeGreaterThanOrEqual(2100);
@@ -130,12 +137,47 @@ describe('createMobileEngine', () => {
       expect(JSON.stringify((await engine.observe()).root)).toContain('양호합니다');
       expect(Date.now() - at).toBeLessThan(4_800);
     });
+    /** 켠 뒤 ms 까지 first, 그 뒤 내용. 켤 때마다 다시 */
+    const launching = (first: SemanticNode, ms: number) => {
+      const { backend, engine } = setup({ launchSettleMs: 3_000, blankWaitMs: 300 });
+      let at = 0; const launch = backend.launchApp.bind(backend); const real = backend.dumpUi.bind(backend);
+      backend.launchApp = async (...a: Parameters<typeof launch>) => { at = Date.now(); await launch(...a); };
+      let stuck: SemanticNode | undefined;
+      backend.dumpUi = async () => stuck ?? (!at ? real() : structuredClone(Date.now() - at < ms ? first : loaded));
+      return { backend, engine, stick: (s?: SemanticNode) => { stuck = s; } };
+    };
+    const screen = async (engine: ReturnType<typeof setup>['engine']) => JSON.stringify((await engine.observe()).root);
+    it('앱을 켜는 사이 활성 창이 없는 순간(노드 하나, 크기 모름)은 첫 화면이 아니다(실기 Kia 북미 앱: 에이전트가 뒤로를 눌렀다)', async () => {
+      const s = launching({ ref: '@e0', role: 'root', name: '(활성 창 없음)' }, 1_800);
+      await s.engine.session!.restart();
+      expect(await screen(s.engine)).toContain('양호합니다');
+    });
+    it('켜기 직전에도 활성 창이 없었으면 비교할 화면이 없는 것이다: 안 바뀌었다고 끝내지 않는다', async () => {
+      const none: SemanticNode = { ref: '@e0', role: 'root', name: '(활성 창 없음)' };
+      const s = launching(none, 2_500);
+      s.backend.terminateApp = async () => s.stick(none);
+      const launch = s.backend.launchApp.bind(s.backend);
+      s.backend.launchApp = async (...a: Parameters<typeof launch>) => { s.stick(); await launch(...a); };
+      await s.engine.session!.restart();
+      expect(await screen(s.engine)).toContain('양호합니다');
+    });
+    it('앞 화면이 끝내 비어 있었어도 앱을 새로 켜면 다시 기다린다(실기 Kia 북미 앱: 빈 WebView 뒤에 켠 앱의 시작 화면을 넘겼다)', async () => {
+      const s = launching(frame(), 1_200);
+      await s.engine.session!.restart();
+      const [b] = await s.engine.locate({ name: '정비 이력' });
+      s.backend.tap = async () => s.stick(web());
+      await s.engine.perform(b!.ref, 'tap'); // 상한까지 비어 있다
+      s.backend.terminateApp = async () => s.stick();
+      await s.engine.session!.restart();
+      expect(await screen(s.engine)).toContain('양호합니다');
+    }, 15_000);
     const full = (...children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children });
     const text = (t: string, y: number): SemanticNode => ({ ref: '@t', role: 'text', text: t, rect: R(y, 80) });
     it('진행 표시(Android ProgressBar 는 slider 로 온다)가 있거나 묶음 이름과 자식 글자가 같아도 로딩 화면이다', async () => {
       const progress = full({ ref: '@p', role: 'slider', value: '0.0', rect: R(1100, 100) }, text('잠시만요', 1250));
       const twice = full({ ref: '@g', role: 'group', name: '잠시만요', rect: R(0, 2400), children: [text('잠시만요', 1250)] });
-      for (const s of [progress, twice]) expect((await tapThrough([[s, 6], [loaded, 0]])).last).toContain('양호합니다');
+      const cover = full({ ref: '@b', role: 'button', name: '배너', rect: R(200, 100) }, { ...twice.children![0]!, children: [...twice.children![0]!.children!, progress.children![0]!] });
+      for (const s of [progress, twice, cover]) expect((await tapThrough([[s, 6], [loaded, 0]])).last).toContain('양호합니다');
     });
     it('조작할 것이 있거나 글이 둘이거나 화면을 덮지 않는 작은 창(말풍선)이면 더 기다리지 않는다', async () => {
       const oneButton = full(text('완료되었습니다', 1100), { ref: '@b', role: 'button', name: '확인', rect: R(2200, 100) });

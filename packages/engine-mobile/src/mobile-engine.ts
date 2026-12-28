@@ -39,6 +39,8 @@ const DEFAULT_LAUNCH_SETTLE_MS = 8_000;
 const LAUNCH_CHANGE_MS = 1_500;
 /** 앱 실행: 스플래시가 잠깐 멈춰 있다가 바뀌기도 해서, 이만큼 안 바뀌어야 다 떴다고 본다 */
 const LAUNCH_QUIET_MS = 500;
+/** 앱 실행: 본문이 빈 화면은 실행 상한의 이만큼까지(기본 12초) */
+const LAUNCH_BLANK_FACTOR = 1.5;
 /** 갓 열린 WebView 의 내용은 탭 뒤 2~5초에 왔다(실기 SM-F936N, Kia 앱). 그 전의 빈 틀을 본 에이전트는 잘못 들어온 줄 알고 되돌아가기를 되풀이했다 */
 const DEFAULT_BLANK_WAIT_MS = 6_000;
 /** WebView 도 없이 머리글만 있는 화면은 짧게만 기다린다: 그림·지도처럼 원래 글자가 없는 화면일 수 있다 */
@@ -110,13 +112,18 @@ function placeSignature(root: SemanticNode): string {
 
 /**
  * 본문이 아직 없는 화면인가. 'loading' = 큰 WebView(없으면 화면 전체)에 조작할 것이 없고 글자가 하나 이하(로딩 안내), 'frame' = 머리글 아래에 글자·이름이 하나도 없음.
+ * 'cover' = 이름 있는 묶음이 화면을 다 덮고 그 밖에는 머리글 자리의 것(배너)뿐.
  * 묶음 이름과 그 안의 글자가 같으면 글 하나로 세고, 진행 표시(slider)의 값은 세지 않는다. 화면을 덮지 않는 작은 창(말풍선)은 기다려도 바뀌지 않는다.
  * 이름 하나가 그림의 것이면 사진 보기일 수 있어 'frame' 으로 짧게만 기다린다.
  */
-function blankBody(root: SemanticNode): 'loading' | 'frame' | undefined {
+function blankBody(root: SemanticNode): 'loading' | 'cover' | 'frame' | undefined {
+  if (!root.children?.length) return 'frame'; // 창이 바뀌는 사이: 활성 창이 없으면 크기도 모르는 노드 하나만 온다
   const screen = root.rect;
   if (!screen || screen.width * screen.height <= 0) return undefined;
-  const says = (n: SemanticNode): boolean => !!(n.name ?? n.text ?? n.value ?? n.placeholder)?.trim();
+  const label = (n: SemanticNode): string => (n.name ?? n.text ?? n.value ?? n.placeholder ?? '').trim();
+  const says = (n: SemanticNode): boolean => !!label(n);
+  const speaks = (n: SemanticNode): boolean => n.role !== 'slider' && says(n);
+  const operable = (n: SemanticNode): boolean => BODY_CONTROLS.has(n.role) || SCROLLABLE_ROLES.has(n.role);
   let web: SemanticNode | undefined, body = false;
   forEachNode(root, (n) => {
     if (n.role === 'webview' && n.rect && n.rect.width * n.rect.height >= (screen.width * screen.height) / 4) web ??= n;
@@ -124,12 +131,20 @@ function blankBody(root: SemanticNode): 'loading' | 'frame' | undefined {
   });
   if (!web && !body) return 'frame';
   if (!web && screen.x > 0 && screen.y > 0) return undefined;
+  const inHeader = (n: SemanticNode): boolean => !!n.rect && n.rect.y + n.rect.height / 2 <= screen.y + screen.height * HEADER_FRACTION;
+  const covers = (n: SemanticNode): boolean => n.role === 'group' && !!n.rect && n.rect.width * n.rect.height >= screen.width * screen.height * 0.95;
+  if (!web) {
+    const below: SemanticNode[] = [];
+    forEachNode(root, (n) => { if (n !== root && !inHeader(n) && (speaks(n) || operable(n))) below.push(n); });
+    const first = below[0]; // 덮은 묶음은 그 안의 글자보다 먼저 온다
+    if (first && says(first) && covers(first) && below.every((n) => !operable(n) && label(n) === label(first))) return 'cover';
+  }
   const area = web ?? root;
   const words = new Map<string, SemanticNode>();
   let controls = 0;
   forEachNode(area, (n) => {
     if (n === area) return;
-    if (says(n) && n.role !== 'slider') words.set((n.name ?? n.text ?? n.value ?? n.placeholder)!.trim(), n);
+    if (speaks(n)) words.set(label(n), n);
     if (BODY_CONTROLS.has(n.role) || (!web && SCROLLABLE_ROLES.has(n.role))) controls++; // 스크롤 영역이 있으면 내용이 온 것이다
   });
   if (words.size > 1 || controls > 0) return undefined;
@@ -355,12 +370,12 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     const start = Date.now();
     let prev = screenSignature(before);
     let prevPlaces = limits.places ? placeSignature(before) : '';
-    let changed = false;
+    let changed = !before.children?.length; // 활성 창이 없던 순간이 기준이면 비교할 화면이 없다
     let lastChange = start;
     let blank: ReturnType<typeof blankBody>;
     const waitsBlank = (): boolean => {
       if (!blank || !changed || blankForGood) return false;
-      if (Date.now() - start < (limits.blankMs ?? (blank === 'loading' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS)))) return true;
+      if (Date.now() - start < (limits.blankMs ?? (blank === 'cover' ? 2 * blankWaitMs : blank === 'loading' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS)))) return true;
       blankForGood = true;
       return false;
     };
@@ -378,8 +393,8 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     }
   }
 
-  /** 앱 실행 뒤: 스플래시·로딩을 지나 잠잠해질 때까지. 본문이 빈 화면은 시작 화면일 때가 많아 실행 상한까지 기다린다(실기 Kia 앱: 머리글에만 글이 있는 화면이 약 4초) */
-  const settleLaunch = (before: SemanticNode) => settleAfter(before, { changeMs: Math.min(LAUNCH_CHANGE_MS, launchSettleMs), totalMs: launchSettleMs, quietMs: LAUNCH_QUIET_MS, blankMs: blankWaitMs && launchSettleMs });
+  /** 앱 실행 뒤: 스플래시·로딩을 지나 잠잠해질 때까지. 본문이 빈 화면은 시작 화면일 때가 많아 더 길게 기다린다(실기 Kia 앱: 내용이 켠 뒤 4.6~7.9초에 왔다) */
+  const settleLaunch = (before: SemanticNode) => { blankForGood = false; return settleAfter(before, { changeMs: Math.min(LAUNCH_CHANGE_MS, launchSettleMs), totalMs: launchSettleMs, quietMs: LAUNCH_QUIET_MS, blankMs: blankWaitMs && launchSettleMs * LAUNCH_BLANK_FACTOR }); };
 
   const appOrThrow = (target: string | undefined, what: string): string => {
     const appId = target ?? options.appId;

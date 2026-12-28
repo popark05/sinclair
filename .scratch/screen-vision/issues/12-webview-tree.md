@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-human (구현·실기 확인 완료)
+**Status:** done (구현·실기 확인 완료)
 
 - [x] Compose 가 AndroidView 를 감싼 노드를 일부러 "보이지 않음" 으로 표시하는데, 헬퍼가 그 안까지 버렸다 → 바로 아래 보이는 자식은 싣는다
 - [x] 창 전환 이벤트만 받는 접근성 서비스만 있으면 Chromium 이 내용을 내주지 않는다 → `typeWindowContentChanged` 도 받는다

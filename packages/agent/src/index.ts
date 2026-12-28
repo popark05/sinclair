@@ -20,5 +20,6 @@ export { toCacheTarget, actionSummary, endAnchors, goneAnchors, isVolatileLabel,
 export { derivedReason, derivedJoinReason, shownTexts, type StepEvidence } from './derived.ts';
 export { replayRecording, exactMatches, DEFAULT_SETTLE_CAP_MS, type ReplayOptions, type ReplayResult } from './replay.ts';
 export { unnamedControls } from './ui-audit.ts';
+export { oppositeOf } from './direction.ts';
 export { scrollFind, type ScrollFindOptions, type ScrollFindResult } from './scroll-find.ts';
 export { enterSecret, tapKeys, isTextField } from './secret-entry.ts';

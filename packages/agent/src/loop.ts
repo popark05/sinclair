@@ -9,6 +9,8 @@ import { actionSummary, cacheTargetOf, endAnchors, goneAnchors, narrowByNear, ta
 import { derivedJoinReason, derivedReason, shownTexts } from './derived.ts';
 import { exactMatches } from './replay.ts';
 import { addFinding, newCrash, recordCrash } from './findings.ts';
+import { oppositeOf, UNCONFIRMED, wordsOf } from './direction.ts';
+import { RestartDiff } from './restart-diff.ts';
 import { controlLabel, unnamedControls } from './ui-audit.ts';
 import { addUsage } from './usage.ts';
 import { SecretBox, SECRET_NAME, secretPlaceholder } from './secrets.ts';
@@ -314,6 +316,8 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
   };
   const result = (r: Pick<ActResult, 'ok' | 'summary' | 'reason' | 'recording' | 'blocked' | 'notRecorded'>): ActResult => ({ ...r, turns: history.length, modelCalls, ...(usage ? { usage } : {}), history, timings, ...(recovered.size ? { incidents: [...recovered.values()] } : {}), ...(startApp ? { startApp } : {}), ...(pictures.length ? { pictures } : {}) });
   const goalSecrets = new Set(SecretBox.mentioned(goal));
+  /** 한 번 되물은 것(반대 방향 버튼, 확인하지 못한 done) */
+  const doubted = new Set<string>();
   const rp = opts.replayedPrefix;
   const handOff = rp ? hide(`녹화 재생이 이 목표의 액션 ${rp.done.length}/${rp.total} 을 이미 했다: ${rp.done.map((d, i) => `${i + 1}) ${d}`).join('; ')}. 멈춘 곳·이유: ${rp.reason}. 이 액션들을 다시 하지 말고 지금 화면에서 목표를 이어서 이뤄라 — 앞 액션의 결과가 화면에 반영됐는지 먼저 확인하라.${rp.gap === 'visual-target' ? ` 재생은 ${gapText(rp.gap)} 앞에서 멈췄다: 다음은 그 대상을 그림에서 찾아 누르는 일이다.` : rp.gap ? ' 재생은 이번 실행의 값을 입력하기 직전에 멈췄다: 그 값을 지금 화면에서 읽어 입력하고, 그 뒤로는 목표에 남은 단계만 한다 — 목표가 입력까지면 칸에 값이 보일 때 done.' : ''}`) : undefined;
     const fail = (reason: string): ActResult => result({ ok: false, reason: opts.signal?.aborted ? '중지됨' : hide(reason) });
@@ -344,6 +348,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
     const c = await recordCrash(x, goal, appPackage);
     if (c) addNote(`${c.line} — 발견 ${c.id} 로 이미 기록함. 같은 문제를 다시 보고하지 말고 다른 곳을 계속 본다`);
   };
+  const restartDiff = new RestartDiff();
   const audited = new Set<string>();
   /** 모델 없는 화면 점검: 같은 컨트롤은 한 번, 다른 앱의 화면은 보지 않는다 */
   const audit = async (x: ExploreLoopState, root: SemanticNode): Promise<void> => {
@@ -415,7 +420,11 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       if (!startRoot) startRoot = observed.root;
       turnScreen = observed.root;
       for (const t of shownTexts(observed.root)) seenText.add(t);
-      if (ex) await audit(ex, observed.root);
+      if (ex) {
+        await audit(ex, observed.root);
+        const diffs = restartDiff.see(observed.root, hide);
+        if (diffs.length) addNote(`앱을 다시 띄운 뒤 달라진 값: ${diffs.join(', ')} — 네가 바꾼 것이 아니면 재시작 때 상태를 잃은 것일 수 있다. 확인하라`);
+      }
       // 트리의 문자열 잎을 가린 뒤 그린다(그린 글에 가리면 JSON 이스케이프된 값을 놓친다)
       const shown = hideTree(observed.root);
       // Ledger: 앞 턴이 실행한 뒤 화면이 바뀐 부분을 그 턴의 기록에 붙인다(이전 관찰을 통째로 싣는 대신)
@@ -436,7 +445,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         else { noChangeInRow = 0; lastNoChangeCall = undefined; }
         if (noChangeInRow >= NO_CHANGE_STOP && !byPoint) return fail(`Incident: 같은 호출(${hide(key)})이 네 번 연달아 화면을 바꾸지 않음 — 진척 없음`);
         const noteAt = prevTurn.call.name === 'tap' || byPoint ? NO_CHANGE_NOTE_TAP : NO_CHANGE_NOTE;
-        if (noChangeInRow === noteAt) { addNote(`Incident: 같은 호출(${hide(key)})이 ${noteAt}번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않는다. 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
+        if (noChangeInRow === noteAt) { addNote(`Incident: 같은 호출(${hide(key)})이 ${noteAt}번 연달아 화면을 바꾸지 않음 — 그 대상은 이 동작에 반응하지 않거나, 제목 표시줄·떠 있는 버튼에 덮여 있을 수 있다(조금 스크롤해 가운데로 옮긴 뒤 눌러 본다). 목표가 그 동작 자체(예: 몇 번 누르기)였으면 이미 했으니 done 으로 끝내고, 아니면 다른 대상이나 방법(검색창·다른 버튼·목록 자체)을 골라라`); record('action-failed', '진척 없음 알림', false); }
       }
       prevShown = shown;
       // 관찰하는 사이 한도가 지났으면 묻지 않는다(abort 가 리스너보다 먼저 와서 영영 기다리는 일이 없게 raceAbort 도 같은 검사를 한다)
@@ -617,6 +626,12 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
       const target = input.ref !== undefined ? describeTarget(observed.root, input.ref) : undefined;
       // 모델이 본 화면에 없는 ref(지어냈거나 옛 화면의 것)는 실행하지 않는다: 엔진이 옛 관찰의 기억으로 엉뚱한 노드를 고를 수 있다
       if (input.ref !== undefined && !target) { history.push({ call, result: 'rejected', detail: `${hide(input.ref)} 는 지금 화면에 없는 ref — 지금 화면의 @ref 로 다시 골라라` }); continue; }
+      // 방향이 반대인 버튼·확인하지 못한 done: 글자로 하는 짐작이라 같은 것을 다시 고르면 통과시킨다
+      const doubt = ex ? undefined : checked.call.name === 'tap' && target ? (() => {
+        const said = wordsOf(findRef(observed.root, target.ref)), wrong = oppositeOf(goal, said);
+        return wrong && { key: `tap ${said}`, detail: `이 버튼은 '${wrong.button}' 이고 목표는 '${wrong.want}' 라 반대다. 실행하지 않았다 — 이미 목표 상태인지 화면에서 확인하고, 알 수 없으면 blocked 를 불러라` };
+      })() : checked.call.name === 'done' && UNCONFIRMED.test(input.summary ?? '') ? { key: 'done', detail: '결과를 확인하지 못했으면 done 이 아니다 — 화면에서 확인할 방법을 찾고, 없으면 blocked 를 불러라' } : undefined;
+      if (doubt && !doubted.has(doubt.key)) { doubted.add(doubt.key); history.push({ call, result: 'rejected', detail: hide(doubt.detail) }); continue; }
       if (target) {
         // 이어서 부른 호출은 방금 관찰한 화면에서 대상을 찾았다: 모델이 생각하는 틈이 없어 다시 볼 것이 없다
         let fresh = observed;
@@ -695,6 +710,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
         continue;
       }
       lastFailedCall = undefined; failedInRow = 0;
+      if (checked.call.name === 'restart_app') restartDiff.restarted();
       history.push({ call, result: 'ok', ...(outcome ? { detail: hide(outcome).slice(0, MAX_DETAIL) } : {}), ...(retargeted ? { retargeted } : {}) });
       executed.push(callKey);
       acted = true;
