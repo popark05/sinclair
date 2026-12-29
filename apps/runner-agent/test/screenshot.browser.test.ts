@@ -35,7 +35,11 @@ beforeAll(async () => {
   cp = await startControlPlane({ host: '127.0.0.1', port: 0, store: 'memory', db: 'x' });
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-shot-'));
 });
-afterAll(async () => { await cp.close(); await new Promise((r) => server.close(r)); fs.rmSync(work, { recursive: true, force: true }); });
+afterAll(async () => {
+  // 결과 그림을 보고 싶을 때(CI 의 아티팩트): 샘플 화면뿐이라 남겨도 된다
+  if (process.env.SINCLAIR_SHOT_KEEP) fs.cpSync(work, process.env.SINCLAIR_SHOT_KEEP, { recursive: true, filter: (p) => !p.includes('spool') });
+  await cp.close(); await new Promise((r) => server.close(r)); fs.rmSync(work, { recursive: true, force: true });
+});
 
 let cycles = 0;
 /** 테스트 파일 하나를 실제 bin 으로 돌리고 테스트 이름 → 결과 */
@@ -49,7 +53,9 @@ async function run(tests: string, app: string, update: 'none' | 'missing' | 'all
     child.on('close', () => resolve());
   });
   const v = (await (await fetch(`${url}/cycles/${cycle}`)).json()) as CycleView;
-  return { results: Object.fromEntries(Object.entries(v.matrix).map(([t, c]) => [t, c.chromium?.verdict ?? 'missing'])), out, artifacts };
+  const results = Object.fromEntries(Object.entries(v.matrix).map(([t, c]) => [t, c.chromium?.verdict ?? 'missing']));
+  console.log(`[${path.basename(tests)} · 기준 ${update} · 버튼 바탕색 ${buttonColor || '원래'}] ${JSON.stringify(count(results))}`);
+  return { results, out, artifacts };
 }
 function writeTests(name: string, body: string): string {
   const dir = path.join(work, name);
