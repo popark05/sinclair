@@ -63,7 +63,7 @@ describe.skipIf(!findBrowser(process.env))('웹 기기 (실제 Chromium)', () =>
   }, 30_000);
 
   it('실시간 화면(live-stream 03): 설정(jpeg, 뷰포트) 다음 JPEG 프레임, 닫으면 멈춘다', async () => {
-    await web.navigate(login);
+    await web.navigate(tall); // 스크롤되는 페이지여야 한다: 로그인 화면은 한 화면에 다 들어가 밀어도 그림이 그대로고, 그러면 다음 프레임이 오지 않는다
     const s = await web.openStream();
     const got: string[] = [];
     let config: unknown;
