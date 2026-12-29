@@ -20,8 +20,10 @@ export interface StepRequest {
   observation: string;
   history: readonly AgentTurn[];
   tools: readonly ToolSchema[];
-  /** 화면 이미지(PNG/JPEG). 실행기가 pixels 를 원할 때만 */
+  /** 지금 화면의 줄인 그림(PNG). 그림 모드에서 필요하고 보내도 되는 턴에만(vision.ts) */
   pixels?: Uint8Array;
+  /** 그림 모드인 act·탐색이면 매 턴 true(그림이 없는 턴도): 실행기는 그림을 읽는 법을 지시에 더한다 */
+  vision?: true;
   /** 자동 복구하지 못한 Incident(끼어든 창·연속 실패). 이번 턴에 먼저 해결하라는 알림 */
   incident?: string;
   /** 녹화 재생을 이어받는 act 면 매 턴: 재생이 이미 한 액션·멈춘 곳·이유(recording-cache 03) */
@@ -47,7 +49,7 @@ export interface JudgeRequest {
 export interface JudgeReply { answer: unknown; usage?: StepUsage }
 
 export interface StepExecutor {
-  /** true 면 루프가 화면 이미지도 함께 관찰해 요청에 싣는다(비용이 크다. 기본 트리만) */
+  /** true 면 필요한 턴이 아니라 매 턴 그림을 원한다(비용이 크다). 허용한 앱과 막는 규칙은 그대로다 */
   readonly pixels?: boolean;
   next(request: StepRequest, signal: AbortSignal): Promise<StepReply>;
   /** 판정 동사(assert·waitFor·extract)용. 툴 없이 구조화 답만. 없으면 판정 동사는 설정 오류 */

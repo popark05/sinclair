@@ -1,0 +1,66 @@
+{
+ "at": "2026-12-27T00:08:08.660Z",
+ "device": "…TSJW",
+ "rows": [
+  {
+   "app": "com.android.settings",
+   "settledMs": 891,
+   "nodes": 55,
+   "controls": 23,
+   "unnamed": 0,
+   "scrollables": 4,
+   "bigLeaves": 0,
+   "blankPct": 41
+  },
+  {
+   "app": "com.sec.android.app.clockpackage",
+   "settledMs": 425,
+   "nodes": 26,
+   "controls": 9,
+   "unnamed": 0,
+   "scrollables": 3,
+   "bigLeaves": 0,
+   "blankPct": 89
+  },
+  {
+   "app": "com.google.android.apps.maps",
+   "settledMs": 418,
+   "nodes": 33,
+   "controls": 13,
+   "unnamed": 1,
+   "scrollables": 2,
+   "bigLeaves": 1,
+   "blankPct": 93
+  },
+  {
+   "app": "com.nhn.android.nmap",
+   "settledMs": 3818,
+   "nodes": 160,
+   "controls": 42,
+   "unnamed": 1,
+   "scrollables": 4,
+   "bigLeaves": 0,
+   "blankPct": 54
+  },
+  {
+   "app": "com.reqable.android",
+   "settledMs": 416,
+   "nodes": 15,
+   "controls": 5,
+   "unnamed": 5,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 97
+  },
+  {
+   "app": "com.android.chrome",
+   "settledMs": 465,
+   "nodes": 52,
+   "controls": 29,
+   "unnamed": 0,
+   "scrollables": 2,
+   "bigLeaves": 0,
+   "blankPct": 52
+  }
+ ]
+}

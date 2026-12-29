@@ -77,6 +77,7 @@ describe('runTests · trace', () => {
     const act = trace.steps.find((s) => s.kind === 'act')!;
     vexpect(act.turns!.map((t) => [t.tool, t.ref, t.result])).toEqual([['type', '@e2', 'ok'], ['tap', '@e4', 'ok'], ['done', undefined, 'ok']]);
     vexpect(act.turns![1]!.change).toMatch(/환영합니다/);
+    vexpect(act.turns!.every((t) => t.timing !== undefined)).toBe(true); // 단계별 시간(screen-vision 01)
     vexpect(JSON.stringify(trace)).not.toContain('qa-secret-ish');
   });
 

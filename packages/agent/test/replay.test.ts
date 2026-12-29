@@ -123,7 +123,7 @@ describe('입력창 라벨(실기기 YouTube: 검색창에 직전 검색어가 �
 });
 
 describe('replayRecording · gap 항목(recording-cache 08)', () => {
-  const gapEntry = (reason: 'minted-token' | 'date' = 'minted-token'): CacheEntry => entry({
+  const gapEntry = (reason: 'minted-token' | 'date' | 'visual-target' = 'minted-token'): CacheEntry => entry({
     actions: [{ tool: 'type', target: { role: 'textbox', testId: 'com.app:id/username', placeholder: '아이디' }, text: 'qa', summary: 'type textbox [아이디]' }],
     end: { anchors: [] }, gap: { reason },
   });
@@ -133,6 +133,12 @@ describe('replayRecording · gap 항목(recording-cache 08)', () => {
     const r = await replayRecording(engine, gapEntry(), { goal, secrets: secrets() });
     expect(r).toMatchObject({ outcome: 'diverged', executed: 1, total: 1, done: ['type textbox [아이디]'], reason: expect.stringMatching(/이번 실행의 값.*minted-token/) });
     expect(engine.performed.map((p) => [p.ref, p.action, p.arg])).toEqual([['@e2', 'type', 'qa']]);
+  });
+
+  it('visual-target: 값이 아니라 그림에서 찾을 대상이라고 말한다(screen-vision 08)', async () => {
+    const r = await replayRecording(login(), gapEntry('visual-target'), { goal, secrets: secrets() });
+    expect(r).toMatchObject({ outcome: 'diverged', gap: 'visual-target', reason: expect.stringMatching(/트리에 없어/) });
+    expect((r as { reason: string }).reason).not.toMatch(/값/);
   });
 
   it('이어받을 화면(startRoot)도 돌려준다 — 끝 anchor 는 재생 시작 화면 기준이다', async () => {

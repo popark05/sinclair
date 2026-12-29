@@ -11,7 +11,7 @@ struct RunnerError: Error {
 }
 
 final class Runner {
-  static let version = "0.4.0"
+  static let version = "0.4.1"
   private let token: String
   /// XCTest 실패 기록을 요청 오류로 바꾸기 위한 고리(RunnerTests.record 가 채운다)
   private let takeIssue: () -> String?
@@ -134,7 +134,17 @@ final class Runner {
   private func point(_ b: [String: Any], _ kx: String = "x", _ ky: String = "y") throws -> XCUICoordinate {
     guard let x = (b[kx] as? NSNumber)?.doubleValue, let y = (b[ky] as? NSNumber)?.doubleValue else { throw RunnerError("좌표가 없음(\(kx), \(ky))") }
     // 화면 왼쪽 위 기준 절대 좌표(포인트). springboard 는 늘 전체 화면이다
-    return app(springboard).coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y))
+    let screen = app(springboard)
+    Runner.skipInterruptionCheck(screen)
+    return screen.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y))
+  }
+
+  /// 좌표 입력 앞의 '방해하는 창 검사' 를 뺀다. 그 검사는 앞 앱의 애니메이션이 끝나기를 60초까지 기다려, 광고·영상이 계속 움직이는 목록에서
+  /// 러너 전체가 멈추고 호스트가 포기한 뒤에야 입력이 나갔다(screen-vision 17, 실기 iOS 27 네이버 지도). 알림창은 호스트가 트리의 alert 로 따로 본다.
+  /// 공개 API 가 아니라서 없는 Xcode 에서는 예전처럼 기다린다
+  private static func skipInterruptionCheck(_ a: XCUIApplication) {
+    let set = NSSelectorFromString("setDoesNotHandleUIInterruptions:")
+    if a.responds(to: set) { a.setValue(true, forKey: "doesNotHandleUIInterruptions") } else { NSLog("sinclair-runner: doesNotHandleUIInterruptions 없음 — 움직이는 화면에서 입력이 느릴 수 있음") }
   }
 
   private static let resources: [String: XCUIProtectedResource] = [

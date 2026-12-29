@@ -1,0 +1,154 @@
+{
+ "at": "2026-12-28T04:18:03.974Z",
+ "viewport": {
+  "width": 412,
+  "height": 800
+ },
+ "ok": true,
+ "bad": [],
+ "rows": [
+  {
+   "page": "settings",
+   "kind": "A",
+   "tasks": 4,
+   "nodes": 18,
+   "controls": 7,
+   "unnamed": 0,
+   "scrollables": 1,
+   "bigLeaves": 0,
+   "blankPct": 75
+  },
+  {
+   "page": "profile",
+   "kind": "A",
+   "tasks": 3,
+   "nodes": 11,
+   "controls": 5,
+   "unnamed": 0,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 92
+  },
+  {
+   "page": "mail",
+   "kind": "B",
+   "tasks": 2,
+   "nodes": 8,
+   "controls": 4,
+   "unnamed": 4,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 90
+  },
+  {
+   "page": "player",
+   "kind": "B",
+   "tasks": 2,
+   "nodes": 10,
+   "controls": 5,
+   "unnamed": 5,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 90
+  },
+  {
+   "page": "contacts",
+   "kind": "B",
+   "tasks": 2,
+   "nodes": 19,
+   "controls": 9,
+   "unnamed": 9,
+   "scrollables": 1,
+   "bigLeaves": 0,
+   "blankPct": 87
+  },
+  {
+   "page": "editor",
+   "kind": "B",
+   "tasks": 2,
+   "nodes": 9,
+   "controls": 5,
+   "unnamed": 5,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 89
+  },
+  {
+   "page": "camera",
+   "kind": "B",
+   "tasks": 2,
+   "nodes": 8,
+   "controls": 5,
+   "unnamed": 5,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 90
+  },
+  {
+   "page": "floor",
+   "kind": "D",
+   "tasks": 2,
+   "nodes": 4,
+   "controls": 0,
+   "unnamed": 0,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 95
+  },
+  {
+   "page": "keypad",
+   "kind": "D",
+   "tasks": 2,
+   "nodes": 3,
+   "controls": 0,
+   "unnamed": 0,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 96
+  },
+  {
+   "page": "chart",
+   "kind": "D",
+   "tasks": 2,
+   "nodes": 4,
+   "controls": 0,
+   "unnamed": 0,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 94
+  },
+  {
+   "page": "map",
+   "kind": "D",
+   "tasks": 3,
+   "nodes": 4,
+   "controls": 0,
+   "unnamed": 0,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 94
+  },
+  {
+   "page": "rowicon",
+   "kind": "D",
+   "tasks": 2,
+   "nodes": 11,
+   "controls": 3,
+   "unnamed": 0,
+   "scrollables": 1,
+   "bigLeaves": 0,
+   "blankPct": 79
+  },
+  {
+   "page": "seats",
+   "kind": "D",
+   "tasks": 2,
+   "nodes": 4,
+   "controls": 0,
+   "unnamed": 0,
+   "scrollables": 0,
+   "bigLeaves": 0,
+   "blankPct": 94
+  }
+ ]
+}

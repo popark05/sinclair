@@ -55,7 +55,7 @@ const agent = async (): Promise<SessionAgent> => {
   const status = await agentStatus();
   if (!status.ready) throw new Error(status.reason ?? '에이전트를 쓸 수 없음');
   const a = agentFromEnv(process.env);
-  agentSetup = { executor: a.executor, ...(a.maxTurns !== undefined ? { maxTurns: a.maxTurns } : {}), ...(a.timeoutMs !== undefined ? { timeoutMs: a.timeoutMs } : {}) };
+  agentSetup = { executor: a.executor, ...(a.pii ? { pii: a.pii } : {}), ...(a.vision ? { vision: a.vision } : {}), ...(a.maxTurns !== undefined ? { maxTurns: a.maxTurns } : {}), ...(a.timeoutMs !== undefined ? { timeoutMs: a.timeoutMs } : {}) };
   return agentSetup;
 };
 /** 자격 증명·API 연결 점검(토큰 세기 한 번, 과금 없음). 준비되면 기억, 아니면 다음에 다시 본다 */

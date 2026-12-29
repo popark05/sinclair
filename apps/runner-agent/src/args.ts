@@ -143,13 +143,16 @@ const OPTIONS = [
 const AGENT_ENV_HELP = `agent.act(모델) 환경변수:
   ANTHROPIC_API_KEY                 Claude API 키(또는 ANTHROPIC_AUTH_TOKEN·ANTHROPIC_PROFILE). 없으면 agent.act 를 쓰는 테스트만 blocked(agent-config)
   ANTHROPIC_BASE_URL                API 주소(기본 공식 API)
-  SINCLAIR_AGENT_MODEL              모델 (기본 claude-sonnet-5-5; claude-opus-5-5, claude-haiku-5-5)
+  SINCLAIR_AGENT_MODEL              모델 (기본 claude-sonnet-5-6; claude-opus-5-5, claude-haiku-5-5)
   SINCLAIR_AGENT_MODEL_EFFORT       low|medium|high|xhigh|max (기본 medium)
   SINCLAIR_AGENT_MODEL_TIMEOUT_MS   모델 요청 하나의 기한 (기본 60000)
   SINCLAIR_AGENT_MODEL_RETRIES      일시 오류(연결·429·5xx) 재시도 (기본 2)
   SINCLAIR_AGENT_MODEL_MAX_TOKENS   요청 하나의 최대 출력 토큰 (기본 8192)
   SINCLAIR_AGENT_MODEL_BATCH        0 이면 한 턴에 도구 하나만 (기본 1: 입력 뒤 확인까지 한 번에)
-  SINCLAIR_AGENT_MODEL_PIXELS       1 이면 화면 이미지도 보낸다 (기본 0: 접근성 트리만)
+  SINCLAIR_AGENT_VISION             화면 이미지를 필요한 턴에만 보낼 곳, 쉼표 구분: explore, act, judge (기본 없음: 접근성 트리만). SINCLAIR_AGENT_VISION_APPS 도 있어야 보낸다.
+                                    tap_at 을 더하면 트리에 없는 대상(지도·차트·캔버스)을 그림의 좌표로 누른다 — 실제 차·결제가 연결된 앱에서는 켜지 않는다
+  SINCLAIR_AGENT_VISION_APPS        이미지를 보내도 되는 앱(Android 패키지·iOS 번들 id·웹 origin), 쉼표 구분. 비밀값을 쓰는 테스트와 개인정보·비밀번호 칸·키보드가 보이는 화면은 허용한 앱이어도 보내지 않는다. 시험 계정으로만 쓴다
+  SINCLAIR_AGENT_MODEL_PIXELS       1 이면 필요한 턴이 아니라 매 턴 보낸다 (기본 0). 허용한 앱·막는 규칙은 같다
   SINCLAIR_AGENT_ACT_MAX_TURNS      act 하나의 턴 한도 (기본 20)
   SINCLAIR_AGENT_LEDGER_BUDGET      한 턴 요청(user 메시지)의 추정 토큰 예산 (기본 8000). 넘으면 오래된 턴 요약·사유 자르기·최근 턴 줄이기·화면 자르기 순
   SINCLAIR_AGENT_LEDGER_SUMMARY_MODEL  접힌 8턴 묶음을 요약할 모델 (예: claude-haiku-5-5, 기본 없음 = 결정적 요약)

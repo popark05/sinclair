@@ -3,7 +3,7 @@
 // 키보드·같은 호출의 연속 실패는 화면이 아니라 액션 결과로 알 수 있어 루프(loop.ts)가 다룬다.
 import { describeSystemAlert, systemAlertOf, type SemanticNode } from '@sinclair/protocol';
 
-export type IncidentKind = 'permission' | 'app-error' | 'system-alert' | 'left-app' | 'keyboard' | 'action-failed';
+export type IncidentKind = 'permission' | 'app-error' | 'system-alert' | 'popup' | 'left-app' | 'keyboard' | 'action-failed';
 export type IncidentRecovery =
   | { kind: 'tap'; ref: string; label: string }
   | { kind: 'tap-then-reopen'; ref: string; label: string }
@@ -49,12 +49,30 @@ export function packageOf(root: SemanticNode): string | undefined {
   return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
+/** 화면에 섞여 보이는, 목록에 없는 앱(resource-id 패키지). 틀 자원('android')은 앱이 아니다 — 상태 표시줄·알림 창(systemui)은 다른 앱으로 친다 */
+export function foreignPackage(root: SemanticNode, allowed: ReadonlySet<string>): string | undefined {
+  for (const n of nodes(root)) { const p = pkgOf(n.testId); if (p && p !== 'android' && !allowed.has(p)) return p; }
+  return undefined;
+}
+
 function pick(all: SemanticNode[], ids: string[], names: string[]): SemanticNode | undefined {
   for (const id of ids) { const n = all.find((x) => idOf(x.testId) === id); if (n) return n; }
   for (const name of names) { const n = all.find((x) => labelOf(x).toLowerCase() === name); if (n) return n; }
   return undefined;
 }
 const sig = (kind: string, all: SemanticNode[]): string => `${kind}:${all.map((n) => n.testId ?? '').filter(Boolean).sort().join(',')}`;
+
+/** 누르거나 기다릴 것이 없는 역할. 이것뿐이면 읽기만 하는 창이다(진행 표시 slider 는 넣지 않는다 — 처리 중 창) */
+const PASSIVE = new Set(['group', 'view', 'text', 'image', 'root']);
+/**
+ * 화면을 가린 작은 글자 창(도움말 말풍선). 모달 창이 떠 있는 동안 Android 는 뒤 화면을 접근성 창 목록에서 빼서, 화면은 멀쩡한데 트리에는 이 글자만 남는다
+ * (실기 SM-F936N). 스스로 닫지 않는다: 글자만 있는 '처리 중' 창이면 뒤로 가기가 그 일을 취소할 수 있다.
+ */
+function popupText(root: SemanticNode, all: SemanticNode[]): string | undefined {
+  if (!root.rect || root.rect.x <= 0 || root.rect.y <= 0 || root.rect.width <= 0 || root.rect.height <= 0) return undefined;
+  if (!all.every((n) => PASSIVE.has(n.role))) return undefined;
+  return all.map(labelOf).filter((s) => s.trim()).join(' ').slice(0, 80) || undefined;
+}
 
 export function detectIncident(root: SemanticNode, ctx: IncidentContext): Incident | undefined {
   const all = [...nodes(root)];
@@ -85,6 +103,8 @@ export function detectIncident(root: SemanticNode, ctx: IncidentContext): Incide
     const recovery: IncidentRecovery | undefined = wait ? { kind: 'tap', ref: wait.ref, label: labelOf(wait) } : close ? { kind: 'tap-then-reopen', ref: close.ref, label: labelOf(close) } : restart ? { kind: 'tap', ref: restart.ref, label: labelOf(restart) } : undefined;
     return { kind: 'app-error', signature: sig('app-error', aerr), summary: `앱 오류${title ? ` "${labelOf(title)}"` : ''}`, ...(recovery ? { recovery } : {}) };
   }
+  const popup = popupText(root, all);
+  if (popup) return { kind: 'popup', signature: `popup:${popup}`, summary: `작은 창 "${popup}" 이 화면을 가림 — 뒤 화면은 이 창이 떠 있는 동안 트리에 보이지 않는다(사라진 것이 아니다). 도움말·안내면 back 으로 닫아라. 처리 중이라는 글이면 back 이 그 일을 취소할 수 있다` };
   // 앱을 벗어남: 런처면 확실히 튕긴 것이라 다시 연다. 다른 앱(브라우저 로그인·공유 시트)은 목표의 일부일 수 있어 모델에게 알리기만
   const pkg = packageOf(root);
   if (ctx.appPackage && pkg && pkg !== ctx.appPackage) {

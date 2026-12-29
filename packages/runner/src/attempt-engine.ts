@@ -41,3 +41,11 @@ export function attemptEngine(target: Engine): AttemptEngine {
     },
   };
 }
+
+/** 러너가 스스로 하는 기기 호출 하나를 기한 안에서. 넘기면 던지고, 늦게 온 결과는 버린다 */
+export async function withinDeadline<T>(target: Engine, limitMs: number, run: (engine: Engine) => Promise<T>): Promise<T> {
+  const guard = attemptEngine(target);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => { guard.close(); reject(new Error(`${limitMs}ms 안에 끝나지 않음`)); }, limitMs); });
+  try { return await Promise.race([run(guard.engine), late]); } finally { clearTimeout(timer); }
+}

@@ -102,7 +102,7 @@ export interface DeviceParams { deviceId: string }
 export interface TapParams extends DeviceParams { x: number; y: number }
 export interface LongPressParams extends TapParams { /** 기본 800 */ durationMs?: number }
 /** 좌표 키는 camelCase (durationMs 와 같은 규칙) */
-export interface SwipeParams extends DeviceParams { fromX: number; fromY: number; toX: number; toY: number; /** 기본 300 */ durationMs?: number }
+export interface SwipeParams extends DeviceParams { fromX: number; fromY: number; toX: number; toY: number; /** 기본 300 */ durationMs?: number; /** 떼기 전에 끝점에서 멈추는 시간(기본 0). 관성이 없어 민 만큼만 움직인다. 멈출 수 없는 기기 경로는 대신 천천히 민다 */ holdMs?: number }
 export interface TextParams extends DeviceParams { text: string }
 /** KEYCODE_* 상수 또는 숫자 키코드 */
 export interface KeysParams extends DeviceParams { keys: string[] }
@@ -179,6 +179,7 @@ export interface ScreenshotResult { format: 'png'; base64: string }
 /**
  * `device.snapshot` 결과: 같은 순간의 스크린샷과 UI 트리. 녹화 캐시 재생의 앵커 검사가 "그 트리의 그 화면" 을 전제한다.
  * atomic 이 false 면 헬퍼가 원자 캡처를 못 해(Android 11 미만, takeScreenshot 간격 제한 등) 스크린샷을 screencap 으로 따로 찍은 것이다.
+ * iOS 는 러너가 그림과 트리를 차례로 찍어 늘 false.
  */
 export interface SnapshotResult {
   screenshot: ScreenshotResult;

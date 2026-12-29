@@ -66,11 +66,12 @@ describe('createIosBackend', () => {
   it('화면(픽셀 트리·스냅샷)·입력(픽셀 → 포인트)·키·뒤로(왼쪽 가장자리 스와이프)·앱·앞 화면 앱', async () => {
     const { backend, runner } = await setup();
     expect(await backend.dumpUi(UDID)).toMatchObject({ role: 'root', children: [{ role: 'button', name: '설정', testId: 'settings', rect: { x: 30, y: 30 } }] });
-    expect(await backend.snapshot(UDID)).toMatchObject({ atomic: true, screenshot: { base64: Buffer.from('PNG!').toString('base64') } });
+    expect(await backend.snapshot(UDID)).toMatchObject({ atomic: false, screenshot: { base64: Buffer.from('PNG!').toString('base64') } });
     await backend.tap(UDID, { x: 300, y: 600 });
     await backend.text(UDID, 'qa');
     await backend.keys(UDID, ['KEYCODE_ENTER']);
     await backend.button(UDID, 'back');
+    await backend.swipe(UDID, { x: 300, y: 900 }, { x: 300, y: 300 }, 300, 150); // 멈춰도 관성이 남는다: 천천히
     await backend.button(UDID, 'home');
     await backend.launchApp(UDID, 'com.apple.Preferences');
     await backend.terminateApp(UDID, 'com.apple.Preferences');
@@ -80,6 +81,7 @@ describe('createIosBackend', () => {
       { action: 'type', text: 'qa' },
       { action: 'key', key: 'return' },
       { action: 'swipe', fromX: 1, fromY: 448, toX: 276, toY: 448, durationMs: 300 },
+      { action: 'swipe', fromX: 100, fromY: 300, toX: 100, toY: 100, durationMs: 1200 },
       { action: 'button', button: 'home' },
     ]);
     expect(runner.state.apps).toEqual([{ action: 'launch', bundleId: 'com.apple.Preferences' }, { action: 'terminate', bundleId: 'com.apple.Preferences' }]);

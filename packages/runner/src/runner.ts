@@ -2,17 +2,17 @@
 // 워커당 엔진 1개. 테스트마다 session.open, 실패한 테스트 직후 restart. CLI 는 범위 밖(프로그램 방식 호출).
 // test() 레지스트리가 모듈 전역이라 한 프로세스에서 runTests 를 동시에 두 번 돌리면 등록이 섞인다. 그래서 runTests 는 프로세스 안에서 직렬화된다(아래 chain).
 import { randomUUID } from 'node:crypto';
-import { attemptEngine } from './attempt-engine.ts';
+import { attemptEngine, withinDeadline } from './attempt-engine.ts';
 import { monotonicClock } from './clock.ts';
 import { crashLine, formatDeviceLog, readDeviceLog } from './device-log.ts';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type AppNotes, type JudgeResult, type PiiFilter, type StepExecutor } from '@sinclair/agent';
+import { runAct, actProgressOf, replayRecording, cacheableRecording, appOf, judgeAssert, judgeWaitFor, judgeExtract, ModelConfigError, SecretBox, SECRET_NAME, secretPlaceholder, DEFAULT_PII, type AgentTurn, type AppNotes, type JudgeResult, type PiiFilter, type StepExecutor, type VisionOptions, pictureSummary } from '@sinclair/agent';
 import { APP_CRASH_MAX, hasAnyTag, EngineError, parseRunEvent, CACHE_SCHEMA, CACHE_LIMITS, type AttemptFinished, type AttemptResult, type CacheEntry, type CacheGapReason, type CacheStore, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cache.ts';
 import { createScreen, type StepEvent } from './screen.ts';
-import { TRACE_SCHEMA, TRACE_LIMITS, traceArtifactKey, type Trace, type TraceStep, type TraceTurn } from '@sinclair/protocol';
+import { TRACE_SCHEMA, TRACE_LIMITS, traceArtifactKey, type Trace, type TraceStep, type TraceTurn, type TurnTiming } from '@sinclair/protocol';
 import { expect as makeExpect, AssertionError } from './expect.ts';
 import { drainRegistry, type Fixtures, type TestCase } from './test.ts';
 
@@ -69,7 +69,7 @@ export interface RunOptions {
   /** 취소 신호. abort 되면 진행 중 테스트는 끝까지 가고(러너는 테스트 중간 중단을 지원하지 않는다), 그 테스트의 남은 재시도와 다음 테스트들은 skipped 로 기록되며 run 은 cancelled 로 끝난다 */
   signal?: AbortSignal;
   /** agent.act 의 실행기(모델)와 한도. 없으면 agent.act 는 설정 오류로 실패한다 */
-  agent?: { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter | false; /** 앱 노트(사람이 쓴 앱별 지식): act 요청에만 참고로 싣는다. 판정(assert·waitFor·extract)에는 싣지 않는다 */ appNotes?: AppNotes };
+  agent?: { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; safetyNet?: { pixels?: boolean }; incidents?: { permission?: 'allow' | 'deny' }; pii?: PiiFilter | false; /** 화면 그림(screen-vision 06): 켤 곳과 허용 앱 */ vision?: VisionOptions; /** 앱 노트(사람이 쓴 앱별 지식): act 요청에만 참고로 싣는다. 판정(assert·waitFor·extract)에는 싣지 않는다 */ appNotes?: AppNotes };
   /** 녹화 캐시(recording-cache): agent.act 가 한 액션을 기록해 두고 다음 실행에 재생한다. 없거나 mode off 면 끔. 기본 mode read-write */
   cache?: { store: CacheStore; mode?: CacheMode; /** 재생: 대상이 없을 때 기다리는 상한(기본 3초) */ findTimeoutMs?: number; /** 재생: 끝 anchor 를 기다리는 상한(기본 5초) */ endTimeoutMs?: number; /** 재생: 끝난 뒤 화면이 잠잠해지기를 기다리는 상한(기본 4초, 자동재생 화면은 여기까지 간다) */ settleCapMs?: number };
   /** failed 테스트를 다시 돌리는 횟수(기본 0, 최대 5). 시도마다 새 Attempt(attemptNo 2, 3…)로 보고하고 재시도 전에 앱을 다시 띄운다. blocked·skipped 는 재시도하지 않는다 */
@@ -79,6 +79,8 @@ export interface RunOptions {
   /** 테스트 시도 하나의 전체 기한(ms, 기본 10분, 0 이면 끔). 넘기면 failed(test-timeout)로 끝내고 앱을 다시 띄워 다음으로 간다 — 멈춘 테스트가 기기를 계속 붙잡지 않게.
    *  debug 가 있으면 사람이 멈춰 둔 시간이 섞이므로 재지 않는다 */
   testTimeoutMs?: number;
+  /** 실패한 시도의 정리(화면·로그 저장, 앱 다시 띄우기) 전체 기한(ms, 기본 3분). 기기가 응답하지 않으면 남은 정리를 건너뛰고 다음으로 간다. 트레이스 화면 한 장은 1분과 이 값 중 짧은 쪽까지 기다린다 */
+  cleanupTimeoutMs?: number;
   /** 테스트 파일 하나를 불러오는 기한 ms(기본 60초). 최상위 await 가 끝나지 않는 파일이 Run 을 멈추지 않게 */
   loadTimeoutMs?: number;
   /** 식별자(제어 평면의 Run/Cycle 과 맞출 때). runId 는 없으면 생성, cycleId/deviceId 는 모르면 이벤트에서 생략 */
@@ -142,6 +144,10 @@ export interface RunReport {
 const DEFAULT_TIMEOUT_MS = 10_000;
 /** 에이전트 목표 하나의 기본 한도가 2분이라 목표 몇 개와 결정적 스텝이 넉넉히 들어간다 */
 export const DEFAULT_TEST_TIMEOUT_MS = 600_000;
+/** 가장 긴 기기 호출(앱 실행 130초) 하나는 끝까지 기다릴 만큼 */
+const DEFAULT_CLEANUP_TIMEOUT_MS = 180_000;
+/** 트레이스 화면 한 장: 스냅샷 RPC 한 번(30초)보다 넉넉하게 */
+const TRACE_SHOT_TIMEOUT_MS = 60_000;
 /** 기한 뒤 진행 중이던 agent.act 가 멈추며 모델 비용을 스텝으로 남길 여유 */
 const TIMEOUT_GRACE_MS = 1_000;
 /** 기한 순간 이미 기기로 간 호출을 기다리는 상한: 디바이스 RPC 한 번의 기한과 같다 */
@@ -217,6 +223,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   const halt = (): void => { stopped = true; cutShort = true; };
   if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) throw new RangeError(`retries 는 0~${MAX_RETRIES} 의 정수여야 함: ${retries}`);
   const testTimeoutMs = options.debug ? 0 : options.testTimeoutMs ?? DEFAULT_TEST_TIMEOUT_MS;
+  const cleanupTimeoutMs = options.cleanupTimeoutMs ?? DEFAULT_CLEANUP_TIMEOUT_MS;
+  if (!(cleanupTimeoutMs > 0 && cleanupTimeoutMs <= MAX_TIMER_MS)) throw new RangeError(`cleanupTimeoutMs 는 0 보다 크고 ${MAX_TIMER_MS} 이하여야 함: ${cleanupTimeoutMs}`);
   if (!(testTimeoutMs >= 0 && testTimeoutMs <= MAX_TIMER_MS)) throw new RangeError(`testTimeoutMs 는 0 이상 ${MAX_TIMER_MS} 이하여야 함: ${testTimeoutMs}`);
   const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
   const events: RunEvent[] = [];
@@ -233,14 +241,17 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   // 문자열 잎만 가린다: 직렬화한 글을 가리면 숫자처럼 보이는 값(PIN)이 키·숫자를 바꿔 JSON 을 깬다
   const hideDeep = <T>(v: T): T => { const a = secretBox.redactDeep(v); return pii ? pii.redactDeep(a) : a; };
   /** 트레이스의 act 턴: 툴·대상 ref·결과·사유·화면 변화(가림). 입력한 글자(type 의 text)는 남기지 않는다 */
-  const traceTurns = (history: readonly AgentTurn[]): TraceTurn[] => history.slice(0, TRACE_LIMITS.turns).map((h) => {
+  const traceTurns = (history: readonly AgentTurn[], timings: readonly TurnTiming[] = []): TraceTurn[] => history.slice(0, TRACE_LIMITS.turns).map((h, i) => {
     const ref = (h.call?.input as { ref?: unknown } | undefined)?.ref;
     const cut = (t: string) => hide(t).slice(0, TRACE_LIMITS.text);
     return { ...(h.call ? { tool: h.call.name } : {}), ...(typeof ref === 'string' && /^@[\w:.-]{1,40}$/.test(ref) ? { ref } : {}), result: h.result,
-      ...(h.detail ? { detail: cut(h.detail) } : {}), ...(h.change ? { change: cut(h.change) } : {}), ...(h.guard ? { guard: h.guard } : {}), ...(h.retargeted ? { retargeted: h.retargeted } : {}) };
+      ...(h.detail ? { detail: cut(h.detail) } : {}), ...(h.change ? { change: cut(h.change) } : {}), ...(h.guard ? { guard: h.guard } : {}), ...(h.retargeted ? { retargeted: h.retargeted } : {}), ...(timings[i] ? { timing: timings[i] } : {}) };
   });
   // 화면 이미지는 가릴 수 없다: 이미지를 모델에 보내는 실행기면 한 번 알린다
-  if (pii && options.agent?.executor.pixels) warnings.push('화면 이미지를 모델에 보내는 실행기라 개인정보 가림이 이미지에는 적용되지 않는다(SINCLAIR_AGENT_MODEL_PIXELS)');
+  if (options.agent && (options.agent.executor.pixels || options.agent.vision?.act || options.agent.vision?.judge)) {
+    if (!options.agent.vision?.apps.length) warnings.push('화면 이미지를 켰지만 허용한 앱이 없어 보내지 않는다(SINCLAIR_AGENT_VISION_APPS)');
+    else if (pii) warnings.push('화면 이미지를 모델에 보낸다: 글에서 개인정보가 보이는 화면은 막지만, 사진·캔버스 속 개인정보는 가리지 못한다(SINCLAIR_AGENT_VISION)');
+  }
   // 발생 즉시 Reporter 로 넘긴다. Reporter 의 실패·지연이 테스트 실행을 막지 않도록 기다리지 않고 run 끝에 모아서 기다린다
   // 식별 필드는 가리지 않는다: testId(테스트 이름)의 번호가 가려지면 서로 다른 테스트가 control-plane 에서 하나로 합쳐진다
   const IDENTITY = ['eventId', 'runId', 'attemptId', 'testId', 'cycleId', 'targetId', 'deviceId', 'agentId'] as const;
@@ -359,6 +370,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const engine = guard?.engine ?? options.engine;
     /** 기한이 지나 시도를 끝냈다: 멈추지 못한 테스트 코드가 뒤늦게 내는 스텝을 버린다 */
     let over = false;
+    /** 정리가 기한을 넘겨 버려졌다 */
+    let abandoned = false;
     /** 기한에 닿으면 진행 중인 agent.act 를 멈춘다 */
     const expiry = new AbortController();
     let acting = 0;
@@ -426,7 +439,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       traceSteps.push(t);
       const name = String(ev.stepIndex).padStart(3, '0');
       traceChain = traceChain.then(async () => {
-        const obs = await options.engine.observe({ pixels: true });
+        const obs = await withinDeadline(options.engine, Math.min(TRACE_SHOT_TIMEOUT_MS, cleanupTimeoutMs), (e) => e.observe({ pixels: true }));
         await fs.mkdir(traceDir, { recursive: true });
         await fs.writeFile(path.join(traceDir, `${name}.tree.json`), JSON.stringify({ root: hideDeep(obs.root), atomic: obs.atomic ?? null }));
         t.tree = `${name}.tree.json`;
@@ -482,6 +495,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
     const screen = createScreen(engine, { timeoutMs, onStep, reveal, beforeStep: gate });
     /** 판정 동사 하나 = 스텝 하나. 거짓·기한 초과·못 찾음은 판정 실패(assertion), 모델이 계약을 어긴 답은 agent, secure 는 엔진 오류(secure-read) 그대로.
      *  스텝에는 질문과 판정·근거만 남기고 추출한 값은 남기지 않는다(화면의 개인정보일 수 있다) */
+    const judgeVision = options.agent?.vision ? { vision: options.agent.vision } : {};
     async function judgeStep<V>(kind: 'assert' | 'waitFor' | 'extract', verb: string, question: string, run: (executor: StepExecutor) => Promise<JudgeResult<V>>): Promise<JudgeResult<V>> {
       if (!options.agent) throw new ModelConfigError(`${verb} 를 쓰려면 runTests 에 agent.executor(모델 실행기)가 필요함`);
       const head = `${verb} ${JSON.stringify(question)}`;
@@ -496,14 +510,16 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         onStep({ kind, instruction: head, durationMs: Date.now() - started, ...(p ? { modelCalls: p.modelCalls, ...(p.usage ? { usage: p.usage } : {}) } : {}), error: err instanceof Error ? err.message : String(err) });
         throw err;
       }
+      const picked = pictureSummary(r.pictures);
+      const pictures = picked ? ` [${picked}]` : '';
       const stats = { modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}) };
       if (r.ok) {
         // extract 는 근거 문구에도 값이 들어가므로(모델이 "합계 12,300원 에서 읽음" 처럼 쓴다) 근거 노드 ref 만 남긴다
         const done = kind === 'extract' ? `추출함 (${(r.sourceRefs ?? []).filter((x) => /^@[\w:.-]{1,40}$/.test(x)).slice(0, 5).join(', ')})` : `참: ${short(r.reason)}`;
-        onStep({ kind, instruction: `${head} → ${done}`, durationMs: Date.now() - started, ...stats });
+        onStep({ kind, instruction: `${head} → ${done}${pictures}`, durationMs: Date.now() - started, ...stats });
         return r;
       }
-      onStep({ kind, instruction: head, durationMs: Date.now() - started, ...stats, error: `${r.failure}: ${short(r.reason)}` });
+      onStep({ kind, instruction: `${head}${pictures}`, durationMs: Date.now() - started, ...stats, error: `${r.failure}: ${short(r.reason)}` });
       if (r.failure === 'invalid') throw new AgentActError(`${head} 실패: ${r.reason}`);
       throw new AssertionError(verb, question, r.failure, `${head} ${r.failure === 'false' ? '거짓' : r.failure === 'timeout' ? '기한 초과' : '찾지 못함'}: ${r.reason}`);
     }
@@ -574,7 +590,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           let r;
           acting++;
           try {
-            r = await runAct(engine, goal, { executor: options.agent.executor, signal: expiry.signal, ...(options.agent.appNotes ? { appNotes: options.agent.appNotes } : {}), secrets: secretBox, pii: pii ?? false, ...(prefix ? { replayedPrefix: { done: prefix.done, total: prefix.total, reason: prefix.reason, ...(prefix.gap ? { gap: prefix.gap } : {}) }, ...(prefix.startRoot ? { anchorsFrom: prefix.startRoot } : {}) } : {}), ...(options.agent.safetyNet ? { safetyNet: options.agent.safetyNet } : {}), ...(options.agent.incidents ? { incidents: options.agent.incidents } : {}), ...(options.agent.maxTurns !== undefined ? { maxTurns: options.agent.maxTurns } : {}), ...(options.agent.timeoutMs !== undefined ? { timeoutMs: options.agent.timeoutMs } : {}) });
+            r = await runAct(engine, goal, { executor: options.agent.executor, signal: expiry.signal, ...(options.agent.appNotes ? { appNotes: options.agent.appNotes } : {}), secrets: secretBox, pii: pii ?? false, ...(prefix ? { replayedPrefix: { done: prefix.done, total: prefix.total, reason: prefix.reason, ...(prefix.gap ? { gap: prefix.gap } : {}) }, ...(prefix.startRoot ? { anchorsFrom: prefix.startRoot } : {}) } : {}), ...(options.agent.vision ? { vision: options.agent.vision } : {}), ...(options.agent.safetyNet ? { safetyNet: options.agent.safetyNet } : {}), ...(options.agent.incidents ? { incidents: options.agent.incidents } : {}), ...(options.agent.maxTurns !== undefined ? { maxTurns: options.agent.maxTurns } : {}), ...(options.agent.timeoutMs !== undefined ? { timeoutMs: options.agent.timeoutMs } : {}) });
           } catch (err) {
             // 관찰 실패·인프라 오류(기기 없음 등)로 루프가 던져도 act 스텝은 남긴다(act 하나 = 스텝 하나). 오류는 그대로 올려 엔진 코드가 errorCode 가 된다
             const p = actProgressOf(err); // 던지기 전까지 쓴 모델 호출·토큰도 비용으로 남긴다
@@ -594,6 +610,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           }).join(', ');
           // 자동 복구한 Incident: 종류→복구 동작 ×횟수(버튼 문구는 시스템 창의 것이라 비밀값이 아니지만 길이를 묶는다)
           const incidents = r.incidents?.length ? ` [Incident: ${r.incidents.map((i) => `${i.kind}→${i.action.slice(0, 40)} ×${i.count}`).join(', ')}]` : '';
+          const picked = pictureSummary(r.pictures);
+          const pictures = picked ? ` [${picked}]` : '';
           // 녹화 계획: 저장할 항목, 못 하면 그 이유(recording-cache 11). 스텝 줄에 이유를 싣기 위해 스텝을 내기 전에 정한다
           // 이번 실행의 값(gap)을 입력한 act 는 그 앞까지만 항목이 된다(cacheableRecording). 이어받았으면 재생이 한 앞 액션이 앞에 붙는다.
           // 이어받은 부분이 첫 액션부터 gap 이면 에이전트 쪽은 비고, 항목은 재생한 앞 액션 + gap 표시다(재생이 그 자리에서 다시 이어받는다)
@@ -613,8 +631,8 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
               else plannedEntry = { schema: CACHE_SCHEMA, createdAt: new Date().toISOString(), recordedBy: { ...(options.agentId ? { agentId: options.agentId } : {}) }, start, actions, end, ...(gap ? { gap } : {}), ...(about ? { about } : {}) };
             }
           }
-          const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
-          onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live', ...(options.trace ? { turns: traceTurns(r.history) } : {}) });
+          const instruction = `act ${JSON.stringify(goal)} → ${handOff ? `${handOff} → ` : ''}${tools || '(툴 없음)'} (${r.turns}턴)${incidents}${pictures}${notRecordedReason ? ` [녹화 안 함: ${NOT_RECORDED_TEXT[notRecordedReason]}]` : ''}`;
+          onStep({ kind: 'act', instruction, durationMs: Date.now() - started, modelCalls: r.modelCalls, ...(r.usage ? { usage: r.usage } : {}), ...(r.ok ? {} : { error: r.reason ?? '실패' }), cache: handOff ? 'handed-off' : 'live', ...(options.trace ? { turns: traceTurns(r.history, r.timings) } : {}) });
           if (prefix && key) consumed.push({ stepIndex: steps.length - 1, key });
           // 이어받은 act 의 녹화 = 재생이 한 앞 액션 + 에이전트가 이어서 한 액션(시작 전제는 원래 녹화의 것). 검증 뒤 커밋되면 옛 녹화를 덮어 고친다
           if (plannedEntry && key) staged.push({ stepIndex: steps.length - 1, key, entry: plannedEntry });
@@ -626,9 +644,9 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
           }
           if (!r.ok) throw new AgentActError(`agent.act ${JSON.stringify(goal)} 실패: ${r.reason}`);
         },
-        assert: (statement) => judgeStep('assert', 'agent.assert', statement, (executor) => judgeAssert(engine, statement, { executor, secrets: secretBox, pii: pii ?? false })).then(() => undefined),
+        assert: (statement) => judgeStep('assert', 'agent.assert', statement, (executor) => judgeAssert(engine, statement, { executor, secrets: secretBox, pii: pii ?? false, ...judgeVision })).then(() => undefined),
         waitFor: (condition, o) => judgeStep('waitFor', 'agent.waitFor', condition, (executor) => judgeWaitFor(engine, condition, { executor, secrets: secretBox, pii: pii ?? false, ...o })).then(() => undefined),
-        extract: (what, type) => judgeStep('extract', 'agent.extract', what, (executor) => judgeExtract(engine, what, type, { executor, secrets: secretBox, pii: pii ?? false })).then((r) => r.value!),
+        extract: (what, type) => judgeStep('extract', 'agent.extract', what, (executor) => judgeExtract(engine, what, type, { executor, secrets: secretBox, pii: pii ?? false, ...judgeVision })).then((r) => r.value!),
       },
       attemptNo,
       secret(name) {
@@ -688,11 +706,20 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       // 기기가 없거나 모델 실행기 설정이 틀렸으면 테스트 판정이 아니다(재시도해도 같다)
       const deviceGone = error instanceof EngineError && error.code === 'device-unavailable';
       const blocked = deviceGone || error instanceof ModelConfigError || error instanceof SecretMissingError || error instanceof AgentBlockedError;
-      await capture(attemptId).catch((err: unknown) => attemptWarnings.push(`아티팩트 저장 실패: ${errorMessage(err)}`));
-      // restart 가 앱을 다시 띄우기 전에. 기기·설정 문제로 막힌 시도는 앱 탓이 아니니 읽지 않는다
-      if (!blocked) await captureLog(attemptId).catch((err: unknown) => attemptWarnings.push(`앱 로그를 읽지 못함: ${errorMessage(err)}`));
-      // 실패한 시도가 남긴 앱 상태를 바로 버린다(재시도·다음 테스트·마지막 테스트 모두). 기기가 없으면 restart 도 안 되므로 건너뛴다
-      if (!deviceGone) await session('restart', undefined, options.engine).catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
+      const cleaning = attemptEngine(options.engine);
+      const cleanup = async (): Promise<void> => {
+        await capture(attemptId, cleaning.engine).catch((err: unknown) => attemptWarnings.push(`아티팩트 저장 실패: ${errorMessage(err)}`));
+        // restart 가 앱을 다시 띄우기 전에. 기기·설정 문제로 막힌 시도는 앱 탓이 아니니 읽지 않는다
+        if (!blocked) await captureLog(attemptId, cleaning.engine).catch((err: unknown) => attemptWarnings.push(`앱 로그를 읽지 못함: ${errorMessage(err)}`));
+        // 실패한 시도가 남긴 앱 상태를 바로 버린다(재시도·다음 테스트·마지막 테스트 모두). 기기가 없으면 restart 도 안 되므로 건너뛴다
+        if (!deviceGone) await session('restart', undefined, cleaning.engine).catch((err: unknown) => attemptWarnings.push(`restart 실패: ${errorMessage(err)}`));
+      };
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<'late'>((r) => { timer = setTimeout(() => r('late'), cleanupTimeoutMs); });
+      try {
+        // 문을 닫으면 늦게 풀린 정리의 다음 호출은 기기로 가지 않는다(다음 테스트의 앱을 다시 띄우지 않게)
+        if ((await Promise.race([cleanup(), late])) === 'late') { cleaning.close(); abandoned = true; attemptWarnings.push(`정리가 기한 ${cleanupTimeoutMs}ms 안에 끝나지 않아 건너뜀 — 기기가 응답하지 않을 수 있고, 앱이 실패한 화면에 남아 있을 수 있음`); }
+      } finally { clearTimeout(timer); }
       const cache = await settleCache(error);
       return end(finish(blocked ? 'blocked' : 'failed', error, cache));
     }
@@ -714,9 +741,10 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       });
     }
 
-    async function captureLog(id: string): Promise<void> {
-      const log = await readDeviceLog(options.engine, Date.now() - started);
-      if (!log) return;
+    // abandoned: 기한 뒤에 늦게 온 화면·로그는 이미 끝난 시도의 것이라 버린다
+    async function captureLog(id: string, on: Engine): Promise<void> {
+      const log = await readDeviceLog(on, Date.now() - started);
+      if (!log || abandoned) return;
       appCrash = crashLine(log);
       if (appCrash) appCrash = hide(appCrash).slice(0, APP_CRASH_MAX);
       const text = options.artifactsDir ? formatDeviceLog(log) : undefined;
@@ -728,9 +756,10 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       artifacts.push({ kind: 'device-log', key });
     }
 
-    async function capture(id: string): Promise<void> {
+    async function capture(id: string, on: Engine): Promise<void> {
       if (!options.artifactsDir) return;
-      const obs = await options.engine.observe({ pixels: true });
+      const obs = await on.observe({ pixels: true });
+      if (abandoned) return;
       await fs.mkdir(options.artifactsDir, { recursive: true });
       const treeKey = `${id}.screen-tree.json`;
       // 트리는 값 일치로 가린다(secure 가 아닌 칸에 입력한 비밀값). 스크린샷 픽셀은 가릴 수 없다 — 아티팩트 디렉터리는 비밀로 다룬다

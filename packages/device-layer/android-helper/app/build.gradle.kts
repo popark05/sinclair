@@ -12,8 +12,8 @@ android {
         applicationId = "io.sinclair.helper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.2.3"
+        versionCode = 11
+        versionName = "0.2.9"
     }
 
     buildTypes {

@@ -5,7 +5,7 @@ import type { SemanticNode } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
 import { ScenarioBackend } from './scenario-backend.ts';
 
-function setup(opts: { stabilityTimeoutMs?: number; stabilityPollMs?: number; settleChangeMs?: number; launchSettleMs?: number } = {}) {
+function setup(opts: { stabilityTimeoutMs?: number; stabilityPollMs?: number; settleChangeMs?: number; launchSettleMs?: number; blankWaitMs?: number } = {}) {
   const backend = new ScenarioBackend();
   // 가짜 앱은 testId 에 패키지가 없어 '이미 떠 있음' 을 모른다: 실행 대기 상한을 짧게(실행 대기 자체는 그 테스트가 기본값으로 본다)
   const engine = createMobileEngine(rpcOverDispatcher(createDeviceServer([backend])), { deviceId: 'PHONE1', appId: 'com.example.app', launchSettleMs: 200, ...opts });
@@ -33,6 +33,189 @@ describe('createMobileEngine', () => {
     const px = await engine.observe({ pixels: true });
     expect(Array.from(px.pixels!.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
     expect(px.atomic).toBe(true);
+  });
+
+  it('foreground 는 스냅샷을 찍은 뒤에 기기에 묻고, 기기가 모르면 뺀다(screen-vision 05)', async () => {
+    const { backend, engine } = setup();
+    const order: string[] = [];
+    const snapshot = backend.snapshot.bind(backend);
+    backend.snapshot = async () => { order.push('snapshot'); return snapshot(); };
+    expect((await engine.observe({ pixels: true, foreground: true })).foreground).toEqual({}); // 앱·키보드를 모르는 기기
+    order.length = 0;
+    Object.assign(backend, { foregroundApp: async () => { order.push('foreground'); return 'com.example.app'; }, keyboardShown: async () => { order.push('keyboard'); return true; } });
+    expect((await engine.observe({ pixels: true, foreground: true })).foreground).toEqual({ app: 'com.example.app', keyboardShown: true });
+    expect(order[0]).toBe('snapshot');
+    expect(await engine.observe({ pixels: true })).not.toHaveProperty('foreground');
+    // 물어보다 실패하면 모르는 것으로(그림을 보내지 않는 쪽)
+    Object.assign(backend, { foregroundApp: async () => { throw new Error('끊김'); } });
+    expect((await engine.observe({ foreground: true })).foreground).toEqual({ keyboardShown: true });
+  });
+
+  it('screenReads 는 기기에 화면을 물은 횟수: 관찰·스냅샷마다 1. 바로 앞에서 읽은 화면은 위치 확인의 첫 표본이 되어, 화면이 바뀌는 탭은 위치 확인 1 + 전환 대기 2', async () => {
+    const { engine } = setup();
+    await engine.observe();
+    await engine.observe({ pixels: true });
+    expect(engine.screenReads!()).toBe(2);
+    const [btn] = await engine.locate({ role: 'button', name: '로그인' });
+    const before = engine.screenReads!();
+    await engine.perform(btn!.ref, 'tap');
+    expect(engine.screenReads!() - before).toBe(3);
+  });
+
+  it('앞에서 읽은 화면이 오래됐거나 그 사이 입력이 있었으면 위치 확인을 처음부터 새로 읽는다', async () => {
+    const reads = async (between: (e: ReturnType<typeof setup>['engine']) => Promise<unknown>) => {
+      const { engine } = setup();
+      const [btn] = await engine.locate({ role: 'button', name: '로그인' });
+      await between(engine);
+      const before = engine.screenReads!();
+      await engine.perform(btn!.ref, 'tap');
+      return engine.screenReads!() - before;
+    };
+    expect(await reads(() => new Promise((r) => setTimeout(r, 400)))).toBe(4);
+    expect(await reads((e) => e.keyboard!.press('Tab'))).toBe(4);
+  });
+
+  describe('탭 뒤 화면 본문이 아직 비어 있으면 내용이 뜰 때까지 기다린다', () => {
+    const R = (y: number, height: number) => ({ x: 0, y, width: 1080, height });
+    const frame = (...children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children: [{ ref: '@b', role: 'button', name: '뒤로', rect: R(80, 100) }, ...children] });
+    const web = (...children: SemanticNode[]): SemanticNode => frame({ ref: '@w', role: 'webview', rect: R(200, 2000), children }, { ref: '@c', role: 'button', name: '닫기', rect: R(2250, 100) });
+    const loaded = web({ ref: '@t', role: 'text', text: '차량 상태가 양호합니다', rect: R(300, 80) }, { ref: '@g', role: 'button', name: '정비 이력', rect: R(500, 100) });
+    /** 로그인 탭 뒤 dump 마다 stages 의 화면을 차례로(각각 몇 번) 보여 준다 */
+    const tapThrough = async (stages: Array<[SemanticNode, number]>, opts = {}) => {
+      const { backend, engine } = setup({ blankWaitMs: 1500, ...opts });
+      const [btn] = await engine.locate({ role: 'button', name: '로그인' });
+      const real = backend.dumpUi.bind(backend); const tap = backend.tap.bind(backend); let tapped = false;
+      backend.tap = async (id, p) => { tapped = true; await tap(id, p); };
+      backend.dumpUi = async () => {
+        if (!tapped) return real();
+        backend.dumps++;
+        const s = stages[0]!; if (stages.length > 1 && --s[1] < 0) stages.shift();
+        return structuredClone(stages[0]![0]);
+      };
+      const t0 = Date.now(); await engine.perform(btn!.ref, 'tap');
+      return { engine, backend, ms: Date.now() - t0, last: JSON.stringify((await engine.observe()).root) };
+    };
+    it('머리글만 있는 틀 → 빈 WebView → 로딩 글 하나 → 내용', async () => {
+      const r = await tapThrough([[frame(), 3], [web(), 3], [web({ ref: '@l', role: 'text', text: '처리하고 있습니다', rect: R(900, 80) }), 3], [loaded, 0]]);
+      expect(r.last).toContain('양호합니다');
+      expect(r.backend.dumps).toBeGreaterThanOrEqual(12);
+    });
+    it('끝내 비어 있으면 상한에서 끝나고, 내용 있는 화면을 볼 때까지 다시 기다리지 않는다', async () => {
+      const stages: Array<[SemanticNode, number]> = [[web(), 0]];
+      const r = await tapThrough(stages);
+      expect(r.ms).toBeGreaterThanOrEqual(1400);
+      // 이번에도 바뀌었지만 여전히 빈 화면
+      r.backend.tap = async () => { stages[0] = [web({ ref: '@v', role: 'view', name: '', testId: 'canvas', rect: R(300, 900) }), 0]; };
+      const t0 = Date.now(); await r.engine.perform('@c', 'tap');
+      expect(Date.now() - t0).toBeLessThan(1000);
+    });
+    const bare = (role: string): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2000), children: [{ ref: '@l', role, name: '로딩중 입니다.', rect: R(0, 2000) }] });
+    it('WebView 가 없어도 조작할 것 없이 글 하나뿐인 화면은 로딩으로 보고 내용을 기다린다(실기: 화면 전체 크기 묶음)', async () => {
+      const r = await tapThrough([[bare('group'), 8], [loaded, 0]], { blankWaitMs: 4000 });
+      expect(r.last).toContain('양호합니다');
+    });
+    it('화면을 다 덮은 이름 있는 묶음 위에 머리글 자리의 배너만 있으면 아직 로딩이다(실기: 9초)', async () => {
+      const cover = (y: number): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children: [{ ref: '@l', role: 'group', name: 'Loading, please wait.', rect: R(0, 2400), children: [{ ref: '@n', role: 'button', rect: R(y, 120), children: [{ ref: '@nt', role: 'text', text: '최신 정보를 가져오는 중', rect: R(y + 30, 40) }] }] }] });
+      expect((await tapThrough([[cover(240), 25], [loaded, 0]], { blankWaitMs: 2000 })).last).toContain('양호합니다'); // 보통 상한보다 오래
+      expect((await tapThrough([[cover(1200), 0]], { blankWaitMs: 2000 })).ms).toBeLessThan(700); // 가운데 버튼이 있으면 내용이다
+      const empty = frame({ ref: '@t', role: 'text', text: '알림이 없습니다', rect: R(1100, 60) });
+      expect((await tapThrough([[empty, 0]], { blankWaitMs: 2000 })).ms).toBeLessThan(700); // 빈 목록 안내는 덮은 것이 아니다
+    }, 15_000);
+    it('끝내 글 하나뿐인 화면(완료 안내)은 상한에서 끝나고, 사진 한 장은 짧게만 기다린다', async () => {
+      const done = await tapThrough([[bare('text'), 0]], { blankWaitMs: 2200 });
+      expect(done.ms).toBeGreaterThanOrEqual(2100);
+      expect(done.ms).toBeLessThan(3500);
+      expect((await tapThrough([[bare('image'), 0]], { blankWaitMs: 6000 })).ms).toBeLessThan(2200);
+    });
+    it('앱을 켠 뒤에는 머리글에만 글이 있는 시작 화면이 오래 머물러도 실행 상한까지 기다린다(실기: 약 4초)', async () => {
+      const { backend, engine } = setup({ launchSettleMs: 6_000 });
+      const splash: SemanticNode = { ref: '@e0', role: 'root', rect: R(0, 2000), children: [{ ref: '@s', role: 'button', rect: R(100, 80), children: [{ ref: '@st', role: 'text', text: 'PRODUCTION', rect: R(110, 40) }] }] };
+      let at = 0; const launch = backend.launchApp.bind(backend); const real = backend.dumpUi.bind(backend);
+      backend.launchApp = async (...a: Parameters<typeof launch>) => { at = Date.now(); await launch(...a); };
+      backend.dumpUi = async () => !at ? real() : structuredClone(Date.now() - at < 2_500 ? splash : Date.now() - at < 3_300 ? bare('group') : loaded);
+      await engine.session!.restart();
+      expect(JSON.stringify((await engine.observe()).root)).toContain('양호합니다');
+      expect(Date.now() - at).toBeLessThan(4_800);
+    });
+    /** 켠 뒤 ms 까지 first, 그 뒤 내용. 켤 때마다 다시 */
+    const launching = (first: SemanticNode, ms: number) => {
+      const { backend, engine } = setup({ launchSettleMs: 3_000, blankWaitMs: 300 });
+      let at = 0; const launch = backend.launchApp.bind(backend); const real = backend.dumpUi.bind(backend);
+      backend.launchApp = async (...a: Parameters<typeof launch>) => { at = Date.now(); await launch(...a); };
+      let stuck: SemanticNode | undefined;
+      backend.dumpUi = async () => stuck ?? (!at ? real() : structuredClone(Date.now() - at < ms ? first : loaded));
+      return { backend, engine, stick: (s?: SemanticNode) => { stuck = s; } };
+    };
+    const screen = async (engine: ReturnType<typeof setup>['engine']) => JSON.stringify((await engine.observe()).root);
+    it('앱을 켜는 사이 활성 창이 없는 순간(노드 하나, 크기 모름)은 첫 화면이 아니다(실기: 에이전트가 뒤로를 눌렀다)', async () => {
+      const s = launching({ ref: '@e0', role: 'root', name: '(활성 창 없음)' }, 1_800);
+      await s.engine.session!.restart();
+      expect(await screen(s.engine)).toContain('양호합니다');
+    });
+    it('켜기 직전에도 활성 창이 없었으면 비교할 화면이 없는 것이다: 안 바뀌었다고 끝내지 않는다', async () => {
+      const none: SemanticNode = { ref: '@e0', role: 'root', name: '(활성 창 없음)' };
+      const s = launching(none, 2_500);
+      s.backend.terminateApp = async () => s.stick(none);
+      const launch = s.backend.launchApp.bind(s.backend);
+      s.backend.launchApp = async (...a: Parameters<typeof launch>) => { s.stick(); await launch(...a); };
+      await s.engine.session!.restart();
+      expect(await screen(s.engine)).toContain('양호합니다');
+    });
+    it('앞 화면이 끝내 비어 있었어도 앱을 새로 켜면 다시 기다린다(실기: 빈 WebView 뒤에 켠 앱의 시작 화면을 넘겼다)', async () => {
+      const s = launching(frame(), 1_200);
+      await s.engine.session!.restart();
+      const [b] = await s.engine.locate({ name: '정비 이력' });
+      s.backend.tap = async () => s.stick(web());
+      await s.engine.perform(b!.ref, 'tap'); // 상한까지 비어 있다
+      s.backend.terminateApp = async () => s.stick();
+      await s.engine.session!.restart();
+      expect(await screen(s.engine)).toContain('양호합니다');
+    }, 15_000);
+    const full = (...children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: R(0, 2400), children });
+    const text = (t: string, y: number): SemanticNode => ({ ref: '@t', role: 'text', text: t, rect: R(y, 80) });
+    it('진행 표시(Android ProgressBar 는 slider 로 온다)가 있거나 묶음 이름과 자식 글자가 같아도 로딩 화면이다', async () => {
+      const progress = full({ ref: '@p', role: 'slider', value: '0.0', rect: R(1100, 100) }, text('잠시만요', 1250));
+      const twice = full({ ref: '@g', role: 'group', name: '잠시만요', rect: R(0, 2400), children: [text('잠시만요', 1250)] });
+      const cover = full({ ref: '@b', role: 'button', name: '배너', rect: R(200, 100) }, { ...twice.children![0]!, children: [...twice.children![0]!.children!, progress.children![0]!] });
+      for (const s of [progress, twice, cover]) expect((await tapThrough([[s, 6], [loaded, 0]])).last).toContain('양호합니다');
+    });
+    it('조작할 것이 있거나 글이 둘이거나 화면을 덮지 않는 작은 창(말풍선)이면 더 기다리지 않는다', async () => {
+      const oneButton = full(text('완료되었습니다', 1100), { ref: '@b', role: 'button', name: '확인', rect: R(2200, 100) });
+      const emptyList = full(text('알림', 100), text('새 알림이 없습니다', 1100));
+      const bubble: SemanticNode = { ref: '@e0', role: 'root', rect: { x: 200, y: 900, width: 600, height: 200 }, children: [{ ref: '@t', role: 'text', text: '여기를 눌러 보세요', rect: { x: 220, y: 1000, width: 560, height: 80 } }] };
+      for (const s of [oneButton, emptyList, bubble]) expect((await tapThrough([[s, 0]])).ms).toBeLessThan(700);
+    });
+    it('본문이 있는 화면은 더 기다리지 않는다', async () => {
+      expect((await tapThrough([[loaded, 0]])).ms).toBeLessThan(700);
+    });
+  });
+
+  it('앞에서 읽은 화면에 없던 노드도 새로 읽어 찾고, 그 화면과 자리가 다르면 멈출 때까지 기다린다', async () => {
+    const { backend, engine } = setup();
+    const at = (y: number, hidden = false): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: hidden ? [] : [{ ref: '@e1', role: 'button', name: '확인', rect: { x: 0, y, width: 100, height: 100 } }] });
+    backend.setScreen(at(300));
+    const [ok] = await engine.locate({ name: '확인' });
+    backend.setScreen(at(900)); // 읽은 뒤에 옮겨 갔다
+    await engine.perform(ok!.ref, 'tap');
+    expect(backend.calls).toEqual(['tap 50,950']);
+    backend.setScreen(at(0, true));
+    await engine.observe();
+    backend.setScreen(at(500)); // 잠깐 사라졌다 돌아왔다
+    await engine.perform(ok!.ref, 'tap');
+    expect(backend.calls.at(-1)).toBe('tap 50,550');
+  });
+
+  it('performAt tap 은 화면이 바뀔 때까지 기다리고, 시스템 알림창이 떠 있으면 누르지 않는다(screen-vision 08)', async () => {
+    const { backend, engine } = setup();
+    const [login] = await engine.locate({ role: 'button', name: '로그인' });
+    backend.screenLagDumps = 3; // 탭 뒤 세 번은 옛 화면
+    const r = login!.rect!;
+    await engine.performAt!(r.x + r.width / 2, r.y + r.height / 2, 'tap');
+    expect(await engine.locate({ role: 'button', name: '로그인' })).toEqual([]);
+    const taps = backend.calls.length;
+    backend.setScreen({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1080, height: 2400 }, children: [{ ref: '@d', role: 'dialog', name: '위치를 허용할까요?', testId: 'system-alert', rect: { x: 100, y: 900, width: 800, height: 400 }, children: [{ ref: '@ok', role: 'button', name: '허용', rect: { x: 100, y: 1200, width: 800, height: 100 } }] }] });
+    await expect(engine.performAt!(500, 500, 'tap')).rejects.toMatchObject({ code: 'not-actionable', message: expect.stringMatching(/시스템 알림창/) });
+    expect(backend.calls.length).toBe(taps);
   });
 
   it('perform tap 은 노드 rect 의 중심을 device.io.tap 으로 보내고, type 은 탭해 포커스한 뒤 device.io.text 를 보낸다', async () => {
@@ -379,6 +562,18 @@ describe('scroll_to: 목록 안에서 완전히 보일 때까지', () => {
     const stuck = listScreen(1900, { min: 1900, max: 3000 });
     await expect(run(stuck.engine)).rejects.toMatchObject({ code: 'not-actionable' });
   });
+  it('한 장씩 넘어가는 카드 줄은 짧게 밀면 제자리로 튕긴다: 끝으로 보지 않고 크게 한 번 더 민다(실기 iPhone 네이버 지도)', async () => {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    let page = 0;
+    const draw = (): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [
+      { ref: '@e1', role: 'list', rect: { x: 0, y: 500, width: 1000, height: 400 }, children: [{ ref: '@e2', role: 'button', name: '약관', rect: { x: 1020 - page * 1000, y: 500, width: 300, height: 400 } }] },
+    ] });
+    backend.setScreen(draw());
+    backend.onSwipe = (a, b) => { if (a.x - b.x >= 500) page = 1; return draw(); };
+    await run(engine);
+    expect(page).toBe(1);
+    expect(backend.calls.length).toBe(2);
+  });
 });
 
 describe('느린 스크롤·URL·같은 기술자', () => {
@@ -394,15 +589,60 @@ describe('느린 스크롤·URL·같은 기술자', () => {
     for (const [from, to] of ys) { expect(Math.max(from!, to!)).toBeLessThan(1860); expect(Math.abs(from! - to!)).toBeGreaterThan(900); }
   });
 
-  it("scroll 'down:slow' 는 관성이 남지 않게 더 짧은 거리를 더 오래 민다", async () => {
+  it('스크롤되지 않는 작은 묶음을 scroll 하면 그것을 담은 스크롤 영역을 민다: 묶음 높이만큼만 가지 않는다', async () => {
+    const { backend, engine } = setup({ settleChangeMs: 0 });
+    backend.setScreen({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [
+      { ref: '@e1', role: 'scrollable', rect: { x: 0, y: 0, width: 1000, height: 1800 }, children: [
+        { ref: '@e2', role: 'group', rect: { x: 0, y: 1000, width: 1000, height: 200 }, children: [{ ref: '@e3', role: 'text', text: '점검 항목', rect: { x: 0, y: 1000, width: 500, height: 100 } }] },
+        // 가로 카드 줄 안의 카드: 세로는 본문이, 가로는 카드 줄이 움직인다
+        { ref: '@e4', role: 'list', rect: { x: 0, y: 1300, width: 1000, height: 200 }, children: [{ ref: '@e5', role: 'group', rect: { x: 0, y: 1300, width: 300, height: 200 } }] },
+      ] },
+      { ref: '@e6', role: 'group', rect: { x: 0, y: 1800, width: 1000, height: 200 } },
+    ] });
+    for (const [ref, dir] of [['@e1', 'down:slow'], ['@e2', 'down:slow'], ['@e5', 'down:slow'], ['@e4', 'right'], ['@e5', 'right'], ['@e6', 'down:slow']] as const) await engine.perform(ref, 'scroll', dir);
+    const [pane, group, card, row, cardRight, bar] = backend.calls;
+    expect(group).toBe(pane);
+    expect(card).toBe(pane);
+    expect(cardRight).toBe(row);
+    expect(bar).not.toBe(pane); // 담은 스크롤 영역이 없으면 그 노드 안에서
+  });
+
+  it("scroll 'down:slow' 는 관성이 남지 않게 더 짧은 거리를 밀고 떼기 전에 멈춘다", async () => {
     const { backend, engine } = setup({ settleChangeMs: 0 });
     await engine.perform('@e0', 'scroll', 'down');
     await engine.perform('@e0', 'scroll', 'down:slow');
-    const parse = (c: string) => { const m = /swipe \d+,(-?\d+)->\d+,(-?\d+) (\d+)/.exec(c)!; return { dist: Number(m[1]) - Number(m[2]), ms: Number(m[3]) }; };
+    const parse = (c: string) => { const m = /swipe \d+,(-?\d+)->\d+,(-?\d+) \d+(?: hold (\d+))?/.exec(c)!; return { dist: Number(m[1]) - Number(m[2]), hold: Number(m[3] ?? 0) }; };
     const [fast, slow] = backend.calls.map(parse);
     expect(slow!.dist).toBeGreaterThan(0);
     expect(slow!.dist).toBeLessThan(fast!.dist);
-    expect(slow!.ms).toBeGreaterThan(fast!.ms * 2);
+    expect(fast!.hold).toBe(0);
+    expect(slow!.hold).toBeGreaterThanOrEqual(100); // Android 의 속도 계산 구간(100ms)보다 길어야 떼는 순간의 속도가 0 이다
+  });
+
+  /** 이름은 그대로고 자리만 바뀌는 목록(글자만 있는 행). shift 가 있으면 읽을 때마다 끝없이 움직인다 */
+  const slidingList = (settleChangeMs: number) => {
+    const { backend, engine } = setup({ settleChangeMs });
+    const at = (y: number): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [{ ref: '@e1', role: 'list', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: [{ ref: '@e2', role: 'text', text: '행', rect: { x: 0, y, width: 1000, height: 100 } }] }] });
+    backend.setScreen(at(1500));
+    backend.onSwipe = () => at(700);
+    return { backend, engine, at };
+  };
+  it("scroll 'down:slow' 뒤에는 노드의 자리만 바뀌어도 바뀐 것으로 본다: 새 이름이 없다고 상한까지 기다리지 않는다", async () => {
+    const { engine } = slidingList(1500);
+    const start = Date.now();
+    await engine.perform('@e1', 'scroll', 'down:slow');
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+  it('자리가 끝없이 바뀌는 화면(자동으로 도는 배너)에서는 상한까지만 기다린다', async () => {
+    const { backend, engine, at } = slidingList(300);
+    let y = 700;
+    const dump = backend.dumpUi.bind(backend);
+    let moving = false;
+    backend.onSwipe = () => { moving = true; return at(y); };
+    backend.dumpUi = async () => { if (moving) backend.setScreen(at((y -= 7))); return dump(); };
+    const start = Date.now();
+    await engine.perform('@e1', 'scroll', 'down:slow');
+    expect(Date.now() - start).toBeLessThan(1000);
   });
 
   it('session.openUrl 은 device.url 로 간다', async () => {

@@ -116,15 +116,6 @@ describe('판정 동사 · 리뷰 반영', () => {
     expect(actProgressOf(err)).toEqual({ modelCalls: 1, usage: { inputTokens: 100, outputTokens: 10 } });
   });
 
-  it('pixels 를 보는 실행기는 트리가 같아도 이미지가 바뀌면 다시 묻는다', async () => {
-    const engine = new FakeEngine({ root: LOGIN_SCREEN });
-    let n = 0;
-    engine.observe = async () => ({ root: LOGIN_SCREEN, pixels: new Uint8Array([0x89, 0x50, ++n >= 3 ? 1 : 0]) });
-    const inner = judgeOnly((req) => ({ pass: req.pixels?.[2] === 1, reason: 'x' }));
-    const exec: StepExecutor = { pixels: true, next: inner.next, judge: inner.judge! };
-    expect(await judgeWaitFor(engine, '스피너가 사라졌다', { executor: exec, timeoutMs: 2000, intervalMs: 5 })).toMatchObject({ ok: true, modelCalls: 2 });
-  });
-
   it('extract 타입 객체에 빈 키·__proto__ 키는 쓸 수 없다', async () => {
     const proto = JSON.parse('{"__proto__":"string"}') as Record<string, 'string'>;
     await expect(judgeExtract(new FakeEngine({ root: CART }), 'x', proto, { executor: judgeOnly([]) })).rejects.toThrow(/키/);

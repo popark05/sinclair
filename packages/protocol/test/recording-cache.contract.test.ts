@@ -86,7 +86,7 @@ describe('parseCacheEntry · gap(recording-cache 08)', () => {
 
   it('gap 항목: 앞 액션이 있고 끝 anchor 가 비어 있으면 통과한다(재생은 앞 액션 뒤에 이어받는다)', () => {
     expect(withGap({})).toMatchObject({ ok: true });
-    for (const reason of ['whole-node', 'minted-token', 'date', 'pixels']) expect(withGap({ gap: { reason } })).toMatchObject({ ok: true });
+    for (const reason of ['whole-node', 'minted-token', 'date', 'pixels', 'visual-target']) expect(withGap({ gap: { reason } })).toMatchObject({ ok: true });
   });
 
   it('닫힌 검사: 모르는 이유·모르는 필드·이유 없는 gap 을 거부한다', () => {

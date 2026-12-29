@@ -1,0 +1,277 @@
+{
+ "at": "2026-12-26T00:16:00.197Z",
+ "passed": 5,
+ "of": 5,
+ "actMsMedian": 12636,
+ "share": {
+  "observeMs": 0.09,
+  "modelMs": 0.331,
+  "guardMs": 0.091,
+  "performMs": 0.488
+ },
+ "allTurnsMedian": {
+  "observeMs": 392,
+  "modelMs": 1337,
+  "guardMs": 567,
+  "performMs": 3096,
+  "reads": 6
+ },
+ "okTapMedian": {
+  "n": 10,
+  "observeMs": 395,
+  "modelMs": 1291,
+  "guardMs": 583,
+  "performMs": 3144,
+  "reads": 6
+ },
+ "runs": [
+  {
+   "test": "설정 > 일반 > 정보 열기 #1",
+   "result": "passed",
+   "actMs": 13788,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 402,
+     "modelMs": 2526,
+     "guardMs": 564,
+     "performMs": 3141,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 398,
+     "modelMs": 1252,
+     "guardMs": 567,
+     "performMs": 3163,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 397,
+     "modelMs": 1371,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 일반 > 정보 열기 #2",
+   "result": "passed",
+   "actMs": 12383,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 413,
+     "modelMs": 1154,
+     "guardMs": 582,
+     "performMs": 3179,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 383,
+     "modelMs": 1320,
+     "guardMs": 599,
+     "performMs": 3026,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 388,
+     "modelMs": 1337,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 일반 > 정보 열기 #3",
+   "result": "passed",
+   "actMs": 12877,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 394,
+     "modelMs": 1359,
+     "guardMs": 561,
+     "performMs": 3246,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 392,
+     "modelMs": 1180,
+     "guardMs": 577,
+     "performMs": 3147,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 378,
+     "modelMs": 1640,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 일반 > 정보 열기 #4",
+   "result": "passed",
+   "actMs": 12636,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 405,
+     "modelMs": 1395,
+     "guardMs": 624,
+     "performMs": 3130,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 396,
+     "modelMs": 1127,
+     "guardMs": 593,
+     "performMs": 3001,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 391,
+     "modelMs": 1571,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  },
+  {
+   "test": "설정 > 일반 > 정보 열기 #5",
+   "result": "passed",
+   "actMs": 12611,
+   "turns": [
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 389,
+     "modelMs": 1314,
+     "guardMs": 584,
+     "performMs": 3096,
+     "reads": 6
+    },
+    {
+     "tool": "tap",
+     "result": "ok",
+     "observeMs": 370,
+     "modelMs": 1267,
+     "guardMs": 587,
+     "performMs": 3243,
+     "reads": 6
+    },
+    {
+     "tool": "done",
+     "result": "ok",
+     "observeMs": 311,
+     "modelMs": 1447,
+     "guardMs": 0,
+     "performMs": 0,
+     "reads": 1
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "cycleId": "timing",
+  "total": {
+   "modelCalls": 15,
+   "inputTokens": 34050,
+   "outputTokens": 983,
+   "cacheReadTokens": 46830,
+   "cacheWriteTokens": 3345,
+   "cacheHitRate": 0.5560106856634016
+  },
+  "byTarget": {
+   "t": {
+    "modelCalls": 15,
+    "inputTokens": 34050,
+    "outputTokens": 983,
+    "cacheReadTokens": 46830,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.5560106856634016
+   }
+  },
+  "byTest": {
+   "설정 > 일반 > 정보 열기 #1": {
+    "modelCalls": 3,
+    "inputTokens": 6810,
+    "outputTokens": 196,
+    "cacheReadTokens": 6690,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.39715048975957257
+   },
+   "설정 > 일반 > 정보 열기 #2": {
+    "modelCalls": 3,
+    "inputTokens": 6810,
+    "outputTokens": 197,
+    "cacheReadTokens": 10035,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.5957257346393589
+   },
+   "설정 > 일반 > 정보 열기 #3": {
+    "modelCalls": 3,
+    "inputTokens": 6810,
+    "outputTokens": 194,
+    "cacheReadTokens": 10035,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.5957257346393589
+   },
+   "설정 > 일반 > 정보 열기 #4": {
+    "modelCalls": 3,
+    "inputTokens": 6810,
+    "outputTokens": 199,
+    "cacheReadTokens": 10035,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.5957257346393589
+   },
+   "설정 > 일반 > 정보 열기 #5": {
+    "modelCalls": 3,
+    "inputTokens": 6810,
+    "outputTokens": 197,
+    "cacheReadTokens": 10035,
+    "cacheWriteTokens": 0,
+    "cacheHitRate": 0.5957257346393589
+   }
+  },
+  "byModel": {
+   "claude-sonnet-5-5": {
+    "inputTokens": 34050,
+    "outputTokens": 983,
+    "cacheReadTokens": 46830,
+    "cacheWriteTokens": 3345,
+    "cacheHitRate": 0.5560106856634016
+   }
+  },
+  "recording": {
+   "replayed": 0,
+   "handedOff": 0,
+   "live": 0,
+   "replayRate": null
+  }
+ }
+}

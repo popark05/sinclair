@@ -3,6 +3,7 @@ package io.sinclair.helper;
 import android.accessibilityservice.AccessibilityService;
 import android.graphics.Rect;
 import android.os.Build;
+import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
@@ -21,10 +22,43 @@ final class TreeDumper {
     /** 재귀 깊이 상한. 실제 앱 트리는 30 안팎이고, 순환이나 비정상 트리에서 스택 오버플로를 막는다. */
     private static final int MAX_DEPTH = 64;
     private final AccessibilityService service;
+    /** 갓 열린 WebView 의 내용을 기다리는 상한. 실기(SM-F936N)에서는 첫 읽기 뒤 350ms 안에 왔다. */
+    private static final long WEB_CONTENT_WAIT_MS = 600L;
+    /** 기다려도 빈 WebView(정말 빈 페이지, 로딩 중)였으면 이 동안은 다시 기다리지 않는다. */
+    private static final long WEB_CONTENT_BACKOFF_MS = 5_000L;
+    private static volatile long webGaveUpAt = -WEB_CONTENT_BACKOFF_MS;
     private int nextRef = 0;
+    private boolean emptyWebView = false;
+    /** 지금 WebView 안이면 1 이상 */
+    private int webDepth = 0;
+    /** 보이지 않는 노드 안을 들여다보는 횟수의 상한(긴 웹 페이지의 화면 밖 행 때문에 dump 가 느려지지 않게) */
+    private int hiddenBudget = 400;
 
     TreeDumper(AccessibilityService service) {
         this.service = service;
+    }
+
+    /** 이 dump 에 내용이 아직 없는 WebView 가 있었고, 기다려 볼 만한가 */
+    boolean webContentPending() {
+        return emptyWebView && SystemClock.uptimeMillis() - webGaveUpAt >= WEB_CONTENT_BACKOFF_MS;
+    }
+
+    /**
+     * 활성 창의 트리. Chromium 은 접근성 노드를 처음 물어본 뒤에야 만들기 시작해 첫 읽기의 WebView 는 비어 있다. 그대로 돌려주면
+     * 화면이 빈 줄 아니, 내용이 올 때까지(상한 WEB_CONTENT_WAIT_MS) 다시 읽는다.
+     */
+    static JSONObject dumpWithWebContent(AccessibilityService service) throws JSONException {
+        long deadline = SystemClock.uptimeMillis() + WEB_CONTENT_WAIT_MS;
+        while (true) {
+            TreeDumper dumper = new TreeDumper(service);
+            JSONObject tree = dumper.dumpActiveWindow();
+            if (!dumper.webContentPending()) return tree;
+            if (SystemClock.uptimeMillis() >= deadline) {
+                webGaveUpAt = SystemClock.uptimeMillis();
+                return tree;
+            }
+            SystemClock.sleep(50L);
+        }
     }
 
     JSONObject dumpActiveWindow() throws JSONException {
@@ -94,10 +128,31 @@ final class TreeDumper {
         return new JSONObject().put("x", r.left).put("y", r.top).put("width", Math.max(0, r.width())).put("height", Math.max(0, r.height()));
     }
 
+    /** WebView 는 안드로이드 뷰와 그 안 Chromium 문서 뿌리가 같은 자리에 겹쳐 나온다. 둘이면 스크롤 대상이 애매해지므로 안쪽만 남긴다(바깥의 resource-id 는 toNode 가 옮긴다). */
+    private static AccessibilityNodeInfo webDocumentOf(AccessibilityNodeInfo node) {
+        if (node.getChildCount() != 1) return null;
+        AccessibilityNodeInfo child = node.getChild(0);
+        if (child != null && child.isVisibleToUser() && roleOf(child).equals("webview")) return child;
+        if (child != null) recycle(child);
+        return null;
+    }
+
     private JSONObject toNode(AccessibilityNodeInfo node, int depth) throws JSONException {
+        String role = roleOf(node);
+        if (role.equals("webview")) {
+            AccessibilityNodeInfo document = webDocumentOf(node);
+            if (document != null) {
+                try {
+                    JSONObject merged = toNode(document, depth);
+                    // 앱이 준 resource-id 는 바깥 뷰에만 있다: 버리면 그 testId 로 찾던 테스트가 깨지고, 화면에 이 id 뿐인 앱은 어느 앱인지도 모르게 된다
+                    String viewId = node.getViewIdResourceName();
+                    if (viewId != null && !viewId.isEmpty()) merged.put("testId", viewId);
+                    return merged;
+                } finally { recycle(document); }
+            }
+        }
         JSONObject o = new JSONObject();
         o.put("ref", "@e" + (nextRef++));
-        String role = roleOf(node);
         o.put("role", role);
 
         CharSequence desc = node.getContentDescription();
@@ -130,19 +185,47 @@ final class TreeDumper {
 
         if (depth < MAX_DEPTH) {
             JSONArray children = new JSONArray();
+            if (role.equals("webview")) webDepth++;
             int count = node.getChildCount();
             for (int i = 0; i < count; i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
                 if (child == null) continue;
                 try {
                     if (child.isVisibleToUser()) children.put(toNode(child, depth + 1));
+                    else addVisibleInside(child, node, children, depth + 1);
                 } finally {
                     recycle(child);
                 }
             }
+            if (role.equals("webview")) webDepth--;
             if (children.length() > 0) o.put("children", children);
+            else if (role.equals("webview")) emptyWebView = true;
         }
         return o;
+    }
+
+    /**
+     * 보이지 않는다고 표시된 노드 안에서 보이는 자식만 부모에 붙인다. 보통의 숨은 뷰는 자식도 숨음이라 붙는 것이 없다.
+     * - Compose 는 AndroidView(WebView·지도 등)를 감싼 노드를 접근성 서비스가 켜져 있으면 일부러 보이지 않음으로 표시한다. 그대로 버리면 화면 전체가
+     *   WebView 인 앱의 트리가 빈다(실기 SM-F936N). 바로 아래만, 화면 밖 페이지까지 읽지 않게 부모와 겹치는 것만 본다.
+     * - 웹에서는 높이 0 인 틀 여러 겹 안에 내용이 떠 있기도 하다(같은 앱의 사용설명서). 화면 밖 행도 크기 0 이라 읽는 수에 상한(hiddenBudget)을 둔다.
+     */
+    private void addVisibleInside(AccessibilityNodeInfo hidden, AccessibilityNodeInfo parent, JSONArray out, int depth) throws JSONException {
+        Rect b = boundsOf(hidden);
+        if (b.isEmpty() ? webDepth == 0 : !Rect.intersects(b, boundsOf(parent))) return;
+        if (depth >= MAX_DEPTH) return;
+        int count = hidden.getChildCount();
+        for (int i = 0; i < count && hiddenBudget > 0; i++) {
+            hiddenBudget--;
+            AccessibilityNodeInfo child = hidden.getChild(i);
+            if (child == null) continue;
+            try {
+                if (child.isVisibleToUser()) out.put(toNode(child, depth));
+                else if (webDepth > 0 && boundsOf(child).isEmpty()) addVisibleInside(child, hidden, out, depth + 1);
+            } finally {
+                recycle(child);
+            }
+        }
     }
 
     /** className → 러너의 locator 가 쓰는 역할 이름. 모르는 클래스는 상호작용 여부로 button/group 을 고른다. */
@@ -163,6 +246,8 @@ final class TreeDumper {
         if (simple.contains("SeekBar") || simple.contains("ProgressBar")) return "slider";
         if (simple.contains("Spinner")) return "combobox";
         if (simple.contains("TabLayout") || simple.endsWith("TabView") || simple.endsWith("Tab")) return "tab";
+        // Compose 의 스크롤 영역은 클래스가 그냥 View 다. 이것을 놓치면 밀 곳을 몰라 화면 전체나 작은 묶음을 민다(실기 SM-F936N)
+        if (node.isScrollable()) return "scrollable";
         if (node.isClickable()) return "button";
         return node.getChildCount() > 0 ? "group" : "view";
     }

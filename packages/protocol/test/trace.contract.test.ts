@@ -13,6 +13,15 @@ describe('parseTrace', () => {
     expect(parseTrace({ ...ok, steps: [{ ...ok.steps[0]!, screenshot: '../../etc/passwd' }] }).ok).toBe(false);
     expect(parseTrace({ ...ok, steps: [{ ...ok.steps[0]!, turns: [{ result: 'maybe' }] }] }).ok).toBe(false);
   });
+  it('턴의 단계별 시간은 선택: 없는 옛 트레이스도 읽히고, 있으면 닫힌 검사를 한다', () => {
+    const withTiming = (timing: unknown) => parseTrace({ ...ok, steps: [{ ...ok.steps[0]!, kind: 'act', turns: [{ result: 'ok' }, { result: 'ok', timing }] }] }).ok;
+    const t = { observeMs: 10, modelMs: 20, guardMs: 0, performMs: 5 };
+    expect(withTiming(t)).toBe(true);
+    expect(withTiming({ ...t, reads: 6 })).toBe(true);
+    expect(withTiming({ ...t, reads: -1 })).toBe(false);
+    expect(withTiming({ ...t, extra: 1 })).toBe(false);
+    expect(withTiming({ observeMs: 10 })).toBe(false);
+  });
 });
 
 describe('트레이스 아티팩트 키', () => {

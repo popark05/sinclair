@@ -90,15 +90,6 @@ describe('runAct · 녹화 gap', () => {
     expect(r.recording!.gap).toEqual({ at: 0, reason: 'date' });
   });
 
-  it('모델이 스크린샷을 받는 실행기면 목표에 없는 값은 gap(pixels) 이다', async () => {
-    const r = await runAct(engine(), '메모에 숫자를 적는다', { executor: { ...scriptedExecutor([
-      { name: 'type', input: { ref: '@e2', text: '77' } },
-      { name: 'tap', input: { ref: '@e9' } },
-      { name: 'done', input: { summary: '인증됨' } },
-    ]), pixels: true } });
-    expect(r.recording!.gap).toEqual({ at: 0, reason: 'pixels' });
-  });
-
   it('첫 gap 만 남긴다(뒤 액션의 판정은 이미 잘린 뒤라 뜻이 없다)', async () => {
     const r = await run('화면의 인증 코드와 날짜를 입력', [
       { name: 'type', input: { ref: '@e2', text: '2026-11-28' } },

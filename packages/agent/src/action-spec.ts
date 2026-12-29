@@ -4,14 +4,16 @@ import { EngineError, type Engine } from '@sinclair/protocol';
 import { enterSecret } from './secret-entry.ts';
 import { scrollToLabel } from './scroll-find.ts';
 
-/** 인자 하나의 모양. 지금은 문자열뿐(enum 으로 값 제한) — 툴이 늘면 여기에 타입을 더한다 */
-export interface ParamSpec { type: 'string'; description: string; enum?: readonly string[] }
+/** 인자 하나의 모양: 문자열(enum 으로 값 제한) 또는 0 이상의 정수(검사 뒤에는 글자로 넘긴다) */
+export interface ParamSpec { type: 'string' | 'integer'; description: string; enum?: readonly string[] }
 
 /** 실행에 필요한 것 중 모델이 주지 않는 것: 비밀값의 실제 값(루프·재생이 허용된 이름만 준다) */
 export interface ActionContext {
   secret?(name: string): string | undefined;
   /** 이 루프의 앱(첫 화면의 패키지). restart_app 이 다시 띄울 대상 — 없으면 엔진의 기본 앱 */
   app?: string;
+  /** tap_at 이 누를 기기 좌표. 루프가 안전 검사를 마친 뒤에만 준다 */
+  point?: { x: number; y: number };
   /** act 의 중지·시간 한도. 오래 걸리는 툴(scroll_to)이 도중에 멈춘다 */
   signal?: AbortSignal;
 }
@@ -79,10 +81,11 @@ export const ACTIONS = {
       const value = ctx?.secret?.(name!);
       if (value === undefined) throw new EngineError('not-actionable', `쓸 수 없는 비밀값: ${name} — 목표에 주어진 자리표시만 쓸 수 있음`);
       await enterSecret(engine, r!, value);
+      return '모두 넣었다. 다 넣으면 스스로 넘어가는 화면은 확인하는 몇 초 동안 그대로 보인다 — 틀렸다는 글이 없으면 다시 넣지 말고 화면이 바뀌는지 본다';
     },
   },
   blocked: {
-    description: '목표를 더 진행할 수 없을 때 멈춘다: 목표에 주어지지 않은 비밀값(PIN·비밀번호·인증번호)이 필요하거나, 사람만 할 수 있는 단계(본인인증·캡차·생체인증·실물 확인)를 만났을 때. 값을 지어내지 않는다 — 추측한 숫자를 누르지 말고 이것을 부른다.',
+    description: '목표를 더 진행할 수 없을 때 멈춘다: 목표에 주어지지 않은 비밀값(PIN·비밀번호·인증번호)이 필요하거나, 사람만 할 수 있는 단계(본인인증·캡차·생체인증·실물 확인)를 만났거나, 한 일의 결과나 지금 상태를 화면으로 알 수 없을 때. 값을 지어내지 않는다 — 추측한 숫자를 누르지 말고 이것을 부른다.',
     params: {
       reason: { type: 'string', description: '무엇 때문에 막혔는지(지금 화면의 근거)' },
       secret: { type: 'string', description: '필요한 비밀값에 붙일 이름(대문자·숫자·_, 예: SIMPLE_PIN). 비밀값 때문이 아니면 빈 문자열' },
@@ -99,6 +102,32 @@ export const ACTIONS = {
 } satisfies Record<string, ActionSpec>;
 
 export type ActionName = keyof typeof ACTIONS;
+
+/** 그림 모드(screen-vision 06)의 탐색에만 더하는 툴. 기기를 움직이지 않고 녹화하지 않는다 — 루프가 화면을 찍어 다음 턴에 싣는다 */
+export const VISION_ACTIONS = {
+  look: {
+    description: '지금 화면의 그림을 다음 턴에 함께 받는다(앱은 움직이지 않는다). 트리를 보고도 누를 대상을 고를 수 없을 때만 쓴다(그림이 이미 온 턴·화면 확인용으로는 쓰지 않는다) — 이름 없는 아이콘, 색·모양으로만 보이는 상태. 한 목표에 세 번까지이고, 개인정보가 보이는 화면 등에서는 거부된다.',
+    params: {},
+    run: async () => {},
+  },
+} satisfies Record<string, ActionSpec>;
+
+/** 좌표 탭(screen-vision 08, 기본 꺼짐): 그림에는 보이지만 트리에 없는 대상. 좌표는 모델이 본 그림의 픽셀이고, 기기 좌표로 바꾸고 검사하는 것은 루프다(tap-at.ts) */
+export const TAP_AT_ACTIONS = {
+  tap_at: {
+    description: '그림에는 보이지만 트리에 없는 대상(지도의 핀, 차트의 막대, 캔버스의 버튼, 줄 끝의 그려진 아이콘)을 한 번 탭한다. 대상이 트리의 노드이면 이것 말고 tap 을 쓴다. 이번 턴에 그림이 함께 왔을 때만 쓸 수 있다 — 지난 그림의 좌표를 쓰지 않는다. 누르면 다음 턴에 새 그림이 온다.',
+    params: {
+      x: { type: 'integer', description: '대상 가운데의 가로 픽셀(이번 턴 그림의 왼쪽 위가 0,0)' },
+      y: { type: 'integer', description: '대상 가운데의 세로 픽셀' },
+      what: { type: 'string', description: '무엇을 누르는지 짧게(예: 지도의 시청 핀)' },
+    },
+    run: async (engine, _input, ctx) => {
+      if (!engine.performAt) throw new EngineError('unsupported-action', `엔진 ${engine.name} 은 좌표 탭을 지원하지 않는다`);
+      if (!ctx?.point) throw new EngineError('not-actionable', '확인하지 않은 좌표는 누르지 않는다');
+      await engine.performAt(ctx.point.x, ctx.point.y, 'tap');
+    },
+  },
+} satisfies Record<string, ActionSpec>;
 
 /**
  * 탐색(spec 0003)에만 있는 툴. 탐색 툴 표 = act 툴 − done + 이것들. restart_app 말고는 화면을 건드리지 않는다.
@@ -136,7 +165,7 @@ const { done: _done, ...ACT_WITHOUT_DONE } = ACTIONS;
 /** 탐색의 닫힌 툴 표: act 툴에서 done 을 빼고(탐색은 '목표 달성' 이 아니라 덮고 끝낸다) 탐색 툴을 더한다 */
 export const EXPLORE_ACTIONS = { ...ACT_WITHOUT_DONE, ...EXPLORE_ONLY_ACTIONS };
 
-export type ToolName = ActionName | keyof typeof EXPLORE_ONLY_ACTIONS;
+export type ToolName = ActionName | keyof typeof EXPLORE_ONLY_ACTIONS | keyof typeof VISION_ACTIONS | keyof typeof TAP_AT_ACTIONS;
 /** 루프가 쓰는 툴 표(act 또는 탐색) */
 export type ToolTable = Readonly<Partial<Record<ToolName, ActionSpec>>>;
 export interface ToolCall { name: string; input: unknown }
@@ -177,10 +206,11 @@ export function checkToolCall(call: ToolCall, table: ToolTable = ACTIONS): { ok:
     const p = spec.params[k]!;
     const v = call.input[k];
     if (v === undefined) errors.push(`${k}: 필요한 인자`);
+    else if (p.type === 'integer') { if (!Number.isInteger(v) || (v as number) < 0) errors.push(`${k}: 0 이상의 정수여야 함`); }
     else if (typeof v !== p.type) errors.push(`${k}: ${p.type} 이어야 함`);
     else if (p.enum && !p.enum.includes(v as string)) errors.push(`${k}: ${p.enum.join('|')} 중 하나여야 함`);
   }
-  return errors.length ? { ok: false, error: `${name}: ${errors.join('; ')}` } : { ok: true, call: { name, input: call.input as Record<string, string> } };
+  return errors.length ? { ok: false, error: `${name}: ${errors.join('; ')}` } : { ok: true, call: { name, input: Object.fromEntries(Object.entries(call.input).map(([k, v]) => [k, String(v)])) } };
 }
 
 /** 탐색 툴의 스키마(EXPLORE_ACTIONS) */

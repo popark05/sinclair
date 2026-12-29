@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createAndroidBackend, parseScreenState, parseForegroundApp, HELPER_VERSION, type AndroidBackendOptions } from '../src/android/android-backend.ts';
@@ -61,6 +62,30 @@ describe('AndroidBackend 종료 (실기기 데몬이 "데몬 종료" 뒤에도 3
     await backend.close();
     await new Promise((r) => setImmediate(r));
     expect(timers()).toBeLessThanOrEqual(before);
+  });
+});
+
+describe('AndroidBackend 터널 (EverMock 은 USB 를 잡지 않고, 기기의 통신은 이 연결로 호스트 프록시에 닿는다)', () => {
+  it('기기의 포트를 호스트 포트로 잇고, close 하면 규칙을 지운다(두 번 닫아도 된다)', async () => {
+    const { phone, backend } = setup();
+    const server = net.createServer((s) => { s.on('error', () => {}); s.on('data', (d) => s.write(d.toString().toUpperCase())); });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    cleanups.push(() => { server.close(); });
+    const port = (server.address() as net.AddressInfo).port;
+    await backend.listDevices();
+    const tunnel = await backend.openTunnel('PHONE1', port);
+    expect(tunnel.devicePort).toBe(port);
+    const app = (await phone.connectReverse(port))!;
+    await app.send('hello');
+    expect((await app.readBytes(5))?.toString()).toBe('HELLO');
+    await tunnel.close();
+    await tunnel.close();
+    expect(phone.currentReverses().size).toBe(0);
+  });
+
+  it('모르는 기기는 거부한다', async () => {
+    const { backend } = setup();
+    await expect(backend.openTunnel('없는기기', 8080)).rejects.toThrow(/기기/);
   });
 });
 
@@ -666,6 +691,15 @@ describe('AndroidBackend 입력 경로 선택 (접근성 제스처 우선, shell
     expect(events.map((e) => `${e.action}:${e.route}`)).toEqual(['tap:helper', 'longPress:helper', 'swipe:helper']);
   });
 
+  it('떼기 전에 멈추는 스와이프: 헬퍼에는 holdMs 로, 멈출 수 없는 shell 로는 대신 천천히(관성을 줄인다)', async () => {
+    const { phone, backend } = await inputSetup();
+    await backend.swipe('PHONE1', { x: 0, y: 100 }, { x: 0, y: 10 }, 300, 150);
+    expect(phone.helper.gestures).toEqual(['swipe 0,100->0,10 300 hold 150']);
+    const off = await inputSetup(undefined, { helper: false });
+    await off.backend.swipe('PHONE1', { x: 0, y: 100 }, { x: 0, y: 10 }, 300, 150);
+    expect(off.phone.shellCommands).toContain('input swipe 0 100 0 10 1200');
+  });
+
   it('헬퍼가 제스처를 거부하면(취소) 같은 호출을 shell 로 한 번 재시도하고 이유를 남긴다', async () => {
     const { phone, backend, events } = await inputSetup((p) => { p.helper.refuseGestures = true; });
     await backend.tap('PHONE1', { x: 10, y: 20 });
@@ -690,6 +724,14 @@ describe('AndroidBackend 입력 경로 선택 (접근성 제스처 우선, shell
     await expect(off.backend.text('PHONE1', '안녕')).rejects.toMatchObject({ code: RPC_ERRORS.invalidParams });
     await off.backend.text('PHONE1', 'ascii only');
     expect(off.phone.shellCommands).toContain("input text 'ascii%sonly'");
+  });
+
+  it('누를 점을 다른 앱의 떠 있는 창이 덮고 있으면 거부하고 shell 로 다시 누르지 않는다(실기: 음성 입력 버블이 탭을 받아 마이크가 켜짐)', async () => {
+    const { phone, backend, events } = await inputSetup();
+    phone.helper.coveredBy = 'com.other.bubble';
+    await expect(backend.tap('PHONE1', { x: 1, y: 2 })).rejects.toMatchObject({ code: RPC_ERRORS.invalidParams, message: expect.stringContaining('com.other.bubble') });
+    expect(events).toEqual([]);
+    expect(phone.shellCommands.filter((c) => c.startsWith('input'))).toEqual([]);
   });
 
   it('포커스된 입력 필드가 없으면 헬퍼가 409 를 주고 ASCII 텍스트는 shell 로 떨어진다', async () => {

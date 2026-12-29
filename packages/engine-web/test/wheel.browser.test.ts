@@ -1,5 +1,6 @@
 // @vitest-environment node
 // 계약 밖 wheel(x, y, dx, dy)(Studio 웹 기기의 드래그 = 스크롤, studio-web 01): 그 자리에서 마우스 휠, 화면이 움직이면 트리 rect 가 바뀐다.
+import * as http from 'node:http';
 import { describe, it, expect, afterAll } from 'vitest';
 import { createWebEngine, findBrowser } from '../src/index.ts';
 
@@ -31,6 +32,24 @@ describe.skipIf(!findBrowser(process.env))('engine-web 시작 URL 없음', () =>
       await e.session.restart();
       expect((await e.observe()).location).toBe(page);
     } finally { await e.dispose(); }
+  }, 30_000);
+});
+
+// 그림을 보내도 되는 화면인가(screen-vision 05): 앱은 그림 뒤의 주소에서. http(s) 가 아닌 페이지(file:)는 앱을 모르는 것으로
+describe.skipIf(!findBrowser(process.env))('engine-web 앞 화면', () => {
+  it('foreground 는 요청했을 때만, 웹은 origin 이고 화면 키보드는 없다', async () => {
+    const server = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end('<button>저장</button>'); });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const e = await createWebEngine({ startUrl: page });
+    try {
+      await e.session.open(page);
+      expect((await e.observe({ pixels: true, foreground: true })).foreground).toEqual({ keyboardShown: false });
+      await e.session.open(`${origin}/shop?q=1`);
+      const o = await e.observe({ pixels: true, foreground: true });
+      expect(o).toMatchObject({ atomic: false, foreground: { app: origin, keyboardShown: false } });
+      expect(await e.observe({ pixels: true })).not.toHaveProperty('foreground');
+    } finally { await e.dispose(); server.closeAllConnections(); server.close(); }
   }, 30_000);
 });
 

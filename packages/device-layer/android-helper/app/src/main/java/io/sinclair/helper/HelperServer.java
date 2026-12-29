@@ -14,6 +14,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Callable;
 
 /**
  * 최소 HTTP/1.1 서버(GET 만, 연결마다 닫음). 127.0.0.1 에만 바인딩하고 Bearer 토큰을 요구한다.
@@ -22,7 +23,7 @@ import java.nio.charset.StandardCharsets;
  *   GET /ping  → {"ok":true,"version":"<versionName>","sdk":<API>,"service":"ready"}
  *   GET /dump  → 활성 창의 접근성 트리(SemanticNode JSON, 루트 객체)
  *   GET /snapshot → {"root":…, "atomic":true, "screenshot":{"format":"png","base64":…}} 또는 {"root":…, "atomic":false, "detail":…}
- *   POST /action  → {"ok":true,"via":"gesture"|"set_text"} 또는 409 {"ok":false,"detail":…}
+ *   POST /action  → {"ok":true,"via":"gesture"|"set_text"} 또는 409 {"ok":false,"detail":…}(호스트가 shell 로 대체), 423(다른 앱의 떠 있는 창이 덮음: 대체하지 않음)
  */
 final class HelperServer extends Thread {
     /** 호스트는 adb forward 를 거쳐 요청 하나씩 보내므로 동시 연결은 몇 개면 충분하다. 넘치면 커널이 거절한다. */
@@ -132,7 +133,7 @@ final class HelperServer extends Thread {
                 }
                 JSONObject o = new JSONObject().put("ok", outcome.ok);
                 if (outcome.ok) o.put("via", outcome.via); else o.put("detail", outcome.detail);
-                respond(out, outcome.ok ? 200 : 409, outcome.ok ? "OK" : "Conflict", o.toString());
+                respond(out, outcome.ok ? 200 : outcome.covered ? 423 : 409, outcome.ok ? "OK" : outcome.covered ? "Locked" : "Conflict", o.toString());
                 return;
             }
             if (!method.equals("GET")) {
@@ -144,7 +145,7 @@ final class HelperServer extends Thread {
                     respond(out, 200, "OK", ping());
                     break;
                 case "/dump":
-                    respond(out, 200, "OK", new TreeDumper(service).dumpActiveWindow().toString());
+                    respond(out, 200, "OK", TreeDumper.dumpWithWebContent(service).toString());
                     break;
                 case "/snapshot":
                     respond(out, 200, "OK", snapshot());
@@ -175,7 +176,14 @@ final class HelperServer extends Thread {
 
     /** 같은 순간의 스크린샷과 트리(ScreenCapture 가 takeScreenshot 직후 트리를 읽는다). 스크린샷이 실패하면 트리만 atomic:false 로. */
     private String snapshot() throws Exception {
-        ScreenCapture.Result shot = ScreenCapture.capture(service, () -> new TreeDumper(service).dumpActiveWindow());
+        TreeDumper[] used = new TreeDumper[1];
+        Callable<JSONObject> dump = () -> (used[0] = new TreeDumper(service)).dumpActiveWindow();
+        ScreenCapture.Result shot = ScreenCapture.capture(service, dump);
+        if (used[0].webContentPending()) {
+            // 갓 열린 WebView: 내용이 올 때까지 기다린 뒤 그림과 트리를 함께 다시 잡는다(기다린 트리에 옛 그림을 붙이지 않는다).
+            TreeDumper.dumpWithWebContent(service);
+            shot = ScreenCapture.capture(service, dump);
+        }
         JSONObject o = new JSONObject();
         o.put("root", shot.tree);
         if (shot.pngBase64 != null) {
@@ -188,7 +196,7 @@ final class HelperServer extends Thread {
         return o.toString();
     }
 
-    /** POST /action: {"action":"tap","x":..,"y":..} | long_press(+durationMs) | swipe(fromX,fromY,toX,toY,durationMs) | type(text) */
+    /** POST /action: {"action":"tap","x":..,"y":..} | long_press(+durationMs) | swipe(fromX,fromY,toX,toY,durationMs,holdMs?) | type(text) */
     private AccessibilityInput.Outcome action(JSONObject a) throws Exception {
         String action = a.optString("action", "");
         switch (action) {
@@ -198,7 +206,7 @@ final class HelperServer extends Thread {
                 return AccessibilityInput.longPress(service, (float) a.getDouble("x"), (float) a.getDouble("y"), a.getLong("durationMs"));
             case "swipe":
                 return AccessibilityInput.swipe(service, (float) a.getDouble("fromX"), (float) a.getDouble("fromY"),
-                        (float) a.getDouble("toX"), (float) a.getDouble("toY"), a.getLong("durationMs"));
+                        (float) a.getDouble("toX"), (float) a.getDouble("toY"), a.getLong("durationMs"), a.optLong("holdMs", 0L));
             case "type":
                 return AccessibilityInput.type(service, a.getString("text"));
             default:

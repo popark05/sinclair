@@ -10,6 +10,8 @@ export interface RouteBackendsOptions {
   listTimeoutMs?: number;
   /** 기한을 넘긴 백엔드(진단 로그용) */
   onListTimeout?: (platform: DeviceBackend['platform']) => void;
+  /** 목록이 실패한 백엔드와 이유. 기기는 그냥 안 보이므로, 알리지 않으면 왜 없는지 알 수 없다(예: EverMock 이 USB 를 놓지 않음) */
+  onListError?: (platform: DeviceBackend['platform'], message: string) => void;
 }
 
 const LIST_TIMEOUT_MS = 15_000;
@@ -19,7 +21,7 @@ export function routeBackends(backends: readonly DeviceBackend[], opts: RouteBac
   const list = (b: DeviceBackend): Promise<DeviceInfo[]> => {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<DeviceInfo[]>((resolve) => { timer = setTimeout(() => { opts.onListTimeout?.(b.platform); resolve([]); }, limit); timer.unref?.(); });
-    return Promise.race([b.listDevices().catch(() => []), late]).finally(() => clearTimeout(timer));
+    return Promise.race([b.listDevices().catch((err: unknown) => { opts.onListError?.(b.platform, err instanceof Error ? err.message : String(err)); return []; }), late]).finally(() => clearTimeout(timer));
   };
   const owner = async (id: string): Promise<DeviceBackend> => {
     for (const b of backends) if ((await list(b)).some((d) => d.id === id)) return b;
@@ -36,7 +38,7 @@ export function routeBackends(backends: readonly DeviceBackend[], opts: RouteBac
     async snapshot(id) { return (await owner(id)).snapshot(id); },
     async tap(id, p) { return (await owner(id)).tap(id, p); },
     async longPress(id, p, ms) { return (await owner(id)).longPress(id, p, ms); },
-    async swipe(id, a, b, ms) { return (await owner(id)).swipe(id, a, b, ms); },
+    async swipe(id, a, b, ms, holdMs) { return (await owner(id)).swipe(id, a, b, ms, holdMs); },
     async text(id, t) { return (await owner(id)).text(id, t); },
     async keys(id, k) { return (await owner(id)).keys(id, k); },
     async button(id, name) { return (await owner(id)).button(id, name); },

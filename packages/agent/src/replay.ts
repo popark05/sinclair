@@ -1,7 +1,7 @@
 // 녹화 재생(recording-cache 02): 녹화한 액션을 모델 없이 다시 한다. 대상은 녹화한 정체 필드(역할·이름 또는 글자·testId·placeholder)가
 // 모두 같은 노드가 현재 화면에 정확히 하나일 때만 실행한다(가중치 점수 없음 — 비슷한 노드를 잘못 누르지 않게). 없으면 잠시 기다리고, 둘 이상이면 곧바로 멈춘다.
 // 끝에는 녹화한 끝 anchor 가 모두 보이고 재생 전과 화면이 달라졌는지 본다. 어긋나면 이유와 이미 한 액션을 돌려준다 — 이어받기는 호출자(러너) 몫.
-import { EngineError, isNear, type CacheEntry, type CacheGapReason, type CacheTarget, type Engine, type SemanticNode } from '@sinclair/protocol';
+import { EngineError, gapText, isNear, type CacheEntry, type CacheGapReason, type CacheTarget, type Engine, type SemanticNode } from '@sinclair/protocol';
 import { ACTIONS, type ActionContext } from './action-spec.ts';
 import { appOf } from './incidents.ts';
 import { SecretBox } from './secrets.ts';
@@ -132,7 +132,7 @@ export async function replayRecording(engine: Engine, entry: CacheEntry, opts: R
 
   // gap 항목(recording-cache 08): 다음 액션이 이번 실행의 값을 입력해야 해서 녹화가 여기서 끊겼다. 끝까지 가지 않으니 끝 확인은 없고,
   // 앞 액션을 한 이 자리에서 이어받는다 — 에이전트가 지금 화면에서 값을 다시 얻는다
-  if (entry.gap) return { outcome: 'diverged', executed: done.length, total, done: [...done], reason: `이번 실행의 값이 필요함(${entry.gap.reason}) — 여기서부터는 지금 화면에서 값을 얻어야 한다`, ...(startRoot ? { startRoot } : {}), gap: entry.gap.reason };
+  if (entry.gap) return { outcome: 'diverged', executed: done.length, total, done: [...done], reason: entry.gap.reason === 'visual-target' ? `${gapText(entry.gap.reason)}이 다음이다 — 여기서부터는 지금 화면의 그림을 보고 눌러야 한다` : `이번 실행의 값이 필요함(${entry.gap.reason}) — 여기서부터는 지금 화면에서 값을 얻어야 한다`, ...(startRoot ? { startRoot } : {}), gap: entry.gap.reason };
 
   // 끝 확인: anchor 의 과반이 보이고(각각 하나 이상), 재생 전과 화면이 달라졌다.
   // 과반인 까닭: 끝 화면에는 자동재생 영상 버튼·광고처럼 그때그때 다른 UI 가 섞여 anchor 가 되기도 한다(2026-11-14 실기기 YouTube)

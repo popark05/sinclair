@@ -1,0 +1,138 @@
+diff --git a/packages/agent/src/loop.ts b/packages/agent/src/loop.ts
+index 4c81161..19a7383 100644
+--- a/packages/agent/src/loop.ts
++++ b/packages/agent/src/loop.ts
+@@ -336,7 +336,7 @@ export async function runLoop(engine: Engine, goal: string, opts: ActOptions, ex
+       watch.start();
+       if (Date.now() >= deadline) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
+       let observed;
+-      try { observed = await raceAbort(engine.observe(pixels || guardPixels ? { pixels: true } : undefined), aborter.signal); } catch (err) {
++      try { observed = await raceAbort(engine.observe(pixels || guardPixels ? { pixels: true } : turn > 0 ? { settled: true } : undefined), aborter.signal); } catch (err) {
+         if (aborter.signal.aborted) return fail(`시간 한도 ${timeoutMs}ms 에 닿음`);
+         throw err;
+       }
+diff --git a/packages/engine-mobile/src/mobile-engine.ts b/packages/engine-mobile/src/mobile-engine.ts
+index 0bcdad9..d41d965 100644
+--- a/packages/engine-mobile/src/mobile-engine.ts
++++ b/packages/engine-mobile/src/mobile-engine.ts
+@@ -29,6 +29,10 @@ const DEFAULT_STABILITY_TIMEOUT_MS = 2_000;
+ const DEFAULT_STABILITY_POLL_MS = 100;
+ /** 방금 읽은 화면을 위치 확인의 첫 표본으로 쓰는 나이 상한(ms). 부른 쪽이 읽고 곧바로 누르는 경우만 — iPhone 은 화면 한 번 읽기가 약 0.4초다 */
+ const REUSE_ROOT_MS = 200;
++/** 전환 대기가 끝난 화면을 다음 관찰로 써도 되는 나이(observe settled) */
++const REUSE_SETTLED_MS = 100;
++/** 화면 읽기가 이보다 빠른 기기(Android 약 20ms)는 다시 읽는 편이 낫다: 아끼는 시간이 없고 늦게 뜬 노드를 볼 기회만 잃는다 */
++const SLOW_READ_MS = 150;
+ /** 실기기 화면 전환은 탭 뒤 보통 100~300ms 안에 트리에 나타난다. 그보다 넉넉히 */
+ const DEFAULT_SETTLE_CHANGE_MS = 1_000;
+ /** 앱 실행: 콜드 스타트는 수 초가 걸린다. 상한을 넘으면 그때 화면으로 넘어간다(실패 아님) */
+@@ -246,6 +250,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
+   /** 디바이스 레이어 오류 → EngineError. 기기·헬퍼 문제는 device-unavailable, 파라미터 거부(비ASCII 등)는 not-actionable */
+   async function call<M extends Parameters<DeviceRpc['call']>[0]>(method: M, params: Parameters<DeviceRpc['call']>[1]): Promise<unknown> {
+     lastRootAt = undefined;
++    settledRoot = undefined;
+     try {
+       return await rpc.call(method, params as never);
+     } catch (e) {
+@@ -275,12 +280,18 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
+   /** lastRoot 를 다 읽은 시각. 그 뒤 기기에 다른 일을 시켰으면 undefined */
+   let lastRootAt: number | undefined;
+ 
++  /** 전환 대기가 "바뀐 뒤 같음" 으로 끝난 화면. 한 번만 쓴다 */
++  let settledRoot: SemanticNode | undefined;
++  let lastReadMs = 0;
++
+   async function dump(): Promise<SemanticNode> {
+     screenReads++;
++    const start = Date.now();
+     const root = (await call('device.dump.ui', { deviceId })) as SemanticNode;
+     remember(root);
+     lastRoot = root;
+     lastRootAt = Date.now();
++    lastReadMs = lastRootAt - start;
+     return root;
+   }
+ 
+@@ -305,7 +316,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
+       const places = limits.places && Date.now() - start < limits.changeMs ? placeSignature(root) : prevPlaces;
+       if (sig !== prev || places !== prevPlaces) { prevPlaces = places; changed = true; prev = sig; lastChange = Date.now(); continue; }
+       if (!changed) { if (Date.now() - start >= limits.changeMs) return; continue; }
+-      if (Date.now() - lastChange >= limits.quietMs) return; // 바뀐 뒤 한 번 이상 같은 화면 + 조용한 시간
++      if (Date.now() - lastChange >= limits.quietMs) { settledRoot = root; return; } // 바뀐 뒤 한 번 이상 같은 화면 + 조용한 시간
+     }
+   }
+ 
+@@ -500,7 +511,11 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
+ 
+     async observe(opts?: ObserveOptions): Promise<Observation> {
+       assertOpen();
+-      if (!opts?.pixels) return { root: redactTree(await dump()) };
++      if (!opts?.pixels) {
++        const reuse = opts?.settled && lastReadMs >= SLOW_READ_MS && lastRootAt !== undefined && Date.now() - lastRootAt <= REUSE_SETTLED_MS ? settledRoot : undefined;
++        settledRoot = undefined;
++        return { root: redactTree(reuse ?? await dump()) };
++      }
+       screenReads++;
+       const snap = (await call('device.snapshot', { deviceId })) as SnapshotResult;
+       remember(snap.root);
+diff --git a/packages/engine-mobile/test/mobile-engine.test.ts b/packages/engine-mobile/test/mobile-engine.test.ts
+index 809e293..6f7e49f 100644
+--- a/packages/engine-mobile/test/mobile-engine.test.ts
++++ b/packages/engine-mobile/test/mobile-engine.test.ts
+@@ -59,6 +59,40 @@ describe('createMobileEngine', () => {
+     expect(await reads((e) => e.keyboard!.press('Tab'))).toBe(4);
+   });
+ 
++  describe('observe({ settled })', () => {
++    const tapThen = async (dumpDelayMs: number, tap: string, after: (e: ReturnType<typeof setup>['engine'], b: ScenarioBackend) => Promise<unknown>) => {
++      const { backend, engine } = setup({ settleChangeMs: 300 });
++      const [node] = await engine.locate({ name: tap });
++      backend.dumpDelayMs = dumpDelayMs;
++      await engine.perform(node!.ref, 'tap');
++      const before = engine.screenReads!();
++      await after(engine, backend);
++      return engine.screenReads!() - before;
++    };
++    it('읽기가 느린 기기에서 전환 대기가 바뀐 뒤 같음으로 끝났으면 그 화면을 다시 읽지 않고, 한 번만 쓴다', async () => {
++      let seen = '';
++      expect(await tapThen(200, '로그인', async (e) => { seen = JSON.stringify((await e.observe({ settled: true })).root); })).toBe(0);
++      expect(seen).toContain('로그아웃');
++      expect(await tapThen(200, '로그인', async (e) => { await e.observe({ settled: true }); await e.observe({ settled: true }); })).toBe(1);
++    });
++    it('화면이 안 바뀌었거나, 시간이 지났거나, 그 뒤 입력이 있었거나, 그림을 달라거나, settled 를 안 주면 새로 읽는다', async () => {
++      const settled = (e: ReturnType<typeof setup>['engine']) => e.observe({ settled: true });
++      // 서로 다른 기기라 함께 돌린다
++      const [same, old, input, pixels, plain] = await Promise.all([
++        tapThen(200, '자동 로그인', settled),
++        tapThen(200, '로그인', async (e) => { await new Promise((r) => setTimeout(r, 150)); await settled(e); }),
++        tapThen(200, '로그인', async (e) => { await e.keyboard!.press('Tab'); await settled(e); }),
++        tapThen(200, '로그인', (e) => e.observe({ settled: true, pixels: true })),
++        tapThen(200, '로그인', (e) => e.observe()),
++      ]);
++      expect({ same, old, pixels, plain }).toEqual({ same: 1, old: 1, pixels: 1, plain: 1 });
++      expect(input).toBeGreaterThanOrEqual(1);
++    });
++    it('읽기가 빠른 기기는 얻을 것이 없어 늘 새로 읽는다', async () => {
++      expect(await tapThen(0, '로그인', (e) => e.observe({ settled: true }))).toBe(1);
++    });
++  });
++
+   it('앞에서 읽은 화면에 없던 노드도 새로 읽어 찾고, 그 화면과 자리가 다르면 멈출 때까지 기다린다', async () => {
+     const { backend, engine } = setup();
+     const at = (y: number, hidden = false): SemanticNode => ({ ref: '@e0', role: 'root', rect: { x: 0, y: 0, width: 1000, height: 2000 }, children: hidden ? [] : [{ ref: '@e1', role: 'button', name: '확인', rect: { x: 0, y, width: 100, height: 100 } }] });
+diff --git a/packages/protocol/src/engine.ts b/packages/protocol/src/engine.ts
+index 0c94706..9b1f600 100644
+--- a/packages/protocol/src/engine.ts
++++ b/packages/protocol/src/engine.ts
+@@ -27,6 +27,11 @@ export interface Observation {
+ export interface ObserveOptions {
+   /** true 면 스크린샷도 함께(비용이 크므로 기본 false) */
+   pixels?: boolean;
++  /**
++   * true 면 바로 앞 동작의 전환 대기가 방금 읽은, 잠잠해진 화면을 다시 읽지 않고 줘도 된다. 엔진이 무시해도 되는 힌트다.
++   * 판단 뒤 실행하기 전에 화면을 다시 보는 호출자(에이전트 턴의 첫 관찰)만 준다.
++   */
++  settled?: boolean;
+ }
+ 
+ export const NODE_ACTIONS = [

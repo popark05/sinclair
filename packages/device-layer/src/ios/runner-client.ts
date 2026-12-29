@@ -8,7 +8,9 @@ import { toSemanticTree, type IosElement } from './ios-tree.ts';
 export interface IosRunnerPing { ok: boolean; version: string; iosVersion: string; model: string; screen: { width: number; height: number }; scale: number }
 export const IOS_RUNNER_PORT = 22087;
 // XCUITest 는 동작마다 앱이 잠잠해지길 기다려 느리다: 앱 실행은 수십 초(첫 실행·스플래시), 입력·트리는 십수 초까지
-const TIMEOUT_MS: Record<string, number> = { '/snapshot': 20_000, '/dump': 20_000, '/action': 30_000, '/app': 60_000, '/url': 60_000, '/app/foreground': 15_000 };
+/** 입력의 기한. XCUITest 는 계속 움직이는 앱을 60초까지 기다린 뒤 입력을 낸다 — 그보다 먼저 포기하면 실패라고 해 놓은 탭이 뒤늦게 눌린다(실기, screen-vision 17) */
+export const ACTION_TIMEOUT_MS = 75_000;
+const TIMEOUT_MS: Record<string, number> = { '/snapshot': 20_000, '/dump': 20_000, '/action': ACTION_TIMEOUT_MS, '/app': 60_000, '/url': 60_000, '/app/foreground': 15_000 };
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
 export class IosRunnerClient {
@@ -31,7 +33,7 @@ export class IosRunnerClient {
   async snapshot(): Promise<Omit<SnapshotResult, 'capturedAt'>> {
     const scale = await this.ensureScale();
     const r = await this.request('GET', '/snapshot') as { root: IosElement; alert?: IosElement; screenshot?: string };
-    return { root: toSemanticTree(r.root, scale, r.alert), ...(r.screenshot ? { screenshot: { format: 'png' as const, base64: r.screenshot }, atomic: true } : { screenshot: { format: 'png' as const, base64: '' }, atomic: false, detail: '러너가 스크린샷 없이 응답함' }) };
+    return { root: toSemanticTree(r.root, scale, r.alert), ...(r.screenshot ? { screenshot: { format: 'png' as const, base64: r.screenshot }, atomic: false, detail: '러너가 그림과 트리를 차례로 찍음' } : { screenshot: { format: 'png' as const, base64: '' }, atomic: false, detail: '러너가 스크린샷 없이 응답함' }) };
   }
   async tap(p: Point): Promise<void> { const s = await this.ensureScale(); await this.request('POST', '/action', { action: 'tap', ...this.pt(p, s) }); }
   async longPress(p: Point, durationMs: number): Promise<void> { const s = await this.ensureScale(); await this.request('POST', '/action', { action: 'long_press', ...this.pt(p, s), durationMs }); }

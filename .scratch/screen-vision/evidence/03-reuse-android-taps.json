@@ -1,0 +1,343 @@
+{
+"at": "2026-12-28",
+"device": "…TSJW",
+"app": "시계(스톱워치·타이머 탭)",
+"rows": [
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 621,
+"reads": 4,
+"tapSentMs": 133
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 684,
+"reads": 4,
+"tapSentMs": 130
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 851,
+"reads": 5,
+"tapSentMs": 161
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 730,
+"reads": 4,
+"tapSentMs": 155
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 782,
+"reads": 4,
+"tapSentMs": 133
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 680,
+"reads": 4,
+"tapSentMs": 129
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 855,
+"reads": 5,
+"tapSentMs": 155
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 742,
+"reads": 4,
+"tapSentMs": 150
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 617,
+"reads": 4,
+"tapSentMs": 128
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 646,
+"reads": 4,
+"tapSentMs": 129
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 938,
+"reads": 5,
+"tapSentMs": 152
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 774,
+"reads": 4,
+"tapSentMs": 151
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 606,
+"reads": 4,
+"tapSentMs": 125
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 676,
+"reads": 4,
+"tapSentMs": 127
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 973,
+"reads": 5,
+"tapSentMs": 166
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 720,
+"reads": 4,
+"tapSentMs": 149
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 491,
+"reads": 3,
+"tapSentMs": 123
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 776,
+"reads": 4,
+"tapSentMs": 295
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 670,
+"reads": 5,
+"tapSentMs": 150
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 674,
+"reads": 5,
+"tapSentMs": 151
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 749,
+"reads": 4,
+"tapSentMs": 118
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 642,
+"reads": 4,
+"tapSentMs": 127
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 550,
+"reads": 4,
+"tapSentMs": 151
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 681,
+"reads": 5,
+"tapSentMs": 156
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 790,
+"reads": 4,
+"tapSentMs": 126
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 840,
+"reads": 4,
+"tapSentMs": 127
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 546,
+"reads": 4,
+"tapSentMs": 164
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 671,
+"reads": 5,
+"tapSentMs": 148
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 828,
+"reads": 4,
+"tapSentMs": 129
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 836,
+"reads": 4,
+"tapSentMs": 129
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 705,
+"reads": 5,
+"tapSentMs": 155
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 660,
+"reads": 5,
+"tapSentMs": 149
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 795,
+"reads": 4,
+"tapSentMs": 133
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 826,
+"reads": 4,
+"tapSentMs": 124
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 669,
+"reads": 5,
+"tapSentMs": 163
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 659,
+"reads": 5,
+"tapSentMs": 154
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 677,
+"reads": 3,
+"tapSentMs": 128
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 835,
+"reads": 4,
+"tapSentMs": 124
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 784,
+"reads": 5,
+"tapSentMs": 153
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 683,
+"reads": 5,
+"tapSentMs": 150
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 917,
+"reads": 4,
+"tapSentMs": 128
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 820,
+"reads": 4,
+"tapSentMs": 126
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 658,
+"reads": 5,
+"tapSentMs": 167
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 692,
+"reads": 5,
+"tapSentMs": 154
+},
+{
+"mode": "reuse",
+"tap": "탭1",
+"ms": 888,
+"reads": 4,
+"tapSentMs": 136
+},
+{
+"mode": "reuse",
+"tap": "탭2",
+"ms": 864,
+"reads": 4,
+"tapSentMs": 127
+},
+{
+"mode": "fresh",
+"tap": "탭1",
+"ms": 754,
+"reads": 5,
+"tapSentMs": 250
+},
+{
+"mode": "fresh",
+"tap": "탭2",
+"ms": 738,
+"reads": 5,
+"tapSentMs": 156
+}
+]
+}

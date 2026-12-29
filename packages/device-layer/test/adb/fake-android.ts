@@ -45,6 +45,8 @@ export class FakeAndroid {
     screenshotRateLimited: false,
     /** POST /action 으로 받은 제스처·입력 기록(`tap 10,20` 등). */
     gestures: [] as string[],
+    /** 있으면 누르는 점을 이 패키지의 떠 있는 창이 덮고 있다: 423 을 돌려준다. */
+    coveredBy: undefined as string | undefined,
     /** true 면 dispatchGesture 가 취소된 상황(다른 접근성 서비스가 가로채는 등): 409 를 돌려준다. */
     refuseGestures: false,
     /** 포커스된 입력 필드의 내용. type 액션이 뒤에 덧붙인다. null 이면 포커스된 필드가 없다. */
@@ -386,7 +388,7 @@ export class FakeAndroid {
       const a = JSON.parse(body) as Record<string, unknown>;
       const line = a['action'] === 'tap' ? `tap ${a['x']},${a['y']}`
         : a['action'] === 'long_press' ? `longpress ${a['x']},${a['y']} ${a['durationMs']}`
-        : a['action'] === 'swipe' ? `swipe ${a['fromX']},${a['fromY']}->${a['toX']},${a['toY']} ${a['durationMs']}`
+        : a['action'] === 'swipe' ? `swipe ${a['fromX']},${a['fromY']}->${a['toX']},${a['toY']} ${a['durationMs']}${a['holdMs'] ? ` hold ${a['holdMs']}` : ''}`
         : a['action'] === 'type' ? `type ${a['text']}` : undefined;
       if (!line) return respond(400, { error: `action 본문 오류: 알 수 없는 action: ${a['action']}` }); // 실제 헬퍼와 같은 400
       if (a['action'] === 'type') {
@@ -395,6 +397,7 @@ export class FakeAndroid {
         this.helper.gestures.push(line);
         return respond(200, { ok: true, via: 'set_text' });
       }
+      if (this.helper.coveredBy && a['action'] !== 'swipe') return respond(423, { ok: false, detail: `다른 앱(${this.helper.coveredBy})의 떠 있는 창이 덮고 있음` });
       if (this.helper.refuseGestures) return respond(409, { ok: false, detail: '제스처가 취소됨(dispatchGesture cancelled)' });
       this.helper.gestures.push(line);
       return respond(200, { ok: true, via: 'gesture' });

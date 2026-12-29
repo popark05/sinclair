@@ -1,7 +1,7 @@
 // 찾아서 스크롤하는 툴(mobai-adoption 02): 모델 호출 하나로 화면 밖 항목까지 간다. 녹화는 찾을 글자를 남기고 재생이 같은 찾기를 한다.
 import { describe, it, expect } from 'vitest';
 import { FakeEngine } from '@sinclair/protocol/testing';
-import { CACHE_SCHEMA, parseCacheEntry, type CacheEntry, type SemanticNode } from '@sinclair/protocol';
+import { CACHE_SCHEMA, EngineError, parseCacheEntry, type CacheEntry, type SemanticNode } from '@sinclair/protocol';
 import { ACTIONS, EXPLORE_ACTIONS, replayRecording, runAct, runExplore, scriptedExecutor, type ToolCall } from '../src/index.ts';
 
 const DETAIL: SemanticNode = { ref: '@d', role: 'root', children: [{ ref: '@d1', role: 'text', text: '항목 화면' }] };
@@ -85,6 +85,27 @@ describe.concurrent('scroll_to', () => {
     const engine = new FakeEngine({ root: draw('불러오는 중') });
     setTimeout(() => engine.setRoot(draw('늦은 항목')), 1_800);
     await expect(ACTIONS.scroll_to.run(engine, { label: '늦은 항목', direction: 'down' }, {})).resolves.toMatch(/찾음/);
+  });
+
+  // 실기 iPhone 네이버 지도(screen-vision 18): 화면 밖 카드의 돌아가는 리뷰 문구가 먼저 걸렸고, 카드를 미는 사이 다른 문구로 바뀌었다
+  it('찾은 것이 보이게 하는 사이 사라지면 포기하지 않고 이어서 찾는다', async () => {
+    const rotating: SemanticNode[] = [{ ref: '@q', role: 'text', text: '설정 J 근처 맛집', rect: { x: 1200, y: 20, width: 400, height: 60 } }];
+    const engine = feed(rows(10), { extra: rotating });
+    const perform = engine.perform.bind(engine);
+    engine.perform = async (ref, action, arg) => {
+      if (ref === '@q') { rotating.length = 0; engine.setRoot({ ...(await engine.observe()).root, children: (await engine.observe()).root.children!.filter((c) => c.ref !== '@q') }); throw new EngineError('not-found', '스크롤하는 사이 사라진 노드: @q', { ref }); }
+      return perform(ref, action, arg);
+    };
+    await expect(ACTIONS.scroll_to.run(engine, { label: '설정 J', direction: 'down' }, {})).resolves.toMatch(/밀어 찾음: button "설정 J"/);
+  });
+
+  it('찾을 때마다 사라지면 몇 번 만에 그만두고, 다른 글자로 찾으라고 알려 준다', async () => {
+    const engine = feed(rows(4), { extra: [{ ref: '@q', role: 'text', text: '오늘의 특가', rect: { x: 1200, y: 20, width: 400, height: 60 } }] });
+    const perform = engine.perform.bind(engine);
+    let tries = 0;
+    engine.perform = async (ref, action, arg) => { if (ref === '@q') { tries++; throw new EngineError('not-found', '사라짐', { ref }); } return perform(ref, action, arg); };
+    await expect(ACTIONS.scroll_to.run(engine, { label: '오늘의 특가', direction: 'down' }, {})).rejects.toMatchObject({ code: 'not-found', message: expect.stringMatching(/스스로 바뀌는.*다른 글자/) });
+    expect(tries).toBe(3);
   });
 
   it('빈 글자는 거부한다(모든 항목과 맞는다)', async () => {

@@ -76,6 +76,14 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
       for (const e of engines.splice(0)) await e.dispose?.();
     });
 
+    it('screenReads 가 있으면 관찰마다 늘어난다', async () => {
+      const e = await fresh();
+      if (!e.screenReads) return;
+      const before = e.screenReads();
+      await e.observe();
+      expect(e.screenReads()).toBeGreaterThan(before);
+    });
+
     it('observe 는 ref 를 가진 루트와 그 아래 노드들을 준다', async () => {
       const e = await fresh();
       const o = await e.observe();
@@ -281,6 +289,16 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
       expect(caps.includes('pointer')).toBe(!!e.performAt);
       if (e.keyboard) await e.keyboard.dismiss();
       if (e.session) await e.session.back();
+    });
+
+    it('performAt 탭은 그 자리의 노드를 누른다(screen-vision 08)', async () => {
+      const e = await fresh();
+      const r = (await only(e, scenario.navButton, 'navButton')).rect;
+      if (!e.performAt || !r) return;
+      await e.performAt(Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2), 'tap');
+      const deadline = Date.now() + navTimeoutMs;
+      while ((await e.locate(scenario.afterNav)).length === 0 && Date.now() < deadline) await new Promise((ok) => setTimeout(ok, NAV_POLL_MS));
+      await only(e, scenario.afterNav, 'afterNav');
     });
 
     it('keyboard.shown 이 있으면 불리언을 돌려주고, dismiss 뒤에는 false 다', async () => {

@@ -1,5 +1,5 @@
 {
-  "device": "SM-N981N (R3CR10LXLZW) Android 13",
+  "device": "SM-N981N (…XLZW) Android 13",
   "helper": {
     "state": "ready",
     "version": "0.1.0"
@@ -19,51 +19,5 @@
   },
   "leaves": 15,
   "namedLeavesInScreen": 15,
-  "sampleLeaves": [
-    {
-      "label": "게토",
-      "rect": {
-        "x": 795,
-        "y": 854,
-        "width": 246,
-        "height": 349
-      }
-    },
-    {
-      "label": "밀리의서재",
-      "rect": {
-        "x": 291,
-        "y": 1564,
-        "width": 246,
-        "height": 349
-      }
-    },
-    {
-      "label": "Smart Workplace",
-      "rect": {
-        "x": 543,
-        "y": 1564,
-        "width": 246,
-        "height": 349
-      }
-    },
-    {
-      "label": "Mㅣicrosoft, 폴더",
-      "rect": {
-        "x": 795,
-        "y": 1564,
-        "width": 246,
-        "height": 349
-      }
-    },
-    {
-      "label": "삼성 뉴스",
-      "rect": {
-        "x": 378,
-        "y": 1934,
-        "width": 54,
-        "height": 50
-      }
-    }
-  ]
+  "sampleLeaves": []
 }

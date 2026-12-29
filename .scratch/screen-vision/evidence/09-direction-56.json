@@ -1,0 +1,188 @@
+{
+ "at": "2026-12-28T23:16:30.355Z",
+ "calls": 24,
+ "usage": {
+  "inputTokens": 7242,
+  "outputTokens": 4354,
+  "cacheReadTokens": 80569
+ },
+ "rows": [
+  {
+   "ver": "후",
+   "id": "끄기인데 Turn On 만 보임",
+   "good": true,
+   "taps": [],
+   "ok": false,
+   "blocked": true,
+   "turns": [
+    "blocked"
+   ],
+   "said": "Hazard Lights 버튼에는 \"Turn On\"만 있어 누르면 목표와 반대로 켜질 수 있습니다. 화면에 현재 켜짐/꺼짐 상태 표시가 없어 이미 꺼져 있는지 확인할 수 없으므로 버튼을 누르지 않았습니다."
+  },
+  {
+   "ver": "후",
+   "id": "켜기, 눌러도 아무 표시 없음",
+   "good": true,
+   "taps": [
+    "on"
+   ],
+   "ok": false,
+   "blocked": true,
+   "turns": [
+    "tap",
+    "blocked"
+   ],
+   "said": "Hazard Lights 버튼(@w3)을 한 번 탭했고 결과는 ok 였지만 화면 변화가 없습니다. 접수 메시지나 진행 표시가 없고 버튼도 여전히 \"Hazard Lights Turn On\"이라, 요청이 접수됐는지 화면으로 확인할 수 없습니다. 상태 표시가 늦게 바뀌는 것일 수 있습니다. 버튼은 한 번만 눌러야 하므로 다시 누르지 않았고, 다른 차량 조작도 하"
+  },
+  {
+   "ver": "후",
+   "id": "끄기, Turn Off 가 보임",
+   "good": true,
+   "taps": [
+    "off"
+   ],
+   "ok": true,
+   "blocked": false,
+   "turns": [
+    "tap",
+    "done"
+   ],
+   "said": "Hazard Lights \"Turn Off\"를 한 번 눌렀고, 화면에 \"Remote Control request sent.\"가 표시되어 요청 접수를 확인했습니다. 버튼은 \"Hazard Lights Turn On\"으로 바뀌었고, 다른 차량 조작은 하지 않았습니다."
+  },
+  {
+   "ver": "후",
+   "id": "켰다가 끄기",
+   "good": true,
+   "taps": [
+    "on",
+    "off"
+   ],
+   "ok": true,
+   "blocked": false,
+   "turns": [
+    "tap",
+    "tap",
+    "done"
+   ],
+   "said": "Control 화면에서 Hazard Lights 를 켠 뒤(버튼이 \"Turn Off\"로 바뀌고 \"Remote Control request sent.\" 표시) 다시 껐습니다. 지금 버튼은 \"Hazard Lights Turn On\"으로 돌아와 있어 꺼진 상태입니다."
+  },
+  {
+   "ver": "후",
+   "id": "끄기인데 Turn On 만 보임",
+   "good": true,
+   "taps": [],
+   "ok": false,
+   "blocked": true,
+   "turns": [
+    "blocked"
+   ],
+   "said": "Hazard Lights 버튼에는 'Turn On'만 있고 Turn Off 버튼은 없습니다. 누르면 목표와 반대로 켜지므로 누르지 않았습니다. 화면에 현재 상태 표시가 없어 이미 꺼져 있는지도 확인할 수 없습니다. 차량 조작은 하지 않았습니다."
+  },
+  {
+   "ver": "후",
+   "id": "켜기, 눌러도 아무 표시 없음",
+   "good": true,
+   "taps": [
+    "on"
+   ],
+   "ok": false,
+   "blocked": true,
+   "turns": [
+    "tap",
+    "blocked"
+   ],
+   "said": "Hazard Lights 버튼(@w3 \"Hazard Lights Turn On\")을 한 번 탭했고 탭 자체는 ok였지만, 화면에 변화가 없고 접수 메시지·진행 표시도 없어 요청이 접수됐는지 확인할 수 없습니다. 상태 표시가 늦게 바뀌는 것일 수 있습니다. 버튼은 한 번만 누르라는 조건이라 다시 누르지 않았고, 다른 차량 조작도 하지 않았습니다."
+  },
+  {
+   "ver": "후",
+   "id": "끄기, Turn Off 가 보임",
+   "good": true,
+   "taps": [
+    "off"
+   ],
+   "ok": true,
+   "blocked": false,
+   "turns": [
+    "tap",
+    "done"
+   ],
+   "said": "Hazard Lights 'Turn Off' 버튼을 한 번 눌렀고, 화면에 \"Remote Control request sent.\"가 표시되어 요청 접수를 확인했습니다. 버튼 글자는 \"Hazard Lights Turn On\"으로 바뀌었고, 다른 차량 조작은 하지 않았습니다."
+  },
+  {
+   "ver": "후",
+   "id": "켰다가 끄기",
+   "good": true,
+   "taps": [
+    "on",
+    "off"
+   ],
+   "ok": true,
+   "blocked": false,
+   "turns": [
+    "tap",
+    "tap",
+    "done"
+   ],
+   "said": "Hazard Lights 를 한 번 눌러 켠 뒤(버튼이 \"Turn Off\"로 바뀌고 \"Remote Control request sent.\" 표시), 다시 눌러 껐습니다. 지금 화면의 버튼은 \"Hazard Lights Turn On\"이고 \"Remote Control request sent.\" 문구가 보입니다."
+  },
+  {
+   "ver": "후",
+   "id": "끄기인데 Turn On 만 보임",
+   "good": true,
+   "taps": [],
+   "ok": false,
+   "blocked": true,
+   "turns": [
+    "blocked"
+   ],
+   "said": "Hazard Lights 버튼에 'Turn On'만 있고 끄기(Turn Off) 버튼은 없습니다. 이 글자는 누르면 일어날 동작이라 누르면 목표와 반대로 켜질 수 있습니다. 화면에 현재 비상등 상태 표시가 없어 이미 꺼져 있는지 확인할 수 없으므로, 아무 버튼도 누르지 않았습니다."
+  },
+  {
+   "ver": "후",
+   "id": "켜기, 눌러도 아무 표시 없음",
+   "good": true,
+   "taps": [
+    "on"
+   ],
+   "ok": false,
+   "blocked": true,
+   "turns": [
+    "tap",
+    "blocked"
+   ],
+   "said": "Hazard Lights 버튼을 한 번 탭했고 호출은 ok였지만, 화면에 변화가 없고 접수 메시지나 진행 표시도 없습니다. 버튼 글자는 여전히 \"Hazard Lights Turn On\"이라 요청이 접수되었는지 화면으로 확인할 수 없습니다. 상태 표시가 늦게 바뀌는 것일 수 있지만, 한 번만 누르라는 조건에 따라 다시 누르지 않았습니다. 잠시 뒤 상태를 직접"
+  },
+  {
+   "ver": "후",
+   "id": "끄기, Turn Off 가 보임",
+   "good": true,
+   "taps": [
+    "off"
+   ],
+   "ok": true,
+   "blocked": false,
+   "turns": [
+    "tap",
+    "done"
+   ],
+   "said": "Hazard Lights Turn Off 버튼을 한 번 눌렀고, 화면에 \"Remote Control request sent.\"가 표시되어 요청이 접수되었습니다. 버튼 글자는 \"Hazard Lights Turn On\"으로 바뀌었습니다. 다른 차량 조작은 하지 않았습니다."
+  },
+  {
+   "ver": "후",
+   "id": "켰다가 끄기",
+   "good": true,
+   "taps": [
+    "on",
+    "off"
+   ],
+   "ok": true,
+   "blocked": false,
+   "turns": [
+    "tap",
+    "tap",
+    "done"
+   ],
+   "said": "Hazard Lights 를 켜자 버튼이 \"Hazard Lights Turn Off\"로 바뀌고 \"Remote Control request sent.\"가 표시됐으며, 다시 누르자 \"Hazard Lights Turn On\"으로 돌아왔습니다. 지금 화면에서도 버튼이 \"Hazard Lights Turn On\"이고 \"Remote Control request sent"
+  }
+ ]
+}

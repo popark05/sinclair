@@ -21,7 +21,8 @@ export interface DeviceBackend {
   snapshot(deviceId: string): Promise<SnapshotResult>;
   tap(deviceId: string, p: Point): Promise<void>;
   longPress(deviceId: string, p: Point, durationMs: number): Promise<void>;
-  swipe(deviceId: string, from: Point, to: Point, durationMs: number): Promise<void>;
+  /** holdMs: 떼기 전에 끝점에서 멈추는 시간. 멈출 수 없는 경로는 withoutHold 만큼 천천히 민다 */
+  swipe(deviceId: string, from: Point, to: Point, durationMs: number, holdMs?: number): Promise<void>;
   text(deviceId: string, text: string): Promise<void>;
   keys(deviceId: string, keys: string[]): Promise<void>;
   button(deviceId: string, name: DeviceButton): Promise<void>;
@@ -43,3 +44,7 @@ export interface DeviceBackend {
   /** 앱 하나의 로그와 크래시(선택). sinceMs 전부터 지금까지 */
   logs?(deviceId: string, appId: string, sinceMs: number): Promise<DeviceLogsResult>;
 }
+
+/** 떼기 전에 멈출 수 없는 경로에서 관성을 줄이는 스와이프 시간(ms): 손을 뗄 때의 속도를 낮춘다 */
+const NO_HOLD_SWIPE_MS = 1_200;
+export const withoutHold = (durationMs: number, holdMs = 0): number => (holdMs > 0 ? Math.max(durationMs, NO_HOLD_SWIPE_MS) : durationMs);

@@ -81,3 +81,25 @@ export function regionDiff(before: Uint8Array, after: Uint8Array, rectA: Box, re
   }
   return n ? sum / (n * 255) : undefined;
 }
+
+/** 두 그림의 같은 크기 정사각 영역(한 변 2r, 가운데 a·b)을 칸으로 나눠 **가장 많이 바뀐 칸**의 평균 채널 차(0~1). 영역 평균은 흰 바탕의 가는 아이콘이
+ *  통째로 사라져도 0.02 가 안 된다. 그림 밖의 칸은 건너뛴다. 읽을 수 없거나 크기가 다르거나 볼 것이 없으면 undefined */
+export function peakDiff(before: Uint8Array, after: Uint8Array, a: { x: number; y: number }, b: { x: number; y: number }, r: number, cells = 6): number | undefined {
+  const p = decodePng(before), q = decodePng(after);
+  if (!p || !q || p.width !== q.width || p.height !== q.height || p.channels !== q.channels) return undefined;
+  if (![a.x, a.y, b.x, b.y, r].every(Number.isFinite)) return undefined;
+  const size = Math.max(1, Math.round((2 * r) / cells)), ch = p.channels;
+  const ax = Math.round(a.x - r), ay = Math.round(a.y - r), bx = Math.round(b.x - r), by = Math.round(b.y - r);
+  let peak: number | undefined;
+  for (let cy = 0; cy < cells; cy++) for (let cx = 0; cx < cells; cx++) {
+    let sum = 0, n = 0;
+    for (let dy = cy * size; dy < (cy + 1) * size; dy++) for (let dx = cx * size; dx < (cx + 1) * size; dx++) {
+      const xa = ax + dx, ya = ay + dy, xb = bx + dx, yb = by + dy;
+      if (xa < 0 || ya < 0 || xb < 0 || yb < 0 || xa >= p.width || xb >= p.width || ya >= p.height || yb >= p.height) continue;
+      const ia = (ya * p.width + xa) * ch, ib = (yb * p.width + xb) * ch;
+      for (let c = 0; c < ch; c++) { sum += Math.abs(p.data[ia + c]! - q.data[ib + c]!); n++; }
+    }
+    if (n) peak = Math.max(peak ?? 0, sum / (n * 255));
+  }
+  return peak;
+}

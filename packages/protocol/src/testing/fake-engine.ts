@@ -53,13 +53,14 @@ export class FakeEngine implements Engine {
     return this.root;
   }
 
-  async observe(opts?: { pixels?: boolean }): Promise<Observation> {
+  async observe(opts?: { pixels?: boolean; foreground?: boolean }): Promise<Observation> {
     this.assertOpen();
     return {
       root: redactTree(clone(this.visibleRoot())),
       ...(this.sessionTarget ? { location: this.sessionTarget } : {}),
       // 페이크의 픽셀: PNG 시그니처만. 아티팩트 저장 경로 검증용
       ...(opts?.pixels ? { pixels: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), atomic: true } : {}),
+      ...(opts?.foreground ? { foreground: { ...(this.sessionTarget ? { app: this.sessionTarget } : {}), keyboardShown: false } } : {}),
     };
   }
 
@@ -123,6 +124,12 @@ export class FakeEngine implements Engine {
   async performAt(x: number, y: number, action: 'tap' | 'long_press' | 'drag_to'): Promise<void> {
     this.assertOpen();
     this.performed.push({ ref: `@${x},${y}`, action });
+    if (action !== 'tap') return;
+    let hit: SemanticNode | undefined;
+    const visit = (n: SemanticNode): void => { const r = n.rect; if (r && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) hit = n; for (const c of n.children ?? []) visit(c); };
+    visit(this.visibleRoot());
+    const next = hit && this.options.onTap?.(clone(hit), this);
+    if (next) this.root = clone(next);
   }
 
   readonly keyboard = {

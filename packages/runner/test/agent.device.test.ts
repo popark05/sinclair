@@ -90,7 +90,7 @@ describe.skipIf(!usb)(`실기기 agent.act·assert (${live ? '실제 모델' : '
       const treeText = (await Promise.all(trees.map((f) => fs.readFile(path.join(artifactsDir, f), 'utf8')))).join('');
       const haystacks = { report: JSON.stringify(report), modelRequests: (live ? bodies : scriptedRequests).join('\n'), screenTrees: treeText };
       const evidence = {
-        at: new Date().toISOString(), mode: live ? `실제 모델(${claudeOptionsFromEnv(process.env).model ?? 'claude-sonnet-5-5'})` : '대본 실행기(배관만 — 실제 모델 증명 아님)',
+        at: new Date().toISOString(), mode: live ? `실제 모델(${claudeOptionsFromEnv(process.env).model ?? 'claude-sonnet-5-6'})` : '대본 실행기(배관만 — 실제 모델 증명 아님)',
         device: `${info.model} (…${deviceId.slice(-4)}) Android ${info.osVersion}`, durationMs: Date.now() - started, summary: report.summary,
         totals: { modelCalls: report.tests.flatMap((t) => t.steps).reduce((a, s) => a + s.modelCalls, 0), requests: live ? bodies.length : scriptedRequests.length },
         tests: report.tests.map((t) => ({ name: t.name, result: t.result, errorCode: t.errorCode, durationMs: t.durationMs, artifacts: t.artifacts.map((a) => a.kind), steps: steps(t), ...(t.errorCode === 'agent' ? { reason: /턴 한도 \d+/.exec(t.error ?? '')?.[0] } : {}) })),

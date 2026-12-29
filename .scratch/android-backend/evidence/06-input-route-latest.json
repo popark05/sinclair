@@ -1,5 +1,5 @@
 {
-  "device": "SM-N981N (R3CR10LXLZW) Android 13",
+  "device": "SM-N981N (…XLZW) Android 13",
   "helper": {
     "state": "ready",
     "version": "0.1.0"
@@ -9,7 +9,7 @@
     "target": "알림 4개",
     "events": [
       {
-        "deviceId": "R3CR10LXLZW",
+        "deviceId": "…XLZW",
         "action": "tap",
         "route": "helper"
       }
@@ -20,7 +20,7 @@
     "target": "알림 4개",
     "events": [
       {
-        "deviceId": "R3CR10LXLZW",
+        "deviceId": "…XLZW",
         "action": "tap",
         "route": "shell",
         "fallback": {

@@ -113,7 +113,7 @@ export async function runExploreRun(opts: ExploreRunOptions): Promise<ExploreRun
     }
     result = await runExplore(opts.engine, opts.goal, {
       executor: opts.agent.executor, budget: opts.budget, ...(opts.agent.appNotes ? { appNotes: opts.agent.appNotes } : {}),
-      ...(pii ? { pii } : {}), ...(opts.agent.incidents ? { incidents: opts.agent.incidents } : {}), ...(opts.agent.safetyNet ? { safetyNet: opts.agent.safetyNet } : {}), ...(opts.signal ? { signal: opts.signal } : {}),
+      ...(pii ? { pii } : {}), ...(opts.agent.incidents ? { incidents: opts.agent.incidents } : {}), ...(opts.agent.vision ? { vision: opts.agent.vision } : {}), ...(opts.agent.safetyNet ? { safetyNet: opts.agent.safetyNet } : {}), ...(opts.signal ? { signal: opts.signal } : {}),
       onFinding: async (f) => {
         const artifacts = [...await capture().catch(() => []), ...await saveCrashLog(f.appCrash).catch(() => [])];
         emit({ ...base(), type: 'finding.recorded', finding: { ...f, ...(artifacts.length ? { artifacts } : {}) } });

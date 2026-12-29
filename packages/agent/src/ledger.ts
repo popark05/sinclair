@@ -24,7 +24,8 @@ const GOAL_SHARE = 0.25;
 const KEEP_BLOCKS = 2;
 const omitted = (n: number): string => `… (${n}줄 생략: 화면이 예산보다 크다 — 누를 수 있는 노드를 먼저 남김)`;
 const EDITABLE = new Set(['textbox', 'searchbox', 'combobox']);
-const INTERACTIVE = new Set(['button', 'textbox', 'searchbox', 'combobox', 'checkbox', 'switch', 'radio', 'link', 'tab', 'menuitem', 'slider']);
+/** 누르거나 채울 수 있는 역할 */
+export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set(['button', 'textbox', 'searchbox', 'combobox', 'checkbox', 'switch', 'radio', 'link', 'tab', 'menuitem', 'slider']);
 
 /** 보수적 토큰 추정: 비ASCII(한글 등)는 글자당 1.35, ASCII 글자는 2.5자당 1, 숫자·기호·공백은 1.8자당 1(트리 문법 @e123·id·따옴표는 잘게 쪼개진다), 전체에 10% 여유.
  *  2026-11-09 countTokens 실측: 한글 문장 860자 987 토큰(추정 1008+), 화면 트리 2590자 1498 토큰(추정 1545) — 둘 다 실제 이상.
@@ -105,7 +106,7 @@ function fitObservation(observation: string, budget: number): { text: string; tr
   let used = 0;
   const roleOf = (l: string) => l.trim().split(' ')[1] ?? '';
   // 루트(첫 줄)부터, 그다음 누를 수 있는 노드, 나머지는 문서 순서. 한 줄이 남은 예산보다 길면 잘라서라도 넣는다(루트 한 줄이 거대한 화면)
-  const order = [0, ...[...lines.keys()].slice(1).sort((a, b) => Number(INTERACTIVE.has(roleOf(lines[b]!))) - Number(INTERACTIVE.has(roleOf(lines[a]!))) || a - b)];
+  const order = [0, ...[...lines.keys()].slice(1).sort((a, b) => Number(INTERACTIVE_ROLES.has(roleOf(lines[b]!))) - Number(INTERACTIVE_ROLES.has(roleOf(lines[a]!))) || a - b)];
   for (const i of order) {
     const left = room - used;
     if (left <= 2) break;

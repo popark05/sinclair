@@ -2,6 +2,8 @@
 // 스크롤 영역을 한 화면보다 짧게(:slow) 밀며 매번 다시 보고, 내용이 그대로면 끝으로 본다.
 import { EngineError, findNodeByRef, redactTree, scrollContainerOf, scrollPanesOf, type Engine, type ScrollDirection, type SemanticNode } from '@sinclair/protocol';
 
+/** 찾은 노드가 보이게 하는 사이 사라져도 다시 찾는 횟수(처음 포함). 돌아가는 문구·광고는 그 사이 다른 것으로 바뀐다 */
+const MAX_VANISHED = 3;
 /** 처음 밀기 전에 화면이 그대로여야 하는 시간 */
 const FIRST_SCROLL_QUIET_MS = 500;
 
@@ -35,7 +37,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** 화면에 있으면 엔진이 완전히 보이게 하고(scroll_to), 없으면 밀며 찾는다 */
 export async function scrollFind(engine: Engine, o: ScrollFindOptions): Promise<ScrollFindResult> {
-  let scrolls = 0;
+  let scrolls = 0, vanished = 0;
   let deadline = Date.now() + o.stallMs;
   let before: string | undefined;
   let atEnd = false;
@@ -47,7 +49,15 @@ export async function scrollFind(engine: Engine, o: ScrollFindOptions): Promise<
     const root = redactTree((await engine.observe()).root);
     o.signal?.throwIfAborted();
     const node = o.find(root);
-    if (node) { await engine.perform(node.ref, 'scroll_to'); return { found: true, node, scrolls }; }
+    if (node) {
+      try { await engine.perform(node.ref, 'scroll_to'); return { found: true, node, scrolls }; } catch (err) {
+        if (!(err instanceof EngineError) || err.code !== 'not-found') throw err;
+        if (++vanished >= MAX_VANISHED) throw new EngineError('not-found', `찾은 항목이 보이게 하는 사이 ${vanished}번 사라짐 — 스스로 바뀌는 글자(돌아가는 문구·광고)일 수 있다. 다른 글자로 찾아라`, err.details);
+        // 화면이 바뀌었으니 처음부터 다시 본다: 앞 화면과 견주어 끝으로 잘못 알지 않게
+        before = undefined; atEnd = false; deadline = Date.now() + o.stallMs;
+        continue;
+      }
+    }
     // 영역이 아직 없으면(화면이 뜨는 중) 기한까지 기다린다
     const area = o.area ? o.area(root) : scrollContainerOf(root);
     const now = area ? contentSignature(findNodeByRef(root, area.ref) ?? area) : undefined;

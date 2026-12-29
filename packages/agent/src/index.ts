@@ -1,4 +1,4 @@
-export { ACTIONS, EXPLORE_ACTIONS, toolSchemas, exploreToolSchemas, checkToolCall, type ActionSpec, type ActionName, type ToolName, type ParamSpec, type ToolCall, type CheckedCall, type ToolSchema } from './action-spec.ts';
+export { ACTIONS, EXPLORE_ACTIONS, TAP_AT_ACTIONS, VISION_ACTIONS, toolSchemas, exploreToolSchemas, checkToolCall, type ActionSpec, type ActionName, type ToolName, type ParamSpec, type ToolCall, type CheckedCall, type ToolSchema } from './action-spec.ts';
 export { runExplore, type ExploreOptions, type ExploreResult, type ExploreBudget } from './explore.ts';
 export { renderObservation } from './observe.ts';
 export { scriptedExecutor, ModelConfigError, ModelCallError, type JudgeRequest, type JudgeReply, type StepExecutor, type StepRequest, type StepReply, type AgentTurn, type ScriptedExecutor } from './executor.ts';
@@ -6,7 +6,9 @@ export { addUsage } from './usage.ts';
 export { runAct, actProgressOf, DEFAULT_MAX_TURNS, DEFAULT_ACT_TIMEOUT_MS, type ActOptions, type ActResult, type ActProgress } from './loop.ts';
 export { createClaudeExecutor, claudeOptionsFromEnv, probeClaude, envInt, DEFAULT_AGENT_MODEL, DEFAULT_AGENT_EFFORT, DEFAULT_AGENT_MAX_TOKENS, DEFAULT_AGENT_REQUEST_TIMEOUT_MS, DEFAULT_AGENT_MAX_RETRIES, AGENT_EFFORTS, type AgentEffort, type ClaudeExecutorOptions } from './claude.ts';
 export { createAppNotes, APP_NOTES_DIR, APP_NOTES_MAX, type AppNotes } from './app-notes.ts';
-export { agentFromEnv, type AgentSetup } from './config.ts';
+export { agentFromEnv, visionFromEnv, type AgentSetup } from './config.ts';
+export { visionFor, pictureSummary, LOOK_LIMIT, type VisionOptions, type VisionUse, type PictureRecord, type PictureWhy, type PictureBlock } from './vision.ts';
+export { prepareImage, fitImage, encodePng, IMAGE_LONG_SIDE, type SentImage } from './image.ts';
 export { judgeAssert, judgeWaitFor, judgeExtract, DEFAULT_JUDGE_TIMEOUT_MS, DEFAULT_WAIT_TIMEOUT_MS, DEFAULT_WAIT_INTERVAL_MS, type ExtractType, type ExtractScalar, type ExtractValue, type JudgeResult, type JudgeFailure, type JudgeOptions, type WaitOptions } from './judge.ts';
 export { SecretBox, secretPlaceholder, SECRET_NAME, MIN_SECRET_LENGTH } from './secrets.ts';
 export { describeTarget, relocate, RELOCATE_THRESHOLD, RELOCATE_MARGIN, type TargetDescriptor, type Relocation } from './relocate.ts';
@@ -18,5 +20,6 @@ export { toCacheTarget, actionSummary, endAnchors, goneAnchors, isVolatileLabel,
 export { derivedReason, derivedJoinReason, shownTexts, type StepEvidence } from './derived.ts';
 export { replayRecording, exactMatches, DEFAULT_SETTLE_CAP_MS, type ReplayOptions, type ReplayResult } from './replay.ts';
 export { unnamedControls } from './ui-audit.ts';
+export { oppositeOf } from './direction.ts';
 export { scrollFind, type ScrollFindOptions, type ScrollFindResult } from './scroll-find.ts';
 export { enterSecret, tapKeys, isTextField } from './secret-entry.ts';

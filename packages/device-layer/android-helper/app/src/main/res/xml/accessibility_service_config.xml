@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 이벤트는 최소(창 전환)만 받고, 트리는 요청 시 getRootInActiveWindow 로 읽는다.
+<!-- 이벤트는 쓰지 않고, 트리는 요청 시 getRootInActiveWindow 로 읽는다.
+     typeWindowContentChanged: 이걸 받는 서비스가 없으면 앱 안 WebView(Chromium)가 내용을 접근성 트리에 내주지 않는다(실기 Android).
      flagReportViewIds: resource-id 를 testId 로 쓰기 위해 필요.
      canTakeScreenshot: /snapshot 의 takeScreenshot(API 30+). canPerformGestures: /action 의 dispatchGesture.
      isAccessibilityTool: 없으면 권한 요청 창처럼 민감 표시된 창이 활성 창인데도 "창 없음" 으로 보인다(실기 Android 17).
      flagRetrieveInteractiveWindows: 펼친 폴더블에서 나란히 뜬 같은 앱의 창을 함께 읽는다(TreeDumper.sideBySide). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="100"
     android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"

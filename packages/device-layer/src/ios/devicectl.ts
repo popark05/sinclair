@@ -38,6 +38,8 @@ export function devicectlApps(opts: DevicectlOptions = {}): { list(udid: string)
     const r = await info(run, 'apps', udid, ['--include-all-apps']) as { apps?: Array<{ bundleIdentifier?: string }> } | undefined;
     if (!r) return undefined;
     const ids = new Set((r.apps ?? []).map((a) => a.bundleIdentifier).filter((x): x is string => !!x));
+    // 시스템 앱까지 달라고 했으니 비어 있을 수 없다: iOS 27.2 에 Xcode 26.3 의 devicectl 은 성공이라면서 빈 목록을 준다(실기) → 모름
+    if (!ids.size) return undefined;
     cache.set(udid, { at: Date.now(), ids });
     return ids;
   };

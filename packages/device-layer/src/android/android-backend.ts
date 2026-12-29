@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { DeviceButton, HelperInfo, SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import { withoutHold } from '../backend.ts';
 import type { DeviceBackend, ScreenState, DeviceInfo, DeviceStream, DeviceStreamOptions } from '../backend.ts';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
 import { randomBytes } from 'node:crypto';
@@ -11,6 +12,7 @@ import { readAndroidLogs } from './app-logs.ts';
 import { HELPER_PACKAGE, HELPER_SERVICE, HELPER_VERSION, HelperHttpError, HelperSession, type HelperAction } from './helper-client.ts';
 import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
+import { holdUsb, type UsbHold, type UsbHoldOptions } from './usb-hold.ts';
 import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException } from '../adb/errors.ts';
 import type { UsbBackend } from '../adb/transport/usb-discovery.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
@@ -82,6 +84,8 @@ export interface AndroidBackendOptions {
   dadb?: DadbListOptions;
   /** USB 백엔드(테스트용). */
   usbBackend?: UsbBackend;
+  /** EverMock 과 USB 를 다투지 않는 약속(usb-hold.ts). 기본은 진짜 USB 일 때 켬 */
+  usbHold?: UsbHoldOptions | false;
   /** 목록 캐시 유효 시간(ms). 기본 2초. */
   listCacheMs?: number;
   /** 첫 목록 응답에서 연결 판정을 기다리는 시간(ms). */
@@ -137,7 +141,13 @@ export interface AndroidBackend extends DeviceBackend {
   /** 진단용 shell(출력 문자열) */
   shell(deviceId: string, command: string): Promise<string>;
   stream(deviceId: string, opts?: DeviceStreamOptions): Promise<DeviceStream>;
+  /**
+   * 기기의 127.0.0.1:<devicePort> 를 이 PC 의 127.0.0.1:<hostPort> 로 잇는다(adb reverse). 기본은 같은 번호.
+   * 규칙은 이 연결에 묶여 있어 USB 를 놓으면 사라진다 — 그래서 프록시(EverMock)가 아니라 기기를 쥔 쪽이 연다. 재연결하면 다시 깔린다
+   */
+  openTunnel(deviceId: string, hostPort: number, devicePort?: number): Promise<DeviceTunnel>;
 }
+export interface DeviceTunnel { readonly devicePort: number; close(): Promise<void> }
 
 export function createAndroidBackend(options: AndroidBackendOptions = {}): AndroidBackend {
   const entries = new Map<string, TrackedDevice>();
@@ -234,9 +244,14 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     return refreshing;
   }
 
+  const holdOptions = options.usbHold ?? (options.usbBackend ? false : {});
+  let hold: UsbHold | undefined;
+  let heldSerials = '';
   async function refreshNow(): Promise<DeviceInfo[]> {
+    if (holdOptions && !hold) hold = await holdUsb(holdOptions); // 열거보다 먼저. 실패하면 다음 목록에서 다시 한다
     const found = await Dadb.list({ ...dadbOptions, ...usbBackendOption });
     const serials = new Set(found.map((d) => d.serial));
+    if (hold && [...serials].join() !== heldSerials) { heldSerials = [...serials].join(); hold.setDevices([...serials]); }
     for (const [serial, entry] of entries) {
       if (!serials.has(serial)) {
         entries.delete(serial);
@@ -506,6 +521,8 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
         reportInput({ deviceId, action, route: 'helper' });
         return;
       } catch (e) {
+        // 423: 다른 앱의 떠 있는 창이 그 점을 덮고 있다. shell 로 눌러도 그 창이 받으므로 대체하지 않는다
+        if (e instanceof HelperHttpError && e.status === 423) throw new RpcError(RPC_ERRORS.invalidParams, `누를 자리를 ${e.detail}. 누르지 않았다`);
         fallback = e instanceof HelperHttpError && e.status === 409
           ? { kind: 'refused', detail: e.detail }
           : { kind: 'unavailable', detail: `헬퍼 호출 실패: ${e instanceof Error ? e.message : String(e)}` };
@@ -575,8 +592,8 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     tap: (id, p) => routedInput(id, 'tap', { action: 'tap', x: p.x, y: p.y }, () => input(id, `tap ${p.x} ${p.y}`)),
     longPress: (id, p, durationMs) => routedInput(id, 'longPress', { action: 'long_press', x: p.x, y: p.y, durationMs },
       () => input(id, `swipe ${p.x} ${p.y} ${p.x} ${p.y} ${durationMs}`)),
-    swipe: (id, from, to, durationMs) => routedInput(id, 'swipe', { action: 'swipe', fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs },
-      () => input(id, `swipe ${from.x} ${from.y} ${to.x} ${to.y} ${durationMs}`)),
+    swipe: (id, from, to, durationMs, holdMs = 0) => routedInput(id, 'swipe', { action: 'swipe', fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs, ...(holdMs > 0 ? { holdMs } : {}) },
+      () => input(id, `swipe ${from.x} ${from.y} ${to.x} ${to.y} ${withoutHold(durationMs, holdMs)}`)),
     text: (id, text) => routedInput(id, 'text', { action: 'type', text }, async () => {
       // `input text` 는 ASCII 만 받는다(비ASCII 는 기기에서 무시되거나 깨진다). 한글 등은 접근성 헬퍼 경로(setText)가 맡는다.
       // 알려진 한계: `input text` 는 `%s` 를 공백으로 해석하므로 리터럴 "%s" 는 전달할 수 없다(이스케이프 수단 없음).
@@ -617,12 +634,19 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     },
     shell: async (id, command) => (await dadbFor(id).shell(command)).output,
     stream: (id, opts) => openStream(dadbFor(id), opts ?? {}),
+    openTunnel: async (id, hostPort, devicePort = hostPort) => {
+      const rule = await dadbFor(id).reverse(`tcp:${devicePort}`, `tcp:${hostPort}`);
+      return { devicePort: rule.devicePort, close: () => rule.close() };
+    },
     async close(): Promise<void> {
       const all = [...entries.values()];
       entries.clear();
       lastList = undefined;
       await Promise.allSettled(all.map((e) => e.session?.close()));
       await Promise.allSettled(all.map((e) => e.dadb.close()));
+      hold?.release(); // USB 를 다 닫은 뒤에
+      hold = undefined;
+      heldSerials = '';
     },
   };
 }
