@@ -1,6 +1,6 @@
 # 에이전트(agent.act·assert) 실기기 종단
 
-QA 가 `agent.act('자연어 목표')` 와 `agent.assert('판정 문장')` 을 쓴 테스트 파일이 실기기에서 끝까지 돈다. 실제 모델(Claude, 기본 Sonnet 5.5)이 화면 트리를 보고 툴을 고르고, 러너가 결정적으로 실행한다.
+QA 가 `agent.act('자연어 목표')` 와 `agent.assert('판정 문장')` 을 쓴 테스트 파일이 실기기에서 끝까지 돈다. 실제 모델(Claude, 기본 Sonnet 5.6)이 화면 트리를 보고 툴을 고르고, 러너가 결정적으로 실행한다.
 
 ## Sub-features
 

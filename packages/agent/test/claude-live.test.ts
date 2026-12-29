@@ -19,7 +19,7 @@ describe.skipIf(!live)('Claude 실행기 · 실제 모델(opt-in)', () => {
     const r = await runAct(engine, '아이디 qa, 비밀번호 qa-pass 로 로그인해줘', { ...setup, executor: measured });
     console.log(JSON.stringify({ ledgerEstimate: estimated, actualInput: (r.usage?.inputTokens ?? 0) + (r.usage?.cacheReadTokens ?? 0) + (r.usage?.cacheWriteTokens ?? 0) }));
     // 증거: 호출 수·토큰(키·입력값은 싣지 않는다)
-    console.log(JSON.stringify({ model: process.env.SINCLAIR_AGENT_MODEL ?? 'claude-sonnet-5-5', ok: r.ok, turns: r.turns, modelCalls: r.modelCalls, usage: r.usage, tools: r.history.map((h) => `${h.call?.name ?? '(없음)'}:${h.result}`), reason: r.reason }));
+    console.log(JSON.stringify({ model: process.env.SINCLAIR_AGENT_MODEL ?? 'claude-sonnet-5-6', ok: r.ok, turns: r.turns, modelCalls: r.modelCalls, usage: r.usage, tools: r.history.map((h) => `${h.call?.name ?? '(없음)'}:${h.result}`), reason: r.reason }));
     expect(r.ok).toBe(true);
     expect((await engine.observe()).root.children?.[0]?.text).toBe('환영합니다');
     expect(r.modelCalls).toBeGreaterThanOrEqual(2);

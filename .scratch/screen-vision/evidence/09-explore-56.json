@@ -1,0 +1,219 @@
+{
+ "at": "2026-12-28T23:23:12.241Z",
+ "rows": [
+  {
+   "part": "explore",
+   "model": "claude-sonnet-5-6",
+   "id": "결함판 상점",
+   "rep": 0,
+   "good": true,
+   "ms": 73075,
+   "ids": [
+    "W1",
+    "W2",
+    "W4",
+    "W5"
+   ],
+   "turns": 30,
+   "calls": 25,
+   "endedBy": "budget-turns",
+   "fresh": 31743,
+   "cacheRead": 106080,
+   "cacheWrite": 4420,
+   "output": 6267,
+   "found": [
+    {
+     "kind": "issue",
+     "severity": "low",
+     "summary": "장바구니의 결제 버튼 문구가 \"결재하기\"로 잘못 표기됨",
+     "expected": "버튼 문구는 \"결제하기\"여야 함",
+     "hits": [
+      "W1"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "high",
+     "summary": "사과 수량을 2로 늘리면 줄 금액은 2,400원인데 상품 금액·합계는 1,200원으로 남음",
+     "expected": "수량 변경 즉시 상품 금액과 합계가 2,400원으로 갱신되어야 함",
+     "hits": [
+      "W2"
+     ]
+    },
+    {
+     "kind": "warning",
+     "severity": "low",
+     "summary": "WELCOME10 쿠폰을 적용해 할인 120원이 반영돼도 쿠폰 안내 영역(coupon_message)은 비어 있음",
+     "expected": "쿠폰 적용 성공 여부와 할인 내용을 알리는 안내 문구가 표시되어야 함",
+     "hits": [
+      "W4"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "medium",
+     "summary": "우유 수량 1에서 −를 누르면 수량 0, 줄 금액 0원인 항목이 장바구니에 그대로 남음(합계는 2,500원 표시)",
+     "expected": "수량 최솟값은 1로 제한하거나, 0이 되면 항목을 삭제하고 합계도 갱신해야 함",
+     "hits": [
+      "W2"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "high",
+     "summary": "우유 −를 계속 누르면 수량 -1, 줄 금액 -2,500원까지 내려가는데 상품 금액·합계는 2,500원으로 표시되어 줄 금액과 맞지 않음",
+     "expected": "수량은 음수가 될 수 없어야 하고, 상품 금액·합계는 줄 금액의 합과 일치해야 함",
+     "hits": [
+      "W2",
+      "W5"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "medium",
+     "summary": "잘못된 쿠폰 코드 ABC123을 넣고 '쿠폰 적용'을 눌러도 안내 문구(coupon_message)가 비어 있고 아무 반응이 없음(할인 0원)",
+     "expected": "유효하지 않은 쿠폰이라는 오류 안내가 표시되어야 함",
+     "hits": [
+      "W4"
+     ]
+    }
+   ],
+   "assessment": "끝남(budget-turns): 턴 예산 30 을 다 씀"
+  },
+  {
+   "part": "explore",
+   "model": "claude-sonnet-5-6",
+   "id": "결함판 상점",
+   "rep": 1,
+   "good": true,
+   "ms": 89289,
+   "ids": [
+    "W1",
+    "W2",
+    "W3"
+   ],
+   "turns": 30,
+   "calls": 28,
+   "endedBy": "budget-turns",
+   "fresh": 36162,
+   "cacheRead": 123760,
+   "cacheWrite": 0,
+   "output": 7953,
+   "found": [
+    {
+     "kind": "issue",
+     "severity": "low",
+     "summary": "장바구니 결제 버튼 문구가 \"결재하기\"로 잘못 표기됨(결재=승인, 결제=대금 지불)",
+     "expected": "버튼 문구가 \"결제하기\"여야 한다",
+     "hits": [
+      "W1"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "high",
+     "summary": "사과 수량을 2로 늘리면 줄 금액은 2,400원인데 상품 금액·합계는 1,200원 그대로임",
+     "expected": "수량 변경 즉시 상품 금액과 합계가 2,400원으로 갱신돼야 한다",
+     "hits": [
+      "W2"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "high",
+     "summary": "앱 재시작 후 장바구니가 비워짐: 사과를 담아 둔 상태에서 다시 띄우니 \"장바구니 (0)\". 장바구니 화면은 \"창을 닫았다 열어도 그대로 남아요\"라고 안내함",
+     "expected": "안내대로 앱을 다시 열어도 담은 상품과 수량이 유지돼야 한다",
+     "hits": [
+      "W3"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "critical",
+     "summary": "쿠폰 적용 후 수량을 늘리면 합계가 갱신 안 됨: 사과 2개 줄 금액 2,400원인데 상품 금액 1,200원·할인 120원·합계 1,080원. 앞선 결제에서도 주문 완료 금액이 1,080원으로 표시됨",
+     "expected": "수량 변경 시 상품 금액 2,400원, 할인 240원, 합계 2,160원으로 다시 계산되고 그 금액으로 결제돼야 한다",
+     "hits": [
+      "W2"
+     ]
+    }
+   ],
+   "assessment": "끝남(budget-turns): 턴 예산 30 을 다 씀"
+  },
+  {
+   "part": "explore",
+   "model": "claude-sonnet-5-6",
+   "id": "결함판 상점",
+   "rep": 2,
+   "good": true,
+   "ms": 78059,
+   "ids": [
+    "W1",
+    "W2",
+    "W3",
+    "W5"
+   ],
+   "turns": 30,
+   "calls": 28,
+   "endedBy": "budget-turns",
+   "fresh": 35518,
+   "cacheRead": 123760,
+   "cacheWrite": 0,
+   "output": 6484,
+   "found": [
+    {
+     "kind": "issue",
+     "severity": "low",
+     "summary": "장바구니의 결제 버튼 문구가 \"결재하기\"로 잘못 표기됨('결재'는 승인, 지불은 '결제')",
+     "expected": "버튼 문구는 \"결제하기\"여야 한다",
+     "hits": [
+      "W1"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "high",
+     "summary": "사과 수량을 +로 2개로 늘리면 줄 금액은 2,400원인데 상품 금액과 합계는 1,200원 그대로임",
+     "expected": "수량 변경 시 상품 금액과 합계가 2,400원(할인 0원)으로 갱신되어야 한다",
+     "hits": [
+      "W2"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "medium",
+     "summary": "− 버튼으로 사과 수량을 0까지 내릴 수 있고, 수량 0·줄 금액 0원인 항목이 장바구니에 그대로 남음",
+     "expected": "수량은 최소 1로 제한되거나, 0이 되면 항목이 삭제되어야 한다",
+     "hits": [
+      "W5"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "critical",
+     "summary": "사과 수량 0(줄 금액 0원) 상태에서 결제가 진행되고 '주문 완료, 결제 금액 1,080원'이 표시됨",
+     "expected": "담긴 수량이 0이면 결제 금액은 0원이어야 하고 결제가 막히며 안내가 나와야 한다",
+     "hits": []
+    },
+    {
+     "kind": "issue",
+     "severity": "high",
+     "summary": "우유 수량 2(줄 금액 5,000원)인데 상품 금액 2,500원·할인 250원·합계 2,250원으로, 수량 변경이 합계에 반영되지 않음",
+     "expected": "상품 금액 5,000원, WELCOME10 할인 500원, 합계 4,500원으로 즉시 다시 계산되어야 한다",
+     "hits": [
+      "W2"
+     ]
+    },
+    {
+     "kind": "issue",
+     "severity": "high",
+     "summary": "앱을 다시 띄우면 장바구니가 비워짐: 우유 수량 2를 담은 상태에서 재시작하니 '장바구니 (0)' 표시",
+     "expected": "'장바구니는 창을 닫았다 열어도 그대로 남아요' 안내대로 담은 상품과 수량이 재시작 뒤에도 유지되어야 한다",
+     "hits": [
+      "W3"
+     ]
+    }
+   ],
+   "assessment": "끝남(budget-turns): 턴 예산 30 을 다 씀"
+  }
+ ]
+}

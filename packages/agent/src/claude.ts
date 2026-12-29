@@ -11,7 +11,7 @@ import { renderLedger, renderTurn, blockFoldOf, LEDGER_BLOCK, DEFAULT_LEDGER_BUD
 import { addUsage } from './usage.ts';
 import { ModelCallError, ModelConfigError, type JudgeReply, type JudgeRequest, type StepExecutor, type StepReply, type StepRequest } from './executor.ts';
 
-export const DEFAULT_AGENT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_AGENT_MODEL = 'claude-sonnet-5-6';
 /** 여러 단계 툴 사용의 권장값. 쉬운 화면 조작에 high 는 느리고 비싸다 */
 export const DEFAULT_AGENT_EFFORT = 'medium';
 /** 한 턴의 출력(적응형 사고 + 툴 호출 하나)에 넉넉하고, 스트리밍 없이 보내도 되는 크기 */
@@ -27,7 +27,7 @@ export const AGENT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type AgentEffort = (typeof AGENT_EFFORTS)[number];
 
 export interface ClaudeExecutorOptions {
-  /** 기본 claude-sonnet-5-5. claude-opus-5-5·claude-haiku-5-5 로 바꿀 수 있다 */
+  /** 기본 claude-sonnet-5-6. claude-opus-5-5·claude-haiku-5-5 로 바꿀 수 있다 */
   model?: string;
   effort?: AgentEffort;
   maxTokens?: number;
@@ -237,7 +237,7 @@ export function createClaudeExecutor(options: ClaudeExecutorOptions = {}): StepE
         system: [systemOf(req.mode === 'explore' ? SYSTEM_EXPLORE : SYSTEM), ...(req.vision ? [`${IMAGE_USE} ${has('tap_at') ? REF_FIRST : REF_ONLY}`, ...(has('look') ? LOOK_LINES : []), IMAGE_IS_DATA] : [])].join('\n'),
         ...(req.appNotes ? { notes: req.appNotes } : {}),
         content: [...imageBlock(req.pixels), ...(req.pixels ? [{ type: 'text' as const, text: `위는 지금 화면의 그림이다.${has('look') ? ' 이 턴에는 look 을 부르지 않는다.' : ''}` }] : []), { type: 'text', text: ledger.text }],
-        // action spec 에서 만든 스키마 그대로 + strict(스키마를 지키는 입력만). 강제 tool_choice 는 Sonnet 5.5 에서 400 이라 auto + 지시
+        // action spec 에서 만든 스키마 그대로 + strict(스키마를 지키는 입력만). 강제 tool_choice 는 Sonnet 5.5·5.6 에서 400 이라 auto + 지시
         extra: { tools: req.tools.map((t) => ({ ...t, strict: true })), tool_choice: { type: 'auto', disable_parallel_tool_use: !batch } },
       }).catch((err: unknown) => {
         if (summaryUsage && err instanceof ModelCallError) throw new ModelCallError(err.message, addUsage(summaryUsage, err.usage));

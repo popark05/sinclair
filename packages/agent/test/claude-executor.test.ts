@@ -55,11 +55,11 @@ describe('createClaudeExecutor', () => {
     expect(api.captured).toHaveLength(4);
   });
 
-  it('요청: 기본 Sonnet 5.5·effort medium, action spec 툴을 그대로(strict), 서버 측 fallback, 고정 system 에 캐시 표시', async () => {
+  it('요청: 기본 Sonnet 5.6·effort medium, action spec 툴을 그대로(strict), 서버 측 fallback, 고정 system 에 캐시 표시', async () => {
     const api = await fakeApi(LOGIN);
     await runAct(loginScenario(), '로그인', { executor: createClaudeExecutor(opts(api.baseURL)) });
     const b = api.captured[0]!.body;
-    expect(b).toMatchObject({ model: 'claude-sonnet-5-5', fallbacks: 'default', output_config: { effort: 'medium' }, tool_choice: { type: 'auto', disable_parallel_tool_use: false } });
+    expect(b).toMatchObject({ model: 'claude-sonnet-5-6', fallbacks: 'default', output_config: { effort: 'medium' }, tool_choice: { type: 'auto', disable_parallel_tool_use: false } });
     expect(api.captured[0]!.headers['anthropic-beta']).toMatch(/server-side-fallback-2026-07-01/);
     expect(b.tools).toEqual(toolSchemas().map((t) => ({ ...t, strict: true })));
     const system = b.system as Array<{ text: string; cache_control?: unknown }>;
@@ -252,7 +252,7 @@ describe('createClaudeExecutor · judge(판정 동사)', () => {
     const b = api.captured[0]!.body;
     expect(b).not.toHaveProperty('tools');
     expect(b).not.toHaveProperty('tool_choice');
-    expect(b).toMatchObject({ model: 'claude-sonnet-5-5', fallbacks: 'default', output_config: { effort: 'medium', format: { type: 'json_schema', schema: { required: ['pass', 'reason'] } } } });
+    expect(b).toMatchObject({ model: 'claude-sonnet-5-6', fallbacks: 'default', output_config: { effort: 'medium', format: { type: 'json_schema', schema: { required: ['pass', 'reason'] } } } });
     expect(JSON.stringify(b.messages)).toMatch(/로그인 화면이다/);
     expect(api.captured[0]!.raw).not.toContain('hunter2');
     expect(api.captured[0]!.raw).not.toContain(KEY);
@@ -295,11 +295,11 @@ describe('createClaudeExecutor · Ledger', () => {
     const api = await fakeApi([(c) => (c.body.model === 'claude-haiku-5-5' ? textReply('설정 앱에서 알림 메뉴까지 갔다') : toolUse('done', { summary: 'x' }, usage(1000, 10)))]);
     const exec = createClaudeExecutor(opts(api.baseURL, { ledgerSummaryModel: 'claude-haiku-5-5' }));
     const first = await exec.next({ goal: '목표', observation: '@r root', history: longHistory(17), tools: [] }, new AbortController().signal);
-    expect(api.captured.map((c) => c.body.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+    expect(api.captured.map((c) => c.body.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-6']);
     expect(JSON.stringify(api.captured[1]!.body.messages)).toMatch(/턴 1–8 요약\(요약 모델, 참고용\): 설정 앱에서 알림 메뉴까지 갔다/);
-    expect(first.usage).toMatchObject({ inputTokens: 1200, outputTokens: 40, byModel: { 'claude-haiku-5-5': { inputTokens: 200, outputTokens: 30 }, 'claude-sonnet-5-5': { inputTokens: 1000, outputTokens: 10 } } });
+    expect(first.usage).toMatchObject({ inputTokens: 1200, outputTokens: 40, byModel: { 'claude-haiku-5-5': { inputTokens: 200, outputTokens: 30 }, 'claude-sonnet-5-6': { inputTokens: 1000, outputTokens: 10 } } });
     await exec.next({ goal: '목표', observation: '@r root', history: longHistory(18), tools: [] }, new AbortController().signal);
-    expect(api.captured.map((c) => c.body.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5']); // 같은 묶음은 다시 요약하지 않는다
+    expect(api.captured.map((c) => c.body.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-6']); // 같은 묶음은 다시 요약하지 않는다
   });
 
   it('요약 캐시는 묶음 내용(목표+턴)으로: 같은 실행기를 쓰는 다른 act 에 남의 요약이 가지 않는다', async () => {
@@ -337,7 +337,7 @@ describe('createClaudeExecutor · fetch 주입(증거 기록용)', () => {
     const recording: typeof fetch = async (input, init) => { if (typeof init?.body === 'string') bodies.push(init.body); return fetch(input, init); };
     await createClaudeExecutor(opts(api.baseURL, { fetch: recording })).next({ goal: '목표', observation: '@r root', history: [], tools: [] }, new AbortController().signal);
     expect(bodies).toHaveLength(1);
-    expect(JSON.parse(bodies[0]!)).toMatchObject({ model: 'claude-sonnet-5-5' });
+    expect(JSON.parse(bodies[0]!)).toMatchObject({ model: 'claude-sonnet-5-6' });
   });
 });
 

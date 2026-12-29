@@ -71,7 +71,7 @@ try {
   }
   const ok = replayOk && exploreOk;
   fs.mkdirSync(path.join(sample, 'evidence'), { recursive: true });
-  fs.writeFileSync(path.join(sample, 'evidence', process.argv.includes('--explore-only') ? 'explore-live.json' : 'agent-live.json'), JSON.stringify({ at: new Date().toISOString(), model: process.env.SINCLAIR_AGENT_MODEL ?? 'claude-sonnet-5-5(기본)', ok, replayOk, rounds, ...(explore ? { explore } : {}) }, null, 2) + '\n');
+  fs.writeFileSync(path.join(sample, 'evidence', process.argv.includes('--explore-only') ? 'explore-live.json' : 'agent-live.json'), JSON.stringify({ at: new Date().toISOString(), model: process.env.SINCLAIR_AGENT_MODEL ?? 'claude-sonnet-5-6(기본)', ok, replayOk, rounds, ...(explore ? { explore } : {}) }, null, 2) + '\n');
   console.log(`${ok ? 'PASS' : 'FAIL'} (재생 ${replayOk ? '모델 0회' : '아님'}${explore ? `, 탐색 발견 ${exploreOk ? '있음' : '없음'}` : ''})`);
   code = ok ? 0 : 1;
 } finally {

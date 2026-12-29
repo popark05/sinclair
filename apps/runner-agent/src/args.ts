@@ -143,7 +143,7 @@ const OPTIONS = [
 const AGENT_ENV_HELP = `agent.act(모델) 환경변수:
   ANTHROPIC_API_KEY                 Claude API 키(또는 ANTHROPIC_AUTH_TOKEN·ANTHROPIC_PROFILE). 없으면 agent.act 를 쓰는 테스트만 blocked(agent-config)
   ANTHROPIC_BASE_URL                API 주소(기본 공식 API)
-  SINCLAIR_AGENT_MODEL              모델 (기본 claude-sonnet-5-5; claude-opus-5-5, claude-haiku-5-5)
+  SINCLAIR_AGENT_MODEL              모델 (기본 claude-sonnet-5-6; claude-opus-5-5, claude-haiku-5-5)
   SINCLAIR_AGENT_MODEL_EFFORT       low|medium|high|xhigh|max (기본 medium)
   SINCLAIR_AGENT_MODEL_TIMEOUT_MS   모델 요청 하나의 기한 (기본 60000)
   SINCLAIR_AGENT_MODEL_RETRIES      일시 오류(연결·429·5xx) 재시도 (기본 2)

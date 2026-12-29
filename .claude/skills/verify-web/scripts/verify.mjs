@@ -135,7 +135,7 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 const ok = results.length === 8 && results.every((r) => r.ok);
-fs.writeFileSync(evidence, JSON.stringify({ at: new Date().toISOString(), ok, browser: browserLine, model: useModel ? (process.env.SINCLAIR_AGENT_MODEL ?? 'claude-sonnet-5-5(기본)') : '건너뜀(키 없음 또는 --no-model)', results }, null, 2) + '\n');
+fs.writeFileSync(evidence, JSON.stringify({ at: new Date().toISOString(), ok, browser: browserLine, model: useModel ? (process.env.SINCLAIR_AGENT_MODEL ?? 'claude-sonnet-5-6(기본)') : '건너뜀(키 없음 또는 --no-model)', results }, null, 2) + '\n');
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name} ${r.checks.map((c) => `${c.found ? '✓' : '✗'}${c.text}`).join(' ')}`);
 console.log(ok ? 'verify-web: PASS' : 'verify-web: FAIL', `(모델 ${useModel ? '사용' : '건너뜀'}) → ${path.relative(repo, evidence)}`);
 process.exit(ok ? 0 : 1);

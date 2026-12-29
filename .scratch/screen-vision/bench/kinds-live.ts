@@ -1,7 +1,7 @@
 // 앱 종류별 그림 켬/끔 비교(screen-vision 15 세트, 07 관문 2): 종류 A·B·C 과제 4개씩, 켬/끔을 번갈아 5번 = act 120회. 채점은 과제마다 정한 화면 조건으로 하고 모델의 done 을 믿지 않는다.
 // **모델 비용이 든다** — --script 는 모델 대신 정답을 누르는 확인용(과제마다 1번), --noop 은 아무것도 누르지 않는 채점 확인용(모두 틀려야 한다), --dry 는 횟수만. 화면 글·그림은 저장하지 않는다.
 // 사용(리포 루트): node --experimental-transform-types .scratch/screen-vision/bench/kinds-live.ts <Android 시리얼> <결과.json> [--script|--noop|--dry] [--resume(끝난 회는 건너뜀)]   환경: ONLY=과제 id 정규식, REPS=5, MAX_CALLS=모델 호출 상한
-// 모델 비교(09): ARMS='claude-sonnet-5-5:medium,claude-sonnet-5-6:low' 처럼 주면 그림 켬/끔 대신(그림은 끔) 모델:effort 를 번갈아 돌린다
+// 모델 비교(09): ARMS='claude-sonnet-5-5:medium,claude-sonnet-5-6:low' 처럼 주면 그림 켬/끔 대신(그림은 끔, VISION=1 이면 켬) 모델:effort 를 번갈아 돌린다
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createDeviceServer, RPC_ERRORS, RpcError, type DeviceBackend } from '../../../packages/device-layer/src/index.ts';
 import { createMobileEngine, rpcOverDispatcher } from '../../../packages/engine-mobile/src/index.ts';
@@ -43,7 +43,7 @@ const TASKS: Task[] = [
 ];
 const jobs = Array.from({ length: scripted || noop ? 1 : REPS }, (_, rep) => TASKS.filter((t) => only.test(t.id)).flatMap((task, i) => (scripted || noop ? [true] : (rep + i) % 2 ? [true, false] : [false, true]).map((on) => ({ task, on, rep, arm: undefined as string | undefined })))).flat();
 // 앞 팔이 늘 먼저 돌지 않게 회차·과제마다 시작 팔을 옮긴다
-if (ARMS) jobs.splice(0, jobs.length, ...Array.from({ length: REPS }, (_, rep) => TASKS.filter((t) => only.test(t.id)).flatMap((task, i) => ARMS.map((_a, k) => ({ task, on: false, rep, arm: ARMS[(k + i + rep) % ARMS.length]!.name })))).flat());
+if (ARMS) jobs.splice(0, jobs.length, ...Array.from({ length: REPS }, (_, rep) => TASKS.filter((t) => only.test(t.id)).flatMap((task, i) => ARMS.map((_a, k) => ({ task, on: process.env['VISION'] === '1', rep, arm: ARMS[(k + i + rep) % ARMS.length]!.name })))).flat());
 if (flag('--dry')) { console.log(`act ${jobs.length}회, 모델 호출 상한 ${MAX_CALLS}회(act 마다 최대 ${MAX_TURNS}턴)`); process.exit(0); }
 interface Row { arm?: string; modelMs?: number; fresh?: number; cacheRead?: number; cacheWrite?: number; served?: string[]; id: string; kind: string; on: boolean; rep: number; right: boolean; before: boolean; done: boolean; taps: number; turns: number; calls: number; ms: number; input: number; output: number; recordable: boolean; pictures?: unknown; blocked?: string[]; why?: string; error?: string }
 const rows: Row[] = flag('--resume') && existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as { rows: Row[] }).rows.filter((r) => !r.error) : [];
