@@ -2,7 +2,7 @@
 name: 브라우저 테스트
 on:
   push:
-    branches: [main]
+    branches: [main, live-view-test-fix]
 permissions:
   contents: read
 concurrency:
