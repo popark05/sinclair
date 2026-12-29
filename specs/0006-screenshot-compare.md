@@ -1,6 +1,6 @@
 # 0006. 스크린샷 비교 (`toHaveScreenshot`)
 
-- 상태: 1단계(비교 핵심과 웹) 구현, 실제 브라우저 확인 전
+- 상태: 1단계(비교 핵심과 웹) 구현, 실제 Chrome 158(Linux)에서 확인(2026-12-29)
 - 관련: specs/0002-engine-contract.md(`observe` 의 `still`), specs/0004-web-engine.md, 티켓 `.scratch/screenshot-compare/issues/`
 
 화면 구조로 하는 판정은 글자가 잘리거나 색이 바뀌거나 그림이 빠져도 통과한다. 사람이 승인한 그림과 지금 화면을 픽셀로 견줘 이런 변화를 잡는다. 동작은 e2e 의 방식을 참고했고 코드는 새로 썼다.
