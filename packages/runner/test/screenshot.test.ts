@@ -90,6 +90,15 @@ describe('toHaveScreenshot 판정', () => {
     vexpect(pixel(r.artifacts['1-diff']!, 6, 6)).toEqual([255, 0, 0]);
   });
 
+  it('옅은 바탕색만 바뀌어도 잡는다: 회색 버튼 → 연분홍(실기 iPhone 에서 허용치 0.2 로는 놓쳤다)', async () => {
+    const gray: Box = { ...BUTTON, color: [233, 233, 234] };
+    await approve([gray]);
+    await run(new PaintEngine([gray]), 'none').check('home');
+    const pink = () => run(new PaintEngine([{ ...gray, color: [245, 208, 208] }]), 'none');
+    vexpect((await failure(pink().check('home'))).message).toContain('200픽셀');
+    await pink().check('home', { threshold: 0.1 }); // 이만큼만 낮춰서는 놓친다
+  });
+
   it('늦게 그려지는 화면은 기한 안에서 기다렸다 통과한다', async () => {
     await approve([BUTTON]);
     const engine = new PaintEngine([]);
@@ -206,6 +215,18 @@ describe('덮기', () => {
     await later.check('home', { maskRegions: [CLOCK.rect] });
     const e = await failure(later.check('home', { mask: [later.screen.getByText('없는 글')] }));
     vexpect(e.message).toContain('찾지 못한 mask');
+  });
+
+  it('요소 위에 떠 있는 도구 막대는 덮어야 빠진다: 덮으면 막대가 바뀌어도 통과하고 요소의 변화는 잡는다(iOS 27 Safari)', async () => {
+    const view: Box = { ref: '@5', role: 'button', rect: { x: 0, y: 0, width: WIDTH, height: HEIGHT }, color: [255, 255, 255] };
+    const back = (color: Rgb): Box => ({ ref: '@6', role: 'text', text: '뒤로', rect: { x: 4, y: 32, width: 6, height: 4 }, color });
+    const content = (color: Rgb): Box => ({ ref: '@7', text: '담기', rect: { x: 10, y: 10, width: 10, height: 5 }, color });
+    const bar = { maskRegions: [{ x: 0, y: 30, width: WIDTH, height: 10 }] };
+    const shown = (toolbar: Rgb, body: Rgb = BLUE) => run(new PaintEngine([view, content(body), back(toolbar)]), 'none');
+    await failure(run(new PaintEngine([view, content(BLUE), back([200, 200, 203])]), 'missing').checkButton('page', bar));
+    await shown([40, 40, 40]).checkButton('page', bar);
+    vexpect((await failure(shown([40, 40, 40], GREEN).checkButton('page', bar))).message).toContain('50픽셀');
+    vexpect((await failure(shown([40, 40, 40]).checkButton('page'))).message).toContain('기준과 다름');
   });
 
   it('비밀번호 칸과 비밀값이 보이는 요소는 시키지 않아도 덮는다', async () => {

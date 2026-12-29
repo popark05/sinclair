@@ -20,15 +20,16 @@ const MOVING = `<!doctype html><title>움직임</title><style>@keyframes spin { 
 
 let server: http.Server;
 let base: string;
-/** 버튼 바탕색(바뀐 빌드 흉내). 비우면 원래 페이지 */
-let buttonColor = '';
+/** 버튼 바탕색(바뀐 빌드 흉내). 글자·테두리는 늘 같게 정해 둔다: 바탕색만 바뀐 것을 잡는지 본다 */
+const GRAY = '#e9e9ea', PINK = '#f5d0d0';
+let buttonColor = GRAY;
 let cp: RunningControlPlane;
 let work: string;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(req.url?.startsWith('/moving') ? MOVING : PAGE.replace('</style>', `${buttonColor ? `button { background: ${buttonColor}; }` : ''}</style>`));
+    res.end(req.url?.startsWith('/moving') ? MOVING : PAGE.replace('</style>', `button { background: ${buttonColor}; color: #000; border: 1px solid #999; }</style>`));
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -54,7 +55,7 @@ async function run(tests: string, app: string, update: 'none' | 'missing' | 'all
   });
   const v = (await (await fetch(`${url}/cycles/${cycle}`)).json()) as CycleView;
   const results = Object.fromEntries(Object.entries(v.matrix).map(([t, c]) => [t, c.chromium?.verdict ?? 'missing']));
-  console.log(`[${path.basename(tests)} · 기준 ${update} · 버튼 바탕색 ${buttonColor || '원래'}] ${JSON.stringify(count(results))}`);
+  console.log(`[${path.basename(tests)} · 기준 ${update} · 버튼 바탕색 ${buttonColor}] ${JSON.stringify(count(results))}`);
   return { results, out, artifacts };
 }
 function writeTests(name: string, body: string): string {
@@ -72,7 +73,7 @@ describe.skipIf(!findBrowser(process.env))('toHaveScreenshot (실제 Chromium)',
   await expect(screen).toHaveScreenshot('list', { timeoutMs: 5000 });
   await expect(screen.getByTestId('open_cart')).toHaveScreenshot('open-cart', { timeoutMs: 5000 });
 });\n`);
-    buttonColor = '';
+    buttonColor = GRAY;
     const made = await run(tests, `${base}/fixed/`, 'all');
     expect(count(made.results), made.out).toEqual({ passed: TIMES });
     const baselines = fs.readdirSync(path.join(tests, 'shop.sinclair.ts-screenshots')).sort();
@@ -81,10 +82,14 @@ describe.skipIf(!findBrowser(process.env))('toHaveScreenshot (실제 Chromium)',
     const same = await run(tests, `${base}/fixed/`, 'none');
     expect(count(same.results), same.out).toEqual({ passed: TIMES });
 
-    buttonColor = '#f5d0d0';
+    buttonColor = PINK;
     const changed = await run(tests, `${base}/fixed/`, 'none');
-    buttonColor = '';
+    buttonColor = GRAY;
     expect(count(changed.results), changed.out).toEqual({ failed: TIMES });
+    // 버튼 넷의 바탕이 통째로 달라야 한다: 글자·테두리 몇 픽셀로 실패한 것이 아니다
+    const pixels = [...changed.out.matchAll(/(\d+)픽셀\([\d.]+%\)이 기준과 다름/g)].map((m) => Number(m[1]));
+    console.log(`[바탕색만 바뀐 픽셀] ${[...new Set(pixels)].join(' ')}`);
+    expect(Math.min(...pixels)).toBeGreaterThan(2_000);
     expect(fs.readdirSync(changed.artifacts).filter((f) => f.includes('.shot1-')).map((f) => f.replace(/^.*shot1-/, '')).sort().filter((f, i, a) => a.indexOf(f) === i)).toEqual(['actual.png', 'diff.png', 'expected.png']);
   }, 600_000);
 

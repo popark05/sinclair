@@ -14,7 +14,7 @@ await expect(screen.getByRole('button', { name: '저장' })).toHaveScreenshot('s
 
 | 옵션 | 기본 | 뜻 |
 | --- | --- | --- |
-| `threshold` | 0.2 | 픽셀 하나의 색이 얼마나 달라도 같다고 볼지(0~1) |
+| `threshold` | 0.05 | 픽셀 하나의 색이 얼마나 달라도 같다고 볼지(0~1). 0.1 이면 회색 버튼이 연분홍이 돼도 같다고 본다 |
 | `maxDiffPixels`, `maxDiffPixelRatio` | 0 | 달라도 되는 픽셀 수, 비율. 둘 다 주면 더 엄격한 쪽 |
 | `mask` | 없음 | 덮고 견줄 요소들. 맞는 것을 모두 덮는다 |
 | `maskRegions` | 없음 | 덮고 견줄 영역들. 단위는 요소의 rect(웹은 뷰포트 CSS px, 휴대폰은 기기 픽셀), 요소를 견줘도 화면 기준 |
@@ -50,6 +50,8 @@ await expect(screen.getByRole('button', { name: '저장' })).toHaveScreenshot('s
 - Android: `dumpsys window displays` 의 `InsetsSource`(11 이상), 없으면 `dumpsys window windows` 의 `STATUS_BAR`·`NAVIGATION_BAR` 창. 키보드는 `device.io.keyboard` 와 같은 곳.
 - iPhone: XCUITest 앱 트리에 상태 표시줄이 없어 화면 크기(포인트)별 안전 영역 표로 안다. 새 크기는 가장 큰 값으로 넉넉히 덮는다. 키보드는 앱 트리에 있다.
 - 자리를 모르면 `unsupported-action`. 시계가 남은 그림으로 견주지 않는다.
+
+요소를 견줘도 그 위에 떠 있는 것은 함께 찍힌다. iOS 27 의 Safari 는 `webview` 가 화면 전체이고 도구 막대가 그 위에 떠, 뒤로 버튼·주소창의 진행 표시가 섞인다(실기 iPhone 11). `mask` 나 `maskRegions` 로 덮는다 — 허용 픽셀 수를 늘리면 작은 실제 변화를 놓친다.
 
 덮은 곳의 변화(상태 표시줄 색 등)는 잡지 못한다. 배너 알림·진동 표시처럼 잠깐 뜨는 것은 기한 안에 사라지면 통과한다. 입력 칸의 커서는 깜빡이므로 `mask` 로 덮거나 포커스를 뺀다.
 

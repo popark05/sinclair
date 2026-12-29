@@ -10,7 +10,7 @@ import { summarize } from './summary.ts';
 export interface Region { x: number; y: number; width: number; height: number }
 
 export interface ScreenshotOptions {
-  /** 픽셀 하나의 색이 얼마나 달라도 같다고 볼지 0~1(기본 0.2) */
+  /** 픽셀 하나의 색이 얼마나 달라도 같다고 볼지 0~1(기본 0.05) */
   threshold?: number;
   /** 달라도 되는 픽셀 수(기본 0). maxDiffPixelRatio 도 주면 더 엄격한 쪽 */
   maxDiffPixels?: number;
@@ -41,7 +41,8 @@ export interface ScreenshotContext {
 
 export const SCREENSHOT_TIMEOUT_MS = 15_000;
 const POLL_MS = 100;
-const THRESHOLD = 0.2;
+/** 0.2(흔한 기본값)와 0.1 은 옅은 바탕색 변화를 놓친다: 실기 iPhone 의 버튼 #e9e9ea → #f5d0d0 는 0.095 에서야 다르다. 되풀이해 찍은 페이지 그림은 픽셀까지 같아 이만큼 낮춰도 된다 */
+const THRESHOLD = 0.05;
 /** 덮는 색: 화면에 드문 자홍 — 덮은 자리임을 사람이 바로 알게 */
 const MASK_COLOR = [255, 0, 255] as const;
 
