@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@sinclair/agent": "workspace:*",
-    "@sinclair/protocol": "workspace:*"
+    "@sinclair/protocol": "workspace:*",
+    "pixelmatch": "8.0.0"
   },
   "devDependencies": {
     "@sinclair/device-layer": "workspace:*",

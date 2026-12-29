@@ -29,3 +29,7 @@ node --experimental-transform-types samples/web-shop/scripts/agent-live.ts [--sk
 - 장바구니: 줄마다 `−`·수량·`+`·줄 금액·`삭제`, 쿠폰 코드 입력과 `쿠폰 적용`, 상품 금액·할인·합계, 결제 버튼, `전체 삭제`·`계속 쇼핑`. 위에 "장바구니는 창을 닫았다 열어도 그대로 남아요".
 - 주문 완료: 결제 금액, `처음으로`(장바구니를 비움).
 - 쓸 수 있는 쿠폰: `WELCOME10`(10% 할인).
+
+## 스크린샷 비교 (spec 0006)
+
+`apps/runner-agent/test/screenshot.browser.test.ts` 가 이 상점으로 `toHaveScreenshot` 을 확인한다: 기준을 만든 뒤 그대로면 20번 이어서 통과, 버튼 색 하나를 바꾸면 실패. 기준 그림은 임시 폴더에만 만든다(글꼴이 기계마다 다르다).

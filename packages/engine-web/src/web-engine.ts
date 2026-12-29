@@ -182,7 +182,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
       if (!o?.pixels) return { root, location, ...(o?.foreground ? { foreground: foreground() } : {}) };
       screenReads++;
       // 트리와 스크린샷은 같은 순간이 아니다(atomic false) — 녹화 앵커 검사는 트리로
-      const pixels = new Uint8Array(await page.screenshot());
+      const pixels = new Uint8Array(await page.screenshot({ animations: o.still ? 'disabled' : 'allow', caret: 'hide' }));
       return { root, location, pixels, atomic: false, ...(o.foreground ? { foreground: foreground() } : {}) };
     },
 

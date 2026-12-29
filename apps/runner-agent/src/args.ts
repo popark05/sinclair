@@ -1,7 +1,7 @@
 // `sinclair-agent run` 인자: 플래그 > 환경변수(SINCLAIR_AGENT_*) > 기본값. 옵션 표 하나가 파서·도움말·환경변수 이름을 만든다.
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
-import { CACHE_MODES, type CacheMode } from '@sinclair/runner';
+import { CACHE_MODES, SCREENSHOT_WRITES, type CacheMode, type ScreenshotWrite } from '@sinclair/runner';
 import { TRACE_MODES, type TraceMode } from '@sinclair/protocol';
 
 export interface RunArgs {
@@ -46,6 +46,8 @@ export interface RunArgs {
   helperApk?: string;
   /** 헬퍼 APK 다운로드 캐시. 기본 OS 데이터 디렉터리/sinclair/cache/helper */
   helperCache: string;
+  /** toHaveScreenshot 의 기준 그림을 쓸지(spec 0006). run 명령만 정하고, 없으면(데몬) none */
+  screenshots?: ScreenshotWrite;
   /** 녹화 캐시 모드(control-plane 공유 저장). 없으면 read-write */
   cache?: CacheMode;
   /** 트레이스(console-trace 02): 스텝마다 뒤 화면·트리·act 턴. 기본 on-failure(실패한 시도만 올린다). 데몬은 Cycle 의 suite.trace 가 우선 */
@@ -133,6 +135,7 @@ const OPTIONS = [
   { name: 'exclude-tags', key: 'excludeTags', env: 'SINCLAIR_AGENT_EXCLUDE_TAGS', required: false, help: '돌지 않을 테스트 태그(제목의 @태그), 쉼표 구분 — 예: bugbash. daemon 은 Cycle 의 suite.excludeTags 를 쓴다' },
   { name: 'cache', key: 'cache', env: 'SINCLAIR_AGENT_CACHE', required: false, help: '녹화 캐시 off|read-only|read-write|strict (기본 read-write). agent.act 를 control-plane 에 녹화해 두고 다음부터 모델 없이 재생, 어긋나면 에이전트가 이어받음. strict 는 녹화와 다르면 실패' },
   { name: 'trace', key: 'trace', env: 'SINCLAIR_AGENT_TRACE', required: false, help: 'off|on-failure|on (기본 on-failure) — 스텝마다 뒤 화면·트리·act 턴을 남겨 control-plane 에 올린다(Console 케이스 상세의 트레이스). on-failure 는 실패한 시도만 올리지만 화면은 스텝마다 잡는다(실기 스텝당 약 1~2초). daemon 은 Cycle 의 suite.trace 가 우선' },
+  { name: 'update-screenshots', key: 'screenshots', env: 'SINCLAIR_AGENT_UPDATE_SCREENSHOTS', required: false, help: 'none|missing|all — toHaveScreenshot 의 기준 그림(테스트 파일 옆 <파일>-screenshots/). missing(기본)은 없는 것만 만들고 그 테스트를 실패로 끝낸다(보고 커밋한 뒤 다시), all 은 달라진 것도 바꾼다, none 은 쓰지 않는다(CI 환경변수가 있으면 기본). daemon 은 늘 none' },
   { name: 'agent', key: 'agent', env: 'SINCLAIR_AGENT_ID', required: false, help: '이 노드의 id (기본 호스트명; 한 머신에 에이전트를 여럿 띄우면 서로 다르게 줘야 lease 가 구분된다). run.started.agentId' },
   { name: 'spool', key: 'spool', env: 'SINCLAIR_AGENT_SPOOL', required: false, help: '스풀 디렉터리 (기본 OS 데이터 디렉터리/sinclair/spool). 서버가 없어도 이벤트가 여기 남는다' },
   { name: 'helper-apk', key: 'helperApk', env: 'SINCLAIR_AGENT_HELPER_APK', required: false, help: 'mobile: 헬퍼 APK 파일. 없으면 번들 → 리포 빌드 → SINCLAIR_AGENT_HELPER_URL 다운로드(sha256 검증) 순' },
@@ -213,6 +216,13 @@ function cacheMode(v: string | undefined): CacheMode {
   return m as CacheMode;
 }
 
+/** 기준 그림은 사람이 직접 돌릴 때만 만든다. CI 에서는 만들어도 커밋되지 않고 버려진다 */
+function screenshotWrite(v: string | undefined, env: NodeJS.ProcessEnv): ScreenshotWrite {
+  const m = v ?? (env.CI && env.CI !== 'false' ? 'none' : 'missing');
+  if (!(SCREENSHOT_WRITES as readonly string[]).includes(m)) throw new AgentConfigError(`--update-screenshots 는 ${SCREENSHOT_WRITES.join('|')} 중 하나여야 함: ${m}`);
+  return m as ScreenshotWrite;
+}
+
 export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): RunArgs | { help: true } {
   const parsed = parseWithTable(OPTIONS, argv, env);
   if (parsed.help) return { help: true };
@@ -228,7 +238,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: N
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
   const cache = cacheMode(out.cache);
   const trace = traceMode(out.trace);
-  return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, trace, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}) } as unknown as RunArgs;
+  return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, trace, screenshots: screenshotWrite(out.screenshots, env), engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}) } as unknown as RunArgs;
 }
 
 /** daemon 옵션: run 의 표에서 cycle/target/run 을 빼고 targets/poll 을 더한다 */

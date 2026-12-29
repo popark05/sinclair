@@ -18,12 +18,16 @@ export const RUNNER_DTS = `declare module '@sinclair/runner' {
     readonly not: LocatorAssertions;
     toBeVisible(): Promise<void>; toBeHidden(): Promise<void>; toHaveText(text: string | RegExp): Promise<void>; toContainText(text: string): Promise<void>;
     toHaveValue(value: string | RegExp): Promise<void>; toBeChecked(): Promise<void>; toBeDisabled(): Promise<void>; toHaveCount(count: number): Promise<void>;
+    toHaveScreenshot(name: string, options?: ScreenshotOptions): Promise<void>;
   }
+  export interface ScreenshotOptions { threshold?: number; maxDiffPixels?: number; maxDiffPixelRatio?: number; mask?: readonly Locator[]; maskRegions?: readonly { x: number; y: number; width: number; height: number }[]; timeoutMs?: number }
+  export interface ScreenAssertions { toHaveScreenshot(name: string, options?: ScreenshotOptions): Promise<void> }
   export type AppPermissions = Partial<Record<'camera' | 'microphone' | 'location' | 'contacts' | 'calendar' | 'photos' | 'bluetooth' | 'notifications' | 'phone', 'allow' | 'deny' | 'ask'>>;
   export interface Fixtures {
     app: { open(target?: string): Promise<void>; back(): Promise<void>; restart(target?: string): Promise<void>; openUrl(url: string): Promise<void>;
       reset(target?: string, options?: { permissions?: AppPermissions }): Promise<void>; setPermissions(permissions: AppPermissions, target?: string): Promise<void> };
     screen: Screen;
+    expect(screen: Screen, options?: { timeoutMs?: number }): ScreenAssertions;
     expect(locator: Locator, options?: { timeoutMs?: number }): LocatorAssertions;
     secret(name: string): string;
     agent: {

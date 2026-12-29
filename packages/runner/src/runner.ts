@@ -14,6 +14,9 @@ import { cacheKey, normalizeInstruction, type CacheMode } from './recording-cach
 import { createScreen, type StepEvent } from './screen.ts';
 import { TRACE_SCHEMA, TRACE_LIMITS, traceArtifactKey, type Trace, type TraceStep, type TraceTurn, type TurnTiming } from '@sinclair/protocol';
 import { expect as makeExpect, AssertionError } from './expect.ts';
+import type { Locator, Screen } from './screen.ts';
+import type { ScreenshotContext } from './screenshot.ts';
+import { createScreenshotStore, type ScreenshotWrite } from './screenshot-store.ts';
 import { drainRegistry, type Fixtures, type TestCase } from './test.ts';
 
 /** 러너가 내는 RunEvent 를 발생 즉시 받는 쪽(제어 평면 Ingest 전송 등). 던지거나 느려도 테스트 실행은 멈추지 않는다 */
@@ -62,6 +65,8 @@ export interface RunOptions {
   reporterFlushTimeoutMs?: number;
   /** 실패 시 스냅샷(PNG + 트리 JSON)을 쓰는 디렉터리. 없으면 아티팩트를 남기지 않는다 */
   artifactsDir?: string;
+  /** toHaveScreenshot 의 기준 그림을 쓸지(spec 0006). 기본 none — 자동 실행이 기준을 만들거나 바꾸지 않게 */
+  screenshots?: ScreenshotWrite;
   /** 트레이스(Studio): 시도마다 스텝 뒤 화면·스텝 정보·act 턴을 dir/<runId>/<attemptId>/ 에. on-failure 는 실패한 시도만 남긴다(캡처 비용은 같다 — 스텝마다 화면 한 장) */
   trace?: { dir: string; mode: 'on' | 'on-failure' };
   /** 디버그 게이트(Studio): 스텝마다 시작 전에 beforeStep, 스텝이 실패하면 시도를 끝내기 전(아티팩트·restart 전, 기기가 그 화면일 때) onFailure 를 기다린다. DebugStop 을 던지면 중지 */
@@ -227,6 +232,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
   if (!(cleanupTimeoutMs > 0 && cleanupTimeoutMs <= MAX_TIMER_MS)) throw new RangeError(`cleanupTimeoutMs 는 0 보다 크고 ${MAX_TIMER_MS} 이하여야 함: ${cleanupTimeoutMs}`);
   if (!(testTimeoutMs >= 0 && testTimeoutMs <= MAX_TIMER_MS)) throw new RangeError(`testTimeoutMs 는 0 이상 ${MAX_TIMER_MS} 이하여야 함: ${testTimeoutMs}`);
   const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
+  const screenshotStore = createScreenshotStore(options.screenshots);
   const events: RunEvent[] = [];
   const warnings: string[] = [];
   const pending: Promise<void>[] = [];
@@ -523,6 +529,19 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       if (r.failure === 'invalid') throw new AgentActError(`${head} 실패: ${r.reason}`);
       throw new AssertionError(verb, question, r.failure, `${head} ${r.failure === 'false' ? '거짓' : r.failure === 'timeout' ? '기한 초과' : '찾지 못함'}: ${r.reason}`);
     }
+    let shots = 0;
+    const screenshot: ScreenshotContext = {
+      engine, testFile: file, store: screenshotStore,
+      nextShot: () => ++shots,
+      holdsSecret: (n) => [n.name, n.text, n.value].some((t) => t !== undefined && secretBox.redact(t) !== t),
+      async artifact(shot, role, png) {
+        if (!options.artifactsDir || over) return;
+        const key = `${attemptId}.shot${shot}-${role}.png`;
+        await fs.mkdir(options.artifactsDir, { recursive: true });
+        await fs.writeFile(path.join(options.artifactsDir, key), png);
+        artifacts.push({ kind: 'screenshot', key });
+      },
+    };
     const fixtures: Fixtures = {
       app: {
         open: (target) => session('open', target),
@@ -538,7 +557,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         },
       },
       screen,
-      expect: (locator, o) => makeExpect(locator, { timeoutMs: timeoutMs / 2, ...o, onStep, beforeStep: gate }),
+      expect: ((target: Locator & Screen, o) => makeExpect(target, { timeoutMs: timeoutMs / 2, ...o, onStep, beforeStep: gate, screenshot })) as Fixtures['expect'],
       agent: {
         async act(goal) {
           if (!options.agent) throw new ModelConfigError('agent.act 를 쓰려면 runTests 에 agent.executor(모델 실행기)가 필요함');

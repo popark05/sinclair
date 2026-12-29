@@ -1,5 +1,7 @@
 export { createScreen, type Screen, type Locator, type ScreenOptions, type RoleOptions, type TextOptions, type ScrollIntoViewOptions, type StepEvent } from './screen.ts';
-export { expect, AssertionError, type LocatorAssertions, type ExpectOptions } from './expect.ts';
+export { expect, AssertionError, type LocatorAssertions, type ScreenAssertions, type ExpectOptions } from './expect.ts';
+export type { ScreenshotOptions } from './screenshot.ts';
+export { SCREENSHOT_WRITES, type ScreenshotWrite } from './screenshot-store.ts';
 export { test, type Fixtures, type TestFn, type TestCase } from './test.ts';
 export { runTests, collectTests, DebugStop, STOPPED_CODE, type DebugStepInfo, type DebugFailureInfo, MAX_RETRIES, DEFAULT_TEST_TIMEOUT_MS, LOAD_ERROR_CODE, TEST_TIMEOUT_CODE, CANCELLED_CODE, AGENT_CONFIG_CODE, SECRET_MISSING_CODE, SECRET_ENV_PREFIX, SecretMissingError, envSecretStore, type SecretStore, AgentActError, AgentBlockedError, AGENT_BLOCKED_CODE, CacheReplayError, NOT_RECORDED_TEXT, type NotRecordedReason, type Reporter, type RunOptions, type RunReport, type TestResult } from './runner.ts';
 export { createHttpReporter, type HttpReporter, type HttpReporterOptions } from './http-reporter.ts';

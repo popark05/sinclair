@@ -1,7 +1,11 @@
 // 판정: `await expect(locator).toHaveText('…')`. 기한 안에 재관찰하며 통과하는 순간 끝난다. 화면을 바꾸지 않는다(locate 만).
 import { EngineError, isChecked, type SemanticNode } from '@sinclair/protocol';
-import { alertHintFor, type Locator, type StepEvent } from './screen.ts';
+import { AssertionError } from './assertion-error.ts';
+import { alertHintFor, type Locator, type Screen, type StepEvent } from './screen.ts';
+import { matchScreenshot, type ScreenshotContext, type ScreenshotOptions } from './screenshot.ts';
 import { summarize } from './summary.ts';
+
+export { AssertionError };
 
 export interface ExpectOptions {
   /** 판정이 통과하기를 기다리는 상한(ms). 기본 5초: 액션(10초)보다 짧게 두어 "안 되는 판정" 이 빨리 드러나게 */
@@ -12,18 +16,12 @@ export interface ExpectOptions {
   onStep?: (step: StepEvent) => void;
   /** 판정 한 건을 시작하기 전에 기다린다(디버그 게이트 — Studio 가 스텝 앞에서 멈춘다). 기다린 시간은 스텝 시간에 넣지 않는다 */
   beforeStep?: (kind: StepEvent['kind'], instruction: string) => Promise<void>;
+  /** 스크린샷 비교에 필요한 것(러너가 준다). 없으면 toHaveScreenshot 은 쓸 수 없다 */
+  screenshot?: ScreenshotContext;
 }
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_POLL_MS = 100;
-
-/** 판정 실패. 기대/실제와 마지막 관찰 요약을 담는다. 엔진 문제(ambiguous, secure-read 등)는 EngineError 그대로 */
-export class AssertionError extends Error {
-  constructor(readonly matcher: string, readonly expected: unknown, readonly actual: unknown, message: string) {
-    super(message);
-    this.name = 'AssertionError';
-  }
-}
 
 /**
  * 판정 규칙(specs/0002 러너 정책과 같다):
@@ -43,6 +41,14 @@ export interface LocatorAssertions {
   toBeChecked(): Promise<void>;
   toBeDisabled(): Promise<void>;
   toHaveCount(count: number): Promise<void>;
+  /** 이 요소의 그림이 승인한 기준과 같다(spec 0006). 기한은 옵션의 timeoutMs(기본 15초). .not 은 없다 */
+  toHaveScreenshot(name: string, options?: ScreenshotOptions): Promise<void>;
+}
+
+/** 화면 전체에 대한 판정 */
+export interface ScreenAssertions {
+  /** 화면 그림이 승인한 기준과 같다(spec 0006). 기한은 옵션의 timeoutMs(기본 15초) */
+  toHaveScreenshot(name: string, options?: ScreenshotOptions): Promise<void>;
 }
 
 /** 한 번의 관찰에 대한 판정 결과. evaluable 이 false 면 판정할 대상이 없어(노드 없음) .not 이어도 통과가 아니다 */
@@ -63,7 +69,26 @@ function matchText(actual: string | undefined, expected: string | RegExp, contai
   return contains ? actual.includes(expected) : actual === expected;
 }
 
-export function expect(locator: Locator, options: ExpectOptions = {}): LocatorAssertions {
+async function toHaveScreenshot(locator: Locator | undefined, name: string, o: ScreenshotOptions | undefined, options: ExpectOptions): Promise<void> {
+  const ctx = options.screenshot;
+  if (!ctx) throw new EngineError('unsupported-action', 'toHaveScreenshot 은 러너가 준 expect 에서만 쓸 수 있다');
+  const instruction = `expect ${locator ? locator.describe() : 'screen'} toHaveScreenshot(${JSON.stringify(name)})`;
+  await options.beforeStep?.('assert', instruction);
+  const started = Date.now();
+  try {
+    await matchScreenshot(ctx, locator, name, o);
+    options.onStep?.({ kind: 'assert', instruction, durationMs: Date.now() - started });
+  } catch (e) {
+    options.onStep?.({ kind: 'assert', instruction, durationMs: Date.now() - started, error: e instanceof Error ? e.message : String(e) });
+    throw e;
+  }
+}
+
+export function expect(screen: Screen, options?: ExpectOptions): ScreenAssertions;
+export function expect(locator: Locator, options?: ExpectOptions): LocatorAssertions;
+export function expect(target: Locator | Screen, options: ExpectOptions = {}): LocatorAssertions | ScreenAssertions {
+  if ('getByRole' in target) return { toHaveScreenshot: (name, o) => toHaveScreenshot(undefined, name, o, options) };
+  const locator = target;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
 
@@ -125,6 +150,8 @@ export function expect(locator: Locator, options: ExpectOptions = {}): LocatorAs
       toBeChecked: () => state('toBeChecked', isChecked),
       toBeDisabled: () => state('toBeDisabled', (n) => n.states?.disabled === true),
       toHaveCount: (count) => run('toHaveCount', count, (nodes) => ({ pass: nodes.length === count, actual: nodes.length })),
+      // "다르다" 는 판정은 아무 그림이나 통과시킨다
+      toHaveScreenshot: (name, o) => (negated ? Promise.reject(new EngineError('unsupported-action', 'not.toHaveScreenshot 은 없다 — 달라야 할 것은 글자·상태로 판정한다')) : toHaveScreenshot(locator, name, o, options)),
     };
   }
   return build(false);

@@ -2,7 +2,7 @@
 import type { ExtractType, ExtractValue } from '@sinclair/agent';
 import type { AppPermissions } from '@sinclair/protocol';
 import type { Screen } from './screen.ts';
-import type { LocatorAssertions, ExpectOptions } from './expect.ts';
+import type { ExpectOptions, LocatorAssertions, ScreenAssertions } from './expect.ts';
 import type { Locator } from './screen.ts';
 
 /** 테스트 fn 이 받는 fixture. app 은 엔진의 session capability, expect 는 스텝이 기록되는 판정 */
@@ -13,7 +13,7 @@ export interface Fixtures {
     /** 데이터는 두고 권한만 맞춘 뒤 다시 띄운다. iPhone 실기는 'ask' 만 */
     setPermissions(permissions: AppPermissions, target?: string): Promise<void> };
   screen: Screen;
-  expect: (locator: Locator, options?: ExpectOptions) => LocatorAssertions;
+  expect: { (screen: Screen, options?: ExpectOptions): ScreenAssertions; (locator: Locator, options?: ExpectOptions): LocatorAssertions };
   /** 비밀값 자리표시({{secret:이름}})를 돌려준다. 값은 agent.act 목표나 screen 의 type 에 넣으면 러너가 입력 순간에만 바꾼다.
    *  값은 SINCLAIR_SECRET_<이름> 환경변수(또는 runTests 의 secrets 저장소)에서, 없으면 blocked(secret-missing) */
   secret(name: string): string;

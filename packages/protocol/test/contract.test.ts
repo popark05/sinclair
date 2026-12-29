@@ -171,6 +171,13 @@ describe('Engine.observe 옵션 계약', () => {
     expect(withPixels.atomic).toBe(true);
   });
 
+  it('still 은 그림을 어떻게 찍을지만 정한다: 돌려주는 모양은 pixels 만 준 것과 같고, 혼자 주면 그림이 없다(spec 0006)', async () => {
+    const engine = new FakeEngine({ root: { ref: '@e0', role: 'root' } });
+    expect(await engine.observe({ pixels: true, still: true })).toEqual(await engine.observe({ pixels: true }));
+    expect(await engine.observe({ still: true })).not.toHaveProperty('pixels');
+    expect(engine.stillCalls).toBe(1);
+  });
+
   it('foreground 를 요청했을 때만 앞 화면 앱·키보드를 주고, 모르는 것은 뺀다(screen-vision 05: 그림을 보내도 되는 화면인지 정한다)', async () => {
     const engine = new FakeEngine({ root: { ref: '@e0', role: 'root' } });
     expect(await engine.observe({ pixels: true })).not.toHaveProperty('foreground');

@@ -30,6 +30,8 @@ export interface Observation {
 export interface ObserveOptions {
   /** true 면 스크린샷도 함께(비용이 크므로 기본 false) */
   pixels?: boolean;
+  /** pixels 와 함께: 견줄 그림이라 저절로 움직이는 것(웹의 애니메이션·입력 커서)을 멈추고 찍는다. 멈출 방법이 없는 엔진은 그대로 찍는다(spec 0006) */
+  still?: boolean;
   /** true 면 앞 화면 앱과 화면 키보드도 묻는다. 그림을 모델에 보내도 되는 화면인지 정할 때(screen-vision 05) */
   foreground?: boolean;
 }

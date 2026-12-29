@@ -1,5 +1,5 @@
 // 메모리 SemanticNode 트리로 동작하는 Engine. 러너·엔진 테스트의 기준 구현이며 계약 스위트를 통과한다.
-import { CHECKABLE_ROLES, EngineError, findNodeByRef, isChecked, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type SemanticNode } from '../engine.ts';
+import { CHECKABLE_ROLES, EngineError, findNodeByRef, isChecked, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode } from '../engine.ts';
 import type { AppPermissions } from '../device-rpc.ts';
 
 export interface FakeEngineOptions {
@@ -27,6 +27,8 @@ export class FakeEngine implements Engine {
   readonly pressed: string[] = [];
   /** locate 호출 횟수(locator 가 lazy 인지·재조회하는지 검증용). */
   locateCalls = 0;
+  /** 멈춘 그림(pixels + still)을 요청받은 횟수(스크린샷 비교 검증용) */
+  stillCalls = 0;
   /** session 호출 순서(러너가 테스트마다 open 하고 실패 뒤 restart 하는지 검증용). */
   readonly sessionCalls: string[] = [];
   /** 화면 키보드가 떠 있는가(type 하면 true, dismiss 하면 false). 테스트가 직접 바꿔도 된다 */
@@ -53,8 +55,9 @@ export class FakeEngine implements Engine {
     return this.root;
   }
 
-  async observe(opts?: { pixels?: boolean; foreground?: boolean }): Promise<Observation> {
+  async observe(opts?: ObserveOptions): Promise<Observation> {
     this.assertOpen();
+    if (opts?.pixels && opts.still) this.stillCalls++;
     return {
       root: redactTree(clone(this.visibleRoot())),
       ...(this.sessionTarget ? { location: this.sessionTarget } : {}),

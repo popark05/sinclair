@@ -108,6 +108,20 @@ const alertHints = new WeakMap<Locator, () => Promise<string>>();
 /** 이 locator 의 화면에 대한 alertHint(expect 의 실패 메시지용). 화면을 못 읽으면 빈 글 — 원래 실패를 가리지 않는다 */
 export const alertHintFor = async (locator: Locator): Promise<string> => (await alertHints.get(locator)?.()) ?? '';
 
+/** 이미 관찰한 트리에서 질의에 맞는 노드들(대기 없음). within 부모가 아직 없으면 자식도 없다. 둘 이상인 부모는 ambiguous */
+function inTree(root: SemanticNode, spec: LocatorSpec): SemanticNode[] {
+  if (!spec.parent) return locateInTree(root, spec.query);
+  const parents = inTree(root, spec.parent);
+  if (parents.length > 1) throw new EngineError('ambiguous', `${describeQuery(spec.parent.query)} 에 맞는 노드가 ${parents.length}개: ${summarize(parents)}. nth/first/testId/exact 로 좁히세요`, { query: spec.parent.query, candidates: parents.length });
+  return parents[0] ? locateInTree(root, { ...spec.query, within: parents[0].ref }) : [];
+}
+/** 이미 관찰한 트리에서 locator 에 맞는 노드들(대기 없음). 화면 그림과 같은 관찰에서 자리를 찾을 때(스크린샷 비교) */
+export function nodesInTree(root: SemanticNode, locator: Locator): SemanticNode[] {
+  const spec = specs.get(locator);
+  if (!spec) throw new EngineError('not-found', '같은 screen 이 만든 locator 만 넘길 수 있다');
+  return inTree(root, spec);
+}
+
 export function createScreen(engine: Engine, options: ScreenOptions = {}): Screen {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
@@ -171,14 +185,6 @@ export function createScreen(engine: Engine, options: ScreenOptions = {}): Scree
     }, (waitedMs) => {
       throw new EngineError('not-actionable', `${describeQuery(spec.query)} 는 비활성 상태 (${waitedMs}ms 기다림): ${summarize(lastNode ? [lastNode] : [])}`, { query: spec.query, ref: lastNode?.ref, waitedMs });
     });
-  }
-
-  /** 이미 관찰한 트리에서 질의에 맞는 노드들(대기 없음). within 부모가 아직 없으면 자식도 없다. 둘 이상인 부모는 ambiguous */
-  function inTree(root: SemanticNode, spec: LocatorSpec): SemanticNode[] {
-    if (!spec.parent) return locateInTree(root, spec.query);
-    const parents = inTree(root, spec.parent);
-    if (parents.length > 1) throw new EngineError('ambiguous', `${describeQuery(spec.parent.query)} 에 맞는 노드가 ${parents.length}개: ${summarize(parents)}. nth/first/testId/exact 로 좁히세요`, { query: spec.parent.query, candidates: parents.length });
-    return parents[0] ? locateInTree(root, { ...spec.query, within: parents[0].ref }) : [];
   }
 
   /**

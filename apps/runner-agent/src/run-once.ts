@@ -110,7 +110,7 @@ export async function executeRun(args: RunArgs, run: RegisteredRun, files: strin
     const report = await runTests(files, {
       engine: handle.engine, reporter, runId: run.runId, cycleId: run.cycleId, targetId: run.targetId, agentId, agent, ...(agent.pii ? { pii: agent.pii } : {}),
       ...(flushBudgetMs !== undefined ? { reporterFlushTimeoutMs: flushBudgetMs } : {}),
-      ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir, ...(traceMode !== 'off' ? { trace: { dir: traceDir, mode: traceMode } } : {}), ...(args.excludeTags?.length ? { excludeTags: args.excludeTags } : {}),
+      ...(handle.deviceId ? { deviceId: handle.deviceId } : {}), artifactsDir, screenshots: args.screenshots ?? 'none', ...(traceMode !== 'off' ? { trace: { dir: traceDir, mode: traceMode } } : {}), ...(args.excludeTags?.length ? { excludeTags: args.excludeTags } : {}),
       // 녹화 캐시: control-plane 공유 저장. 기본 read-write
       ...((args.cache ?? 'read-write') !== 'off' ? { cache: { store: createHttpCacheStore(args.controlPlane), mode: args.cache ?? 'read-write' } } : {}), ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}), ...(args.testTimeoutMs !== undefined ? { testTimeoutMs: args.testTimeoutMs } : {}), ...(args.retries !== undefined ? { retries: args.retries } : {}), ...(args.skipTests?.length ? { skipTests: args.skipTests } : {}), ...(deps.signal ? { signal: deps.signal } : {}),
     });
