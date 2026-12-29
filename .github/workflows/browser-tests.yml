@@ -1,8 +1,8 @@
-# 실제 Chrome 을 띄우는 테스트(*.browser.test.ts). 이 브랜치에 올릴 때만 돈다. 비밀값을 쓰지 않고, 남기는 그림은 샘플 페이지뿐이다.
+# 실제 Chrome 을 띄우는 테스트(*.browser.test.ts). main 이 바뀔 때마다 돈다. 비밀값을 쓰지 않고, 남기는 그림은 샘플 페이지뿐이다.
 name: 브라우저 테스트
 on:
   push:
-    branches: [screenshot-compare-web]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
