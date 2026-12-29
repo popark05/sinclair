@@ -17,6 +17,7 @@ export const DEVICE_RPC_METHODS = [
   'device.io.keys',
   'device.io.button',
   'device.io.keyboard',
+  'device.screen.system',
   'device.apps.launch',
   'device.apps.terminate',
   'device.apps.install',
@@ -135,6 +136,7 @@ export interface DeviceRpcParams {
   'device.io.keys': KeysParams;
   'device.io.button': ButtonParams;
   'device.io.keyboard': DeviceParams;
+  'device.screen.system': DeviceParams;
   'device.apps.launch': AppParams;
   'device.apps.terminate': AppParams;
   'device.apps.clear': AppParams;
@@ -172,6 +174,22 @@ export interface ForegroundAppResult { appId: string | null }
 
 /** `device.io.keyboard` 결과: 화면 키보드가 떠 있는가. null 이면 기기가 알려 주지 않음(모름) */
 export interface KeyboardResult { shown: boolean | null }
+
+/**
+ * 앱이 그리지 않았지만 화면 그림에는 찍히는 것(spec 0006). 단위는 화면 트리의 rect 와 같다.
+ * 스크린샷 비교가 시계·배터리·신호처럼 매번 다른 곳을 덮는 데 쓴다.
+ */
+export interface SystemUi {
+  platform: 'android' | 'ios';
+  /** 지금 방향의 전체 화면 크기. 창(대화상자)이 떠 있으면 트리 루트보다 크다 */
+  screen: { width: number; height: number };
+  /** 지금 보이는 상태 표시줄과 아래쪽 내비게이션 막대(제스처 손잡이·작업 표시줄 포함). 앱이 숨겼으면 없다 */
+  bars: Array<{ x: number; y: number; width: number; height: number }>;
+  /** 화면 키보드가 떠 있는가. 기기가 알려 주지 않으면 없다 */
+  keyboardShown?: boolean;
+}
+/** `device.screen.system` 결과. null 이면 막대의 자리를 알 수 없는 기기 */
+export interface SystemUiResult { system: SystemUi | null }
 
 /** `device.screenshot` 결과 */
 export interface ScreenshotResult { format: 'png'; base64: string }

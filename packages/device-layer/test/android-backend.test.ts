@@ -267,6 +267,18 @@ describe('AndroidBackend 입력 (adb shell input 경로)', () => {
     expect(await backend.keyboardShown!('PHONE1')).toBeUndefined();
   });
 
+  it('systemUi 는 막대의 자리와 키보드를 함께 주고, 자리를 모르는 기기는 undefined. 기기의 설정은 바꾸지 않는다', async () => {
+    const { backend, phone } = await ready();
+    expect(await backend.systemUi!('PHONE1')).toBeUndefined();
+    phone.displays = '  Display: mDisplayId=0\n    cur=1080x2340 app=1080x2256\n      InsetsSource id=1 type=statusBars frame=[0,0][1080,84] visible=true\n';
+    phone.keyboardShown = true;
+    const seen = { platform: 'android', screen: { width: 1080, height: 2340 }, bars: [{ x: 0, y: 0, width: 1080, height: 84 }] };
+    expect(await backend.systemUi!('PHONE1')).toEqual({ ...seen, keyboardShown: true });
+    phone.keyboardShown = undefined;
+    expect(await backend.systemUi!('PHONE1')).toEqual(seen);
+    expect(phone.shellCommands.filter((c) => !c.startsWith('dumpsys'))).toEqual([]);
+  });
+
   it('input text 가 실패해도 오류 문구에 입력한 글자를 싣지 않는다(비밀번호일 수 있다)', async () => {
     const { backend, phone } = await ready();
     phone.failInput = 'Error: Invalid arguments';

@@ -1,5 +1,5 @@
 // 러너 ↔ 엔진 계약. 구현한 선택 메서드로 capability가 결정된다 (e2e 방식 참고).
-import type { AppPermissions, DeviceLogsResult } from './device-rpc.ts';
+import type { AppPermissions, DeviceLogsResult, SystemUi } from './device-rpc.ts';
 
 export interface SemanticNode {
   ref: string;
@@ -25,6 +25,8 @@ export interface Observation {
   /** `observe({ foreground: true })` 일 때만: 화면(그림)을 읽은 **뒤에** 기기에 물은 것. 모르는 항목은 뺀다.
    *  app 은 앞 화면 앱의 id(웹은 origin) — 트리에서 추측한 값을 넣지 않는다 */
   foreground?: { app?: string; keyboardShown?: boolean };
+  /** `observe({ system: true })` 일 때만: 그림을 찍은 **뒤에** 읽은, 앱이 그리지 않은 막대와 키보드. 그런 것이 그림에 없는 엔진(웹)은 싣지 않고, 자리를 알 수 없는 휴대폰은 `unsupported-action` 을 던진다 */
+  system?: SystemUi;
 }
 
 export interface ObserveOptions {
@@ -34,6 +36,8 @@ export interface ObserveOptions {
   still?: boolean;
   /** true 면 앞 화면 앱과 화면 키보드도 묻는다. 그림을 모델에 보내도 되는 화면인지 정할 때(screen-vision 05) */
   foreground?: boolean;
+  /** true 면 상태 표시줄·내비게이션 막대·키보드도 읽는다. 그림을 기준과 견줄 때(spec 0006) */
+  system?: boolean;
 }
 
 export const NODE_ACTIONS = [

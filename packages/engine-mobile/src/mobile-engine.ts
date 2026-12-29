@@ -4,7 +4,7 @@ import {
   CHECKABLE_ROLES, describeSystemAlert, EngineError, findNodeByRef, isChecked, isInSystemAlert, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES, systemAlertOf,
   type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
 } from '@sinclair/protocol';
-import type { DeviceLogsResult, DeviceRpcParams, ForegroundAppResult, KeyboardResult } from '@sinclair/protocol';
+import type { DeviceLogsResult, DeviceRpcParams, ForegroundAppResult, KeyboardResult, SystemUi, SystemUiResult } from '@sinclair/protocol';
 import { RPC_ERRORS } from '@sinclair/device-layer';
 import { DeviceRpcError, DeviceRpcTransportError, type DeviceRpc } from './rpc.ts';
 
@@ -348,6 +348,13 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     return { ...(app ? { app } : {}), ...(typeof shown === 'boolean' ? { keyboardShown: shown } : {}) };
   }
 
+  /** 상태 표시줄·내비게이션 막대·키보드. 자리를 모르면 던진다: 덮지 않은 시계가 그림에 남으면 매번 다르다고 나온다 */
+  async function systemUi(): Promise<SystemUi> {
+    const { system } = (await call('device.screen.system', { deviceId })) as SystemUiResult;
+    if (!system) throw new EngineError('unsupported-action', `기기 ${deviceId}: 상태 표시줄의 자리를 읽지 못해 화면 그림을 견줄 수 없음`);
+    return system;
+  }
+
   async function dump(): Promise<SemanticNode> {
     screenReads++;
     const root = (await call('device.dump.ui', { deviceId })) as SemanticNode;
@@ -593,7 +600,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       screenReads++;
       const snap = (await call('device.snapshot', { deviceId })) as SnapshotResult;
       remember(snap.root);
-      return { root: redactTree(snap.root), pixels: Buffer.from(snap.screenshot.base64, 'base64'), atomic: snap.atomic, ...(opts.foreground ? { foreground: await foreground() } : {}) };
+      return { root: redactTree(snap.root), pixels: Buffer.from(snap.screenshot.base64, 'base64'), atomic: snap.atomic, ...(opts.foreground ? { foreground: await foreground() } : {}), ...(opts.system ? { system: await systemUi() } : {}) };
     },
 
     async locate(query: LocatorQuery): Promise<SemanticNode[]> {

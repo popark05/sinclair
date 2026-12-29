@@ -51,6 +51,18 @@ describe('createMobileEngine', () => {
     expect((await engine.observe({ foreground: true })).foreground).toEqual({ keyboardShown: true });
   });
 
+  it('system 은 스냅샷 뒤에 막대의 자리를 묻고, 모르는 기기면 unsupported-action(덮지 않은 시계로 견주지 않게, spec 0006)', async () => {
+    const { backend, engine } = setup();
+    await expect(engine.observe({ pixels: true, system: true })).rejects.toMatchObject({ code: 'unsupported-action' });
+    const order: string[] = [];
+    const snapshot = backend.snapshot.bind(backend);
+    const system = { platform: 'android' as const, screen: { width: 1080, height: 2340 }, bars: [{ x: 0, y: 0, width: 1080, height: 84 }] };
+    Object.assign(backend, { snapshot: async () => { order.push('snapshot'); return snapshot(); }, systemUi: async () => { order.push('system'); return system; } });
+    expect((await engine.observe({ pixels: true, system: true })).system).toEqual(system);
+    expect(order).toEqual(['snapshot', 'system']);
+    expect(await engine.observe({ pixels: true })).not.toHaveProperty('system');
+  });
+
   it('screenReads 는 기기에 화면을 물은 횟수: 관찰·스냅샷마다 1. 바로 앞에서 읽은 화면은 위치 확인의 첫 표본이 되어, 화면이 바뀌는 탭은 위치 확인 1 + 전환 대기 2', async () => {
     const { engine } = setup();
     await engine.observe();

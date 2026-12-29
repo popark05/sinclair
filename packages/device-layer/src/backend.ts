@@ -1,5 +1,5 @@
 // 플랫폼 백엔드 인터페이스. Android/iOS/페이크가 이 계약을 구현하고, JSON-RPC 서버는 이것만 안다.
-import type { AppPermissions, DeviceButton, DeviceInfo, DeviceLogsResult, Point, SemanticNode, SnapshotResult, StreamFrame } from '@sinclair/protocol';
+import type { AppPermissions, DeviceButton, DeviceInfo, DeviceLogsResult, Point, SemanticNode, SnapshotResult, StreamFrame, SystemUi } from '@sinclair/protocol';
 
 /** 실시간 화면(live-stream 01): 프레임이 오는 동안 돈다. close 는 기기 쪽 서버까지 정리한다(멱등) */
 export interface DeviceStream { frames: AsyncIterable<StreamFrame>; close(): Promise<void> }
@@ -30,6 +30,8 @@ export interface DeviceBackend {
   keyboardShown?(deviceId: string): Promise<boolean | undefined>;
   /** 앞 화면(resumed) 앱의 패키지(선택). 알 수 없으면 undefined — 화면 트리에 resource-id 가 없는 앱도 알 수 있게 */
   foregroundApp?(deviceId: string): Promise<string | undefined>;
+  /** 상태 표시줄·내비게이션 막대의 자리와 키보드(선택). 자리를 알 수 없으면 undefined — 스크린샷 비교가 덮을 곳(spec 0006) */
+  systemUi?(deviceId: string): Promise<SystemUi | undefined>;
   /** 화면 상태(선택). 알 수 없으면 필드가 비어 있다. 잠금화면 위에서는 앱 창이 안 보여 모든 locator 가 실패하므로 러너가 미리 확인한다 */
   screenState?(deviceId: string): Promise<ScreenState>;
   /** 실시간 화면(있으면). Android 는 헬퍼 APK 의 StreamServer(H.264) */

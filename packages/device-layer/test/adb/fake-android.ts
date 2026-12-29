@@ -16,6 +16,8 @@ export class FakeAndroid {
   isRoot = false;
   /** 설정하면 input 명령이 이 메시지로 실패한다(종료 코드 1). */
   failInput: string | undefined;
+  /** `dumpsys window displays` 의 줄들(비우면 모르는 기기) */
+  displays = '';
   /** `dumpsys input_method` 이 보고할 화면 키보드 표시 여부(undefined 면 그 줄이 없는 기기) */
   keyboardShown: boolean | undefined = false;
   /** 앞 화면 앱(없으면 모름) */
@@ -142,6 +144,8 @@ export class FakeAndroid {
     if ((m = /^echo (.*)$/.exec(command))) return { stdout: `${m[1]}\n` };
     if (command.startsWith('dumpsys activity activities')) return this.resumed ? { stdout: `  topResumedActivity=ActivityRecord{1 u0 ${this.resumed}/.A t1}\n` } : {};
     if (command.startsWith('dumpsys window | grep -m1 mCurrentFocus')) return {};
+    if (command.startsWith('dumpsys window displays | grep')) return { stdout: this.displays };
+    if (command.startsWith('dumpsys window windows | grep')) return {};
     if (command === 'dumpsys input_method') return { stdout: `  mServedView=x\n${this.keyboardShown === undefined ? '' : `  mInputShown=${this.keyboardShown}\n`}  mShowRequested=false\n` };
     if (command.startsWith('input ')) return this.failInput ? { stderr: `${this.failInput}\n`, exit: 1 } : {};
     if ((m = /^monkey -p '([^']+)' -c android\.intent\.category\.LAUNCHER 1$/.exec(command))) {
