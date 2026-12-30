@@ -44,7 +44,7 @@ function useShots(api: StudioApi, open: GraphLoad | undefined): Readonly<Record<
 }
 
 /** '여기서 세션 시작' 이 세션 탭에 넘기는 것 */
-export interface SessionStart { handle: string; screen: string; title: string; appName: string; /** 가는 길에 누를 것의 이름, 순서대로 */ route: string[]; avoid: string[] }
+export interface SessionStart { handle: string; screen: string; title: string; appName: string; /** 가는 길에 누를 것의 이름, 순서대로. 필요할 때만 하는 준비는 뺀다 */ route: string[]; avoid: string[] }
 
 /** openRequest: 탐색 탭의 '그래프 보기'. nonce 가 바뀔 때마다 그 그래프를 다시 연다(탐색이 더 나아갔을 수 있다) */
 export function GraphPanel({ api, active, openRequest, onStartSession }: { api: StudioApi; active: boolean; openRequest?: { id: string; nonce: number } | undefined; /** 고른 화면에서 세션 시작(studio-graph 06). 없으면 버튼이 없다 */ onStartSession?: (s: SessionStart) => void }) {
@@ -84,7 +84,7 @@ export function GraphPanel({ api, active, openRequest, onStartSession }: { api: 
     return (
       <Stack direction="vertical" gap={1}>
         <Button label="여기서 세션 시작" size="sm" variant="primary" isDisabled={!found.ok}
-          onClick={() => { if (found.ok) onStartSession({ handle: open.handle, screen: s.id, title: s.title || s.id, appName: app.name ?? app.id!, route: found.path.steps.filter((x) => x.tool !== 'scrollIntoView').map((x) => x.label), avoid }); }} />
+          onClick={() => { if (found.ok) onStartSession({ handle: open.handle, screen: s.id, title: s.title || s.id, appName: app.name ?? app.id!, route: found.path.steps.filter((x) => x.tool !== 'scrollIntoView' && x.setup !== 'ready').map((x) => x.label), avoid }); }} />
         {found.ok ? null : <Text type="supporting" color="secondary">여기서는 시작할 수 없어요: {found.reason}</Text>}
       </Stack>
     );

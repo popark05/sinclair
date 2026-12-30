@@ -1,5 +1,7 @@
 import * as net from 'node:net';
 import {
+  AUTH_TYPE_RSA_PUBLIC,
+  AUTH_TYPE_SIGNATURE,
   AUTH_TYPE_TOKEN,
   CMD_AUTH,
   CMD_CLSE,
@@ -107,7 +109,15 @@ export class FakeDevice {
   banner = DEVICE_BANNER;
   /** true면 CNXN에 AUTH TOKEN으로 답해 인증을 요구한다(승인 안 된 기기 흉내). */
   requireAuth = false;
-  private readonly decoder = new MessageDecoder();
+  /** 이미 허용한 키인가: 서명만으로 통과시킨다 */
+  trusted = false;
+  /** 받기만 하고 답하지 않는다(바쁜 기기) */
+  silent = false;
+  /** 공개키를 받아 화면에 허용 창을 띄운 횟수 */
+  approvalPrompts = 0;
+  /** 핸드셰이크를 마쳤나. 실제 adbd 처럼 그 전에는 OPEN 에 답하지 않는다 */
+  private online = false;
+  private decoder = new MessageDecoder();
   private nextId = 1000;
   /** 기기가 연 스트림 중 호스트 응답(OKAY/CLSE)을 기다리는 것. */
   private readonly pendingOpens = new Map<number, { destination: string; resolve: (s: FakeDeviceStream | null) => void }>();
@@ -121,8 +131,20 @@ export class FakeDevice {
     for (const message of this.decoder.push(bytes)) {
       this.received.push(message);
       // 실제 기기처럼 비동기 처리.
-      queueMicrotask(() => this.handle(message));
+      queueMicrotask(() => { if (this.silent) this.held.push(message); else this.handle(message); });
     }
+  }
+
+  /** 메시지를 헤더만 받고 본문을 기다리는 중인가 */
+  get midMessage(): boolean {
+    return this.decoder.pendingBytes > 0;
+  }
+
+  /** adbd 가 연결을 버리고 새로 시작한다 */
+  restart(): void {
+    this.decoder = new MessageDecoder();
+    this.streams.clear();
+    this.online = false;
   }
 
   send(message: AdbMessage): void {
@@ -138,16 +160,44 @@ export class FakeDevice {
     });
   }
 
+  private held: AdbMessage[] = [];
+  /** 미뤄 둔 메시지에 이제 답한다 */
+  speak(): void {
+    this.silent = false;
+    for (const m of this.held.splice(0)) this.handle(m);
+  }
+
+  /** 사용자가 허용 창에서 '허용' 을 눌렀다 */
+  approve(): void {
+    this.trusted = true;
+    this.welcome();
+  }
+
+  private welcome(): void {
+    this.online = true;
+    this.send(msg(CMD_CNXN, 0x01000001, this.maxPayload, this.banner));
+  }
+
+  private askToken(): void {
+    this.send(msg(CMD_AUTH, AUTH_TYPE_TOKEN, 0, Buffer.alloc(20, 7)));
+  }
+
   private handle(message: AdbMessage): void {
     switch (message.command) {
       case CMD_CNXN:
-        if (this.requireAuth) {
-          this.send(msg(CMD_AUTH, AUTH_TYPE_TOKEN, 0, Buffer.alloc(20, 7)));
-          return;
-        }
-        this.send(msg(CMD_CNXN, 0x01000001, this.maxPayload, this.banner));
+        // 앞 세션이 열어 둔 스트림을 먼저 닫는다: 그 CLSE 가 인사의 답보다 앞서 나간다
+        this.online = false;
+        for (const s of this.streams.values()) { s.markHostClosed(); this.send(msg(CMD_CLSE, s.deviceId, s.hostId)); }
+        this.streams.clear();
+        if (this.requireAuth) this.askToken();
+        else this.welcome();
+        return;
+      case CMD_AUTH:
+        if (message.arg0 === AUTH_TYPE_SIGNATURE) { if (this.trusted) this.welcome(); else this.askToken(); }
+        else if (message.arg0 === AUTH_TYPE_RSA_PUBLIC) this.approvalPrompts++;
         return;
       case CMD_OPEN: {
+        if (!this.online) return;
         const destination = message.payload.subarray(0, -1).toString('utf-8');
         const handler = this.services(destination);
         if (!handler) {

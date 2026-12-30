@@ -12,6 +12,7 @@ import { createSessionManager } from '../src/worker/sessions.ts';
 import { graphStart, walkToScreen } from '../src/worker/screen-walk.ts';
 import { exportTest } from '../src/shared/export.ts';
 import type { SessionEvent } from '../src/shared/studio-ipc.ts';
+import { ReaderEngine, readerGraph, tabbedGraph } from '../../../packages/screen-graph/test/reader.ts';
 import { change, shop, ShopEngine, shopGraphText, type Shop } from '../../../packages/screen-graph/test/shop.ts';
 
 const read = readScreenGraph(shopGraphText());
@@ -75,6 +76,73 @@ describe('walkToScreen', () => {
     const from = await go(engine, '찾은 결과', g);
     expect(engine.typed.concat(engine.performed.filter((p) => p.action === 'press').map((p) => p.arg!))).toContain('Enter');
     expect(from.code).toEqual(["screen.getByTestId('q').type('가방'); // s2 찾은 결과", "screen.getByTestId('q').press('Enter');", "expect(screen.getByText('찾은 결과', { exact: true })).toBeVisible();"]);
+  });
+});
+
+// 실기(Fold4)에서 여섯 화면 중 둘에 가지 못한 까닭을 지어낸 책 앱으로 되살린다
+describe('탐색할 때와 상태가 달라진 앱', () => {
+  const g = readerGraph();
+  const walk = async (id: string, kept: boolean) => {
+    const engine = new ReaderEngine(kept), labels: string[] = [];
+    const from = await walkToScreen(engine, graphStart(g, id), { ...FAST, onStep: (_i, _n, label) => labels.push(label) });
+    return { engine, from, labels };
+  };
+  it('담아 둔 것이 있든 없든 모든 화면에 도착한다', async () => {
+    for (const kept of [true, false]) for (const s of g.screens) expect((await walk(s.id, kept)).from.title, `${s.id} ${kept}`).toBe(s.title);
+  });
+  it('다음 버튼을 바로 찾을 수 있으면 껐다 켜지 않는다: 사용자가 담아 둔 것이 그대로다', async () => {
+    for (const kept of [true, false]) {
+      const { engine, from, labels } = await walk('s7', kept);
+      expect(engine.kept).toBe(kept);
+      expect(labels).toEqual(['주제', '과학', '소설 고르기', '소설 고르기']);
+      expect(from.code.join('\n')).not.toContain('담기'); // 내보낸 테스트에도 하지 않은 것은 없다
+    }
+  });
+
+  it('탭이 탐색 때와 다른 화면을 열 수 있으면 다른 길로 간다', async () => {
+    const g9 = tabbedGraph(), labels: string[] = [];
+    const from = await walkToScreen(new ReaderEngine(true), graphStart(g9, 's9'), { ...FAST, onStep: (_i, _n, label) => labels.push(label) });
+    expect([from.title, labels]).toEqual(['인물', ['주제', '역사', '인물 보기']]);
+  });
+
+  it('버튼이 기록과 다른 화면을 열면 앱을 다시 띄워 다른 길로 가고, 내보낼 코드에는 도착한 길만 남긴다', async () => {
+    const engine = new ReaderEngine(true);
+    engine.astray = [['shelf', '검색']];
+    const from = await walkToScreen(engine, graphStart(g, 's3'), FAST);
+    expect([from.title, engine.sessionCalls]).toEqual(['최근 검색어', ['restart', 'restart']]);
+    expect(from.code.join('\n')).toContain('주제');
+    expect(from.code.join('\n')).not.toMatch(/서재|검색'/);
+    // 지나는 화면에서 어긋나도(누를 버튼이 없다) 어긋난 그 이동을 피한다
+    const early = new ReaderEngine(true);
+    early.astray = [['explore', '서재']];
+    expect((await walkToScreen(early, graphStart(g, 's3'), FAST)).title).toBe('최근 검색어');
+  });
+
+  it('다른 길로도 못 가면 처음 막힌 까닭과 해 본 길의 수를 말하고, 누르지 않을 버튼이 있는 길은 해 보지 않는다', async () => {
+    const engine = new ReaderEngine(true);
+    engine.astray = [['shelf', '검색'], ['topics', '']];
+    await expect(walkToScreen(engine, graphStart(g, 's3'), FAST)).rejects.toThrow("'최근 검색어' 화면에 도착하지 못함. 지금은 '소설' 화면으로 보임 (다른 길로도 해 봄: 모두 2번)");
+    const shy = new ReaderEngine(true);
+    shy.astray = [['shelf', '검색']];
+    await expect(walkToScreen(shy, graphStart(g, 's3', { avoid: ['주제'] }), FAST)).rejects.toThrow(/도착하지 못함[^(]*$/);
+    expect(shy.sessionCalls).toEqual(['restart']);
+  });
+
+  it('준비가 정말 필요하면 한다: 펼쳐야 나오는 버튼은, 밀어서 못 찾으면 위로 돌아와 펼친다', async () => {
+    const name = (n: string): GraphElement => ({ key: n, role: 'button', name: n, does: ['tap'], find: { role: 'button', name: n, exact: true } });
+    let open = false, low = false, arrived = false;
+    const tree = (): SemanticNode => ({ ref: '@', role: 'root', children: arrived ? [{ ref: '@d', role: 'text', text: '숨은 곳' }] : [{ ref: '@list', role: 'list', children: [...(low ? [] : [{ ref: '@m', role: 'button', name: '더 보기' }]), { ref: `@t${low}`, role: 'text', text: low ? '아래' : '위' }, ...(open && low ? [{ ref: '@h', role: 'button', name: '숨은 메뉴' }] : [])] }] });
+    const engine = new FakeEngine({ root: tree(), onTap: (n) => { if (n.name === '더 보기') open = true; else arrived = true; return tree(); }, onScroll: (_n, arg) => { low = !arg?.startsWith('up'); return tree(); } });
+    const act = (id: string, e?: GraphElement) => ({ id, tool: e ? 'tap' as const : 'scroll' as const, label: e?.name ?? '스크롤', element: e?.key ?? 'list', ...(e?.find ? { find: e.find } : {}) });
+    const scr = (id: string, title: string, s: Partial<GraphScreen>): GraphScreen => ({ id, title, depth: 0, visits: 1, fingerprints: [id], elements: [{ key: title, role: 'text', text: title, find: { text: title, exact: true } }], actions: [], tried: [], ...s });
+    const g2: ScreenGraph = {
+      schema: 'sg-1', app: { platform: 'fake', id: 'com.example.b' }, root: 's1', steps: 3, moves: [{ from: 's1', to: 's2', action: 'hidden', count: 1 }],
+      history: [{ launch: true, reset: false, arrived: 's1' }, { from: 's1', action: 'more', arrived: 's1' }, { from: 's1', action: 'scroll', arrived: 's1' }, { from: 's1', action: 'hidden', arrived: 's2' }],
+      screens: [scr('s1', '위', { elements: [name('더 보기'), { key: 'list', role: 'list', does: ['scroll'] }], actions: [act('more', name('더 보기')), act('scroll'), act('hidden', name('숨은 메뉴'))] }), scr('s2', '숨은 곳', {})],
+    };
+    const labels: string[] = [];
+    expect((await walkToScreen(engine, graphStart(g2, 's2'), { ...FAST, onStep: (_i, _n, l) => labels.push(l) })).title).toBe('숨은 곳');
+    expect(labels).toEqual(['더 보기', '숨은 메뉴', '숨은 메뉴']);
   });
 });
 

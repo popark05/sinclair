@@ -17,6 +17,7 @@ import {
   AdbConnectException,
   AdbConnectionClosedException,
   AdbException,
+  AdbNoAnswerException,
   AdbProtocolException,
   AdbTimeoutException
 } from '../errors.ts';
@@ -43,8 +44,12 @@ export interface ConnectOptions {
   keyPair?: AdbKeyPair | undefined;
   /** CNXN/AUTH 응답 대기 시간(ms). 기본 10초. */
   handshakeTimeoutMs?: number | undefined;
+  /** 첫 인사의 답을 기다리는 시간(ms). 넘으면 AdbNoAnswerException. 기본은 handshakeTimeoutMs. */
+  helloTimeoutMs?: number | undefined;
   /** 공개키 전송 후 사용자의 허용을 기다리는 시간(ms). 기본 60초. */
   authTimeoutMs?: number | undefined;
+  /** 이미 허용한 키가 아니라 공개키를 보냈다: 이제 기기가 화면에서 허용할지 묻는다 */
+  onApprovalRequested?: (() => void) | undefined;
   /** 스트림 열기/읽기/쓰기 응답의 기본 대기 시간(ms). 0이면 무제한(기본, dadb socketTimeout=0과 동일). */
   readTimeoutMs?: number | undefined;
 }
@@ -287,8 +292,21 @@ async function handshake(
   const handshakeTimeout = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT;
   const authTimeout = options.authTimeoutMs ?? DEFAULT_AUTH_TIMEOUT;
 
+  // 앞 세션이 스트림을 연 채 끝났으면 adbd 가 CNXN 을 받고 그것들부터 닫는다. 우리 세션의 스트림은 아직 없으므로 스트림 메시지는 모두 앞 세션의 것이다
+  const next = async (timeoutMs: number): Promise<AdbMessage> => {
+    for (const end = Date.now() + timeoutMs; ;) {
+      const message = await reader.read(Math.max(1, end - Date.now()));
+      if (message.command !== CMD_CLSE && message.command !== CMD_OKAY && message.command !== CMD_WRTE) return message;
+      if (ADB_TRACE) adbTrace(`handshake: 앞 세션의 ${describeMessage(message)} 넘김`);
+      if (Date.now() >= end) throw new AdbTimeoutException(`ADB 메시지 대기 시간 초과(${timeoutMs}ms)`);
+    }
+  };
+
   await writer.writeConnect();
-  let message = await reader.read(handshakeTimeout);
+  const helloTimeout = options.helloTimeoutMs ?? handshakeTimeout;
+  let message = await next(helloTimeout).catch((e: unknown) => {
+    throw e instanceof AdbTimeoutException ? new AdbNoAnswerException(`기기가 첫 인사에 답하지 않습니다(${helloTimeout}ms).`, e) : e;
+  });
 
   if (message.command === CMD_AUTH) {
     const { keyPair } = options;
@@ -299,13 +317,14 @@ async function handshake(
 
     // 1) 이미 허용된 키라면 서명만으로 통과한다.
     await writer.writeAuth(AUTH_TYPE_SIGNATURE, keyPair.signToken(message.payload));
-    message = await reader.read(handshakeTimeout);
+    message = await next(handshakeTimeout);
 
     // 2) 서명이 거부되면(새 토큰으로 AUTH 재요청) 공개키를 보내 기기에 허용 팝업을 띄운다.
     if (message.command === CMD_AUTH) {
       await writer.writeAuth(AUTH_TYPE_RSA_PUBLIC, keyPair.publicKeyBytes);
+      options.onApprovalRequested?.();
       try {
-        message = await reader.read(authTimeout);
+        message = await next(authTimeout);
       } catch (e) {
         if (e instanceof AdbTimeoutException) {
           throw new AdbAuthException(

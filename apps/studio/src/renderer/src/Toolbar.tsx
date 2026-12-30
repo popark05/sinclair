@@ -1,6 +1,6 @@
 // 툴바(studio 02): 기기 연결 방식(데몬·직접·없음), 기기 선택, 앱 id(현재 앱으로 채우기). AppShell 의 topNav 슬롯에 놓는다.
 // 기기 시리얼은 화면에 원시로 보이지 않게 끝 4자리만(Console 과 같은 규칙).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -51,7 +51,12 @@ function AgentSection({ status, onCheck }: { status: AgentStatus | undefined; on
 }
 
 const MODE: Record<ConnectionInfo['mode'], string> = { daemon: '실행기로 연결됨', own: '직접 연결됨', none: '기기 연결 없음' };
-const STATE: Record<string, string> = { device: '연결됨', unauthorized: '기기에서 USB 디버깅을 허용해 주세요', offline: '연결이 끊겼어요' };
+const STATE: Record<string, string> = { device: '연결됨', connecting: '연결하고 있어요', unauthorized: '기기에서 USB 디버깅을 허용해 주세요', offline: '연결이 끊겼어요' };
+/** 폰을 이 머신의 다른 프로그램(adb server 등)이 쥐고 있다: 케이블이나 폰이 아니라 그 프로그램을 봐야 한다 */
+const stateText = (d: StudioDevice): string => (d.state === 'offline' && d.stateDetail?.includes('다른 프로그램') ? '다른 프로그램이 폰을 쓰고 있어요' : STATE[d.state] ?? d.state);
+/** 쓸 수 없는 기기가 있는 동안 목록을 다시 읽는 간격과 횟수(약 1분). 허용하지 않거나 끊긴 채 두면 그만 본다 */
+const SETTLE_POLL_MS = 2_000;
+const SETTLE_POLLS = 30;
 export const maskSerial = (id: string): string => `…${id.slice(-4)}`;
 /** 기기는 모델·끝 4자리, 웹 기기(studio-web)는 시리얼이 아니라 `Chromium <버전>` */
 export const deviceLabel = (d: StudioDevice): string => (d.platform === 'web' ? `${d.model} ${d.osVersion}`.trim() : `${d.model} (${maskSerial(d.id)})`);
@@ -95,8 +100,11 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, setti
     catch (err) { setSettingsProblem(err instanceof Error ? err.message : String(err)); }
   };
 
+  /** 연결이 정해지기를 기다리며 다시 읽은 횟수 */
+  const settling = useRef(0);
   /** manual: 새로 고침 버튼(결과를 버튼 옆에). 처음 불러올 때는 조용히 */
   const load = async (manual = false): Promise<void> => {
+    if (manual) settling.current = 0;
     try {
       const [c, list] = await Promise.all([api.connection(), api.listDevices()]);
       setConn(c);
@@ -114,6 +122,14 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, setti
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [api]);
+  // 켠 직후의 '연결하고 있어요', 폰에서 막 허용한 것, 끊겼다 돌아온 폰이 새로 고침 없이 바뀌게 한다
+  useEffect(() => {
+    if (devices.every((d) => d.state === 'device')) { settling.current = 0; return; }
+    if (settling.current >= SETTLE_POLLS) return;
+    const timer = setTimeout(() => { settling.current++; void load(); }, SETTLE_POLL_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [devices]);
 
   useEffect(() => {
     if (!selectRequest) return;
@@ -165,7 +181,7 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, setti
         <Stack direction="horizontal" gap={2}>
           <Selector
             label="기기" isLabelHidden size="sm" variant="secondary" placeholder={devices.length ? '기기 선택' : '기기 없음'}
-            options={devices.map((d) => ({ value: d.id, label: deviceLabel(d), description: STATE[d.state] ?? d.state, disabled: d.state !== 'device' }))}
+            options={devices.map((d) => ({ value: d.id, label: deviceLabel(d), description: stateText(d), disabled: d.state !== 'device' }))}
             value={device} onChange={(v) => { if (v) pickDevice(v); }}
             isDisabled={devices.length === 0}
           />

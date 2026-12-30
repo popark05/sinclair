@@ -48,6 +48,7 @@ describe('nodeDeviceProblem (노드와 control-plane 이 같이 쓰는 "쓸 수 
   });
   it('미승인·adb offline·헬퍼 미준비·잠김은 사유', () => {
     expect(nodeDeviceProblem({ ...d, connection: 'unauthorized' })).toBe('USB 디버깅 미승인');
+    expect(nodeDeviceProblem({ ...d, connection: 'connecting' })).toBe('기기에 연결하는 중');
     expect(nodeDeviceProblem({ ...d, connection: 'offline' })).toBe('기기 연결 응답 없음(adb offline)');
     expect(nodeDeviceProblem({ ...d, helper: 'pending' })).toBe('헬퍼 준비 안 됨(pending)');
     expect(nodeDeviceProblem({ ...d, locked: true })).toBe('화면 잠김');

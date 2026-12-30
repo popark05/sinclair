@@ -57,7 +57,7 @@ export const DEVICE_PLATFORMS = ['android', 'ios', 'web'] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 
 /** 디바이스 레이어가 보는 연결 상태. 제어 평면의 Device(idle/leased/…)와는 다른 축이다. */
-export const DEVICE_CONNECTION_STATES = ['device', 'unauthorized', 'offline'] as const;
+export const DEVICE_CONNECTION_STATES = ['device', 'connecting', 'unauthorized', 'offline'] as const;
 export type DeviceConnectionState = (typeof DEVICE_CONNECTION_STATES)[number];
 
 /**
@@ -83,7 +83,7 @@ export interface DeviceInfo {
   model: string;
   osVersion: string;
   state: DeviceConnectionState;
-  /** unauthorized/offline 일 때 사용자에게 보여줄 원인 */
+  /** device 가 아닐 때 사용자에게 보여줄 원인 */
   stateDetail?: string;
   /** 기기가 Sinclair CA를 신뢰하는지. 프록시 모드 blocked 판정에 쓴다 */
   caTrusted?: boolean;

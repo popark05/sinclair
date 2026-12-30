@@ -139,8 +139,8 @@ export class AdbPacketWriter {
     if (ADB_TRACE) adbTrace(`-> ${adbCommandName(command)}[${arg0}, ${arg1}] len=${body?.length ?? 0}`);
     const run = async (): Promise<void> => {
       try {
-        await this.transport.write(encodeHeader(command, arg0, arg1, body));
-        if (body) await this.transport.write(body);
+        const header = encodeHeader(command, arg0, arg1, body);
+        await (body ? this.transport.write(header, body) : this.transport.write(header));
       } catch (e) {
         throw toWriteException(e);
       }

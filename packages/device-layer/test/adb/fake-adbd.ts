@@ -16,15 +16,17 @@ export class MemoryTransport implements AdbTransport {
 
   constructor(private readonly onHostBytes: (bytes: Uint8Array) => void = () => {}) {}
 
-  async write(data: Uint8Array): Promise<void> {
+  async write(...parts: Uint8Array[]): Promise<void> {
     if (this.failNextWrite) {
       const e = this.failNextWrite;
       this.failNextWrite = undefined;
       throw e;
     }
     if (this.closed) throw new Error('closed');
-    this.writes.push(Buffer.from(data));
-    this.onHostBytes(data);
+    for (const data of parts) {
+      this.writes.push(Buffer.from(data));
+      this.onHostBytes(data);
+    }
   }
 
   onData(listener: (chunk: Uint8Array) => void): void {

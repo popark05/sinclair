@@ -9,7 +9,7 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Icon } from '@astryxdesign/core/Icon';
-import { DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+import { DevicePhoneMobileIcon, Squares2X2Icon } from '@heroicons/react/24/outline';
 import type { StudioApi, WorkerStatus } from '../../shared/studio-ipc.ts';
 import { TAB_IDS, TAB_LABEL, type TabId } from '../../shared/commands.ts';
 import { ActivityDot, type Activity } from './activity.tsx';
@@ -30,16 +30,29 @@ import type { StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { findNode, locatorCandidates } from '../../shared/locators.ts';
 import { parseLocatorQuery } from '../../shared/expect-judge.ts';
 
-/** 접힌 기기 패널 자리: 다시 여는 버튼 하나가 들어갈 폭 */
-const DEVICE_STRIP_PX = 56;
+/** 접힌 패널 자리: 다시 여는 버튼 하나가 들어갈 폭 */
+const STRIP_PX = 56;
 const styles: Record<string, CSSProperties> = {
-  deviceStrip: { paddingTop: 'var(--spacing-3)', flexShrink: 0 },
+  strip: { paddingTop: 'var(--spacing-3)', flexShrink: 0 },
   contentFill: { height: '100%' },
   tabListPadding: { paddingTop: 'var(--spacing-2)' },
   editorArea: { overflow: 'auto', minHeight: 0 },
   hidden: { display: 'none' },
   footer: { flexShrink: 0 },
 };
+
+/**
+ * 접힌 패널 자리에 남는 띠. 접으면 경계선만 남아 되돌릴 곳이 보이지 않았다(더블클릭 한 번에 접힌다).
+ * LayoutPanel 로 두면 옆의 ResizeHandle 이 접힌 패널로 보고 inert 로 만들어 누를 수 없다.
+ */
+function PanelStrip({ label, caption, icon, onOpen }: { label: string; caption: string; icon: typeof DevicePhoneMobileIcon; onOpen: () => void }) {
+  return (
+    <Stack direction="vertical" gap={1} hAlign="center" width={STRIP_PX} style={styles.strip}>
+      <IconButton label={label} tooltip={label} size="sm" variant="secondary" icon={<Icon icon={icon} size="sm" />} onClick={onOpen} />
+      <Text type="supporting" color="secondary">{caption}</Text>
+    </Stack>
+  );
+}
 
 /** 작업 프로세스 상태를 읽고 바뀔 때마다 갱신 */
 function useWorkerStatus(api: StudioApi): WorkerStatus {
@@ -161,13 +174,7 @@ export function Workspace({ api }: { api: StudioApi }) {
             height="fill"
             start={isNarrow ? undefined : (
               <>
-                {/* 접으면 경계선만 남아 되돌릴 곳이 보이지 않았다(더블클릭 한 번에 접힌다). LayoutPanel 로 두면 옆의 ResizeHandle 이 접힌 패널로 보고 inert 로 만들어 누를 수 없다 */}
-                {startPanel.isCollapsed ? (
-                  <Stack direction="vertical" gap={1} hAlign="center" width={DEVICE_STRIP_PX} style={styles.deviceStrip}>
-                    <IconButton label="기기 패널 열기" tooltip="기기 패널 열기" size="sm" variant="secondary" icon={<Icon icon={DevicePhoneMobileIcon} size="sm" />} onClick={startPanel.expand} />
-                    <Text type="supporting" color="secondary">기기</Text>
-                  </Stack>
-                ) : (
+                {startPanel.isCollapsed ? <PanelStrip label="기기 패널 열기" caption="기기" icon={DevicePhoneMobileIcon} onOpen={startPanel.expand} /> : (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
                     <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} usedBy={sessionBusy ? 'session' : runBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} />
                   </LayoutPanel>
@@ -220,7 +227,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                   end={!showInspector ? undefined : (
                     <>
                       <ResizeHandle direction="horizontal" hasDivider isReversed isAlwaysVisible={false} resizable={endPanel.props} label="Inspector 크기 조절" />
-                      {!endPanel.isCollapsed && (
+                      {endPanel.isCollapsed ? <PanelStrip label="화면 트리 패널 열기" caption="트리" icon={Squares2X2Icon} onOpen={endPanel.expand} /> : (
                         <LayoutPanel width={endPanel.size} hasDivider={false} padding={4}>
                           <Inspector snapshot={inspected} selectedRef={selectedRef} onSelect={setSelectedRef} />
                         </LayoutPanel>

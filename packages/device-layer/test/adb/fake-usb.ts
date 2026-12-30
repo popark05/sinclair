@@ -39,12 +39,26 @@ export class FakeUsbDevice implements UsbDeviceLike {
    */
   configurationSelected = true;
   selectedConfigurations: number[] = [];
+  /** 쓰기 하나가 기기에 닿기까지(ms). 실제로는 헤더와 본문 사이에 프로세스가 끝나거나 연결이 닫힐 수 있다 */
+  writeDelayMs = 0;
+  /** 기기에 닿는 중인 쓰기 수 */
+  pendingWrites = 0;
+  /** 받은 것이 어긋나 USB 를 놓았다가 다시 붙인 횟수. 실제 adbd 는 메시지로 읽을 수 없는 것을 받으면 그렇게 한다 */
+  reconnections = 0;
+  /** 다시 붙이는 동안 USB 목록에 없다 */
+  absent = false;
+  /** 다시 붙은 폰을 곧바로 다른 프로그램(adb server)이 잡는다 */
+  grabbedOnReturn = false;
   /** 앞으로 claimInterface가 이 횟수만큼 실패(Windows 인터페이스 준비 지연 흉내). */
   claimFailures = 0;
   /** ADB 인터페이스가 없는 기기(키보드 등). */
   hasAdb = true;
   /** true 면 헤더와 payload 를 한 전송으로 보낸다(일부 adbd 가 그렇게 보내 한 패킷에 헤더+본문 앞부분이 섞인다). */
   coalesceWrites = false;
+  /** true 면 실제 node-usb 처럼, 보류 중인 읽기가 있는 동안 인터페이스를 놓거나 기기를 닫지 못한다(native borrow) */
+  strictBorrow = false;
+  /** 보류 중인 읽기 수. 닫은 뒤에도 남아 있으면 다음 연결의 응답을 가로챈다 */
+  pendingReads = 0;
 
   readonly outTransfers: number[] = [];
   readonly clearedHalts: string[] = [];
@@ -116,11 +130,12 @@ export class FakeUsbDevice implements UsbDeviceLike {
   }
 
   async open(): Promise<void> {
-    if (this.disconnected) throw new Error('open error: device disconnected');
+    if (this.disconnected || this.absent) throw new Error('open error: device disconnected');
     this.opened = true;
   }
 
   async close(): Promise<void> {
+    if (this.strictBorrow && this.pendingReads > 0) throw new Error('close error: already borrowed');
     this.opened = false;
     this.claimed.clear();
   }
@@ -137,6 +152,7 @@ export class FakeUsbDevice implements UsbDeviceLike {
   }
 
   async releaseInterface(n: number): Promise<void> {
+    if (this.strictBorrow && this.pendingReads > 0) throw new Error('releaseInterface error: already borrowed');
     this.claimed.delete(n);
   }
 
@@ -147,18 +163,26 @@ export class FakeUsbDevice implements UsbDeviceLike {
   }
 
   async transferIn(ep: number, length: number, timeout = 1000): Promise<{ data?: DataView; status: string }> {
+    this.pendingReads++;
+    try { return await this.read(ep, length, timeout); } finally { this.pendingReads--; }
+  }
+
+  private async read(ep: number, length: number, timeout: number): Promise<{ data?: DataView; status: string }> {
     this.transferInCalls++;
     this.check(ep === IN_EP, 'transferIn');
     if (this.dropReads > 0) { this.dropReads--; throw new Error('transferIn error: Unknown(3758097133)'); }
     const rounded = Math.ceil(length / PACKET) * PACKET;
     const deadline = Date.now() + timeout;
+    const connection = this.reconnections;
     const parts: Buffer[] = [];
     let got = 0;
 
     for (;;) {
+      if (connection !== this.reconnections) throw new Error('transferIn error: Unknown(3758097133)');
       if (this.queue.length === 0) {
         const remaining = deadline - Date.now();
         if (remaining <= 0 || !(await this.waitForData(remaining))) {
+          if (connection !== this.reconnections) continue;
           if (this.disconnected) throw new Error('transferIn error: Disconnected');
           this.cancelledReads++;
           throw new Error('transferIn error: Cancelled');
@@ -190,9 +214,37 @@ export class FakeUsbDevice implements UsbDeviceLike {
       await new Promise((r) => setTimeout(r, timeout));
       throw new Error('transferOut error: Cancelled');
     }
+    if (this.writeDelayMs > 0) { this.pendingWrites++; await new Promise((r) => setTimeout(r, this.writeDelayMs)); this.pendingWrites--; }
+    this.check(true, 'transferOut');
     this.outTransfers.push(data.length);
-    this.adb.feed(Buffer.from(data));
+    try { this.adb.feed(Buffer.from(data)); } catch { this.reconnect(); }
     return { bytesWritten: data.length, status: 'ok' };
+  }
+
+  /** 앞 프로세스가 읽다 만 전송들을 IN 엔드포인트에 남긴다. adbd 는 상대가 죽은 줄 모르고 그대로 이어 보낸다 */
+  leaveBehind(...transfers: Uint8Array[]): void {
+    this.queue.push(...transfers.map((t) => Buffer.from(t)));
+    this.wake();
+  }
+
+  /** IN 엔드포인트에 아직 읽지 않고 남은 바이트 */
+  get unread(): Buffer {
+    return Buffer.concat(this.queue);
+  }
+
+  /** 폰이 USB 를 놓았다가 잠시 뒤 다시 붙인다 */
+  private reconnect(): void {
+    this.reconnections++;
+    this.absent = true;
+    this.adb.restart();
+    this.queue.length = 0;
+    this.opened = false;
+    this.claimed.clear();
+    this.wake();
+    setTimeout(() => {
+      this.absent = false;
+      if (this.grabbedOnReturn) this.claimError = new Error('claimInterface error: Busy');
+    }, 60);
   }
 
   /** 케이블 뽑기: 대기 중인 읽기가 Disconnected로 실패한다. */
@@ -243,6 +295,6 @@ export class FakeUsbDevice implements UsbDeviceLike {
 export class FakeUsbBackend implements UsbBackend {
   constructor(public devices: UsbDeviceLike[] = []) {}
   async getDevices(): Promise<UsbDeviceLike[]> {
-    return this.devices;
+    return this.devices.filter((d) => !(d as Partial<FakeUsbDevice>).absent);
   }
 }
