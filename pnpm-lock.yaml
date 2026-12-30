@@ -231,6 +231,9 @@ importers:
       '@sinclair/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@sinclair/change-impact':
+        specifier: workspace:*
+        version: link:../../packages/change-impact
       '@sinclair/device-layer':
         specifier: workspace:*
         version: link:../../packages/device-layer
@@ -347,6 +350,15 @@ importers:
       '@sinclair/protocol':
         specifier: workspace:*
         version: link:../protocol
+
+  packages/change-impact:
+    dependencies:
+      '@sinclair/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@sinclair/screen-graph':
+        specifier: workspace:*
+        version: link:../screen-graph
 
   packages/device-layer:
     dependencies:
