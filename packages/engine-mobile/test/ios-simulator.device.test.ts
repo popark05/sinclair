@@ -8,7 +8,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createDeviceServer, type createIosBackend } from '@sinclair/device-layer';
 import { systemAlertOf, type Engine } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
-import { onSimulator, openIos, runnerApp } from './open-ios.ts';
+import { answerAlerts, onSimulator, openIos, runnerApp } from './open-ios.ts';
 
 const START_MS = 180_000;
 const APPEAR_MS = 10_000;
@@ -49,12 +49,12 @@ describe.skipIf(!onSimulator)('iOS 시뮬레이터', () => {
     };
     await engine.session!.restart();
     expect(await asks()).toBe(true);
-    const deny = systemAlertOf((await engine.observe()).root)!.children!.find((n) => n.role === 'button')!; // 첫 버튼 = 허용 안 함
-    await engine.perform(deny.ref, 'tap');
+    await answerAlerts(engine);
     await engine.session!.restart();
     expect(await asks(), '다시 띄우기만으로 다시 물으면 아래 확인이 뜻이 없다').toBe(false);
     await engine.session!.reset();
     expect(await asks()).toBe(true);
+    await answerAlerts(engine);
     await expect(engineFor('com.apple.Preferences').session!.reset()).rejects.toMatchObject({ message: expect.stringMatching(/시스템 앱/) });
   }, START_MS);
 });

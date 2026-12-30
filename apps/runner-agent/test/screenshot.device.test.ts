@@ -31,6 +31,8 @@ const GRAY = '#e9e9ea', PINK = '#f5d0d0';
 /** 버튼 넷의 바탕이 달라진 픽셀 수의 하한(iPhone 11 에서 버튼 넓이는 4,600픽셀쯤) */
 const MIN_CHANGED = 2_000;
 const APPROVAL_WAIT_MS = 60_000;
+/** 새 시뮬레이터에서 Safari 가 처음 뜨는 시간의 상한 */
+const FIRST_OPEN_MS = 60_000;
 type Closable = DeviceBackend & { close(): Promise<void> };
 
 function openIphone(): Closable {
@@ -74,7 +76,7 @@ describe.each(PHONES)('실기기 toHaveScreenshot · $name', ({ name, target, ap
     const writeTest = (page_: string, floating: string) => fs.writeFileSync(file, `import { test } from '@sinclair/runner';
 test('샘플 상점', async ({ app, screen, expect }) => {
   await app.openUrl(${JSON.stringify(page_)});
-  await expect(screen.getByText('사과').first()).toBeVisible({ timeoutMs: 30000 });
+  await expect(screen.getByText('사과').first(), { timeoutMs: 30000 }).toBeVisible();
   for (let i = 0; i < ${TIMES}; i++) await expect(screen.getByRole('webview').first()).toHaveScreenshot('page', ${floating});
   if (process.env.SINCLAIR_SHOT_WHOLE) for (let i = 0; i <= ${TIMES}; i++) {
     await expect(screen).toHaveScreenshot('screen');
@@ -99,6 +101,12 @@ test('샘플 상점', async ({ app, screen, expect }) => {
         console.log(`[${name} · 기준 ${screenshots} · 버튼 바탕색 ${buttonColor}] ${t.result}, 그림 판정 ${shots.length}번, 한 번에 ${Math.round(shots.reduce((n, s) => n + (s.durationMs ?? 0), 0) / (shots.length || 1))}ms${t.error ? ` — ${t.error}` : ''}`);
         return t;
       };
+      if (name === '시뮬레이터') {
+        // 새 시뮬레이터의 Safari 는 처음 열 때 안내 풍선을 띄운다: 한 번 열었다 닫고 시작한다
+        await engine.session!.openUrl!(page);
+        for (const end = Date.now() + FIRST_OPEN_MS; Date.now() < end && !(await engine.locate({ text: '사과' })).length;) await new Promise((r) => setTimeout(r, 500));
+        await backend.terminateApp(deviceId, appId);
+      }
       // 하나가 실패해도 셋을 다 돌린다: 실기를 다시 잡는 값이 크다
       const made = await run('all', true), same = await run('none', false);
       buttonColor = PINK;
