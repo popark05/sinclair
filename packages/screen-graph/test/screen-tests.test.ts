@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
 import { screenOfTest, type GraphElement, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 import { GENERATED_MARK, graphId, readScreenGraph, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
+import { readerGraph, ReaderEngine } from './reader.ts';
 import { change, shop, ShopEngine, shopGraphText, type Shop } from './shop.ts';
 
 const graphOf = (text = shopGraphText()): ScreenGraph => { const r = readScreenGraph(text); if (!r.ok) throw new Error(r.errors.join('\n')); return r.value; };
@@ -59,6 +60,17 @@ describe('화면 그래프에서 만든 테스트(QA Factory 탐색기가 남긴
     const r = await play(change(shop(), 'home', (n) => { if (n.text?.endsWith('원')) n.text = '31,000원'; if (n.text === '머그컵') n.text = '유리컵'; }));
     expect(r.failed).toEqual({});
   });
+});
+
+it('넘어오는 도중에 기록돼 앞 화면의 버튼이 섞인 화면은, 섞이지 않게 기록된 같은 화면의 모습으로 확인한다', async () => {
+  const files = screenTests(readerGraph()).tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
+  const report = await runTests(files, { engine: new ReaderEngine(true), timeoutMs: 300 });
+  expect(report.tests.filter((r) => r.result !== 'passed').map((r) => [r.name, r.error])).toEqual([]);
+  expect(report.tests).toHaveLength(7);
+  const code = (id: string): string => fs.readFileSync(path.join(dir, `${id}.sinclair.ts`), 'utf8');
+  expect(code('s4')).toMatch(/뒤로 가기.*tap\(\); \/\/ s4/);
+  expect(code('s4')).not.toMatch(/expect\(.*뒤로 가기/);
+  expect(code('s3')).toMatch(/expect\(.*뒤로 가기/); // 정말 있는 화면에서는 그대로 확인한다
 });
 
 const el = (e: Partial<GraphElement> & { key: string }): GraphElement => ({ role: 'button', rect: { x: 0, y: 0, width: 10, height: 10 }, does: ['tap'], ...e });
@@ -132,6 +144,12 @@ describe('screenTests', () => {
     const typed = [{ from: 's1', action: 'type:칸', arrived: 's1' }, { from: 's1', action: 'tap:찾기', arrived: 's2' }];
     expect(of([launch, ...typed])).toContain("screen.getByTestId('q').type('가방')");
     expect(of([launch, ...typed, launch, { from: 's1', action: 'tap:찾기', arrived: 's2' }])).not.toContain('.type(');
+  });
+
+  it('글자를 넣어 넘어간 이동은 탐색처럼 Enter 까지 누른다', () => {
+    const type = { id: 'type:칸', tool: 'type' as const, label: '검색', element: '칸', find: { testId: 'q' }, text: '가방' };
+    const g = graph({ screens: [scr('s1', { elements: [el({ key: '칸', role: 'textbox', testId: 'q', does: ['type'], find: { testId: 'q' } })], actions: [type] }), scr('s2')], moves: [{ from: 's1', to: 's2', action: 'type:칸', count: 1 }], history: [{ launch: true, reset: true, arrived: 's1' }, { from: 's1', action: 'type:칸', arrived: 's2' }] });
+    expect(screenTests(g, { screens: ['s2'] }).tests[0]!.code).toContain("  await screen.getByTestId('q').type('가방');\n  await screen.getByTestId('q').press('Enter'); // s2 s2\n");
   });
 
   it('화면에서 온 글자는 문자열 밖으로 새지 않는다', () => {

@@ -37,7 +37,12 @@ export function screenTests(graph: ScreenGraph, options: ScreenTestOptions = {})
     if (!found.ok) { out.skipped.push({ screen: screen.id, title: screen.title, reason: found.reason }); continue; }
     const { steps, hops, checks } = found.path;
     const lines = [`  await app.${start}(${target}${allow});`];
-    for (const s of steps) lines.push(`  await ${stepCode(s)};${s.to ? ` // ${line(`${s.to.id} ${s.to.title}`)}` : ''}`);
+    for (const s of steps) {
+      const to = s.to ? ` // ${line(`${s.to.id} ${s.to.title}`)}` : '';
+      // 탐색은 글자를 넣고 Enter 까지 누른다. 글자를 넣어 넘어간 이동이면 Enter 없이는 다음 화면에 가지 못한다
+      if (s.tool === 'type' && s.to) lines.push(`  await ${stepCode(s)};`, `  await ${queryCode(s.find)}.press('Enter');${to}`);
+      else lines.push(`  await ${stepCode(s)};${to}`);
+    }
     for (const q of checks) lines.push(`  await expect(${queryCode(q)}).toBeVisible();`);
     const title = line(screen.title).replace(/@/g, '');
     out.tests.push({

@@ -154,7 +154,7 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
   if (screen.loading) return { ok: false, reason: '불러오는 중에 기록된 화면이라 다시 만들 수 없음' };
   const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length + (restoresLast(graph, hop) ? RESTORES_COST : 0) });
   if (!route) return { ok: false, reason: options.avoid?.length && routeTo(graph, target, { ...options, avoid: [] }) ? '누르지 않을 버튼을 눌러야만 갈 수 있음' : '시작 화면에서 가는 기록된 길이 없음(뒤로 가기로만 갔거나, 가는 길의 버튼을 테스트로 찾을 수 없음)' };
-  const checks = checksOf(screen);
+  const checks = checksOf(settledLook(graph, screen));
   if (!checks.length) return { ok: false, reason: '다시 봐도 같을 제목이나 버튼이 없음' };
   const step = (a: GraphAction, label: string): PathStep => ({ tool: a.tool === 'type' ? 'type' : 'tap', find: a.find!, label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}) });
   const steps = route.flatMap((hop): PathStep[] => {
@@ -215,6 +215,18 @@ const tabsOf = (s: GraphScreen): string => s.elements.filter((e) => e.states?.se
 /** 조작할 것의 모양들: id(번호 빼고)·역할·바뀌지 않을 글자 */
 const shapesOf = (s: GraphScreen): Set<string> => new Set(s.elements.filter((e) => e.does?.some((d) => d !== 'scroll')).map((e) => { const l = labelOf(e); return `${(e.testId ?? '').replace(/\d+/g, '')}|${e.role}|${steady(l, MAX_CONTROL_LABEL) ? l : ''}`; }));
 
+/** 넘어오는 도중에 기록돼 앞 화면의 것이 아직 섞인 화면인가: 제목과 고른 탭이 같고, 더 있는 것이 모두 바로 앞 화면의 것이다 */
+function blurred(graph: ScreenGraph, mixed: GraphScreen, clean: GraphScreen): boolean {
+  if (mixed.title !== clean.title || tabsOf(mixed) !== tabsOf(clean)) return false;
+  const m = shapesOf(mixed), c = shapesOf(clean);
+  if (!c.size || [...c].some((x) => !m.has(x))) return false;
+  const before = new Set(graph.moves.filter((v) => v.to === mixed.id).flatMap((v) => [...shapesOf(graph.screens.find((s) => s.id === v.from)!)]));
+  return [...m].every((x) => c.has(x) || before.has(x));
+}
+/** 도착해서 확인할 모습. 넘어오는 도중에 기록된 화면이면 섞이지 않게 기록된 같은 화면의 것: 앞 화면의 버튼은 곧 사라진다 */
+const settledLook = (graph: ScreenGraph, screen: GraphScreen): GraphScreen =>
+  graph.screens.find((s) => s !== screen && !s.loading && shapesOf(s).size < shapesOf(screen).size && blurred(graph, screen, s)) ?? screen;
+
 /**
  * 지금 화면이 기록된 어느 화면인지는 두 가지를 차례로 본다.
  * 1. 제목이 적혀 있고 같은 탭이 골라져 있는가. 내용은 늘 달라지지만(담아 둔 것이 없는 보관함) 이 둘은 그대로다. 없다고 떨어뜨리지는 않는다: 제목이 내용인 화면도 있다.
@@ -241,21 +253,13 @@ export function placesOf(graph: ScreenGraph): Places {
   const near = (s: Score): boolean => s.titled || s.score > 0;
   const beats = (a: Score, b: Score): boolean => a.sure > b.sure || (a.sure === b.sure && a.score > b.score);
 
-  /** 넘어오는 도중에 기록돼 앞 화면의 것이 아직 섞인 화면인가: 제목과 고른 탭이 같고, 더 있는 것이 모두 바로 앞 화면의 것이다 */
-  const blurred = (mixed: GraphScreen, clean: GraphScreen): boolean => {
-    if (mixed.title !== clean.title || tabsOf(mixed) !== tabsOf(clean)) return false;
-    const m = shapesOf(mixed), c = shapesOf(clean);
-    if (!c.size || [...c].some((x) => !m.has(x))) return false;
-    const before = new Set(graph.moves.filter((v) => v.to === mixed.id).flatMap((v) => [...shapesOf(graph.screens.find((s) => s.id === v.from)!)]));
-    return [...m].every((x) => c.has(x) || before.has(x));
-  };
   return {
     isAt(root, screen) {
       const all = scores(root), mine = all.find((s) => s.screen.id === screen);
       if (!mine) return false;
       if (near(mine) && !all.some((s) => beats(s, mine))) return true;
       const best = all.reduce((a, b) => (beats(b, a) ? b : a));
-      return near(best) && (blurred(mine.screen, best.screen) || blurred(best.screen, mine.screen));
+      return near(best) && (blurred(graph, mine.screen, best.screen) || blurred(graph, best.screen, mine.screen));
     },
     nearest(root) {
       const best = scores(root).reduce<Score | undefined>((a, b) => (!a || beats(b, a) ? b : a), undefined);
