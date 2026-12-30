@@ -8,9 +8,12 @@ import {
   AUTH_TYPE_SIGNATURE,
   AUTH_TYPE_TOKEN,
   CMD_AUTH,
+  CMD_CLSE,
   CMD_CNXN,
   CMD_OKAY,
+  CMD_OPEN,
   CMD_STLS,
+  CMD_WRTE,
   CONNECT_MAXDATA,
   CONNECT_VERSION
 } from '../../src/adb/protocol/constants.ts';
@@ -134,8 +137,31 @@ describe('AdbConnection.connect', () => {
   });
 
   it('예상 밖 응답은 AdbConnectException', async () => {
-    const adbd = new FakeAdbd((m) => (m.command === CMD_CNXN ? [msg(CMD_OKAY, 0, 0)] : []));
+    const adbd = new FakeAdbd((m) => (m.command === CMD_CNXN ? [msg(CMD_OPEN, 1, 0, 'tcp:1\0')] : []));
     await expect(AdbConnection.connect(adbd.transport)).rejects.toBeInstanceOf(AdbConnectException);
+  });
+
+  it('앞 세션의 스트림을 닫고 비우는 메시지(CLSE·OKAY·WRTE)가 답보다 먼저 와도 넘기고 연결한다 — 끊김으로 보여 새로 고침을 눌러야 했다', async () => {
+    const left = [msg(CMD_WRTE, 9, 3, 'old'), msg(CMD_OKAY, 9, 3), msg(CMD_CLSE, 9, 3)];
+    let sent: AdbMessage | undefined;
+    const adbd = new FakeAdbd((m) => {
+      if (m.command === CMD_CNXN) return [...left, (sent = token())];
+      if (m.command === CMD_AUTH) return verifies(m.payload, sent!.payload) ? [...left, cnxn()] : [token()];
+    });
+    expect((await AdbConnection.connect(adbd.transport, { keyPair })).banner.state).toBe('device');
+    // 그런 것만 계속 오면 처음 기한에 포기한다
+    const chatty = new FakeAdbd((m, self) => { if (m.command === CMD_CNXN) { const t = setInterval(() => (self.transport.closed ? clearInterval(t) : self.send(left[2]!)), 5); } });
+    await expect(AdbConnection.connect(chatty.transport, { handshakeTimeoutMs: 40 })).rejects.toBeInstanceOf(AdbConnectException);
+  });
+
+  it('공개키를 보내 기기가 정말 물을 때만 허용을 기다린다고 알린다', async () => {
+    let asked = 0;
+    const known = new FakeAdbd((m) => (m.command === CMD_CNXN ? [token()] : m.command === CMD_AUTH ? [cnxn()] : []));
+    await AdbConnection.connect(known.transport, { keyPair, onApprovalRequested: () => asked++ });
+    expect(asked).toBe(0);
+    const unknown = new FakeAdbd((m) => (m.command === CMD_CNXN || m.arg0 === AUTH_TYPE_SIGNATURE ? [token()] : [cnxn()]));
+    await AdbConnection.connect(unknown.transport, { keyPair, onApprovalRequested: () => asked++ });
+    expect(asked).toBe(1);
   });
 
   it('핸드셰이크 중 연결이 끊기면 AdbConnectException(원인 보존)', async () => {

@@ -13,7 +13,9 @@ import {
 import { FakeAndroid } from './fake-android.ts';
 import { FakeUsbBackend, FakeUsbDevice } from './fake-usb.ts';
 import { msg } from './fake-adbd.ts';
-import { CMD_CLSE } from '../../src/adb/protocol/constants.ts';
+import { AdbKeyPair } from '../../src/adb/protocol/key-pair.ts';
+import { encodeHeader } from '../../src/adb/protocol/message.ts';
+import { CMD_CLSE, CMD_WRTE } from '../../src/adb/protocol/constants.ts';
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -276,6 +278,56 @@ describe('UsbTransport.open: 이전 세션 잔여 데이터', () => {
     expect(r.output).toBe('hi\n');
     expect(phone.shellCommands).toEqual(['echo hi']);
   });
+
+  /** 실제 설정(유휴 읽기 60초, 본문 30초)에 가깝게: 어긋난 연결이 시간 초과로 저절로 풀리지 않는다 */
+  const real = (usbDevice: FakeUsbDevice, keyPair: AdbKeyPair | null = null, authTimeoutMs = 60_000): Dadb => {
+    usbDevice.strictBorrow = true;
+    const dadb = Dadb.fromUsb('FAKE123', { keyPair, authTimeoutMs, usbBackend: new FakeUsbBackend([usbDevice]), usb: { idlePollMs: 60_000, payloadTimeoutMs: 30_000 } });
+    cleanups.push(() => dadb.close());
+    return dadb;
+  };
+
+  it('앞 프로세스가 메시지 본문을 읽다 만 채 죽었어도 곧바로 연결한다 — 남은 본문을 헤더로 읽어 엉뚱한 길이를 30초 넘게 기다렸다', async () => {
+    const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
+    usbDevice.leaveBehind(Buffer.alloc(5_000, 0x41)); // 헤더로 읽으면 본문이 1GB 라고 한다
+    expect((await real(usbDevice).shell('echo hi')).output).toBe('hi\n');
+  }, 3_000);
+
+  it('실시간 화면처럼 메시지가 계속 오는 중에 닫아도, 받던 메시지는 끝까지 읽어 다음 연결에 조각을 남기지 않는다', async () => {
+    const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
+    const transport = await UsbTransport.open(usbDevice, { idlePollMs: 60_000 });
+    const frame = Buffer.alloc(4_000, 0x41);
+    const closing = transport.close();
+    usbDevice.leaveBehind(encodeHeader(CMD_WRTE, 7, 1, frame), frame);
+    await closing;
+    expect(usbDevice.pendingReads).toBe(0);
+    // 남은 것이 있으면 메시지의 처음부터다
+    const rest = usbDevice.unread;
+    if (rest.length) expect(rest.readUInt32LE(20)).toBe((rest.readUInt32LE(0) ^ 0xffffffff) >>> 0);
+  });
+
+  it('허용을 기다리다 닫은 연결이 다음 연결의 응답을 가로채지 않는다', async () => {
+    const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
+    usbDevice.adb.requireAuth = true;
+    const keyPair = new AdbKeyPair(crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey, Buffer.from('KEY\0'));
+    const dadb = real(usbDevice, keyPair, 50);
+    await expect(dadb.shell('echo hi')).rejects.toThrow(/허용/);
+    expect([usbDevice.pendingReads, usbDevice.opened]).toEqual([0, false]);
+    usbDevice.adb.trusted = true; // 그 사이 사용자가 허용했다
+    expect((await dadb.shell('echo hi')).output).toBe('hi\n');
+  }, 5_000);
+
+  it('연결하는 중에 닫으면 그 연결도 닫는다: 반쯤 연 연결을 두고 끝나지 않는다', async () => {
+    const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
+    usbDevice.adb.requireAuth = true;
+    const keyPair = new AdbKeyPair(crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey, Buffer.from('KEY\0'));
+    const dadb = real(usbDevice, keyPair);
+    const connecting = dadb.connect().catch((e: unknown) => e);
+    await expect.poll(() => usbDevice.adb.approvalPrompts).toBe(1);
+    await dadb.close();
+    expect(await connecting).toBeInstanceOf(Error);
+    expect([usbDevice.pendingReads, usbDevice.opened]).toEqual([0, false]);
+  }, 5_000);
 });
 
 describe('UsbTransport: 헤더와 payload 가 한 전송에 섞여 와도 읽는다', () => {

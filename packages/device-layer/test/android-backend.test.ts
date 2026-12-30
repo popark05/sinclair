@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
@@ -9,6 +10,7 @@ import { helperRequestTimeoutMs } from '../src/android/helper-client.ts';
 import { createDeviceServer, RPC_ERRORS, type InputRouteEvent } from '../src/index.ts';
 import { FakeAndroid } from './adb/fake-android.ts';
 import { FakeUsbBackend, FakeUsbDevice } from './adb/fake-usb.ts';
+import { AdbKeyPair } from '../src/adb/protocol/key-pair.ts';
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -132,6 +134,30 @@ describe('AndroidBackend 상태 판정', () => {
     const [device] = await backend.listDevices();
     expect(device?.state).toBe('unauthorized');
     expect(device?.stateDetail).toContain('USB 디버깅 허용');
+  });
+
+  it('허용하라는 말은 기기가 정말 물을 때만 한다: 이미 허용한 기기가 늦게 답하는 동안은 연결하는 중이다', async () => {
+    const keyPair = new AdbKeyPair(crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey, Buffer.from('KEY\0'));
+    const { backend, usbDevice } = setup('PHONE1', { probeWaitMs: 300, listCacheMs: 0, dadb: { keyPair, includeEmulators: false, usb: { idlePollMs: 20, claimRetries: 0 } } });
+    usbDevice.adb.requireAuth = true;
+    usbDevice.adb.silent = true;
+    expect((await backend.listDevices())[0]).toMatchObject({ state: 'connecting', stateDetail: '기기에 연결하는 중' });
+    usbDevice.adb.speak(); // 처음 보는 키라 허용 창을 띄운다
+    await expect.poll(() => usbDevice.adb.approvalPrompts).toBe(1);
+    expect((await backend.listDevices())[0]).toMatchObject({ state: 'unauthorized', stateDetail: expect.stringContaining('USB 디버깅 허용') });
+    usbDevice.adb.approve();
+    await expect.poll(async () => (await backend.listDevices())[0]?.state).toBe('device');
+  });
+
+  it('연결하는 중에 닫으면 다시 붙지 않는다', async () => {
+    const { backend, usbDevice } = setup('PHONE1', { probeWaitMs: 300 });
+    usbDevice.adb.silent = true;
+    await backend.listDevices();
+    await backend.close();
+    usbDevice.adb.speak();
+    const reads = usbDevice.transferInCalls;
+    await new Promise((r) => setTimeout(r, 500)); // 끊긴 연결은 300ms 뒤 다시 붙는다
+    expect([usbDevice.opened, usbDevice.transferInCalls]).toEqual([false, reads]);
   });
 
   it('기기가 사라지면 목록에서 빠진다', async () => {
