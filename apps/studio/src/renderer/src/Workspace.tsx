@@ -22,7 +22,7 @@ import { TestsPanel } from './TestsPanel.tsx';
 import { TraceViewer } from './TraceViewer.tsx';
 import { RecordingsPanel } from './RecordingsPanel.tsx';
 import { ExplorePanel } from './ExplorePanel.tsx';
-import { GraphPanel } from './GraphPanel.tsx';
+import { GraphPanel, type SessionStart } from './GraphPanel.tsx';
 import type { StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { findNode, locatorCandidates } from '../../shared/locators.ts';
 import { parseLocatorQuery } from '../../shared/expect-judge.ts';
@@ -74,6 +74,8 @@ export function Workspace({ api }: { api: StudioApi }) {
   // 탐색(studio-graph)도 기기를 혼자 쓴다
   const [exploreBusy, setExploreBusy] = useState(false);
   const [graphRequest, setGraphRequest] = useState<{ id: string; nonce: number }>();
+  // 그래프 탭에서 고른 화면에서 시작할 세션(studio-graph 06). 뺄 때까지 남아 같은 화면에서 거듭 시작할 수 있다
+  const [sessionStart, setSessionStart] = useState<SessionStart>();
   const deviceBusy = sessionBusy || runBusy || replayBusy || exploreBusy;
   // Trace Viewer(06): 연 실행과 고른 스텝의 화면·트리 — 트레이스 탭에서는 Inspector 가 이 트리를 보인다(기기 화면은 라이브 그대로)
   const [traceRunId, setTraceRunId] = useState<string | undefined>();
@@ -95,6 +97,7 @@ export function Workspace({ api }: { api: StudioApi }) {
   useOpenRequests(api, (r) => {
     const nonce = Date.now();
     setSelectRequest({ deviceId: r.deviceId, ...(r.app ? { app: r.app } : {}), nonce });
+    setSessionStart(undefined);
     setGoalRequest({ goal: r.goal ?? '', label: [r.from?.testId, r.from?.cycleId].filter(Boolean).join(' · ') || '케이스', nonce });
   });
   // 요소 판정 대상(studio 09): 고른 노드의, 지금 화면에서 하나로 정해지는 첫 locator 후보. 없으면 요소 판정을 할 수 없다
@@ -181,12 +184,12 @@ export function Workspace({ api }: { api: StudioApi }) {
                               <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onOpenGraph={(id) => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); }} />
                             </StackItem>
                             <StackItem size="fill" style={centerTab === 'graph' ? styles.editorArea : styles.hidden}>
-                              <GraphPanel api={api} active={centerTab === 'graph'} openRequest={graphRequest} />
+                              <GraphPanel api={api} active={centerTab === 'graph'} openRequest={graphRequest} onStartSession={(s) => { setSessionStart(s); setCenterTab('session'); }} />
                             </StackItem>
                           </>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
-                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(target ? { target } : {})} />
+                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
                         </StackItem>
                         <ResizeHandle direction="vertical" hasDivider isReversed isAlwaysVisible={false} resizable={bottomPanel.props} label="로그 드로어 크기 조절" />
                         {!bottomPanel.isCollapsed && (

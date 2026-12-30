@@ -10,11 +10,14 @@ import { spawn } from 'node:child_process';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
+import { scriptedExecutor } from '@sinclair/agent';
 import { findBrowser, launchBrowser } from '@sinclair/engine-web';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import type { GraphScreen } from '@sinclair/protocol';
 import { createExplorationManager } from '../src/worker/explorations.ts';
 import { createGraphReader } from '../src/worker/graph-reader.ts';
+import { graphStart } from '../src/worker/screen-walk.ts';
+import { createSessionManager } from '../src/worker/sessions.ts';
 import { createWebDevice } from '../src/worker/web-device.ts';
 import { parseStudioRequest, type StudioEvent } from '../src/shared/studio-ipc.ts';
 import { shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
@@ -30,7 +33,8 @@ const API = `(() => {
   const none = () => () => {}, listeners = new Set();
   window.__emit = (e) => { for (const l of listeners) l(e); };
   window.sinclair = {
-    getWorkerStatus: async () => ({ state: 'ready', node: 'v24', pid: 1 }), onWorkerStatus: none, connection: async () => ({ mode: 'own', detail: '' }), agentStatus: async () => ({ ready: false, reason: '키 없음' }),
+    getWorkerStatus: async () => ({ state: 'ready', node: 'v24', pid: 1 }), onWorkerStatus: none, connection: async () => ({ mode: 'own', detail: '' }), agentStatus: async () => ({ ready: true, model: '대본' }),
+    startSession: (deviceId, goal, opts) => ask({ kind: 'session-start', deviceId, goal, ...opts }), stopSession: (sessionId) => ask({ kind: 'session-stop', sessionId }),
     getSettings: async () => ({ controlPlane: 'http://127.0.0.1:1', testsDir: '/tests' }), openRequests: async () => [],
     listDevices: () => ask({ kind: 'devices' }), foregroundApp: (deviceId) => ask({ kind: 'foreground-app', deviceId }), snapshot: (deviceId) => ask({ kind: 'snapshot', deviceId }), navigate: (deviceId, url) => ask({ kind: 'navigate', deviceId, url }),
     onEvent: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
@@ -77,6 +81,9 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     const emit = (e: StudioEvent): void => { if (e.kind === 'explore' && e.payload.type === 'log') lines.push(e.payload.line); void page.evaluate(`window.__emit(${JSON.stringify(e)})`).catch(() => {}); };
     const graphs = createGraphReader();
     const explorations = createExplorationManager({ engineFor: () => web.engine(), platformOf: async () => 'web', emit: (exploreId, payload) => emit({ kind: 'explore', exploreId, payload }) });
+    // 모델 자리에는 대본: 도착한 화면을 보고 바로 끝낸다
+    const executor = scriptedExecutor([{ name: 'done', input: { summary: '장바구니를 봤음' } }]);
+    const sessions = createSessionManager({ engineFor: () => web.engine(), agent: async () => ({ executor }), emit: (sessionId, payload) => emit({ kind: 'session', sessionId, payload }) });
     const answer = async (raw: unknown): Promise<unknown> => {
       const r = parseStudioRequest(raw);
       switch (r?.kind) {
@@ -85,6 +92,7 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
         case 'snapshot': return web.snapshot();
         case 'navigate': return web.navigate(r.url).then(() => null);
         case 'explore-start': return explorations.start({ ...r, graphsDir });
+        case 'session-start': return sessions.start(r.deviceId, r.goal, r.from ? { from: graphStart(graphs.graph(r.from.handle), r.from.screen, { platform: 'web', ...(r.from.avoid ? { avoid: r.from.avoid } : {}) }) } : {});
         case 'explore-stop': return explorations.stop(r.exploreId) ?? null;
         case 'graph-list': return graphs.list(graphsDir);
         case 'graph-load': return graphs.load(path.join(graphsDir, r.id!));
@@ -142,6 +150,22 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     await page.getByRole('button', { name: '그래프 보기' }).click();
     await checkMap('graph', 3, 3);
     await checkDetail('graph');
+
+    // 고른 화면에서 세션(studio-graph 06): 상점을 다시 띄워 장바구니까지 가고, 거기서 목표를 시작한다
+    await page.locator('button.sg-card', { hasText: '장바구니' }).first().click();
+    await page.getByRole('button', { name: '여기서 세션 시작' }).click();
+    await page.getByRole('region', { name: '시작할 화면' }).getByText('시작할 화면: 장바구니').waitFor();
+    await page.getByRole('textbox', { name: '목표' }).fill('담은 상품을 본다');
+    await shot('session-start');
+    await page.getByRole('button', { name: '실행', exact: true }).click();
+    const ended = page.getByRole('status', { name: '세션 결과' });
+    await ended.waitFor({ timeout: 60_000 });
+    await shot('session-done');
+    expect(await ended.textContent()).toMatch(/^성공 — 장바구니를 봤음/);
+    expect(await web.currentUrl()).toMatch(/cart/);
+    expect(executor.requests).toHaveLength(1);
+    expect(executor.requests[0]!.observation).toContain('장바구니');
+    await tab('그래프');
 
     await page.getByRole('combobox', { name: '탐색한 그래프' }).click();
     await page.getByRole('option', { name: /화면 10개/ }).click();

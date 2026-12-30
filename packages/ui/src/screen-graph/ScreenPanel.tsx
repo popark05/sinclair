@@ -5,10 +5,10 @@ import { actionLabel, IMPACT_LABEL, movesOf, otherTitles, OUTSIDE_NAME, untried,
 
 interface Props {
   graph: ScreenGraph; screen: GraphScreen; mark: ScreenMark | undefined; image: string | undefined;
-  onSelect(screen: string | undefined): void; onClose(): void; renderLink(href: string, children: ReactNode): ReactNode;
+  onSelect(screen: string | undefined): void; onClose(): void; renderLink(href: string, children: ReactNode): ReactNode; actions?: ReactNode;
 }
 
-export function ScreenPanel({ graph, screen: s, mark, image, onSelect, onClose, renderLink }: Props) {
+export function ScreenPanel({ graph, screen: s, mark, image, onSelect, onClose, renderLink, actions }: Props) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   /** 이동 목록에서 옮겨 왔으면 누른 버튼이 사라진다: 초점을 새 화면의 제목으로 */
@@ -37,6 +37,7 @@ export function ScreenPanel({ graph, screen: s, mark, image, onSelect, onClose, 
       <button type="button" className="sg-close" onClick={onClose} aria-label="상세 닫기">×</button>
       <h2 id={title} ref={heading} tabIndex={-1}>{s.title || s.id}</h2>
       <p className="sg-muted sg-meta">{[s.id, s.location, `방문 ${s.visits}회`, `시작에서 ${s.depth}단계`, others.length ? `같은 종류의 화면: ${others.join(', ')}` : ''].filter(Boolean).join(' · ')}</p>
+      {actions ? <div className="sg-actions">{actions}</div> : null}
       {mark?.result ? (
         <Section name="최근 테스트">
           <p><span className={`sg-pill sg-pill-${mark.result.state}`}>{mark.result.label}</span> {mark.result.detail ? <span className="sg-muted">{mark.result.detail} </span> : null}{mark.result.href ? renderLink(mark.result.href, '결과 보기') : null}</p>

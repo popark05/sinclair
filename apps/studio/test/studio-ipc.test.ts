@@ -42,6 +42,10 @@ describe('studio IPC 계약', () => {
     expect(parseStudioRequest({ kind: 'session-start', deviceId: 'web', goal: '로그인', restartApp: 'https://shop.example.com/login' })).toMatchObject({ restartApp: 'https://shop.example.com/login' }); // 웹 기기의 시작 URL(studio-web 03)
     expect(parseStudioRequest({ kind: 'session-start', deviceId: 'web', goal: '로그인', restartApp: 'javascript:alert(1)' })).toBeUndefined();
     for (const restartApp of ['com app', 'com.app;reboot', '', 'x', 'a'.repeat(256), 3]) expect(parseStudioRequest({ kind: 'session-start', deviceId: 'S', goal: '로그인', restartApp }), String(restartApp)).toBeUndefined();
+    // 화면 그래프의 화면에서 시작(studio-graph 06): 손잡이와 화면 id 만. 앱은 작업 프로세스가 그래프에서 정한다
+    const from = { handle: 'h-1', screen: 's3', avoid: ['로그아웃'] };
+    expect(parseStudioRequest({ kind: 'session-start', deviceId: 'S', goal: 'g', from: { ...from, dir: '/etc' } })).toEqual({ kind: 'session-start', deviceId: 'S', goal: 'g', from });
+    for (const bad of [{ from: { handle: '../x', screen: 's3' } }, { from: { handle: 'h-1' } }, { from: { ...from, avoid: [''] } }, { from: 'h-1' }, { from, restartApp: 'com.app' }]) expect(parseStudioRequest({ kind: 'session-start', deviceId: 'S', goal: 'g', ...bad }), JSON.stringify(bad)).toBeUndefined();
     for (const bad of [{ kind: 'session-start', deviceId: 'S', goal: '' }, { kind: 'session-start', deviceId: 'S', goal: 'x'.repeat(2001) }, { kind: 'session-stop' }, { kind: 'session-assert', deviceId: 'S' }]) expect(parseStudioRequest(bad), JSON.stringify(bad)).toBeUndefined();
     // 비밀값(agent-secrets 03): 이름 규칙·값 길이(4~200)·10개까지. 값은 작업 프로세스로만 간다
     expect(parseStudioRequest({ kind: 'session-start', deviceId: 'S', goal: '문 열기 {{secret:SIMPLE_PIN}}', secrets: { SIMPLE_PIN: '2580' } })).toEqual({ kind: 'session-start', deviceId: 'S', goal: '문 열기 {{secret:SIMPLE_PIN}}', secrets: { SIMPLE_PIN: '2580' } });

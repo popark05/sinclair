@@ -25,6 +25,8 @@ describe('createGraphReader', () => {
   it('연 그래프의 그림을 화면 id 로. 없거나 그림이 아니면 null', async () => {
     const dir = put('g'), r = createGraphReader();
     const { handle, graph } = await r.load(dir);
+    expect(r.graph(handle)).toBe(graph);
+    expect(() => r.graph('없는-손잡이')).toThrow('열린 그래프가 아님');
     const [a, b, c] = graph.screens.filter((s) => s.screenshot);
     fs.writeFileSync(path.join(dir, a!.screenshot!), PNG);
     fs.writeFileSync(path.join(dir, b!.screenshot!), '글자');

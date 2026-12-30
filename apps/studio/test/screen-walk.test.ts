@@ -1,0 +1,136 @@
+// @vitest-environment node
+// 화면 그래프의 화면에서 세션 시작(studio-graph 06): 가짜 상점 앱에서 길을 따라가고, 도착을 확인하고, 못 가면 목표를 시작하지 않는다. 모델은 대본 실행기다.
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { FakeEngine } from '@sinclair/protocol/testing';
+import type { GraphElement, GraphScreen, ScreenGraph, SemanticNode } from '@sinclair/protocol';
+import { readScreenGraph } from '@sinclair/screen-graph';
+import { scriptedExecutor } from '@sinclair/agent';
+import { runTests } from '@sinclair/runner';
+import { createSessionManager } from '../src/worker/sessions.ts';
+import { graphStart, walkToScreen } from '../src/worker/screen-walk.ts';
+import { exportTest } from '../src/shared/export.ts';
+import type { SessionEvent } from '../src/shared/studio-ipc.ts';
+import { change, shop, ShopEngine, shopGraphText, type Shop } from '../../../packages/screen-graph/test/shop.ts';
+
+const read = readScreenGraph(shopGraphText());
+if (!read.ok) throw new Error(read.errors.join('; '));
+const graph = read.value;
+const idOf = (title: string): string => graph.screens.find((s) => s.title === title)!.id;
+const FAST = { waitMs: 200, passMs: 100 };
+/** 첫 실행 안내(관심사 고르기)를 지난 앱: 다시 띄우면 홈부터 뜬다 */
+const used = (app: Shop = shop()): ShopEngine => Object.assign(new ShopEngine(app), { firstRun: false });
+const go = (engine: FakeEngine, title: string, g = graph) => walkToScreen(engine, graphStart(g, g.screens.find((s) => s.title === title)!.id), FAST);
+
+describe('graphStart', () => {
+  it('다시 띄우면 뜨는 화면에서 떠난다: 첫 실행 안내로는 갈 수 없고, 다른 화면의 길에도 안내가 없다', () => {
+    expect(() => graphStart(graph, idOf('관심사 고르기'))).toThrow('기록된 길이 없음');
+    expect(graphStart(graph, idOf('주문 내역')).path.steps.map((s) => s.label)).toEqual(['내 정보', '주문 내역']);
+  });
+  it('기기를 건드리기 전에 거절한다: 다른 플랫폼, 앱 id 없음, 없는 화면, 누르지 않을 버튼', () => {
+    const orders = idOf('주문 내역');
+    expect(() => graphStart(graph, orders, { platform: 'ios' })).toThrow('이 그래프는 android');
+    expect(() => graphStart({ ...graph, app: { platform: 'android' } }, orders)).toThrow('앱 id');
+    expect(() => graphStart(graph, 's99')).toThrow('그래프에 없는 화면');
+    expect(() => graphStart(graph, orders, { avoid: ['내 정보'] })).toThrow('누르지 않을 버튼');
+  });
+});
+
+describe('walkToScreen', () => {
+  it('갈 수 있는 모든 화면에 도착한다', async () => {
+    for (const s of graph.screens.filter((x) => x.title !== '관심사 고르기')) {
+      const engine = used();
+      const from = await go(engine, s.title);
+      expect([from.screen, engine.sessionCalls], s.title).toEqual([s.id, ['restart']]); // 데이터를 지우지 않는다
+    }
+  });
+
+  it('버튼 하나가 없어진 화면에도 도착한 것으로 본다', async () => {
+    const engine = used(change(shop(), 'me', (n) => !n.children?.some((c) => c.text === '주문 내역')));
+    expect((await go(engine, '내 정보')).title).toBe('내 정보');
+  });
+
+  it('버튼이 다른 화면으로 가면 도착하지 않은 것이고, 지금 어디인지 말한다', async () => {
+    const engine = used(change(shop(), 'me', (n) => { if (n.go === 'orders') n.go = 'alarms'; }));
+    await expect(go(engine, '주문 내역')).rejects.toThrow("'주문 내역' 화면에 도착하지 못함. 지금은 '알림 설정' 화면으로 보임");
+  });
+
+  it('가는 길의 버튼이 없으면 몇 번째에서 멈췄는지 말한다', async () => {
+    const engine = used(change(shop(), 'me', (n) => !n.children?.some((c) => c.text === '주문 내역')));
+    await expect(go(engine, '주문 내역')).rejects.toThrow("가는 길 2단계 중 2번째에서 멈춤: '주문 내역' 이(가) 없음. 지금은 '내 정보' 화면으로 보임");
+  });
+
+  it('글자를 넣고 Enter 로 넘어가는 이동은 Enter 까지 한다', async () => {
+    const find = { testId: 'q' }, box: SemanticNode = { ref: '@q', role: 'textbox', testId: 'q' };
+    const results: SemanticNode = { ref: '@', role: 'root', children: [{ ref: '@r', role: 'text', text: '찾은 결과' }] };
+    class Search extends FakeEngine {
+      override async perform(...a: Parameters<FakeEngine['perform']>): Promise<void> { await super.perform(...a); if (a[1] === 'press' && a[2] === 'Enter') this.setRoot(results); }
+    }
+    const engine = new Search({ root: { ref: '@', role: 'root', children: [box, { ref: '@t', role: 'text', text: '무엇을 찾나요' }] } });
+    const el = (text: string): GraphElement => ({ key: text, role: 'text', text, find: { text, exact: true } });
+    const scr = (id: string, title: string, s: Partial<GraphScreen>): GraphScreen => ({ id, title, depth: 0, visits: 1, fingerprints: [id], elements: [el(title)], actions: [], tried: [], ...s });
+    const g: ScreenGraph = { schema: 'sg-1', app: { platform: 'fake', id: 'com.example.a' }, root: 's1', steps: 1, history: [{ launch: true, reset: false, arrived: 's1' }, { from: 's1', action: 'type:q', arrived: 's2' }],
+      screens: [scr('s1', '무엇을 찾나요', { actions: [{ id: 'type:q', tool: 'type', label: '검색', find, text: '가방' }] }), scr('s2', '찾은 결과', {})], moves: [{ from: 's1', to: 's2', action: 'type:q', count: 1 }] };
+    const from = await go(engine, '찾은 결과', g);
+    expect(engine.typed.concat(engine.performed.filter((p) => p.action === 'press').map((p) => p.arg!))).toContain('Enter');
+    expect(from.code).toEqual(["screen.getByTestId('q').type('가방'); // s2 찾은 결과", "screen.getByTestId('q').press('Enter');", "expect(screen.getByText('찾은 결과', { exact: true })).toBeVisible();"]);
+  });
+});
+
+function setup(engine: ShopEngine, onEvent: (id: string, e: SessionEvent) => void = () => {}) {
+  const events: SessionEvent[] = [];
+  const executor = scriptedExecutor([{ name: 'done', input: { summary: '봤음' } }]);
+  let finish!: (e: Extract<SessionEvent, { type: 'done' }>['result']) => void;
+  const done = new Promise<Extract<SessionEvent, { type: 'done' }>['result']>((r) => { finish = r; });
+  const m = createSessionManager({ engineFor: async () => engine, agent: async () => ({ executor }), emit: (id, e) => { events.push(e); onEvent(id, e); if (e.type === 'done') finish(e.result); }, walk: FAST });
+  return { m, events, executor, done };
+}
+
+describe('세션을 화면에서 시작', () => {
+  it('가는 걸음 → 턴 → 끝. 모델이 처음 보는 것은 고른 화면이다', async () => {
+    const { m, events, executor, done } = setup(used());
+    await m.start('D', '최근 주문을 본다', { from: graphStart(graph, idOf('주문 내역')) });
+    expect(m.busy()).toBe(true);
+    const r = await done;
+    expect(events.map((e) => (e.type === 'walk' ? `${e.step}/${e.total} ${e.label}` : e.type))).toEqual(['1/2 내 정보', '2/2 주문 내역', 'turn', 'done']);
+    expect(executor.requests[0]!.observation).toContain('최근 주문이 없어요');
+    expect(r).toMatchObject({ ok: true, freshStart: true, from: { app: graph.app.id, title: '주문 내역' } });
+    expect(m.busy()).toBe(false);
+  });
+
+  it('도착하지 못하면 모델을 부르지 않고 실패로 끝난다', async () => {
+    const { m, executor, done } = setup(used(change(shop(), 'me', (n) => { if (n.go === 'orders') n.go = 'alarms'; })));
+    await m.start('D', '최근 주문을 본다', { from: graphStart(graph, idOf('주문 내역')) });
+    expect(await done).toMatchObject({ ok: false, modelCalls: 0, reason: expect.stringContaining('도착하지 못함') });
+    expect(executor.requests).toHaveLength(0);
+  });
+
+  it('가는 중에 중지하면 더 누르지 않고 목표도 시작하지 않는다', async () => {
+    const engine = used();
+    const { m, executor, done } = setup(engine, (id, e) => { if (e.type === 'walk' && e.step === 2) void m.stop(id); });
+    await m.start('D', '최근 주문을 본다', { from: graphStart(graph, idOf('주문 내역')) });
+    expect(await done).toMatchObject({ ok: false, reason: '중지됨' });
+    expect(engine.performed.filter((p) => p.action === 'tap')).toHaveLength(1);
+    expect(executor.requests).toHaveLength(0);
+  });
+});
+
+describe('화면에서 시작한 세션 내보내기', () => {
+  let dir: string | undefined;
+  afterEach(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); dir = undefined; });
+  it('내보낸 테스트도 같은 길로 그 화면까지 간 뒤 시작한다', async () => {
+    const { m, done } = setup(used());
+    await m.start('D', '알림을 본다', { from: graphStart(graph, idOf('알림 설정')) });
+    const code = exportTest({ goal: '알림을 본다', turns: [], judgments: [], result: await done }, { style: 'natural', testName: '알림', appId: 'com.example.other' });
+    expect(code).toContain(`await app.restart('${graph.app.id}');\n  await screen.`); // 툴바의 앱이 아니라 그래프의 앱
+    expect(code.indexOf('toBeVisible')).toBeLessThan(code.indexOf("agent.act('알림을 본다')"));
+    dir = fs.mkdtempSync(path.join(import.meta.dirname, '.walk-'));
+    const file = path.join(dir, 'exported.sinclair.ts');
+    fs.writeFileSync(file, code);
+    const executor = scriptedExecutor([{ name: 'done', input: { summary: '봤음' } }]);
+    const report = await runTests([file], { engine: used(), timeoutMs: 500, agent: { executor } });
+    expect(report.tests.map((t) => [t.name, t.result, t.error])).toEqual([['알림', 'passed', undefined]]);
+    expect(executor.requests[0]!.observation).toContain('알림 설정');
+  });
+});

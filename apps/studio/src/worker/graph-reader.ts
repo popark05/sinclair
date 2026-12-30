@@ -16,7 +16,7 @@ const NAME = /^[\w-]{1,64}$/;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]), JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
 export function createGraphReader() {
-  const opened = new Map<string, { dir: string; shots: Map<string, string> }>();
+  const opened = new Map<string, { dir: string; graph: ScreenGraph; shots: Map<string, string> }>();
   const read = async (dir: string): Promise<ScreenGraph> => {
     const text = await fs.readFile(path.join(dir, 'graph.json'), 'utf8').catch(() => { throw new Error(`그래프가 없음: ${path.join(dir, 'graph.json')}`); });
     const r = readScreenGraph(text);
@@ -39,9 +39,15 @@ export function createGraphReader() {
     async load(dir: string): Promise<GraphLoad> {
       const graph = await read(dir);
       const handle = randomUUID();
-      opened.set(handle, { dir, shots: new Map(graph.screens.flatMap((s) => (s.screenshot ? [[s.id, s.screenshot]] : []))) });
+      opened.set(handle, { dir, graph, shots: new Map(graph.screens.flatMap((s) => (s.screenshot ? [[s.id, s.screenshot]] : []))) });
       while (opened.size > GRAPH_HANDLES) opened.delete(opened.keys().next().value!);
       return { handle, graph };
+    },
+    /** 연 그래프. 손잡이가 오래됐으면 던진다 */
+    graph(handle: string): ScreenGraph {
+      const g = opened.get(handle);
+      if (!g) throw new Error('열린 그래프가 아님 — 그래프를 다시 열고 화면을 고른다');
+      return g.graph;
     },
     /** 그림 파일이 없으면 null(그림만 지운 폴더도 지도는 보인다) */
     async shot(handle: string, screen: string): Promise<GraphShotView | null> {

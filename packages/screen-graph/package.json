@@ -4,6 +4,10 @@
   "private": true,
   "description": "화면 그래프: 옛 탐색 기록 읽기, 화면마다 테스트 만들기. protocol 에만 기댄다(protocol ← screen-graph ← apps)",
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./path": "./src/path.ts"
+  },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {

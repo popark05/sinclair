@@ -13,6 +13,7 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { isStartApp, SECRET_NAME_RE, type AgentStatus, type Judgment, type SessionResult, type StudioApi, type TurnView } from '../../shared/studio-ipc.ts';
 import { EXPECT_MATCHERS, expectCode, locatorCode, type ExpectMatcher, type JudgeQuery } from '../../shared/expect-judge.ts';
 import { ExportPanel } from './ExportPanel.tsx';
+import type { SessionStart } from './GraphPanel.tsx';
 
 export interface SessionRecord { goal: string; turns: TurnView[]; result?: SessionResult; judgments: Judgment[] }
 /** 요소 판정의 대상(Inspector·화면에서 고른 노드의, 그 화면에서 하나로 정해지는 첫 locator 후보) */
@@ -53,9 +54,12 @@ export interface SessionPanelProps {
   deviceLabel?: string;
   /** Console 의 열기 요청(studio-console 06): 목표를 채우고 출처를 보인다(실행은 사람이). nonce 가 바뀔 때마다 */
   goalRequest?: { goal: string; label: string; nonce: number };
+  /** 그래프 탭에서 고른 화면(studio-graph 06): 실행하면 그 화면까지 간 뒤 목표를 시작한다 */
+  startFrom?: SessionStart;
+  onClearStart?: () => void;
 }
 
-export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest }: SessionPanelProps) {
+export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart }: SessionPanelProps) {
   const [matcher, setMatcher] = useState<ExpectMatcher>('visible');
   const [expected, setExpected] = useState('');
   // 대상이 바뀌면 값 칸을 그 노드의 글자·값으로 채운다(글자·값 검사의 출발점)
@@ -79,11 +83,17 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   /** 앱 처음부터 시작(studio 08): 내보낸 테스트는 app.restart 로 처음 화면에서 시작하므로 세션도 같은 화면에서 */
   const [fresh, setFresh] = useState(true);
   const current = useRef<string>(undefined);
+  /** 고른 화면으로 가는 중: 몇 번째 조작인지 */
+  const [walk, setWalk] = useState<{ step: number; total: number; label: string }>();
+  // 고른 화면이 바뀌면 앞 세션의 출처 문구는 맞지 않다
+  useEffect(() => { if (startFrom) setOpenedFrom(''); }, [startFrom]);
 
   useEffect(() => { void api.agentStatus().then(setStatus, (err: unknown) => setStatus({ ready: false, reason: err instanceof Error ? err.message : String(err) })); }, [api]);
   useEffect(() => api.onEvent((e) => {
     if (e.kind !== 'session' || e.sessionId !== current.current) return;
     const p = e.payload;
+    if (p.type === 'walk') { setWalk(p); return; }
+    setWalk(undefined);
     setRecord((r) => {
       if (!r) return r;
       const next = p.type === 'turn' ? { ...r, turns: [...r.turns.slice(0, p.index), p.turn] } : { ...r, result: p.result };
@@ -98,7 +108,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   const running = sessionId !== undefined;
   useEffect(() => { onBusyChange?.(running); }, [running, onBusyChange]);
   const canRestart = !!appId && isStartApp(appId);
-  const restartApp = canRestart && fresh ? appId : undefined;
+  const restartApp = !startFrom && canRestart && fresh ? appId : undefined;
   const canRun = !!deviceId && !!status?.ready && !!goal.trim() && !running && !deviceInUse;
   const addSecret = (): void => {
     const name = secretName.trim();
@@ -117,7 +127,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
     try {
       setRecord({ goal: goal.trim(), turns: [], judgments: [] });
       const used = Object.fromEntries(Object.entries(secrets).filter(([n]) => goal.includes(`{{secret:${n}}}`)));
-      const opts = { ...(restartApp ? { restartApp } : {}), ...(Object.keys(used).length ? { secrets: used } : {}) };
+      const opts = { ...(restartApp ? { restartApp } : {}), ...(startFrom ? { from: { handle: startFrom.handle, screen: startFrom.screen, ...(startFrom.avoid.length ? { avoid: startFrom.avoid } : {}) } } : {}), ...(Object.keys(used).length ? { secrets: used } : {}) };
       const { sessionId: id } = await api.startSession(deviceId, goal.trim(), Object.keys(opts).length ? opts : undefined);
       current.current = id;
       setSessionId(id);
@@ -148,13 +158,21 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
     <Stack as="section" aria-label="세션" direction="vertical" gap={3} style={styles.panel}>
       {openedFrom ? <Text type="supporting" color="secondary">Console 에서 열림 · {openedFrom} — 목표를 확인하고 실행하세요</Text> : null}
       <TextArea label="목표" value={goal} onChange={(v) => setGoal(v)} rows={2} placeholder='예: YouTube 앱에서 "florence guerin 영화" 를 검색해 결과 목록을 연다' />
-      <CheckboxInput
+      {startFrom ? (
+        <Stack as="section" aria-label="시작할 화면" direction="horizontal" gap={2}>
+          <StackItem size="fill">
+            <Text>시작할 화면: {startFrom.title}</Text>
+            <Text type="supporting" color="secondary">{startFrom.appName} 앱을 다시 띄우고 {startFrom.route.length ? `${startFrom.route.join(' → ')} 순서로 눌러 그 화면까지 간 뒤` : '그 화면이 뜨면'} 목표를 시작한다</Text>
+          </StackItem>
+          <Button label="빼기" aria-label="시작할 화면 빼기" size="sm" variant="ghost" isDisabled={running} onClick={() => onClearStart?.()} />
+        </Stack>
+      ) : <CheckboxInput
         label="앱 처음부터 시작"
         description={canRestart ? `${appId} 를 종료하고 다시 띄운 뒤 시작 — 내보낸 테스트와 같은 시작 화면` : '툴바에 앱 id(웹 기기는 시작 URL)를 넣으면 쓸 수 있음 — 지금 화면에서 시작'}
         value={canRestart && fresh}
         onChange={(v) => setFresh(v)}
         isDisabled={!canRestart || running}
-      />
+      />}
       <Stack as="section" aria-label="비밀값 칸" direction="vertical" gap={1}>
         <Stack direction="horizontal" gap={2}>
           <TextInput label="비밀값 이름" isLabelHidden size="sm" placeholder="비밀값 이름 (예: SIMPLE_PIN)" value={secretName} onChange={(v) => setSecretName(v.toUpperCase())} />
@@ -171,7 +189,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
         {running
           ? <Button label="중지" variant="destructive" size="sm" onClick={() => void api.stopSession(sessionId)} />
           : <Button label="실행" variant="primary" size="sm" isDisabled={!canRun} onClick={() => void run()} />}
-        <Text type="supporting" color="secondary" maxLines={2}>{running ? '실행 중…' : why ?? (status?.model ? `모델 ${status.model}` : '')}</Text>
+        <Text type="supporting" color="secondary" maxLines={2}>{running ? (walk ? `화면으로 가는 중 ${walk.step}/${walk.total} · ${walk.label}` : '실행 중…') : why ?? (status?.model ? `모델 ${status.model}` : '')}</Text>
       </Stack>
       {record?.result ? <Stack as="output" aria-label="세션 결과" direction="vertical"><Text color={record.result.ok ? 'primary' : 'secondary'}>{resultText(record.result)}</Text></Stack> : null}
       {problem ? <Text type="supporting" color="secondary">{problem}</Text> : null}

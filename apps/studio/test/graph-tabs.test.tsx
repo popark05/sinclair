@@ -169,6 +169,42 @@ describe('Workspace 의 두 탭', () => {
     expect(screen.queryByRole('region', { name: 'Inspector' })).toBeNull(); // 지도는 넓게
   });
 
+  it('그래프에서 화면을 고르고 여기서 세션 시작 → 세션 탭에서 목표를 적어 실행하면 그 화면에서 시작한다', async () => {
+    const { api, calls, emit } = fake();
+    localStorage.setItem(`sinclair.explore.avoid.${graph.app.id}`, '로그아웃');
+    const started: unknown[] = [];
+    let push!: (e: StudioEvent) => void;
+    const onEvent = (cb: (e: StudioEvent) => void) => { const off = api.onEvent(cb); const before = push; push = (e) => { before?.(e); cb(e); }; return off; };
+    render(<Workspace api={{ ...rest, ...api, onEvent, agentStatus: async () => ({ ready: true, model: 'm' }), startSession: async (...a: unknown[]) => { started.push(a); return { sessionId: 'S1' }; } } as unknown as StudioApi} />);
+    await screen.findAllByText(/예시폰/);
+    await press('현재 앱');
+    fireEvent.click(screen.getAllByText('탐색')[0]!);
+    await press('탐색 시작');
+    await emit({ type: 'done', endedBy: 'done', steps: 60, screens: 10, moves: 20 });
+    await press('그래프 보기');
+    await screen.findByRole('toolbar', { name: '그래프 보기' });
+    const card = (title: string) => { const s = graph.screens.find((x) => x.title === title)!; fireEvent.click(screen.getByRole('button', { name: (n) => n.startsWith(`${s.id} ${title}`) || n.startsWith(`${s.id} 시작 화면 ${title}`) || (s.id === graph.root && n.includes(title)) })); return s; };
+    // 다시 띄우면 볼 수 없는 첫 실행 안내에서는 시작할 수 없다
+    card('관심사 고르기');
+    expect(isOff('여기서 세션 시작')).toBe(true);
+    expect(screen.getByText(/^시작할 수 없음: /)).toBeTruthy();
+    const orders = card('주문 내역');
+    await press('여기서 세션 시작');
+    const start = screen.getByRole('region', { name: '시작할 화면' });
+    expect(start.textContent).toMatch(/주문 내역.*내 정보 → 주문 내역 순서로 눌러/);
+    expect(screen.queryByRole('checkbox', { name: '앱 처음부터 시작' })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: '목표' }), { target: { value: '최근 주문을 본다' } });
+    await press('실행');
+    expect(started).toEqual([['DEVICE0001', '최근 주문을 본다', { from: { handle: 'h-e1', screen: orders.id, avoid: ['로그아웃'] } }]]);
+    await act(async () => { push({ kind: 'session', sessionId: 'S1', payload: { type: 'walk', step: 1, total: 2, label: '내 정보' } }); });
+    expect(screen.getByText('화면으로 가는 중 1/2 · 내 정보')).toBeTruthy();
+    await act(async () => { push({ kind: 'session', sessionId: 'S1', payload: { type: 'done', result: { ok: false, reason: "'주문 내역' 화면에 도착하지 못함", turns: 0, modelCalls: 0 } } }); });
+    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/^실패 — '주문 내역' 화면에 도착하지 못함/);
+    await press('시작할 화면 빼기');
+    expect(screen.getByRole('checkbox', { name: '앱 처음부터 시작' })).toBeTruthy();
+    expect(calls).toContainEqual(['load', 'e1']);
+  });
+
   it('graphs 가 없으면 두 탭이 없다', async () => {
     render(<Workspace api={{ ...rest, onEvent: () => () => {} } as unknown as StudioApi} />);
     await screen.findByRole('region', { name: '세션' });

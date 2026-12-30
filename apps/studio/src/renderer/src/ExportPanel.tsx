@@ -24,7 +24,7 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api
   useEffect(() => { void Promise.resolve().then(() => api.getSettings()).then((s) => setControlPlane(s.controlPlane), () => {}); }, [api]);
   const [status, setStatus] = useState('');
   // 앱: 툴바에서 고른 앱, 없으면 세션이 시작된 화면의 앱
-  const app = appId || record.result?.startApp || '';
+  const app = record.result?.from?.app || appId || record.result?.startApp || '';
   const code = useMemo(() => exportTest(record, { style, testName: name.trim() || 'Studio 세션', ...(app ? { appId: app } : {}) }), [record, style, name, app]);
   const recording = record.result?.recording;
   // 녹화 키의 앱: 러너와 같은 값이어야 재생된다 — 러너는 act 시작 화면의 트리에서 앱을 알아낸다(appPackageOf, 모르면 빈 값). 세션의 startApp 이 같은 값이다.

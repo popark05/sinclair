@@ -63,7 +63,7 @@ export type StudioRequest =
   | { kind: 'stream-open'; deviceId: string }
   // 에이전트 세션(studio 05)
   | { kind: 'agent-status' }
-  | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string>; /** 앱 노트를 찾을 테스트 폴더 — 메인이 설정에서 넣는다 */ testsDir?: string }
+  | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string>; /** 화면 그래프의 한 화면까지 간 뒤 시작(studio-graph 06). restartApp 과 함께 주지 않는다 */ from?: SessionFromGraph; /** 앱 노트를 찾을 테스트 폴더 — 메인이 설정에서 넣는다 */ testsDir?: string }
   | { kind: 'session-stop'; sessionId: string }
   | { kind: 'session-assert'; deviceId: string; statement: string }
   /** 요소 판정(studio 09): 고른 노드의 질의로 러너 expect 를 지금 화면에서(모델 없음) */
@@ -115,9 +115,15 @@ export interface SessionResult { ok: boolean; summary?: string; reason?: string;
   startApp?: string;
   /** 앱을 처음 상태로 다시 띄운 뒤 시작했다(내보낸 테스트의 app.restart 와 같은 시작 화면) */
   freshStart?: boolean;
+  /** 화면 그래프의 화면까지 간 뒤 시작했다 */
+  from?: SessionFrom;
   /** 에이전트가 blocked 로 멈춤(agent-secrets): 사유와 필요한 비밀값 이름 */
   blocked?: { reason: string; secret?: string } }
-export type SessionEvent = { type: 'turn'; index: number; turn: TurnView } | { type: 'done'; result: SessionResult };
+/** 화면 그래프의 화면에서 시작: 연 그래프의 손잡이와 화면 id, 가는 길에 누르지 않을 버튼 */
+export interface SessionFromGraph { handle: string; screen: string; avoid?: string[] }
+/** 그 화면까지 간 길. code 는 내보낸 테스트에 그대로 넣는 줄(await 없이) */
+export interface SessionFrom { app: string; screen: string; title: string; code: string[] }
+export type SessionEvent = { type: 'walk'; /** 가는 길의 몇 번째 조작(1부터) */ step: number; total: number; label: string } | { type: 'turn'; index: number; turn: TurnView } | { type: 'done'; result: SessionResult };
 /** 작업 프로세스 → 메인 → 렌더러 푸시 */
 /** 연 트레이스: 손잡이(파일을 하나씩 받을 때)·시도(시작 순)·건너뛴 깨진 시도 */
 export interface TraceLoad { handle: string; attempts: Array<{ attemptId: string; trace: Trace }>; problems: string[] }
@@ -210,6 +216,8 @@ const isRunId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** 화면 좌표: 0~20000 의 유한한 수 → 정수 */
 const coord = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20_000 ? Math.round(v) : undefined);
+/** 누르지 않을 버튼 목록 */
+const isAvoid = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 100 && v.every((a) => typeof a === 'string' && a.trim() !== '' && a.length <= 200);
 const MAX_TEXT = 500;
 /** 목표·판정 문장 상한 */
 const MAX_GOAL = 2_000;
@@ -263,7 +271,7 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'explore-start') {
     // 앱은 꼭 있어야 한다: 없으면 지금 앞에 있는 아무 앱이나 누르고 다닌다
     const ok = typeof v.deviceId === 'string' && v.deviceId && isStartApp(v.app) && Number.isInteger(v.steps) && (v.steps as number) >= 1 && (v.steps as number) <= MAX_EXPLORE_STEPS
-      && Array.isArray(v.avoid) && v.avoid.length <= 100 && v.avoid.every((a) => typeof a === 'string' && a.trim() !== '' && a.length <= 200);
+      && isAvoid(v.avoid);
     return ok ? { kind: 'explore-start', deviceId: v.deviceId as string, app: v.app as string, steps: v.steps as number, avoid: v.avoid as string[] } : undefined;
   }
   // 녹화 편집(recording-edit 03): 키는 64자 16진수, 항목 본문은 작업 프로세스가 parseCacheEntry 로 다시 검사한다
@@ -316,7 +324,12 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
       if (entries.length > MAX_SECRETS || entries.some(([k, val]) => !SECRET_NAME_RE.test(k) || typeof val !== 'string' || val.length < 4 || val.length > 200)) return undefined;
       secrets = Object.fromEntries(entries) as Record<string, string>;
     }
-    return { kind: 'session-start', deviceId, goal: v.goal, ...(v.restartApp !== undefined ? { restartApp: v.restartApp as string } : {}), ...(secrets ? { secrets } : {}) };
+    let from: SessionFromGraph | undefined;
+    if (v.from !== undefined) {
+      if (!isRecord(v.from) || !isRunId(v.from.handle) || !isRunId(v.from.screen) || (v.from.avoid !== undefined && !isAvoid(v.from.avoid)) || v.restartApp !== undefined) return undefined;
+      from = { handle: v.from.handle, screen: v.from.screen, ...(v.from.avoid ? { avoid: v.from.avoid } : {}) };
+    }
+    return { kind: 'session-start', deviceId, goal: v.goal, ...(from ? { from } : {}), ...(v.restartApp !== undefined ? { restartApp: v.restartApp as string } : {}), ...(secrets ? { secrets } : {}) };
   }
   if (v.kind === 'expect-check') {
     const query = parseLocatorQuery(v.query);
@@ -411,7 +424,7 @@ export interface StudioApi {
     replay(deviceId: string, key: string, opts?: { restartApp?: string; secrets?: Record<string, string> }): Promise<RecordingReplayView>;
   };
   agentStatus(): Promise<AgentStatus>;
-  startSession(deviceId: string, goal: string, opts?: { restartApp?: string; secrets?: Record<string, string> }): Promise<{ sessionId: string }>;
+  startSession(deviceId: string, goal: string, opts?: { restartApp?: string; secrets?: Record<string, string>; from?: SessionFromGraph }): Promise<{ sessionId: string }>;
   stopSession(sessionId: string): Promise<void>;
   /** 지금 화면에 대한 판정(agent.assert) */
   assertNow(deviceId: string, statement: string): Promise<JudgeView>;
