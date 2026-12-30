@@ -3,13 +3,15 @@ import { OUTSIDE_APP, type GraphAction, type GraphMove, type GraphScreen, type S
 
 /** 창을 닫으면 열었던 곳으로 돌아간다: 뒤로와 같이 어디로 갈지 정해져 있지 않다 */
 const DISMISS = new Set(['ok', 'close', 'cancel', 'dismiss', '확인', '닫기', '취소']);
+/** 한 화면의 한 조작 */
+export type MoveRef = Pick<GraphMove, 'from' | 'action'>;
 export interface Hop { move: GraphMove; screen: GraphScreen; action: GraphAction }
 
 /** 누르지 않을 버튼인가: 이름 전체가 같은 것만, 대소문자 무시(탐색의 avoid 와 같다) */
 export const avoided = (avoid: readonly string[] = []): ((label: string) => boolean) => { const names = new Set(avoid.map((a) => a.trim().toLowerCase())); return (label) => names.has(label.trim().toLowerCase()); };
 
-/** 테스트로 다시 할 수 있는 이동만으로. 없으면 undefined, 떠나는 화면(기본은 시작 화면)이면 빈 배열. extra 는 그 이동 앞에 더 해야 하는 조작 수 */
-export function routeTo(graph: ScreenGraph, target: string, { from = graph.root, avoid, extra = () => 0 }: { from?: string; avoid?: readonly string[]; extra?: (hop: Hop) => number } = {}): Hop[] | undefined {
+/** 테스트로 다시 할 수 있는 이동만으로. 없으면 undefined, 떠나는 화면(기본은 시작 화면)이면 빈 배열. extra 는 그 이동에 더 매기는 조작 수(앞에 더 해야 하는 조작), without 은 지나지 않을 이동 */
+export function routeTo(graph: ScreenGraph, target: string, { from = graph.root, avoid, without = [], extra = () => 0 }: { from?: string; avoid?: readonly string[]; without?: readonly MoveRef[]; extra?: (hop: Hop) => number } = {}): Hop[] | undefined {
   const never = avoided(avoid);
   const screens = new Map(graph.screens.map((s) => [s.id, s]));
   const out = new Map<string, Hop[]>();
@@ -17,6 +19,7 @@ export function routeTo(graph: ScreenGraph, target: string, { from = graph.root,
   const usual = new Map<string, GraphMove>();
   for (const m of graph.moves) { const k = JSON.stringify([m.from, m.action]); if (m.count > (usual.get(k)?.count ?? 0)) usual.set(k, m); }
   for (const move of usual.values()) {
+    if (without.some((w) => w.from === move.from && w.action === move.action)) continue;
     const screen = screens.get(move.from)!;
     const action = screen.actions.find((a) => a.id === move.action)!;
     if (move.to === OUTSIDE_APP || (action.tool !== 'tap' && action.tool !== 'type') || !action.find || DISMISS.has(action.label.trim().toLowerCase()) || never(action.label)) continue;

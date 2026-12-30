@@ -2,7 +2,7 @@
 // 렌더러(브라우저)도 읽으므로 node 모듈을 쓰지 않는다.
 import { locateInTree, type GraphAction, type GraphElement, type GraphQuery, type GraphScreen, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
 import { flatTree } from './find.ts';
-import { avoided, routeTo, type Hop } from './route.ts';
+import { avoided, routeTo, type Hop, type MoveRef } from './route.ts';
 
 const MAX_CHECKS = 10;
 /** 이보다 긴 글자는 화면의 것이 아니라 내용(기사 제목 등)이다 */
@@ -10,6 +10,8 @@ const MAX_CONTROL_LABEL = 24;
 const MAX_WORDING = 80;
 /** 한 이동을 하려고 그 화면에서 먼저 한 조작의 상한(선택해야 켜지는 '완료' 버튼 등) */
 const MAX_SETUP = 5;
+/** 갈 때마다 다른 화면을 열 수 있는 탭에 매기는 조작 수: 준비 조작이 가장 많은 길보다 비싸다 */
+const RESTORES_COST = MAX_SETUP + 1;
 
 const labelOf = (e: GraphElement): string => (e.name ?? e.text ?? '').trim();
 /** 다음에 봐도 같을 글자인가. 숫자가 든 글자(시각·개수·가격)는 내용이다 */
@@ -89,6 +91,17 @@ function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll
   return { before: typed.some((t) => !t.length) ? [] : (typed[0] ?? []), scroll: false };
 }
 
+/**
+ * 여러 화면에 있는 같은 버튼(탭 막대)이 이번 이동에서만 평소와 다른 화면으로 갔는가. 탭은 그 탭에서 마지막에 본 화면을 다시 열기도 하므로, 그 이동은
+ * 탐색할 때 앞서 연 화면 덕에 통한 것이다. 간 화면에도 그 버튼이 있어야 탭으로 본다: 카드의 '열기' 버튼은 화면마다 다른 곳으로 가는 것이 맞다
+ */
+function restoresLast(graph: ScreenGraph, { move }: Hop): boolean {
+  if (!graph.screens.find((s) => s.id === move.to)?.actions.some((a) => a.id === move.action)) return false;
+  const times = new Map<string, number>();
+  for (const m of graph.moves) if (m.action === move.action) times.set(m.to, (times.get(m.to) ?? 0) + m.count);
+  return [...times.values()].some((n) => n > times.get(move.to)!);
+}
+
 const KIND: Readonly<Record<string, string>> = { button: '버튼', link: '링크', checkbox: '체크박스', switch: '스위치', radio: '선택 버튼', tab: '탭', menuitem: '메뉴', option: '항목' };
 /** 사람에게 보일 이름. 이름도 글자도 id 도 없는 버튼은 기록에 역할('button')이 이름으로 남는다: 어디로 가는지나 무엇 옆에 있는지로 부른다 */
 function spokenLabel(a: GraphAction, screen: GraphScreen, to?: GraphScreen): string {
@@ -107,6 +120,8 @@ export interface PathStep {
   label: string;
   /** 이 조작으로 넘어가는 화면. 같은 화면에서 미리 해 두는 조작에는 없다 */
   to?: { id: string; title: string };
+  /** 넘어가는 조작이면 기록의 그 이동. 어긋났을 때 이것을 빼고 다시 찾는다(PathOptions.without) */
+  move?: MoveRef;
   /**
    * 이동 앞에 해 두는 조작인데, 기기에서 갈 때는 형편을 보고 뺄 수 있다(만든 테스트는 앱을 처음 상태로 띄우므로 그대로 한다).
    * ready: 다음에 누를 것이 기록에서는 없거나 꺼져 있었다 — 지금 누를 수 있으면 하지 않는다. look: 갈 화면을 처음 본 모습으로 만들 뿐이다 — 할 수 없으면 넘어간다
@@ -128,6 +143,8 @@ export interface PathOptions {
   from?: string;
   /** 누르지 않을 버튼(이름 전체 일치, 대소문자 무시 — 탐색과 같은 규칙) */
   avoid?: readonly string[];
+  /** 지나지 않을 이동: 가 보니 기록과 다른 곳으로 간 것 */
+  without?: readonly MoveRef[];
 }
 export type PathResult = { ok: true; path: ScreenPath } | { ok: false; reason: string };
 
@@ -135,7 +152,7 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
   const screen = graph.screens.find((s) => s.id === target);
   if (!screen) return { ok: false, reason: `그래프에 없는 화면: ${target}` };
   if (screen.loading) return { ok: false, reason: '불러오는 중에 기록된 화면이라 다시 만들 수 없음' };
-  const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length });
+  const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length + (restoresLast(graph, hop) ? RESTORES_COST : 0) });
   if (!route) return { ok: false, reason: options.avoid?.length && routeTo(graph, target, { ...options, avoid: [] }) ? '누르지 않을 버튼을 눌러야만 갈 수 있음' : '시작 화면에서 가는 기록된 길이 없음(뒤로 가기로만 갔거나, 가는 길의 버튼을 테스트로 찾을 수 없음)' };
   const checks = checksOf(screen);
   if (!checks.length) return { ok: false, reason: '다시 봐도 같을 제목이나 버튼이 없음' };
@@ -147,7 +164,7 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
     return [
       ...before.map((a) => ({ ...step(a, spokenLabel(a, hop.screen)), ...(setup ? { setup } : {}) })),
       ...(scroll ? [{ tool: 'scrollIntoView' as const, find: hop.action.find!, label, ...(scrolled ? { scrolled: true as const } : {}) }] : []),
-      { ...step(hop.action, label), to: { id: to.id, title: to.title } },
+      { ...step(hop.action, label), to: { id: to.id, title: to.title }, move: { from: hop.move.from, action: hop.move.action } },
     ];
   });
   const never = avoided(options.avoid);
