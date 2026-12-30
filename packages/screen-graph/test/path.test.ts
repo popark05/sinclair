@@ -4,6 +4,7 @@ import type { ScreenGraph, SemanticNode } from '@sinclair/protocol';
 import { pathTo, placesOf, readScreenGraph, restartScreen, routeTo } from '../src/index.ts';
 import { flatTree } from '../src/find.ts';
 import { shopGraphText } from './shop.ts';
+import { readerGraph, SCREENS, treeOf } from './reader.ts';
 
 const read = readScreenGraph(shopGraphText());
 if (!read.ok) throw new Error(read.errors.join('\n'));
@@ -44,5 +45,52 @@ describe('placesOf', () => {
     const unknown: SemanticNode = { ref: 'r', role: 'root', children: [{ ref: 'a', role: 'text', text: '처음 보는 화면' }] };
     expect(places.nearest(unknown)).toBeUndefined();
     expect(places.isAt(unknown, graph.root)).toBe(false);
+  });
+});
+
+// 실기에서 '서재' 에 있는데 첫 화면으로 보아 멈췄다: 탭 이름이 제목이라 제목을 확인에서 빼고, 담아 둔 것이 없어 버튼이 줄자 버튼 몇 개가 같은 첫 화면이 이겼다
+describe('같은 버튼을 나눠 가진 화면들(탭 이름이 제목인 앱)', () => {
+  const g = readerGraph();
+  const places = placesOf(g);
+  const at = (elements: Parameters<typeof treeOf>[0]) => { const root = treeOf(elements); return g.screens.filter((s) => places.isAt(root, s.id)).map((s) => s.id); };
+
+  it('내용이 달라져도 제목과 고른 탭으로 알아본다', () => {
+    expect(places.nearest(treeOf(SCREENS.shelfEmpty))?.title).toBe('서재');
+    expect(at(SCREENS.shelfEmpty)).toEqual(['s2', 's4']);
+    expect(at(SCREENS.explore)).toEqual(['s1']);
+    expect(at(SCREENS.topics)).toEqual(['s5']);
+    expect(at(SCREENS.search)).toEqual(['s3']);
+  });
+
+  it('넘어오는 도중에 기록돼 앞 화면의 것이 섞인 화면은, 그것을 뺀 화면과 같은 곳이다', () => {
+    expect(at(SCREENS.shelf)).toEqual(['s2', 's4']);
+    // 앞 화면의 것이 아닌 버튼이 더 있으면 다른 화면이다(담은 것이 있는 장바구니와 빈 장바구니)
+    const own = readerGraph();
+    const s4 = own.screens.find((s) => s.id === 's4')!;
+    s4.elements.push({ key: '|button|주문하기', role: 'button', name: '주문하기', does: ['tap'], find: { role: 'button', name: '주문하기', exact: true } });
+    expect(placesOf(own).isAt(treeOf(SCREENS.shelf), 's4')).toBe(false);
+  });
+
+  it('껐다 켜는 조작은 필요할 때만 하는 준비로 두고, 이름 없는 버튼은 어디로 가는지로 부른다', () => {
+    const steps = (id: string) => { const r = pathTo(g, id); if (!r.ok) throw new Error(r.reason); return r.path.steps; };
+    expect(steps('s7').map((s) => [s.label, s.tool, s.setup])).toEqual([['주제', 'tap', undefined], ['과학', 'tap', undefined], ['담기 취소', 'tap', 'ready'], ['담기', 'tap', 'ready'], ['소설 고르기', 'scrollIntoView', undefined], ['소설 고르기', 'tap', undefined]]);
+    const nameless = { ...g, moves: g.moves.filter((m) => m.from !== 's2') }; // 검색 화면으로 가는 길이 이름 없는 버튼뿐
+    const r = pathTo({ ...nameless, moves: nameless.moves.filter((m) => m.action !== 'tap:|button|검색') }, 's3');
+    expect(r.ok && r.path.steps.map((s) => s.label)).toEqual(['주제', "이름 없는 버튼('최근 검색어'로 감)"]);
+  });
+
+  it('화면을 하나 더 지나도 준비 조작이 없는 길로 간다', () => {
+    const long = readerGraph();
+    const link = (from: string, to: string, name: string): void => {
+      const find = { role: 'button', name, exact: true }, key = `|button|${name}`, s = long.screens.find((x) => x.id === from)!;
+      s.elements.push({ key, role: 'button', name, does: ['tap'], find });
+      s.actions.push({ id: `tap:${key}`, tool: 'tap', label: name, element: key, find });
+      long.moves.push({ from, to, action: `tap:${key}`, count: 1 });
+    };
+    long.screens.push({ ...long.screens[6]!, id: 's8', title: '모음집', elements: [], actions: [] });
+    link('s3', 's8', '모음집'); // 서재 → 검색 → 모음집 → 소설: 네 번 누르지만 껐다 켤 것이 없다
+    link('s8', 's7', '소설 모음');
+    const r = pathTo(long, 's7');
+    expect(r.ok && r.path.steps.map((s) => s.label)).toEqual(['서재', '검색', '모음집', '소설 모음']);
   });
 });

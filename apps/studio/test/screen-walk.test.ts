@@ -12,6 +12,7 @@ import { createSessionManager } from '../src/worker/sessions.ts';
 import { graphStart, walkToScreen } from '../src/worker/screen-walk.ts';
 import { exportTest } from '../src/shared/export.ts';
 import type { SessionEvent } from '../src/shared/studio-ipc.ts';
+import { ReaderEngine, readerGraph } from '../../../packages/screen-graph/test/reader.ts';
 import { change, shop, ShopEngine, shopGraphText, type Shop } from '../../../packages/screen-graph/test/shop.ts';
 
 const read = readScreenGraph(shopGraphText());
@@ -75,6 +76,27 @@ describe('walkToScreen', () => {
     const from = await go(engine, '찾은 결과', g);
     expect(engine.typed.concat(engine.performed.filter((p) => p.action === 'press').map((p) => p.arg!))).toContain('Enter');
     expect(from.code).toEqual(["screen.getByTestId('q').type('가방'); // s2 찾은 결과", "screen.getByTestId('q').press('Enter');", "expect(screen.getByText('찾은 결과', { exact: true })).toBeVisible();"]);
+  });
+});
+
+// 실기(Fold4)에서 여섯 화면 중 둘에 가지 못한 까닭을 지어낸 책 앱으로 되살린다
+describe('탐색할 때와 상태가 달라진 앱', () => {
+  const g = readerGraph();
+  const walk = async (id: string, kept: boolean) => {
+    const engine = new ReaderEngine(kept), labels: string[] = [];
+    const from = await walkToScreen(engine, graphStart(g, id), { ...FAST, onStep: (_i, _n, label) => labels.push(label) });
+    return { engine, from, labels };
+  };
+  it('담아 둔 것이 있든 없든 모든 화면에 도착한다', async () => {
+    for (const kept of [true, false]) for (const s of g.screens) expect((await walk(s.id, kept)).from.title, `${s.id} ${kept}`).toBe(s.title);
+  });
+  it('다음 버튼을 바로 찾을 수 있으면 껐다 켜지 않는다: 사용자가 담아 둔 것이 그대로다', async () => {
+    for (const kept of [true, false]) {
+      const { engine, from, labels } = await walk('s7', kept);
+      expect(engine.kept).toBe(kept);
+      expect(labels).toEqual(['주제', '과학', '소설 고르기', '소설 고르기']);
+      expect(from.code.join('\n')).not.toContain('담기'); // 내보낸 테스트에도 하지 않은 것은 없다
+    }
   });
 });
 
