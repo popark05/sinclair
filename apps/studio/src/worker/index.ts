@@ -202,6 +202,7 @@ process.on('message', (raw: unknown) => {
     );
   }
 });
-// 메인이 사라지면(IPC 끊김) 곧바로 끝난다 — 고아로 남아 기기를 잡고 있지 않게
-process.on('disconnect', () => { void (connection ? connection.then((c) => c.close()).catch(() => {}) : Promise.resolve()).finally(() => process.exit(0)); });
+// 메인이 사라지면(IPC 끊김) 곧바로 끝난다 — 고아로 남아 기기를 잡고 있지 않게. 터미널에서 Ctrl+C 로 끌 때도 폰에 보내던 메시지는 끝까지 보내고 끝난다
+const quit = (): void => { void (connection ? connection.then((c) => c.close()).catch(() => {}) : Promise.resolve()).finally(() => process.exit(0)); };
+process.on('disconnect', quit).on('SIGINT', quit).on('SIGTERM', quit);
 send({ type: 'ready', node: process.version, pid: process.pid });
