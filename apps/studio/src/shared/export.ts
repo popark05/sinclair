@@ -26,15 +26,24 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
   const passed = rec.judgments.filter((j) => j.pass);
   const failed = rec.judgments.filter((j) => !j.pass);
 
+  // 화면 그래프의 화면에서 시작한 세션(studio-graph 06): 그때 간 길을 그대로 간 뒤에. 앱도 그 그래프의 것
+  const from = rec.result?.from, app = from?.app ?? opts.appId;
+  const begin = (): void => {
+    if (app) { fixtures.add('app'); lines.push(`  await app.restart(${jsString(app)});`); }
+    if (!from) return;
+    fixtures.add('screen');
+    if (from.code.some((c) => c.startsWith('expect('))) fixtures.add('expect');
+    lines.push(...from.code.map((c) => `  await ${c}`));
+  };
   if (opts.style === 'natural') {
-    if (opts.appId) { fixtures.add('app'); lines.push(`  await app.restart(${jsString(opts.appId)});`); }
+    begin();
     fixtures.add('agent');
     const goal = textExpr(rec.goal);
     if (goal.usesSecret) fixtures.add('secret');
     lines.push(`  await agent.act(${goal.code});`);
   } else {
     lines.push(`  // 목표: ${rec.goal.replace(/\n/g, ' ')}`);
-    if (opts.appId) { fixtures.add('app'); lines.push(`  await app.restart(${jsString(opts.appId)});`); }
+    begin();
     // 녹화 액션은 성공한 툴 호출(done 제외)과 같은 순서다 — 턴의 locator 와 짝짓는다
     const okTurns = rec.turns.filter((t) => t.result === 'ok' && t.tool && t.tool !== 'done' && t.tool !== 'look');
     const actions = rec.result?.recording?.actions ?? [];

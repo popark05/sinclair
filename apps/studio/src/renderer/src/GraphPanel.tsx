@@ -1,16 +1,18 @@
 // 그래프 탭(studio-graph 04): 탐색한 화면 그래프를 지도로. 목록에서 고르거나 CLI 가 만든 폴더를 연다. 지도는 Console 과 같은 부품(@sinclair/ui)이고, 여기서는 이 컴퓨터의 파일에서 읽어 준다.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Button } from '@astryxdesign/core/Button';
 import { Text } from '@astryxdesign/core/Text';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { ScreenGraphView } from '@sinclair/ui';
+import { pathTo, restartScreen } from '@sinclair/screen-graph/path';
 import '@sinclair/ui/screen-graph.css';
 import './graph-panel.css';
 import type { GraphScreen } from '@sinclair/protocol';
 import type { GraphLoad, GraphSummaryView, StudioApi } from '../../shared/studio-ipc.ts';
 import { ipcErrorMessage as message } from './labels.ts';
+import { avoidList, remembered } from './ExplorePanel.tsx';
 
 const when = (iso: string): string => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 export const graphLabel = (g: GraphSummaryView): string => `${g.app} · 화면 ${g.screens}개 · ${when(g.at)}`;
@@ -41,8 +43,11 @@ function useShots(api: StudioApi, open: GraphLoad | undefined): Readonly<Record<
   return urls;
 }
 
+/** '여기서 세션 시작' 이 세션 탭에 넘기는 것 */
+export interface SessionStart { handle: string; screen: string; title: string; appName: string; /** 가는 길에 누를 것의 이름, 순서대로 */ route: string[]; avoid: string[] }
+
 /** openRequest: 탐색 탭의 '그래프 보기'. nonce 가 바뀔 때마다 그 그래프를 다시 연다(탐색이 더 나아갔을 수 있다) */
-export function GraphPanel({ api, active, openRequest }: { api: StudioApi; active: boolean; openRequest?: { id: string; nonce: number } | undefined }) {
+export function GraphPanel({ api, active, openRequest, onStartSession }: { api: StudioApi; active: boolean; openRequest?: { id: string; nonce: number } | undefined; /** 고른 화면에서 세션 시작(studio-graph 06). 없으면 버튼이 없다 */ onStartSession?: (s: SessionStart) => void }) {
   const graphs = api.graphs!;
   const [items, setItems] = useState<GraphSummaryView[]>([]);
   const [picked, setPicked] = useState('');
@@ -71,6 +76,19 @@ export function GraphPanel({ api, active, openRequest }: { api: StudioApi; activ
   const drawn = useRef<GraphLoad>(undefined);
   if (active) drawn.current = open;
   const imageUrl = useCallback((s: GraphScreen) => urls[s.id], [urls]);
+  const startHere = (s: GraphScreen): ReactNode => {
+    if (!open || !onStartSession) return null;
+    const { app } = open.graph;
+    const avoid = avoidList(remembered(app.id ?? '')); // 탐색 탭에 적어 둔 것은 가는 길에도 누르지 않는다
+    const found = app.id ? pathTo(open.graph, s.id, { from: restartScreen(open.graph), avoid }) : { ok: false as const, reason: '그래프에 앱 id 가 없음' };
+    return (
+      <Stack direction="vertical" gap={1}>
+        <Button label="여기서 세션 시작" size="sm" variant="primary" isDisabled={!found.ok}
+          onClick={() => { if (found.ok) onStartSession({ handle: open.handle, screen: s.id, title: s.title || s.id, appName: app.name ?? app.id!, route: found.path.steps.filter((x) => x.tool !== 'scrollIntoView').map((x) => x.label), avoid }); }} />
+        {found.ok ? null : <Text type="supporting" color="secondary">시작할 수 없음: {found.reason}</Text>}
+      </Stack>
+    );
+  };
   return (
     <Stack as="section" aria-label="그래프" direction="vertical" gap={0} height="100%">
       <Stack direction="horizontal" gap={2} padding={2}>
@@ -83,7 +101,7 @@ export function GraphPanel({ api, active, openRequest }: { api: StudioApi; activ
       {problem ? <Text role="alert">{problem}</Text> : null}
       <StackItem size="fill">
         {!open ? <EmptyState title="그래프를 고르세요" description="탐색 탭에서 앱을 돌면 여기에 쌓입니다. sinclair-agent graph-explore 로 만든 폴더도 열 수 있습니다" />
-          : drawn.current === open ? <Stack className="studio-graph"><ScreenGraphView graph={open.graph} imageUrl={imageUrl} selected={selected} onSelect={setSelected} /></Stack> : null}
+          : drawn.current === open ? <Stack className="studio-graph"><ScreenGraphView graph={open.graph} imageUrl={imageUrl} selected={selected} onSelect={setSelected} renderActions={startHere} /></Stack> : null}
       </StackItem>
     </Stack>
   );

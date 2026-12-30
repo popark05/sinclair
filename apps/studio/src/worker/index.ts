@@ -21,6 +21,7 @@ import { createTestRunManager } from './test-runs.ts';
 import { createTraceReader } from './trace-reader.ts';
 import { createExplorationManager } from './explorations.ts';
 import { createGraphReader } from './graph-reader.ts';
+import { graphStart } from './screen-walk.ts';
 
 // 사용자 테스트 파일의 '@sinclair/runner' 를 이 프로세스의 러너 인스턴스로(test() 레지스트리가 하나여야 runTests 가 그 파일의 테스트를 본다)
 installRunnerBridge(runnerModule as unknown as Record<string, unknown>);
@@ -92,9 +93,10 @@ let liveServer: Promise<LiveServer> | undefined;
 const live = (): Promise<LiveServer> => (liveServer ??= startLiveServer({ openStream: async (id) => { const c = await devices(); if (!c.openStream) throw new Error('실시간 화면이 없는 연결'); return c.openStream(id, { maxSize: 1280, bitRate: 6_000_000 }); } }));
 const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
 const graphs = createGraphReader();
+const platformOf = async (deviceId: string): Promise<string | undefined> => (await (await devices()).listDevices()).find((d) => d.id === deviceId)?.platform; // 웹 기기 포함 목록
 const explorations = createExplorationManager({
   engineFor,
-  platformOf: async (deviceId) => (await (await devices()).listDevices()).find((d) => d.id === deviceId)?.platform, // 웹 기기 포함 목록
+  platformOf,
   emit: (exploreId, payload) => send({ type: 'event', event: { kind: 'explore', exploreId, payload } }),
 });
 
@@ -102,7 +104,11 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   if (req.kind === 'agent-status') return agentStatus();
   if (req.kind === 'session-start' && testRuns.busy()) throw new Error('테스트 실행이 도는 중 — 끝난 뒤 세션');
   if (req.kind === 'session-start' && explorations.busy()) throw new Error('탐색이 도는 중 — 끝난 뒤 세션');
-  if (req.kind === 'session-start') return sessions.start(req.deviceId, req.goal, { ...(req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}), ...(req.testsDir ? { appNotes: createAppNotes(path.join(req.testsDir, APP_NOTES_DIR), req.restartApp ? { defaultApp: req.restartApp } : {}) } : {}) });
+  if (req.kind === 'session-start') {
+    const from = req.from ? graphStart(graphs.graph(req.from.handle), req.from.screen, { platform: await platformOf(req.deviceId), ...(req.from.avoid ? { avoid: req.from.avoid } : {}) }) : undefined;
+    const app = from?.app ?? req.restartApp;
+    return sessions.start(req.deviceId, req.goal, { ...(from ? { from } : req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}), ...(req.testsDir ? { appNotes: createAppNotes(path.join(req.testsDir, APP_NOTES_DIR), app ? { defaultApp: app } : {}) } : {}) });
+  }
   if (req.kind === 'session-stop') { await sessions.stop(req.sessionId); return null; }
   if (req.kind === 'session-assert') return sessions.assert(req.deviceId, req.statement);
   if (req.kind === 'expect-check') return sessions.expectCheck(req.deviceId, req.query, req.matcher, req.expected);

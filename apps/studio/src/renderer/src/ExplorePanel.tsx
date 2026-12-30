@@ -13,7 +13,7 @@ import { useExploration, type ExplorationState } from './useExploration.ts';
 const DEFAULT_STEPS = 60;
 /** 누르지 않을 버튼은 앱마다 기억한다: 다시 돌릴 때 빠뜨리면 누르면 안 되는 것을 누른다 */
 const avoidKey = (app: string): string => `sinclair.explore.avoid.${app}`;
-const remembered = (app: string): string => { try { return localStorage.getItem(avoidKey(app)) ?? ''; } catch { return ''; } };
+export const remembered = (app: string): string => { try { return localStorage.getItem(avoidKey(app)) ?? ''; } catch { return ''; } };
 export const avoidList = (text: string): string[] => [...new Set(text.split('\n').map((l) => l.trim()).filter(Boolean))];
 
 const END: Record<NonNullable<ExplorationState['done']>['endedBy'], string> = { done: '갈 수 있는 곳을 다 돎', budget: '조작 수를 다 씀', stopped: '중지함', 'system-alert': 'iOS 시스템 알림창에 막힘. 기기에서 직접 누른 뒤 다시 시작' };

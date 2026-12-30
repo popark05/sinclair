@@ -14,6 +14,8 @@ export interface ScreenGraphViewProps {
   marks?: Readonly<Record<string, ScreenMark>>;
   selected?: string | undefined;
   onSelect(screen: string | undefined): void;
+  /** 고른 화면의 상세 위쪽에 앱이 넣는 것(Studio 의 '여기서 세션 시작') */
+  renderActions?(screen: GraphScreen): ReactNode;
   /** 결과 링크. 없으면 보통 링크 */
   renderLink?(href: string, children: ReactNode): ReactNode;
 }
@@ -22,7 +24,7 @@ export interface ScreenGraphViewProps {
 const DRAG_MIN = 4;
 const PAN_STEP = 60, MOVE_STEP = 20;
 
-export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelect, renderLink = (href, children) => <a href={href}>{children}</a> }: ScreenGraphViewProps) {
+export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelect, renderActions, renderLink = (href, children) => <a href={href}>{children}</a> }: ScreenGraphViewProps) {
   const [boxes, setBoxes] = useState<ReadonlyMap<string, Box>>(() => layoutGraph(graph));
   const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
   const [showBack, setShowBack] = useState(false);
@@ -141,7 +143,7 @@ export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelec
             {outside ? <div className="sg-card sg-outside" data-screen={OUTSIDE_APP} style={at(outside)}><div className="sg-name">{OUTSIDE_NAME}</div><div className="sg-sub">브라우저, 공유, 홈 화면</div></div> : null}
           </div>
         </div>
-        {chosen ? <ScreenPanel graph={graph} screen={chosen} mark={marks[chosen.id]} image={imageUrl(chosen)} onSelect={onSelect} onClose={close} renderLink={renderLink} /> : null}
+        {chosen ? <ScreenPanel graph={graph} screen={chosen} mark={marks[chosen.id]} image={imageUrl(chosen)} onSelect={onSelect} onClose={close} renderLink={renderLink} actions={renderActions?.(chosen)} /> : null}
       </div>
     </div>
   );
