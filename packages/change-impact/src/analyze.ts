@@ -55,10 +55,11 @@ export function pathTo(graph: ScreenGraph, target: string): string[] | undefined
 const rank = (l: ImpactLevel): number => IMPACT_LEVELS.indexOf(l);
 const some = (a: Iterable<string>, b: ReadonlySet<string> | undefined): boolean => b !== undefined && [...a].some((x) => b.has(x));
 
-/** 작업 폴더가 head 를 체크아웃하고 있다고 본다(모듈과 글자는 지금 파일에서 읽는다) */
+/** 모듈과 글자는 작업 폴더의 지금 파일에서 읽는다: head 가 체크아웃돼 있어야 한다 */
 export function analyzeImpact(graph: ScreenGraph, root: string, base: string, head: string, files?: readonly string[]): ChangeImpact {
   const repo = new Repo(root);
   const [from, to] = [repo.commit(base), repo.commit(head)];
+  if (repo.commit('HEAD') !== to) throw new ImpactError(`앱 저장소가 ${head} 를 체크아웃하고 있지 않음: 지금 폴더의 파일로 모듈과 글자를 읽으므로 먼저 그 커밋으로 옮긴다`);
   const changed = files ? [...files] : repo.changedFiles(from, to);
   const layout = openLayout(repo);
   const { modules, apps } = layout;
