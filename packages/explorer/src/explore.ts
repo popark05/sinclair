@@ -8,12 +8,12 @@
 // 엔진이 act 를 주면(specs/0011) 조작과 그 뒤의 화면을 한 번에 받는다. 이때는 앱을 다시 띄우는 대신 뒤로도 길로 쓰고,
 // 늦게 뜬 화면을 다음 조작이 연 것으로 적었을 수 있는 이동은 끝에 다시 해 본다.
 import {
-  EngineError, OUTSIDE_APP, SCREEN_GRAPH_LIMITS, SCREEN_GRAPH_SCHEMA, describeSystemAlert, systemAlertOf,
+  EngineError, OUTSIDE_APP, SCREEN_GRAPH_LIMITS, SCREEN_GRAPH_SCHEMA, describeSystemAlert, isBackLabel, systemAlertOf,
   type Engine, type GraphAction, type GraphMove, type GraphPlatform, type GraphScreen, type Observation, type ScreenGraph, type SemanticNode,
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { kindOfKey, likeness, samePage, sameScreenOtherState, viewOf, type View } from './view.ts';
+import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, samePage, sameScreenOtherState, tabOf, viewOf, type View } from './view.ts';
 
 const MAX_ACTIONS_PER_SCREEN = 40;
 /** 한 화면에서 잇따라 새것을 못 찾은 조작이 이만큼이면 미뤄 둔다 */
@@ -32,6 +32,8 @@ const LATE_MS = 3_000;
 const RECHECK_SHARE = 0.1;
 /** 의심 하나를 다시 해 보는 데 드는 조작 수의 어림: 그 화면으로 가기 + 두 조작 */
 const RECHECK_STEPS = 4;
+/** 떠난 화면의 조작 대상이 이만큼 남아 있으면 아직 넘어가는 중일 수 있다. 탭 막대만 같은 화면끼리는 대개 이보다 적다 */
+const STILL_LEAVING = 0.5;
 /** 권한 창은 잇따라 뜨기도 한다 */
 const MAX_PERMISSIONS = 3;
 
@@ -78,6 +80,8 @@ export interface ExploreStats {
   /** act 로 한 조작 수 */
   settled: number;
   launches: number;
+  /** 화면이 넘어가거나 멎기를 더 기다린 시간 */
+  waitedMs: number;
   /** 누르기 직전에 화면이 바뀌어 누르지 않은 횟수 */
   moved: number;
   /** 다시 해 본 의심 가는 이동과, 그 가운데 고친 것 */
@@ -116,6 +120,10 @@ class Explorer {
   private readonly graph: ScreenGraph;
   private readonly screens = new Map<string, GraphScreen>();
   private readonly out = new Map<string, GraphMove[]>();
+  /** 화면 → 골라져 있던 탭들 */
+  private readonly tabs = new Map<string, Set<string>>();
+  /** 탭 → 그 탭에서 마지막에 본 화면 */
+  private readonly lastIn = new Map<string, string>();
   /** 화면 → 처음 본 조작 대상들 */
   private readonly signatures = new Map<string, ReadonlySet<string>>();
   private readonly log: (line: string) => void;
@@ -132,7 +140,7 @@ class Explorer {
   private appKnown = false;
   /** 닫아도 떠 있다고 하는 키보드는 다시 닫지 않는다(뒤로 버튼이라 화면을 떠난다) */
   private keyboardStays = false;
-  private readonly stats: ExploreStats = { ms: 0, settled: 0, launches: 0, moved: 0, rechecked: 0, corrected: 0 };
+  private readonly stats: ExploreStats = { ms: 0, settled: 0, launches: 0, waitedMs: 0, moved: 0, rechecked: 0, corrected: 0 };
   /** 엔진의 act 가 이 기기에서 된 적이 있는가. 그때만 뒤로 길·다시 해 보기를 쓴다 */
   private fast = false;
   /** act 가 돌려준, 아직 보지 않은 화면 */
@@ -140,8 +148,12 @@ class Explorer {
   /** 이번 조작 전에 화면이 저절로 바뀌어 한 번 멈췄다. 또 바뀌어도 대상이 그 자리에 있으면 누른다 */
   private loose = false;
   private last: Done | undefined;
+  /** 마지막으로 act 가 끝난 때 */
+  private actedAt = 0;
   /** 여기까지 온 길(시작 화면부터 지금까지). 뒤로가 갈 곳을 짐작한다 */
   private trail: string[] = [];
+  /** 마지막으로 앱을 띄웠을 때 뜬 화면 */
+  private home: string | undefined;
   private suspects: Suspect[] = [];
   private readonly pictures: Array<Promise<void>> = [];
 
@@ -236,7 +248,7 @@ class Explorer {
       return did === 'absent' ? current : (await this.look(current.depth)) ?? this.launch(false);
     }
     const changed = this.seen?.changed, at = Date.now();
-    const arrived = await this.look(current.depth + 1, { screen: current, action, before });
+    const arrived = await this.look(current.depth + 1, { screen: current, action, before }, action.id === BACK.id ? (this.trail.at(-1) === current.id ? [this.trail.at(-2)] : []) : [...expected]);
     event.arrived = arrived?.id ?? OUTSIDE_APP;
     if (changed !== undefined) {
       this.last = { screen: current, action, before, event, at, changed: changed || arrived !== current };
@@ -248,7 +260,7 @@ class Explorer {
       this.move(current.id, OUTSIDE_APP, action.id);
       this.log(`[${n}] ${current.id} --${action.label}--> 앱 밖`);
       // 뒤로 나갔으면 뒤로 돌아올 수 없다
-      return this.fast && action.id === BACK.id ? this.launch(false) : this.returnToApp();
+      return this.fast && action.id === BACK.id ? this.reopen([current.id]) : this.returnToApp();
     }
     if (arrived.id !== current.id) this.move(current.id, arrived.id, action.id);
     this.follow(action, arrived.id);
@@ -257,12 +269,13 @@ class Explorer {
   }
 
   /**
-   * 화면이 저절로 바뀌어 누르지 않았다. 앞의 조작이 아무 일 없이 끝났었다면 그 조작의 화면이 늦게 뜬 것이다: 그 조작의 이동으로 적는다.
+   * 화면이 저절로 바뀌어 누르지 않았다. 바로 앞의 조작이 이 화면에 머물렀었다면(아무 일 없었거나, 넘어가기 시작한 모습을 이 화면의 다른 상태로 봤다)
+   * 그 조작의 화면이 늦게 뜬 것이다: 그 조작의 이동으로 적는다. 적지 않으면 가는 길이 없는 화면이 된다.
    * 아니면(광고·새로고침) 지금 화면을 다시 볼 뿐이다
    */
   private async cameLate(current: GraphScreen, previous: Done | undefined): Promise<GraphScreen> {
     this.stats.moved++;
-    const late = previous && !previous.changed && previous.screen === current ? previous : undefined;
+    const late = previous && previous.screen === current && previous.event.arrived === current.id && (!previous.changed || Date.now() - previous.at < LATE_MS) ? previous : undefined;
     const arrived = await this.look(late ? current.depth + 1 : current.depth, late && { screen: late.screen, action: late.action, before: late.before });
     if (arrived === current) { this.loose = true; return current; }
     const to = arrived?.id ?? OUTSIDE_APP;
@@ -276,17 +289,19 @@ class Explorer {
   /** 엔진의 act. 돌려준 화면은 다음 읽기가 쓴다. 못 하는 엔진·조작이면 undefined(아무것도 하지 않았다) */
   private async settled(what: SettledAction, options: SettledOptions = {}): Promise<SettledScreen | undefined> {
     if (this.o.pace === 'steady' || !this.o.engine.act) return undefined;
+    const at = Date.now();
     const got = await this.o.engine.act(what, options);
+    if (what.action === 'wait') this.stats.waitedMs += Date.now() - at;
     if (!got) return undefined;
     this.fast = true;
-    if (what.action !== 'wait' && got.outcome === 'done') this.stats.settled++;
+    if (what.action !== 'wait' && got.outcome === 'done') { this.stats.settled++; this.actedAt = Date.now(); }
     this.seen = got;
     return got;
   }
 
   // ---- 의심 가는 이동 ----
 
-  /** 그 화면에서 다시 해 본다. 같은 곳으로 가면 맞는 것이고, 아니면 잘못 적은 이동을 지운다(두 조작의 진짜 이동은 다시 하면서 적힌다) */
+  /** 그 화면에서 다시 해 본다. 같은 곳으로 가면 맞는 것이고, 거기로 가는 것이 앞의 조작이면 잘못 적은 이동을 지운다(두 조작의 진짜 이동은 다시 하면서 적힌다) */
   private async recheck(start: GraphScreen, maxSteps: number): Promise<GraphScreen> {
     let current = start;
     const until = Math.min(maxSteps, this.graph.steps + Math.max(RECHECK_STEPS, Math.floor(maxSteps * RECHECK_SHARE)));
@@ -299,30 +314,32 @@ class Explorer {
       this.stats.rechecked++;
       current = await this.step(current, blamed.action);
       if (wrong.count > 1 || this.last?.action !== blamed.action) continue; // 맞거나, 하지 못했다
-      this.stats.corrected++;
-      this.log(`${at.id}: '${blamed.action.label}' → ${to} 를 지움. 다시 하니 거기로 가지 않는다('${missed.action.label}' 이(가) 늦게 연 것으로 보임)`);
-      this.forget(wrong);
-      blamed.event.arrived = '';
-      this.unreliable.delete(pair(at.id, blamed.action.id));
       current = await this.goTo(current, at, until);
       if (current !== at || this.graph.steps >= until) continue;
       current = await this.step(current, missed.action);
-      const real = (this.out.get(at.id) ?? []).find((m) => m.action === missed.action.id);
-      if (real) { missed.event.arrived = real.to; this.unreliable.delete(pair(at.id, missed.action.id)); }
+      // 앞의 조작이 정말 거기로 갈 때만 지운다. 둘 다 아니면 앱이 그 사이 달라진 것이다: 지우면 가는 길이 없는 화면이 된다
+      if (!(this.out.get(at.id) ?? []).some((m) => m.action === missed.action.id && m.to === to)) continue;
+      this.stats.corrected++;
+      this.log(`${at.id}: '${blamed.action.label}' → ${to} 를 지움. 다시 하니 '${missed.action.label}' 이(가) 여는 화면이다`);
+      this.forget(wrong);
+      blamed.event.arrived = '';
+      missed.event.arrived = to;
+      for (const { action } of [blamed, missed]) this.unreliable.delete(pair(at.id, action.id));
     }
     this.suspects = []; // 다시 해 보다 생긴 의심까지 쫓지 않는다
     return current;
   }
 
-  /** 아는 길로 target 에 간다. 길이 없으면 앱을 다시 띄워 한 번 더. 못 가면 그때 있는 화면 */
+  /**
+   * 아는 길로 target 에 간다. 못 가면 그때 있는 화면. 길이 없어도 앱을 다시 띄우지는 않는다: 실기에서 한 번에 약 5초인데,
+   * 거기서 고쳐지는 이동은 거의 없다(specs/0011)
+   */
   private async goTo(from: GraphScreen, target: GraphScreen, until: number): Promise<GraphScreen> {
-    let current = from, relaunched = false;
+    let current = from;
     for (let walked = 0; current !== target && this.graph.steps < until && walked <= 2 * this.screens.size; walked++) {
       const action = this.path(current.id, (id) => id === target.id)?.first;
-      if (action) { current = await this.step(current, action); continue; }
-      if (relaunched) break;
-      current = await this.launch(false);
-      relaunched = true;
+      if (!action) break;
+      current = await this.step(current, action);
     }
     return current;
   }
@@ -381,7 +398,21 @@ class Explorer {
     try { if (!await this.settled({ action: 'back' }, { loose: true })) await this.o.engine.session!.back(); } catch (err) { if (!isRefusal(err)) throw err; }
     const screen = await this.look(99);
     event.arrived = screen?.id ?? OUTSIDE_APP;
+    if (!screen) return this.fast ? this.reopen(this.trail) : this.launch(false);
+    this.follow(BACK, screen.id);
+    return screen;
+  }
+
+  /** 앱 밖에서 앱을 끝내지 않고 앞으로 부른다: 끝냈다 띄우는 것(약 5초)보다 빠르고 보던 화면이 남는다. 그래도 밖이면 다시 띄운다 */
+  private async reopen(places: readonly string[]): Promise<GraphScreen> {
+    const event = { from: OUTSIDE_APP, action: BACK.id, arrived: '' };
+    this.last = undefined;
+    this.seen = undefined;
+    await this.o.engine.session!.open(this.o.app);
+    const screen = await this.look(99, undefined, [...places].reverse());
     if (!screen) return this.launch(false);
+    event.arrived = screen.id;
+    this.graph.history.push(event);
     this.follow(BACK, screen.id);
     return screen;
   }
@@ -395,10 +426,11 @@ class Explorer {
     this.last = undefined;
     this.seen = undefined;
     if (reset) await session.reset(this.o.app); else await session.restart(this.o.app);
-    const screen = await this.look(0);
+    const screen = await this.look(0, undefined, reset ? [] : [this.home]);
     if (!screen) throw new EngineError('device-error', `앱을 띄웠지만 앞에 보이지 않음${this.o.app ? `: ${this.o.app}` : ''}`);
     event.arrived = screen.id;
     this.trail = [screen.id];
+    this.home = screen.id;
     return screen;
   }
 
@@ -452,12 +484,13 @@ class Explorer {
 
   /**
    * 화면을 읽어 기록된 화면을 찾고, 처음이면 만든다. 앱 밖이면 undefined.
-   * acted 는 방금 한 조작: 모르는 화면이 스크롤 뒤이거나, 제목과 조작 대상이 거의 그대로면(팔로우 같은 켜고 끄기) 새 화면이 아니라 그 화면의 다른 모습이다
+   * places 는 이 조작으로 갈 것으로 짐작한 곳. acted 는 방금 한 조작: 모르는 화면이 스크롤 뒤이거나, 제목과 조작 대상이 거의 그대로면(팔로우 같은 켜고 끄기) 새 화면이 아니라 그 화면의 다른 모습이다
    */
-  private async look(depth: number, acted?: { screen: GraphScreen; action: GraphAction; before: View }): Promise<GraphScreen | undefined> {
+  private async look(depth: number, acted?: { screen: GraphScreen; action: GraphAction; before: View }, places: ReadonlyArray<string | undefined> = []): Promise<GraphScreen | undefined> {
     const web = this.o.platform === 'web';
     let view!: View, picture: Picture | undefined, screen: GraphScreen | undefined;
     let stillAs = '';
+    const from = this.view; // 떠난 화면
     for (let read = 0; read < MAX_READS; read++) {
       const got = await this.read(read > 0);
       this.foundNew = false;
@@ -466,6 +499,11 @@ class Explorer {
       this.view = view;
       const { pixels, pixelsLater } = got.observation;
       picture = pixels?.length ? async () => pixels : pixelsLater;
+      // 있던 것이 다 남고 새것만 늘었거나 고른 탭만 바뀌었으면 다음 화면이 오는 중일 수 있다(아는 화면처럼 보여도): 한 번 더 기다렸다 본다
+      if (this.fast && read === 0 && acted && acted.action.tool !== 'scroll' && (grew(acted.before, view) || onlyTabMoved(acted.before, view))) {
+        const more = await this.settled({ action: 'wait', changeMs: this.untilArrived() });
+        if (more) continue;
+      }
       screen = this.identify(view);
       if (!screen && acted && acted.screen.location === (view.location || undefined)) {
         const { tool } = acted.action;
@@ -480,11 +518,23 @@ class Explorer {
       if (screen || (view.fingerprint === stillAs && !view.loading)) break;
       stillAs = view.fingerprint;
       if (read + 1 >= MAX_READS) break;
-      // act 가 되는 엔진은 기기 안에서 더 오래 멎었는지 보고 온다. 불러오는 중이면 바뀌기를 기다린다
+      // act 가 되는 엔진은 기기 안에서 더 오래 멎었는지 보고 온다. 불러오는 중이면 바뀌기를 기다린다.
+      // 화면이 넘어가는 동안(Compose 의 기본 0.7초)에는 두 화면이 함께 트리에 있고 이벤트도 없다: 떠난 화면의 제목과 조작 대상이 많이 남아 있으면 조작한 지 settleMs 가 될 때까지 기다린다
       const settleMs = this.o.settleMs ?? 1000;
-      const settled = this.fast ? await this.settled({ action: 'wait', changeMs: view.loading ? settleMs : 0 }, { steady: true }) : undefined;
+      const changeMs = view.loading ? settleMs : from && leavesTitle(from, view) && leftOf(from.signature, view.signature) >= STILL_LEAVING ? this.untilArrived() : 0;
+      const settled = this.fast ? await this.settled({ action: 'wait', changeMs }, { steady: true }) : undefined;
       if (!settled) await sleep(settleMs);
       else if (!settled.pixelsLater && this.o.saveScreenshot) this.seen = undefined; // 기기가 그림을 못 잡았다(Android 11 미만): 스냅샷으로 다시 읽는다
+    }
+    if (!screen && !web) {
+      const known = (ids: ReadonlyArray<string | undefined>): GraphScreen[] => ids.flatMap((id) => this.screens.get(id ?? '') ?? []);
+      // 탭은 그 탭에서 마지막에 본 화면이나, 어느 화면에서든 전에 그 탭으로 간 곳을 연다. 그 사이 담거나 팔로우해서 달라졌어도 같은 곳이다
+      const tab = acted?.action.tool === 'tap' && tabOf(view) === acted.action.label ? [this.lastIn.get(tabOf(view)), ...this.graph.moves.filter((m) => m.action === acted.action.id).map((m) => m.to)] : [];
+      const back = acted && (acted.action.id === BACK.id || isBackLabel(acted.action.label)) ? this.graph.moves.filter((m) => m.to === acted.screen.id).map((m) => m.from) : [];
+      // 이름 없는 화살표도 지나온 화면으로 간다. 어느 버튼이 그것인지는 모르니 꽤 닮아야 한다
+      screen = known([...places, ...tab, ...back]).find((s) => this.isSamePlace(view, s, acted?.screen))
+        ?? (acted?.action.tool === 'tap' ? known([...this.trail].reverse()).find((s) => s !== acted.screen && this.isSamePlace(view, s, acted.screen, LOOK_ALIKE)) : undefined);
+      if (screen) this.alias(screen, view);
     }
     if (!screen) {
       screen = acted && this.sibling(view, acted.screen, acted.action);
@@ -502,6 +552,8 @@ class Explorer {
     if (!screen) screen = this.create(view, depth, picture);
     screen.visits++;
     this.remember(screen, view);
+    this.tabs.set(screen.id, (this.tabs.get(screen.id) ?? new Set()).add(tabOf(view)));
+    this.lastIn.set(tabOf(view), screen.id);
     if (!screen.selections!.some((s) => s.join('\n') === view.selection.join('\n')) && screen.selections!.length < MAX_TITLES) screen.selections!.push(view.selection);
     screen.depth = Math.min(screen.depth, depth);
     // 볼 때마다 내용이 다를 수 있다(민 목록): 처음 보는 조작을 더한다
@@ -537,6 +589,20 @@ class Explorer {
     return screen;
   }
 
+  /** 조작한 지 settleMs 가 될 때까지 남은 시간 */
+  private untilArrived(): number { return Math.max(0, (this.o.settleMs ?? 1000) - (Date.now() - this.actedAt)); }
+
+  /**
+   * 다시 띄우거나, 뒤로 가거나, 전에 누른 것을 또 눌러서 온 화면이 짐작한 곳인가. 그 사이 한 조작으로 내용이 달라져도(고른 주제가 첫 화면에 나온다) 같은 곳이다.
+   * 따로 적으면 가는 이동이 없는 화면이 하나 더 생긴다
+   */
+  private isSamePlace(view: View, to: GraphScreen, from: GraphScreen | undefined, alike = 0): boolean {
+    if (view.loading || !to.titles!.includes(view.title) || !this.tabs.get(to.id)?.has(tabOf(view))) return false;
+    // 떠난 화면도 제목이 같으면(창만 닫힌 것일 수 있다) 더 닮은 쪽이다
+    const like = (s: GraphScreen): number => likeness(this.signatures.get(s.id)!, view.signature).labels;
+    return like(to) >= alike && (!from?.titles!.includes(view.title) || like(to) > like(from));
+  }
+
   private alias(screen: GraphScreen, view: View): void { if (!screen.fingerprints.includes(view.fingerprint)) screen.fingerprints.push(view.fingerprint); }
 
   private remember(screen: GraphScreen, view: View): void {
@@ -549,13 +615,13 @@ class Explorer {
     return this.graph.screens.find((s) => s.fingerprints.includes(view.fingerprint) && (s.titles!.includes(view.title) || s.selections!.some((x) => x.join('\n') === view.selection.join('\n'))));
   }
 
-  /** 방금 누른 것의 형제(같은 화면의 같은 종류, 다른 글자)가 갔던 화면 가운데 이 화면과 닮은 것. 다르게 온 화면은 닮아도 따로 둔다 */
+  /** 방금 누른 것의 형제(같은 화면의 같은 종류, 다른 글자)가 갔던 화면 가운데 이 화면과 닮은 것. 고른 탭이 다르면 형제가 아니다(첫 화면의 '완료' 와 보관함 탭). 다르게 온 화면은 닮아도 따로 둔다 */
   private sibling(view: View, from: GraphScreen, action: GraphAction): GraphScreen | undefined {
     if (action.tool !== 'tap') return undefined;
     const kind = kindOfKey(action.element!);
     for (const m of this.out.get(from.id) ?? []) {
       const s = this.screens.get(m.to), by = from.actions.find((a) => a.id === m.action);
-      if (!s || s === from || by?.tool !== 'tap' || by.id === action.id || kindOfKey(by.element!) !== kind || s.location !== (view.location || undefined)) continue;
+      if (!s || s === from || by?.tool !== 'tap' || by.id === action.id || kindOfKey(by.element!) !== kind || !this.tabs.get(s.id)?.has(tabOf(view)) || s.location !== (view.location || undefined)) continue;
       const { labels, shape } = likeness(this.signatures.get(s.id)!, view.signature);
       if (s.titles!.includes(view.title) ? labels >= LOOK_ALIKE : labels >= LOOK_ALIKE_OTHER_TITLE && shape >= SAME_SHAPE) return s;
     }

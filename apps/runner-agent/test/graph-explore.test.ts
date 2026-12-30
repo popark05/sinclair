@@ -62,7 +62,7 @@ describe('sinclair-agent graph-explore', () => {
       }
     }
     const fast = new Acts();
-    expect(await go(APP, { app: fast })).toMatchObject({ code: 0, log: expect.stringMatching(/조작 한 번에 [\d.]+초 · 앱 띄우기 \d+번 · 한 번에 조작하고 보기 \d+번/) });
+    expect(await go(APP, { app: fast })).toMatchObject({ code: 0, log: expect.stringMatching(/조작 한 번에 [\d.]+초 · 앱 띄우기 \d+번 · 화면이 멎기를 더 기다린 시간 \d+초 · 한 번에 조작하고 보기 \d+번/) });
     expect(fast.acts).toBeGreaterThan(0);
     fs.rmSync(out, { recursive: true });
     const steady = new Acts();

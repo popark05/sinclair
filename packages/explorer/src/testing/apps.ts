@@ -27,7 +27,9 @@ export abstract class StackApp extends FakeEngine {
   constructor(readonly start: string, readonly appId = 'com.example.app') {
     super({ root: { ref: 'x', role: 'root' }, onTap: (n) => { this.tapped(n); return this.tree(); } });
     Object.assign(this.session, {
-      open: async () => this.launch(false), restart: async () => this.launch(false), reset: async () => this.launch(true),
+      /** 떠 있던 앱은 보던 화면 그대로 앞으로 온다 */
+      open: async () => { if (!this.stack.length) return this.launch(false); this.sessionCalls.push('open'); this.outside = false; this.setRoot(this.tree()); },
+      restart: async () => this.launch(false), reset: async () => this.launch(true),
       back: async () => { this.sessionCalls.push('back'); if (this.outside) this.outside = false; else this.stack.pop(); this.setRoot(this.tree()); },
     });
   }

@@ -135,7 +135,7 @@ export async function graphExplore(argv: string[], env: NodeJS.ProcessEnv, deps:
     await save(graph);
     const why = { done: '갈 수 있는 곳을 다 돎', budget: '조작 수를 다 씀', stopped: '신호로 멈춤', 'system-alert': 'iOS 시스템 알림창에 막힘(사람이 눌러야 한다)' }[endedBy];
     log(`graph-explore: 화면 ${graph.screens.length}개, 이동 ${graph.moves.length}개, 조작 ${graph.steps}번 — ${why}${detail ? `: ${detail}` : ''} → ${dir}`);
-    log(`걸린 시간 ${(stats.ms / 1000).toFixed(0)}초, 조작 한 번에 ${(stats.ms / 1000 / Math.max(1, graph.steps)).toFixed(2)}초 · 앱 띄우기 ${stats.launches}번${stats.settled ? ` · 한 번에 조작하고 보기 ${stats.settled}번, 누르기 전에 화면이 바뀜 ${stats.moved}번, 다시 해 본 이동 ${stats.rechecked}개 가운데 ${stats.corrected}개 고침` : ' · 예전 방식'}`);
+    log(`걸린 시간 ${(stats.ms / 1000).toFixed(0)}초, 조작 한 번에 ${(stats.ms / 1000 / Math.max(1, graph.steps)).toFixed(2)}초 · 앱 띄우기 ${stats.launches}번${stats.settled ? ` · 화면이 멎기를 더 기다린 시간 ${(stats.waitedMs / 1000).toFixed(0)}초 · 한 번에 조작하고 보기 ${stats.settled}번, 누르기 전에 화면이 바뀜 ${stats.moved}번, 다시 해 본 이동 ${stats.rechecked}개 가운데 ${stats.corrected}개 고침` : ' · 예전 방식'}`);
     return endedBy === 'stopped' ? EXIT.cancelled : endedBy === 'system-alert' ? EXIT.blocked : EXIT.ok;
   } catch (err) {
     if (err instanceof ModelConfigError) throw err;

@@ -128,6 +128,25 @@ describe('screenTests', () => {
     expect(routeTo(g, 's3')).toHaveLength(1);
   });
 
+  it('간 횟수가 같으면 먼저 간 곳을 믿고, 다른 길이 없는 화면에만 나머지를 쓴다', () => {
+    const screens = [scr('s1', { actions: [go('보관함'), go('메뉴')] }), scr('s2'), scr('s3'), scr('s4', { actions: [go('담은 것')] })];
+    const g = graph({ screens, moves: [{ from: 's1', to: 's2', action: 'tap:보관함', count: 1 }, { from: 's1', to: 's3', action: 'tap:보관함', count: 1 }] });
+    const labels = (x: ScreenGraph, to: string) => routeTo(x, to)?.map((h) => h.action.label);
+    expect([labels(g, 's2'), labels(g, 's3')]).toEqual([['보관함'], ['보관함']]);
+    expect(labels({ ...g, moves: [...g.moves, { from: 's1', to: 's4', action: 'tap:메뉴', count: 1 }, { from: 's4', to: 's3', action: 'tap:담은 것', count: 1 }] }, 's3')).toEqual(['메뉴', '담은 것']);
+  });
+
+  it('탭이 마지막에 본 화면을 다시 연 이동이나 화면 안의 뒤로 버튼보다, 처음부터 갈 수 있는 길로 간다', () => {
+    const tab = { selections: [['관심사']] };
+    const g = graph({
+      screens: [scr('s1', { actions: [go('검색'), go('보관함')] }), scr('s2', { actions: [go('관심사')] }), scr('s3', { actions: [go('관심사')] }), scr('s4', { ...tab, actions: [go('주제')] }), scr('s5', { ...tab, actions: [go('이웃')] }), scr('s6', { ...tab, actions: [go('Back')] })],
+      moves: [['s1', 's2', '검색'], ['s2', 's4', '관심사'], ['s4', 's5', '주제'], ['s1', 's3', '보관함'], ['s3', 's5', '관심사'], ['s3', 's6', '관심사'], ['s5', 's6', '이웃'], ['s6', 's5', 'Back']].map(([from, to, l], i) => ({ from: from!, to: to!, action: `tap:${l}`, count: i === 4 ? 3 : 1 })),
+    });
+    const code = (id: string) => screenTests(g, { screens: [id] }).tests[0]!.code.match(/\/\/ s\d+/g)!.map((x) => x.slice(3));
+    expect(code('s5')).toEqual(['s2', 's4', 's5']);
+    expect(code('s6')).toEqual(['s2', 's4', 's5', 's6']);
+  });
+
   it('스크롤한 뒤에 나타난 대상은 찾아 내려간 뒤 누른다', () => {
     const g = graph({
       screens: [scr('s1', { elements: [el({ key: 'list', role: 'list', does: ['scroll'], testId: 'feed', find: { testId: 'feed' } })], actions: [{ id: 'scroll:list', tool: 'scroll', label: 'scroll', element: 'list', find: { testId: 'feed' } }, go('아래 항목')] }), scr('s2')],

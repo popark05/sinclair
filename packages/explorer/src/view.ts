@@ -221,6 +221,30 @@ export function sameScreenOtherState(before: Pick<View, 'signature' | 'title'>, 
   return before.signature.size + after.signature.size - 2 * both <= MAX_STATE_DIFFERENCE || (resizes && samePage(before.signature, after.signature));
 }
 
+/** before 에 있던 요소가 모두 남고 더 늘었는가 */
+export const grew = (before: Pick<View, 'elements'>, after: Pick<View, 'elements'>): boolean => {
+  if (after.elements.length <= before.elements.length) return false;
+  const now = new Set(after.elements.map((e) => e.key));
+  return before.elements.every((e) => now.has(e.key));
+};
+
+/** 고른 탭. 켜 둔 체크박스(북마크)는 내용이다 */
+export const tabOf = (v: Pick<View, 'elements'>): string => v.elements.filter((e) => e.selected && !e.node.states?.checked).map((e) => e.label).sort().join('\n');
+
+/** 고른 탭만 바뀌고 떠난 화면의 내용은 모두 그대로인가: 탭 막대는 화면 밖에 있어 내용보다 먼저 바뀐다 */
+export const onlyTabMoved = (before: Pick<View, 'elements'>, after: Pick<View, 'elements'>): boolean => {
+  if (tabOf(before) === tabOf(after)) return false;
+  const tabs = new Set([...tabOf(before).split('\n'), ...tabOf(after).split('\n')]), now = new Set(after.elements.map((e) => e.key));
+  return before.elements.every((e) => tabs.has(e.label) || now.has(e.key));
+};
+
+/** 떠난 화면의 제목이 아직 있거나, 새 화면의 제목이 둘인가: 두 화면이 겹쳐 있을 수 있다. 아니면 버튼이 많이 같아도(늘 있는 탭·검색) 다 넘어온 것이다 */
+export const leavesTitle = (before: Pick<View, 'title'>, after: Pick<View, 'elements' | 'title'>): boolean =>
+  after.elements.some((e) => e.label === before.title) || after.elements.filter((e) => !e.does.length && !e.selected && e.label === after.title).length > 1;
+
+/** before 의 조작 대상 가운데 after 에도 있는 몫 */
+export const leftOf = (before: ReadonlySet<string>, after: ReadonlySet<string>): number => (before.size ? shared(before, after) / before.size : 0);
+
 export function likeness(a: ReadonlySet<string>, b: ReadonlySet<string>): { labels: number; shape: number } {
   const both = shared(a, b), all = a.size + b.size - both;
   const kinds = (s: ReadonlySet<string>): Map<string, number> => { const m = new Map<string, number>(); for (const x of s) { const k = x.replace(/\|[^|]*$/, ''); m.set(k, (m.get(k) ?? 0) + 1); } return m; };

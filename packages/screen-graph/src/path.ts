@@ -1,6 +1,6 @@
 // 화면 하나까지 가는 길(할 조작을 순서대로)과, 지금 화면이 기록된 어느 화면인지. 화면별 테스트와 Studio 의 '여기서 세션 시작' 이 같은 길을 쓴다.
 // 렌더러(브라우저)도 읽으므로 node 모듈을 쓰지 않는다.
-import { locateInTree, type GraphAction, type GraphElement, type GraphQuery, type GraphScreen, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
+import { isBackLabel, locateInTree, type GraphAction, type GraphElement, type GraphQuery, type GraphScreen, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
 import { flatTree } from './find.ts';
 import { avoided, routeTo, type Hop, type MoveRef } from './route.ts';
 
@@ -93,10 +93,15 @@ function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll
 
 /**
  * 여러 화면에 있는 같은 버튼(탭 막대)이 이번 이동에서만 평소와 다른 화면으로 갔는가. 탭은 그 탭에서 마지막에 본 화면을 다시 열기도 하므로, 그 이동은
- * 탐색할 때 앞서 연 화면 덕에 통한 것이다. 간 화면에도 그 버튼이 있어야 탭으로 본다: 카드의 '열기' 버튼은 화면마다 다른 곳으로 가는 것이 맞다
+ * 탐색할 때 앞서 연 화면 덕에 통한 것이다. 간 화면에도 그 버튼이 있어야 탭으로 본다: 카드의 '열기' 버튼은 화면마다 다른 곳으로 가는 것이 맞다.
+ * 간 화면에 그 버튼이 골라져 있으면 틀림없이 탭이다. 이때는 간 횟수와 상관없이 가장 먼저 간 곳이 그 탭의 첫 화면이다.
+ * 화면 안의 '뒤로' 버튼도 온 곳으로 돌아갈 뿐이라, 새 화면으로 가는 길로는 탐색할 때만 통한 것이다
  */
-function restoresLast(graph: ScreenGraph, { move }: Hop): boolean {
-  if (!graph.screens.find((s) => s.id === move.to)?.actions.some((a) => a.id === move.action)) return false;
+function restoresLast(graph: ScreenGraph, { move, action }: Hop): boolean {
+  const to = graph.screens.find((s) => s.id === move.to);
+  if (isBackLabel(action.label)) return true;
+  if (to?.selections?.some((s) => s.includes(action.label))) return graph.moves.find((m) => m.action === move.action)!.to !== move.to;
+  if (!to?.actions.some((a) => a.id === move.action)) return false;
   const times = new Map<string, number>();
   for (const m of graph.moves) if (m.action === move.action) times.set(m.to, (times.get(m.to) ?? 0) + m.count);
   return [...times.values()].some((n) => n > times.get(move.to)!);

@@ -104,6 +104,23 @@ describe('Inspector 가 보이는 탭', () => {
     await tab('녹화');
     expect(inspector()).toBeNull();
   });
+
+  it('경계선을 더블클릭해 접으면 다시 여는 버튼이 남고, 누르면 트리가 돌아온다. 다른 탭에는 버튼이 없다', async () => {
+    const reopen = () => screen.queryByRole('button', { name: '화면 트리 패널 열기' });
+    render(<Workspace api={full()} />);
+    await tab('테스트');
+    expect(await within(inspector()!).findByText('button "결제하기"')).toBeTruthy();
+    expect(reopen()).toBeNull();
+    await act(async () => { fireEvent.doubleClick(screen.getByRole('separator', { name: 'Inspector 크기 조절' })); });
+    expect(inspector()).toBeNull();
+    expect(reopen()).toBeTruthy();
+    await tab('세션');
+    expect(reopen()).toBeNull();
+    await tab('테스트');
+    await act(async () => { fireEvent.click(reopen()!); });
+    expect(within(inspector()!).getByText('button "결제하기"')).toBeTruthy();
+    expect(reopen()).toBeNull();
+  });
 });
 
 describe('기기 패널 접기', () => {
