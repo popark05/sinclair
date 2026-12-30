@@ -52,7 +52,9 @@ function AgentSection({ status, onCheck }: { status: AgentStatus | undefined; on
 
 const MODE: Record<ConnectionInfo['mode'], string> = { daemon: '실행기로 연결됨', own: '직접 연결됨', none: '기기 연결 없음' };
 const STATE: Record<string, string> = { device: '연결됨', connecting: '연결하고 있어요', unauthorized: '기기에서 USB 디버깅을 허용해 주세요', offline: '연결이 끊겼어요' };
-/** 연결이 정해지지 않은 기기가 있는 동안 목록을 다시 읽는 간격과 횟수(약 1분). 허용하지 않고 두면 그만 묻는다 */
+/** 폰을 이 머신의 다른 프로그램(adb server 등)이 쥐고 있다: 케이블이나 폰이 아니라 그 프로그램을 봐야 한다 */
+const stateText = (d: StudioDevice): string => (d.state === 'offline' && d.stateDetail?.includes('다른 프로그램') ? '다른 프로그램이 폰을 쓰고 있어요' : STATE[d.state] ?? d.state);
+/** 쓸 수 없는 기기가 있는 동안 목록을 다시 읽는 간격과 횟수(약 1분). 허용하지 않거나 끊긴 채 두면 그만 본다 */
 const SETTLE_POLL_MS = 2_000;
 const SETTLE_POLLS = 30;
 export const maskSerial = (id: string): string => `…${id.slice(-4)}`;
@@ -120,9 +122,9 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, setti
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [api]);
-  // 켠 직후의 '연결하고 있어요', 폰에서 막 허용한 것이 새로 고침 없이 바뀌게 한다
+  // 켠 직후의 '연결하고 있어요', 폰에서 막 허용한 것, 끊겼다 돌아온 폰이 새로 고침 없이 바뀌게 한다
   useEffect(() => {
-    if (!devices.some((d) => d.state === 'connecting' || d.state === 'unauthorized')) { settling.current = 0; return; }
+    if (devices.every((d) => d.state === 'device')) { settling.current = 0; return; }
     if (settling.current >= SETTLE_POLLS) return;
     const timer = setTimeout(() => { settling.current++; void load(); }, SETTLE_POLL_MS);
     return () => clearTimeout(timer);
@@ -179,7 +181,7 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, setti
         <Stack direction="horizontal" gap={2}>
           <Selector
             label="기기" isLabelHidden size="sm" variant="secondary" placeholder={devices.length ? '기기 선택' : '기기 없음'}
-            options={devices.map((d) => ({ value: d.id, label: deviceLabel(d), description: STATE[d.state] ?? d.state, disabled: d.state !== 'device' }))}
+            options={devices.map((d) => ({ value: d.id, label: deviceLabel(d), description: stateText(d), disabled: d.state !== 'device' }))}
             value={device} onChange={(v) => { if (v) pickDevice(v); }}
             isDisabled={devices.length === 0}
           />

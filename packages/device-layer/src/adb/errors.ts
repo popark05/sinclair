@@ -22,6 +22,12 @@ export class AdbConnectException extends AdbException {}
  */
 export class AdbUsbAccessException extends AdbConnectException {}
 
+/**
+ * 첫 인사(CNXN)에 답이 없음. adbd 는 허용하지 않은 컴퓨터의 인사에도 곧바로 답하므로, 앞 프로그램이 메시지를 반만 보내고 끝나
+ * 폰이 우리 인사를 그 나머지로 삼킨 것이다. 몇 번 더 말을 걸면 폰이 어긋난 것을 알아채고 USB 를 다시 붙인다.
+ */
+export class AdbNoAnswerException extends AdbConnectException {}
+
 /** 인증 거부(키 없음, 기기에서 허용 안 함). 같은 키로 재연결해도 소용없음 — 기기에서 허용해야 한다. */
 export class AdbAuthException extends AdbException {}
 

@@ -66,7 +66,7 @@ export class TcpTransport implements AdbTransport {
     });
   }
 
-  write(data: Uint8Array): Promise<void> {
+  write(...parts: Uint8Array[]): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       if (this.socket.destroyed) {
         reject(this.lastError ?? new Error('소켓이 닫혔습니다.'));
@@ -85,11 +85,13 @@ export class TcpTransport implements AdbTransport {
             }, this.writeTimeoutMs)
           : undefined;
       // 콜백은 데이터가 OS로 넘어간 뒤(역압이 걸리면 비워질 때까지) 호출된다.
-      this.socket.write(data, (err) => {
+      this.socket.cork();
+      parts.forEach((data, i) => this.socket.write(data, i < parts.length - 1 ? undefined : (err) => {
         if (timer) clearTimeout(timer);
         if (err) reject(err);
         else resolve();
-      });
+      }));
+      this.socket.uncork();
     });
   }
 

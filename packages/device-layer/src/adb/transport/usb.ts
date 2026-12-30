@@ -26,7 +26,7 @@ import {
   AdbUsbAccessException
 } from '../errors.ts';
 import { CMD_CNXN, CMD_OPEN, CONNECT_MAXDATA, CONNECT_PAYLOAD, CONNECT_VERSION, HEADER_LENGTH } from '../protocol/constants.ts';
-import { encodeMessage } from '../protocol/message.ts';
+import { encodeHeader } from '../protocol/message.ts';
 import { ADB_TRACE, adbTrace } from '../trace.ts';
 
 /** ADB 인터페이스 식별자(AOSP adb: ADB_CLASS/ADB_SUBCLASS/ADB_PROTOCOL). */
@@ -213,6 +213,8 @@ export class UsbTransport implements AdbTransport {
   private closed = false;
   private closeError: Error | undefined;
   private readLoop: Promise<void> = Promise.resolve();
+  /** 보내는 중인 메시지. 실패해도 풀린다 */
+  private writing: Promise<void> = Promise.resolve();
   private releasing: Promise<void> | undefined;
 
   private constructor(
@@ -292,14 +294,12 @@ export class UsbTransport implements AdbTransport {
     this.discarding = false;
   }
 
-  async write(data: Uint8Array): Promise<void> {
+  async write(...parts: Uint8Array[]): Promise<void> {
     if (this.closed) throw this.closeError ?? new AdbConnectionClosedException('USB 연결이 닫혔습니다.');
-    const { outEndpoint, packetSize } = this.adbInterface;
+    const sending = this.sendParts(parts, this.options.writeTimeoutMs);
+    this.writing = sending.catch(() => undefined);
     try {
-      await this.transferOut(outEndpoint, data);
-      if (data.length > 0 && data.length % packetSize === 0) {
-        await this.transferOut(outEndpoint, new Uint8Array(0));
-      }
+      await sending;
     } catch (e) {
       const error = isCancelled(e)
         ? new AdbTimeoutException(`USB 쓰기 시간 초과(${this.options.writeTimeoutMs}ms): 기기가 응답하지 않습니다.`, e)
@@ -328,9 +328,22 @@ export class UsbTransport implements AdbTransport {
 
   // ---- 내부 ----
 
-  private async transferOut(endpoint: number, data: Uint8Array, timeoutMs = this.options.writeTimeoutMs): Promise<void> {
-    const result = await this.device.transferOut(endpoint, data, timeoutMs);
+  private async sendParts(parts: Uint8Array[], timeoutMs: number): Promise<void> {
+    for (const data of parts) {
+      await this.transferOut(data, timeoutMs);
+      if (data.length > 0 && data.length % this.adbInterface.packetSize === 0) await this.transferOut(new Uint8Array(0), timeoutMs);
+    }
+  }
+
+  private async transferOut(data: Uint8Array, timeoutMs: number): Promise<void> {
+    const result = await this.device.transferOut(this.adbInterface.outEndpoint, data, timeoutMs);
     if (result.status !== 'ok') throw new Error(`transferOut status: ${result.status}`);
+  }
+
+  /** 닫으면서 보내는 메시지 하나. 기기가 받았으면 true */
+  private farewell(command: number, arg0: number, arg1: number, payload: string): Promise<boolean> {
+    const body = Buffer.from(payload);
+    return this.sendParts([encodeHeader(command, arg0, arg1, body), body], WAKE_WRITE_TIMEOUT).then(() => true, () => false);
   }
 
   /**
@@ -439,14 +452,13 @@ export class UsbTransport implements AdbTransport {
       // 취소(timeout)는 도착 중인 패킷을 버릴 수 있고, 읽기가 보류 중이면 인터페이스를 놓을 수도 없다.
       // 오류 경로에서도 보낸다: 기기가 사라졌으면 쓰기가 실패할 뿐이고, 살아 있으면(쓰기 timeout 등) 보류 읽기를 끝내 준다.
       // 로컬 스트림 id 0x7fffffff 는 연결이 쓰는 id(1부터 증가)와 겹치지 않는다.
-      const wake = encodeMessage({ command: CMD_OPEN, arg0: 0x7fffffff, arg1: 0, payload: Buffer.from('sinclair:wake\0') });
-      await this.transferOut(this.adbInterface.outEndpoint, wake, WAKE_WRITE_TIMEOUT).catch(() => undefined);
-      if (!(await this.readLoopEnds(WAKE_REPLY_TIMEOUT))) {
+      // 보내던 메시지가 있으면 그것부터 끝낸다. 끝나지 않으면(기기 정체) 이것도 닿지 않으므로 보내지 않는다.
+      const heard = (await settles(this.writing, WAKE_WRITE_TIMEOUT)) && (await this.farewell(CMD_OPEN, 0x7fffffff, 0, 'sinclair:wake\0'));
+      if (!(await settles(this.readLoop, WAKE_REPLY_TIMEOUT)) && heard) {
         // 핸드셰이크 전(허용을 기다리는 중 등)의 adbd 는 OPEN 을 무시한다. 인사에는 늘 답하므로 그것으로 읽기를 끝낸다.
         // 끝내지 못한 읽기는 이 프로세스에 남아 다음 연결이 받을 응답을 가로챈다
-        const hello = encodeMessage({ command: CMD_CNXN, arg0: CONNECT_VERSION, arg1: CONNECT_MAXDATA, payload: Buffer.from(CONNECT_PAYLOAD) });
-        await this.transferOut(this.adbInterface.outEndpoint, hello, WAKE_WRITE_TIMEOUT).catch(() => undefined);
-        await this.readLoopEnds(HELLO_REPLY_TIMEOUT);
+        await this.farewell(CMD_CNXN, CONNECT_VERSION, CONNECT_MAXDATA, CONNECT_PAYLOAD.toString());
+        await settles(this.readLoop, HELLO_REPLY_TIMEOUT);
       }
       await this.device.releaseInterface(this.adbInterface.interfaceNumber).catch(() => undefined);
       await this.device.close().catch(() => undefined);
@@ -454,12 +466,13 @@ export class UsbTransport implements AdbTransport {
     })();
     return this.releasing;
   }
+}
 
-  private async readLoopEnds(withinMs: number): Promise<boolean> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try { return await Promise.race([this.readLoop.then(() => true), new Promise<boolean>((r) => { timer = setTimeout(() => r(false), withinMs); })]); }
-    finally { clearTimeout(timer); }
-  }
+/** 이 시간 안에 끝났으면 true */
+async function settles(work: Promise<void>, withinMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([work.then(() => true), new Promise<boolean>((r) => { timer = setTimeout(() => r(false), withinMs); })]); }
+  finally { clearTimeout(timer); }
 }
 
 /** 점유 실패 시 사용자 안내(플랫폼별). */

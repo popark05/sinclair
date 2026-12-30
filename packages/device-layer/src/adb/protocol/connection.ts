@@ -17,6 +17,7 @@ import {
   AdbConnectException,
   AdbConnectionClosedException,
   AdbException,
+  AdbNoAnswerException,
   AdbProtocolException,
   AdbTimeoutException
 } from '../errors.ts';
@@ -43,6 +44,8 @@ export interface ConnectOptions {
   keyPair?: AdbKeyPair | undefined;
   /** CNXN/AUTH 응답 대기 시간(ms). 기본 10초. */
   handshakeTimeoutMs?: number | undefined;
+  /** 첫 인사의 답을 기다리는 시간(ms). 넘으면 AdbNoAnswerException. 기본은 handshakeTimeoutMs. */
+  helloTimeoutMs?: number | undefined;
   /** 공개키 전송 후 사용자의 허용을 기다리는 시간(ms). 기본 60초. */
   authTimeoutMs?: number | undefined;
   /** 이미 허용한 키가 아니라 공개키를 보냈다: 이제 기기가 화면에서 허용할지 묻는다 */
@@ -300,7 +303,10 @@ async function handshake(
   };
 
   await writer.writeConnect();
-  let message = await next(handshakeTimeout);
+  const helloTimeout = options.helloTimeoutMs ?? handshakeTimeout;
+  let message = await next(helloTimeout).catch((e: unknown) => {
+    throw e instanceof AdbTimeoutException ? new AdbNoAnswerException(`기기가 첫 인사에 답하지 않습니다(${helloTimeout}ms).`, e) : e;
+  });
 
   if (message.command === CMD_AUTH) {
     const { keyPair } = options;

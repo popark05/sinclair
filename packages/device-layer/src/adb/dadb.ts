@@ -47,6 +47,8 @@ export interface DadbOptions {
   readTimeoutMs?: number | undefined;
   /** 쓰기 정체 감지(ms). 기본 10초. */
   writeTimeoutMs?: number | undefined;
+  /** 첫 인사의 답을 기다리는 시간(ms). 살아 있는 adbd 는 USB 로 수 ms 안에 답한다. 기본: USB 2초, TCP 10초. */
+  helloTimeoutMs?: number | undefined;
   /** 사용자의 "USB 디버깅 허용"을 기다리는 시간(ms). */
   authTimeoutMs?: number | undefined;
   /** 기기가 화면에서 허용할지 묻기 시작했다(이미 허용한 키면 부르지 않는다). */
@@ -75,6 +77,7 @@ export interface DadbListOptions extends DadbOptions {
   usbBackend?: UsbBackend;
 }
 
+const USB_HELLO_TIMEOUT_MS = 2_000;
 const MIN_EMULATOR_PORT = 5555;
 const MAX_EMULATOR_PORT = 5585;
 
@@ -97,6 +100,8 @@ export class Dadb implements AdbOpener {
   private handshaking: AdbTransport | undefined;
   /** close 를 부른 횟수: 전송을 여는 사이에 닫혔는지 안다. */
   private closes = 0;
+  /** 끝냈다: 다시 연결하지 않는다 */
+  private disposed = false;
   private keyPair: Promise<AdbKeyPair | undefined> | undefined;
   /**
    * 우리가 설치한 reverse 규칙(remote → local). adbd는 연결이 끊기면 규칙을 지우므로,
@@ -144,7 +149,7 @@ export class Dadb implements AdbOpener {
           ...(options.writeTimeoutMs === undefined ? {} : { writeTimeoutMs: options.writeTimeoutMs })
         });
       },
-      options,
+      { ...options, helloTimeoutMs: options.helloTimeoutMs ?? USB_HELLO_TIMEOUT_MS },
       options.adbServerFallback ? serial : undefined
     );
   }
@@ -335,6 +340,7 @@ export class Dadb implements AdbOpener {
 
   /** 현재 연결(없거나 죽었으면 새로 만든다). */
   async connect(): Promise<AdbSession> {
+    if (this.disposed) throw new AdbConnectionClosedException('기기 연결을 끝냈습니다.');
     if (this.connection && !this.connection.isClosed) return this.connection;
     if (!this.connecting) {
       this.connecting = this.newConnection().finally(() => {
@@ -344,7 +350,10 @@ export class Dadb implements AdbOpener {
     return this.connecting;
   }
 
-  /** 지금 연결을 닫는다. 연결하는 중이면 그것도 그만두고 닫힐 때까지 기다린다(반쯤 연 연결을 두고 프로세스가 끝나지 않게). */
+  /**
+   * 지금 연결을 닫는다. 연결하는 중이면 그것도 그만두고 닫힐 때까지 기다린다(반쯤 연 연결을 두고 프로세스가 끝나지 않게).
+   * 다음 작업은 다시 연결한다. 더 쓰지 않을 것이면 dispose 를 부른다.
+   */
   async close(): Promise<void> {
     const connection = this.connection;
     this.connection = undefined;
@@ -354,13 +363,27 @@ export class Dadb implements AdbOpener {
     await this.connecting?.catch(() => undefined);
   }
 
+  /**
+   * 닫고 다시 연결하지 않는다. 하던 일은 연결이 끊기면 스스로 다시 연결하므로, close 만 하고 프로세스를 끝내면 그 새 연결이 메시지를
+   * 반만 보낸 채 죽어 폰이 다음 프로세스의 인사에 답하지 않는다(실기 SM-F936N: 다시 켠 Studio 가 28번 중 10번 연결하지 못함, 2026-12-30).
+   */
+  dispose(): Promise<void> {
+    this.disposed = true;
+    return this.close();
+  }
+
   toString(): string {
     return this.serial;
   }
 
   private async newConnection(): Promise<AdbSession> {
+    const closes = this.closes;
     const session = await this.openSession();
     await this.reapplyReverses(session);
+    if (closes !== this.closes) { // 막 붙은 순간에 닫았다
+      await session.close();
+      throw new AdbConnectionClosedException('연결하는 중에 닫았습니다.');
+    }
     this.connection = session;
     return session;
   }
@@ -369,8 +392,8 @@ export class Dadb implements AdbOpener {
   private async openSession(): Promise<AdbSession> {
     if (!this.openTransport) return this.openServerSession();
     try {
-      const keyPair = await this.resolveKeyPair();
       const closes = this.closes;
+      const keyPair = await this.resolveKeyPair();
       const transport = await this.openTransport();
       this.handshaking = transport;
       if (closes !== this.closes) {
@@ -379,6 +402,7 @@ export class Dadb implements AdbOpener {
       }
       const connection = await AdbConnection.connect(transport, {
         keyPair,
+        helloTimeoutMs: this.options.helloTimeoutMs,
         authTimeoutMs: this.options.authTimeoutMs,
         onApprovalRequested: () => this.options.onApprovalRequested?.(this.serial),
         readTimeoutMs: this.options.readTimeoutMs
