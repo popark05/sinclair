@@ -12,7 +12,7 @@ import { createSessionManager } from '../src/worker/sessions.ts';
 import { graphStart, walkToScreen } from '../src/worker/screen-walk.ts';
 import { exportTest } from '../src/shared/export.ts';
 import type { SessionEvent } from '../src/shared/studio-ipc.ts';
-import { ReaderEngine, readerGraph } from '../../../packages/screen-graph/test/reader.ts';
+import { ReaderEngine, readerGraph, tabbedGraph } from '../../../packages/screen-graph/test/reader.ts';
 import { change, shop, ShopEngine, shopGraphText, type Shop } from '../../../packages/screen-graph/test/shop.ts';
 
 const read = readScreenGraph(shopGraphText());
@@ -97,6 +97,35 @@ describe('탐색할 때와 상태가 달라진 앱', () => {
       expect(labels).toEqual(['주제', '과학', '소설 고르기', '소설 고르기']);
       expect(from.code.join('\n')).not.toContain('담기'); // 내보낸 테스트에도 하지 않은 것은 없다
     }
+  });
+
+  it('탭이 탐색 때와 다른 화면을 열 수 있으면 다른 길로 간다', async () => {
+    const g9 = tabbedGraph(), labels: string[] = [];
+    const from = await walkToScreen(new ReaderEngine(true), graphStart(g9, 's9'), { ...FAST, onStep: (_i, _n, label) => labels.push(label) });
+    expect([from.title, labels]).toEqual(['인물', ['주제', '역사', '인물 보기']]);
+  });
+
+  it('버튼이 기록과 다른 화면을 열면 앱을 다시 띄워 다른 길로 가고, 내보낼 코드에는 도착한 길만 남긴다', async () => {
+    const engine = new ReaderEngine(true);
+    engine.astray = [['shelf', '검색']];
+    const from = await walkToScreen(engine, graphStart(g, 's3'), FAST);
+    expect([from.title, engine.sessionCalls]).toEqual(['최근 검색어', ['restart', 'restart']]);
+    expect(from.code.join('\n')).toContain('주제');
+    expect(from.code.join('\n')).not.toMatch(/서재|검색'/);
+    // 지나는 화면에서 어긋나도(누를 버튼이 없다) 어긋난 그 이동을 피한다
+    const early = new ReaderEngine(true);
+    early.astray = [['explore', '서재']];
+    expect((await walkToScreen(early, graphStart(g, 's3'), FAST)).title).toBe('최근 검색어');
+  });
+
+  it('다른 길로도 못 가면 처음 막힌 까닭과 해 본 길의 수를 말하고, 누르지 않을 버튼이 있는 길은 해 보지 않는다', async () => {
+    const engine = new ReaderEngine(true);
+    engine.astray = [['shelf', '검색'], ['topics', '']];
+    await expect(walkToScreen(engine, graphStart(g, 's3'), FAST)).rejects.toThrow("'최근 검색어' 화면에 도착하지 못함. 지금은 '소설' 화면으로 보임 (다른 길로도 해 봄: 모두 2번)");
+    const shy = new ReaderEngine(true);
+    shy.astray = [['shelf', '검색']];
+    await expect(walkToScreen(shy, graphStart(g, 's3', { avoid: ['주제'] }), FAST)).rejects.toThrow(/도착하지 못함[^(]*$/);
+    expect(shy.sessionCalls).toEqual(['restart']);
   });
 
   it('준비가 정말 필요하면 한다: 펼쳐야 나오는 버튼은, 밀어서 못 찾으면 위로 돌아와 펼친다', async () => {

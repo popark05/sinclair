@@ -32,6 +32,8 @@ export const SCREENS = {
   topics: [words('주제'), icon, button('과학'), button('역사'), ...bar('주제')],
   science: [words('과학'), button('뒤로 가기'), button('책 열기'), KEEP.on],
   novels: [words('소설'), button('뒤로 가기'), button('모두 보기')],
+  history: [words('역사'), button('뒤로 가기'), button('고대'), button('중세'), button('근대'), ...bar('주제')],
+  people: [words('인물'), button('뒤로 가기'), button('나이 순'), ...bar('둘러보기')],
 } satisfies Record<string, GraphElement[]>;
 
 const tap = (e: GraphElement, label = e.name || e.key.split('|').pop() || e.role) => ({ id: `tap:${e.key}`, tool: 'tap' as const, label, element: e.key, ...(e.find ? { find: e.find } : {}) });
@@ -67,6 +69,23 @@ export function readerGraph(): ScreenGraph {
   };
 }
 
+/**
+ * 탭은 그 탭에서 마지막에 본 화면을 다시 연다. '인물'(s9)로 가는 이동은 '역사'(s8)에서 둘이 기록됐다: 시대를 모두 고르고 누른 '인물 보기' 와,
+ * 둘러보기 탭에 '인물' 을 열어 둔 채 누른 그 탭. 다른 화면에서 그 탭은 '오늘의 책' 으로 갔다
+ */
+export function tabbedGraph(): ScreenGraph {
+  const g = readerGraph();
+  const people = button('인물 보기'), first = tabOf('둘러보기');
+  const more: ScreenGraph['history'] = [
+    did('s2', first, 's1'), { launch: true, reset: false, arrived: 's1' }, did('s1', tabOf('주제'), 's5'), did('s5', first, 's1'), did('s1', tabOf('주제'), 's5'), did('s5', button('역사'), 's8'),
+    did('s8', button('고대'), 's8'), did('s8', button('중세'), 's8'), did('s8', button('근대'), 's8'), did('s8', people, 's9'), did('s8', first, 's9'),
+  ];
+  g.screens.push(scr('s8', '역사', SCREENS.history, { actions: [...SCREENS.history, people].filter((e) => e.does).map((e) => tap(e)) }), scr('s9', '인물', SCREENS.people, { selections: [['둘러보기'], ['주제']] }));
+  g.history.push(...more);
+  for (const h of more) if (!('launch' in h) && h.from !== h.arrived && !g.moves.some((m) => m.from === h.from && m.action === h.action)) g.moves.push({ from: h.from, to: h.arrived, action: h.action, count: 1 });
+  return g;
+}
+
 /** 그 화면의 트리. 탭과 글자가 든 버튼은 실제 기기처럼 안에 글자 노드를 따로 둔다 */
 export const treeOf = (elements: readonly GraphElement[]): SemanticNode => ({
   ref: '@', role: 'root', children: placed(elements).flatMap((e, i, all): SemanticNode[] => {
@@ -79,11 +98,13 @@ export const treeOf = (elements: readonly GraphElement[]): SemanticNode => ({
   }),
 });
 
-type At = 'explore' | 'shelf' | 'search' | 'topics' | 'science' | 'novels';
+type At = keyof Omit<typeof SCREENS, 'shelfEmpty'>;
 /** kept: 책을 담아 두었나. scrollable: 과학 화면을 밀면 '소설 고르기' 가 나온다 */
 export class ReaderEngine extends FakeEngine {
   private stack: At[] = ['explore'];
   private low = false;
+  /** 이 화면의 이 버튼은 기록과 달리 엉뚱한 화면을 연다 */
+  astray: ReadonlyArray<readonly [At, string]> = [];
   constructor(public kept: boolean) {
     super({ root: { ref: '@', role: 'root' }, onTap: (n) => this.go(n), onScroll: () => { this.low = this.at === 'science'; return this.tree(); } });
     const { restart } = this.session;
@@ -95,17 +116,21 @@ export class ReaderEngine extends FakeEngine {
     const shown = this.at === 'shelf' ? (this.kept ? SCREENS.shelf : SCREENS.shelfEmpty) : this.at === 'science' && this.low ? [words('과학'), button('뒤로 가기'), NOVELS] : SCREENS[this.at];
     const root = treeOf(shown.map(swap));
     if (this.at === 'science') root.children!.push({ ref: '@list', role: 'list' });
+    if (this.at === 'history') root.children!.push({ ref: '@people', role: 'button', name: '인물 보기' });
     if (this.at === 'topics') { const [icon] = root.children!.splice(1, 1); root.children![0] = { ref: '@top', role: 'group', children: [root.children![0]!, icon!] }; }
     return root;
   }
   private go(n: SemanticNode): SemanticNode {
     const label = n.name ?? n.text ?? ''; // 탭은 안의 글자를 누른다
     const tabs: Record<string, At> = { 둘러보기: 'explore', 서재: 'shelf', 주제: 'topics' };
-    if (n.ref.endsWith('.0')) this.stack = [tabs[label]!];
+    if (this.astray.some(([at, what]) => at === this.at && what === label)) this.stack.push('novels');
+    else if (n.ref.endsWith('.0')) this.stack = [tabs[label]!];
     else if (label === '담기' || label === '담기 취소') this.kept = !this.kept;
     else if (label === '검색' || !label) this.stack.push('search');
     else if (label === '뒤로 가기') this.stack.pop();
     else if (label === '과학') { this.stack.push('science'); this.low = false; }
+    else if (label === '역사') this.stack.push('history');
+    else if (label === '인물 보기') this.stack.push('people');
     else if (label === '소설 고르기' && this.at === 'science') this.stack.push('novels');
     return this.tree();
   }

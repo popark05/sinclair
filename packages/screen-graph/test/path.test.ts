@@ -4,7 +4,7 @@ import type { GraphElement, ScreenGraph, SemanticNode } from '@sinclair/protocol
 import { pathTo, placesOf, readScreenGraph, restartScreen, routeTo } from '../src/index.ts';
 import { flatTree } from '../src/find.ts';
 import { shopGraphText } from './shop.ts';
-import { readerGraph, SCREENS, treeOf } from './reader.ts';
+import { readerGraph, SCREENS, tabbedGraph, treeOf } from './reader.ts';
 
 const read = readScreenGraph(shopGraphText());
 if (!read.ok) throw new Error(read.errors.join('\n'));
@@ -85,6 +85,24 @@ describe('같은 버튼을 나눠 가진 화면들(탭 이름이 제목인 앱)'
     const nameless = { ...g, moves: g.moves.filter((m) => m.from !== 's2') }; // 검색 화면으로 가는 길이 이름 없는 버튼뿐
     const r = pathTo({ ...nameless, moves: nameless.moves.filter((m) => m.action !== 'tap:|button|검색') }, 's3');
     expect(r.ok && r.path.steps.map((s) => s.label)).toEqual(['주제', "이름 없는 버튼('최근 검색어'로 감)"]);
+  });
+
+  it('앞서 연 화면에 따라 가는 곳이 달라지는 탭은, 조작이 더 많아도 다른 길이 있으면 쓰지 않는다', () => {
+    const g9 = tabbedGraph();
+    const labels = (graph: ScreenGraph) => { const r = pathTo(graph, 's9'); return r.ok ? r.path.steps.map((s) => s.label) : r.reason; };
+    expect(labels(g9)).toEqual(['주제', '역사', '고대', '중세', '근대', '인물 보기']);
+    // 그 길뿐이면 그 길로라도 간다
+    expect(labels({ ...g9, moves: g9.moves.filter((m) => !m.action.endsWith('인물 보기')) })).toEqual(['주제', '역사', '둘러보기']);
+  });
+
+  it('지나지 않을 이동을 빼고 다시 찾는다', () => {
+    const first = pathTo(g, 's3');
+    if (!first.ok) throw new Error(first.reason);
+    const move = first.path.steps.at(-1)!.move!;
+    expect(move).toEqual({ from: 's2', action: 'tap:|button|검색' });
+    const other = pathTo(g, 's3', { without: [move] });
+    expect(other.ok && other.path.steps.map((s) => s.label)).toEqual(['주제', "이름 없는 버튼('최근 검색어'로 감)"]);
+    expect(pathTo(g, 's3', { without: [move, { from: 's1', action: 'tap:|tab|주제' }] }).ok).toBe(false);
   });
 
   it('화면을 하나 더 지나도 준비 조작이 없는 길로 간다', () => {
