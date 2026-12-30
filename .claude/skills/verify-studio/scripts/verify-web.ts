@@ -128,10 +128,10 @@ async function main(): Promise<void> {
   check('현재 앱 = 지금 페이지 URL(툴바 시작 URL 칸)', fgText.includes(`현재 페이지: ${url}`) && (await nav.getByPlaceholder('https://…').inputValue()) === url, fgText);
 
   await win.getByRole('button', { name: '설정', exact: true }).click();
-  await win.getByLabel('control-plane 주소').fill(controlPlane);
+  await win.getByLabel('테스트 서버 주소').fill(controlPlane);
   await win.getByLabel('테스트 폴더').fill(studioTests);
   await win.getByRole('button', { name: '설정 저장' }).click();
-  await toolbarStatus.getByText('설정 저장함').waitFor({ timeout: 10_000 });
+  await toolbarStatus.getByText('설정을 저장했어요').waitFor({ timeout: 10_000 });
 
   // 화면 클릭 = 그 자리 클릭 + 노드 선택: 아이디 칸
   const box = (await screen.boundingBox())!;
@@ -149,7 +149,7 @@ async function main(): Promise<void> {
     return sum !== prev;
   }, beforeClick, { timeout: 2_000 }).then(() => true, () => false);
   check('실시간 화면이 클릭을 곧바로 보인다(2초 안 — 트리 폴링보다 빨리)', changed);
-  const candidates = win.getByRole('list', { name: 'locator 후보' });
+  const candidates = win.getByRole('list', { name: '요소 찾는 코드' });
   await win.getByText('속성', { exact: true }).first().click();
   await candidates.waitFor({ timeout: 10_000 });
   const candText = await candidates.innerText();
@@ -165,7 +165,7 @@ async function main(): Promise<void> {
   await tab('세션');
 
   // ───────────── 에이전트 세션: 처음부터 = 그 URL 을 새 탭으로 ─────────────
-  const ready = win.getByText(/^모델 /);
+  const ready = win.getByText(/^AI 연결됨/);
   await ready.waitFor({ timeout: 30_000 });
   const fresh = win.getByRole('checkbox', { name: '앱 처음부터 시작' });
   check('"앱 처음부터 시작" 이 기본으로 켜짐(시작 URL)', await fresh.isChecked());
@@ -178,21 +178,21 @@ async function main(): Promise<void> {
   check('세션 성공(턴 타임라인 + 결과)', resultText.startsWith('성공'), `${resultText.replace(/\s+/g, ' ').slice(0, 100)} | 턴: ${turns.map((s) => s.split('\n')[0]).join(' / ')}`);
   await shot('02-session');
 
-  await win.getByPlaceholder(/지금 화면에서 참이어야 할 문장/).fill(statement);
-  await win.getByRole('button', { name: '판정', exact: true }).click();
-  const judged = win.getByRole('list', { name: '판정' }).getByRole('listitem').first();
+  await win.getByPlaceholder(/지금 화면이 어때야 하나요/).fill(statement);
+  await win.getByRole('button', { name: '화면 확인', exact: true }).click();
+  const judged = win.getByRole('list', { name: '확인한 것' }).getByRole('listitem').first();
   await judged.waitFor({ timeout: REAL ? 60_000 : 20_000 });
-  check('지금 화면 판정 = 참', (await judged.innerText()).startsWith('참'), (await judged.innerText()).split('\n')[0]);
+  check('지금 화면 판정 = 참', (await judged.innerText()).startsWith('맞아요'), (await judged.innerText()).split('\n')[0]);
   await tab('테스트');
   await win.getByText('화면 트리', { exact: true }).first().click();
   await win.getByPlaceholder('역할·이름·testId').fill('환영');
   await win.locator('section[aria-label="Inspector"]').getByText(/heading "환영합니다"/).first().click();
   await tab('세션');
-  await win.getByRole('button', { name: '요소 판정' }).click();
-  const elementItem = win.getByRole('list', { name: '판정' }).getByRole('listitem').nth(1);
+  await win.getByRole('button', { name: '요소 확인' }).click();
+  const elementItem = win.getByRole('list', { name: '확인한 것' }).getByRole('listitem').nth(1);
   await elementItem.waitFor({ timeout: 15_000 });
   const elementText = (await elementItem.innerText()).split('\n')[0]!;
-  check('요소 판정 = 통과(제목 노드 · 보인다, 모델 없음)', /^통과 · expect\(screen\.getBy\w+\(.*\)\)\.toBeVisible\(\)$/.test(elementText), elementText);
+  check('요소 판정 = 통과(제목 노드 · 보인다, 모델 없음)', /^맞아요 · expect\(screen\.getBy\w+\(.*\)\)\.toBeVisible\(\)$/.test(elementText), elementText);
 
   // ───────────── 내보내기 ─────────────
   await win.getByRole('button', { name: '코드 보기' }).click();
@@ -202,28 +202,28 @@ async function main(): Promise<void> {
   await exportPanel.getByPlaceholder('테스트 이름').fill(testName);
   const copy = async (): Promise<string> => {
     await exportPanel.getByRole('button', { name: '복사' }).click();
-    await exportPanel.getByText('클립보드에 복사함').waitFor({ timeout: 5_000 });
+    await exportPanel.getByText('복사했어요').waitFor({ timeout: 5_000 });
     return studio.evaluate(({ clipboard }) => clipboard.readText()) as Promise<string>;
   };
   const naturalCode = await copy();
   check('자연어 내보내기(app.restart(URL) + act + assert)', naturalCode.includes(`await app.restart('${url}')`) && naturalCode.includes('await agent.act(') && naturalCode.includes('await agent.assert('), `${naturalCode.split('\n').length}줄`);
-  await exportPanel.getByRole('button', { name: '녹화 캐시에 저장' }).click();
-  const saved = exportPanel.getByText(/녹화 캐시에 저장함|녹화 저장 실패/);
+  await exportPanel.getByRole('button', { name: '녹화로 저장' }).click();
+  const saved = exportPanel.getByText(/녹화로 저장했어요|녹화로 저장하지 못했어요/);
   await saved.waitFor({ timeout: 15_000 });
-  check('녹화 캐시에 저장(웹 키: 엔진 web·origin)', (await saved.innerText()).startsWith('녹화 캐시에 저장함'), await saved.innerText());
-  await exportPanel.getByText('결정적', { exact: true }).click();
+  check('녹화 캐시에 저장(웹 키: 엔진 web·origin)', (await saved.innerText()).startsWith('녹화로 저장했어요'), await saved.innerText());
+  await exportPanel.getByText('고정 코드', { exact: true }).click();
   await exportPanel.getByPlaceholder('테스트 이름').fill(`${testName} · 결정적`);
   await sleep(300);
   const detCode = await copy();
-  check('결정적 내보내기(app.restart(URL) + getByTestId·getByRole + 요소 판정 expect)', detCode.includes(`await app.restart('${url}')`) && detCode.includes("getByTestId('username')") && detCode.includes(`await ${elementText.replace(/^통과 · /, '')};`), detCode.split('\n').filter((l) => l.includes('screen.get')).map((l) => l.trim()).join(' | ').slice(0, 200));
+  check('결정적 내보내기(app.restart(URL) + getByTestId·getByRole + 요소 판정 expect)', detCode.includes(`await app.restart('${url}')`) && detCode.includes("getByTestId('username')") && detCode.includes(`await ${elementText.replace(/^맞아요 · /, '')};`), detCode.split('\n').filter((l) => l.includes('screen.get')).map((l) => l.trim()).join(' | ').slice(0, 200));
   await shot('03-export');
 
-  await exportPanel.getByText('자연어', { exact: true }).click();
+  await exportPanel.getByText('AI 문장', { exact: true }).click();
   await exportPanel.getByPlaceholder('테스트 이름').fill(`${testName} · Cycle`);
-  await exportPanel.getByRole('button', { name: 'Cycle 로 실행' }).click();
-  const registered = exportPanel.getByText(/Cycle studio-\S+ 등록|Cycle 로 실행 실패/);
+  await exportPanel.getByRole('button', { name: '서버에서 실행' }).click();
+  const registered = exportPanel.getByText(/서버에 올렸어요: studio-\S+|서버에서 실행하지 못했어요/);
   await registered.waitFor({ timeout: 20_000 });
-  const cycleId = /Cycle (studio-\S+) 등록/.exec(await registered.innerText())?.[1];
+  const cycleId = /서버에 올렸어요: (studio-\S+)/.exec(await registered.innerText())?.[1];
   const cv = cycleId ? await (await fetch(`${controlPlane}/cycles/${cycleId}`)).json() as { targetSelectors?: Record<string, { platform?: string; deviceId?: string }> } : {};
   const sel = Object.values(cv.targetSelectors ?? {})[0];
   check('Cycle 로 실행: 웹 타깃(platform web, 기기 조건 없음 — 아무 브라우저 슬롯)', sel?.platform === 'web' && sel.deviceId === undefined, JSON.stringify(sel));
@@ -236,24 +236,24 @@ async function main(): Promise<void> {
   await recRow.waitFor({ timeout: 10_000 });
   check('녹화 탭: 세션이 저장한 녹화가 목록에(툴바 시작 URL 의 origin 으로 거름)', true, (await recRow.innerText()).replace(/\s+/g, ' ').slice(0, 120));
   await recRow.click();
-  const recSteps = win.getByRole('table', { name: '녹화 스텝' });
+  const recSteps = win.getByRole('table', { name: '녹화 단계' });
   await recSteps.waitFor({ timeout: 10_000 });
   const rowsBefore = await recSteps.getByRole('row').count() - 1;
-  await recSteps.getByRole('button', { name: '스텝 지우기' }).first().click(); // 아이디 입력 — 이 페이지는 아이디 없이도 로그인된다
+  await recSteps.getByRole('button', { name: '단계 지우기' }).first().click(); // 아이디 입력 — 이 페이지는 아이디 없이도 로그인된다
   await win.getByRole('textbox', { name: '고친 사람' }).fill('verify-studio');
   await win.getByRole('textbox', { name: '고친 사유' }).fill('아이디 입력 없이도 로그인됨');
   await win.getByRole('button', { name: '저장', exact: true }).click();
   const recStatus = win.getByRole('status', { name: '녹화 상태' });
-  await recStatus.getByText(/저장함|실패/).waitFor({ timeout: 10_000 });
+  await recStatus.getByText(/저장했어요/).waitFor({ timeout: 10_000 });
   const savedKey = ((await (await fetch(`${controlPlane}/cache?q=${encodeURIComponent(testName)}`)).json()) as Array<{ key: string }>)[0]?.key;
   const savedEntry = savedKey ? await (await fetch(`${controlPlane}/cache/${savedKey}`)).json() as { actions: unknown[]; edits?: Array<{ by: string; reason: string }> } : undefined;
   check('스텝 지우고 이름·사유로 저장 → control-plane 녹화에 반영·편집 이력', rowsBefore === 2 && savedEntry?.actions.length === 1 && savedEntry.edits?.at(-1)?.by === 'verify-studio', `${rowsBefore} → ${savedEntry?.actions.length} 스텝, 이력 ${JSON.stringify(savedEntry?.edits?.at(-1) ?? null)}`);
   await win.getByRole('button', { name: '이 기기에서 재생' }).click();
-  await recStatus.getByText(/재생 \d+\/\d+/).waitFor({ timeout: 30_000 });
+  await recStatus.getByText(/끝까지 재생했어요|멈췄어요/).waitFor({ timeout: 30_000 });
   const replayText = await recStatus.innerText();
-  check('이 기기에서 재생: 고친 녹화가 웹 기기에서 끝까지(모델 없음)', /재생 1\/1 — 녹화대로 끝까지 됨/.test(replayText), replayText);
+  check('이 기기에서 재생: 고친 녹화가 웹 기기에서 끝까지(모델 없음)', /1단계를 녹화대로 끝까지 재생했어요/.test(replayText), replayText);
   await win.getByRole('button', { name: '앞 모습으로 되돌리기' }).click();
-  await recStatus.getByText(/앞 모습으로 되돌림|되돌리기 실패|앞 모습이 없음/).waitFor({ timeout: 10_000 });
+  await recStatus.getByText(/앞 모습으로 되돌렸어요|앞 모습이 없어요/).waitFor({ timeout: 10_000 });
   const restored = savedKey ? await (await fetch(`${controlPlane}/cache/${savedKey}`)).json() as { actions: unknown[] } : undefined;
   check('앞 모습으로 되돌리기 → 고치기 전 녹화(스텝 2)', restored?.actions.length === 2 && (await recSteps.getByRole('row').count()) - 1 === 2, `스텝 ${restored?.actions.length}`);
   await shot('05-recordings');

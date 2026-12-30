@@ -75,6 +75,9 @@ export function Workspace({ api }: { api: StudioApi }) {
   const worker = useWorkerStatus(api);
   const [centerTab, setCenterTab] = useState<TabId>('session');
   const { reports, log, dotOf, current } = useActivities(centerTab);
+  // 알림의 '설정 열기': 설정 창은 툴바가 갖고 있다
+  const [settingsRequest, setSettingsRequest] = useState(0);
+  const openSettings = useCallback(() => setSettingsRequest((n) => n + 1), []);
   const [logOpen, setLogOpen] = useState(false);
   const tabShown: Record<TabId, boolean> = { session: true, tests: !!api.tests, trace: !!api.trace, recordings: !!api.recordings, explore: !!api.graphs, graph: !!api.graphs };
   const go = (t: TabId): void => { if (tabShown[t]) setCenterTab(t); };
@@ -141,7 +144,7 @@ export function Workspace({ api }: { api: StudioApi }) {
   // AppShell 이 뷰포트(100dvh)를 채우고, 그 안의 ide 레이아웃이 height fill 로 남은 높이를 채운다(루트에 높이가 없으면 내용만큼만 자란다)
   return (
     <AppShell height="fill" contentPadding={0} variant="section" mobileNav={false}
-      topNav={<Toolbar api={api} onDeviceChange={(id, label) => { setDeviceId(id); setDeviceLabel(label ?? ''); }} onAppChange={setAppId} {...(selectRequest ? { selectRequest } : {})} />}>
+      topNav={<Toolbar api={api} onDeviceChange={(id, label) => { setDeviceId(id); setDeviceLabel(label ?? ''); }} onAppChange={setAppId} settingsRequest={settingsRequest} {...(selectRequest ? { selectRequest } : {})} />}>
     <Layout
       height="fill"
       content={
@@ -152,7 +155,7 @@ export function Workspace({ api }: { api: StudioApi }) {
               <>
                 {!startPanel.isCollapsed && (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
-                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} paused={deviceBusy} inUse={deviceInUse} onLiveChange={setLiveOn} />
+                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} usedBy={sessionBusy ? 'session' : runBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} />
                   </LayoutPanel>
                 )}
                 <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} resizable={startPanel.props} label="기기 패널 크기 조절" />
@@ -171,7 +174,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
                           <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
-                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onActivity={reports.tests} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
+                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onActivity={reports.tests} onOpenSettings={openSettings} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
                           </StackItem>
                         ) : null}
                         {api.trace ? (
@@ -181,13 +184,13 @@ export function Workspace({ api }: { api: StudioApi }) {
                         ) : null}
                         {api.recordings ? (
                           <StackItem size="fill" style={centerTab === 'recordings' ? styles.editorArea : styles.hidden}>
-                            <RecordingsPanel api={api} active={centerTab === 'recordings'} deviceId={deviceId} appId={appId} onBusyChange={setReplayBusy} onActivity={reports.recordings} />
+                            <RecordingsPanel api={api} active={centerTab === 'recordings'} deviceId={deviceId} appId={appId} onBusyChange={setReplayBusy} onActivity={reports.recordings} onOpenSettings={openSettings} />
                           </StackItem>
                         ) : null}
                         {api.graphs ? (
                           <>
                             <StackItem size="fill" style={centerTab === 'explore' ? styles.editorArea : styles.hidden}>
-                              <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onActivity={reports.explore} active={centerTab === 'explore'} onOpenGraph={(id) => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); }} />
+                              <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onActivity={reports.explore} onOpenSettings={openSettings} active={centerTab === 'explore'} onOpenGraph={(id) => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); }} />
                             </StackItem>
                             <StackItem size="fill" style={centerTab === 'graph' ? styles.editorArea : styles.hidden}>
                               <GraphPanel api={api} active={centerTab === 'graph'} openRequest={graphRequest} onStartSession={(s) => { setSessionStart(s); setCenterTab('session'); }} />
@@ -195,7 +198,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                           </>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
-                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onActivity={reports.session} active={centerTab === 'session'} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
+                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onActivity={reports.session} onOpenSettings={openSettings} active={centerTab === 'session'} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
                         </StackItem>
                       </Stack>
                     </LayoutContent>

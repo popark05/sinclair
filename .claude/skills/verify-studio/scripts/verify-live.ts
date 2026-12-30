@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     win = await e.firstWindow();
   }
   try {
-    await win.getByText('직접', { exact: true }).waitFor({ timeout: 60_000 });
+    await win.getByText('직접 연결됨', { exact: true }).waitFor({ timeout: 60_000 });
     // Android 기기 고르기(툴바 라벨은 모델·끝 4자리)
     const combo = win.getByRole('combobox', { name: '기기' });
     await combo.click();
@@ -71,7 +71,7 @@ async function main(): Promise<void> {
     const t0 = Date.now();
     const canvas = win.getByRole('img', { name: /^실시간 화면/ });
     await canvas.waitFor({ timeout: 60_000 }).catch(async (err: unknown) => {
-      const why = await win.getByText(/실시간 화면 끔/).first().innerText({ timeout: 1_000 }).catch(() => '(사유 표시 없음)');
+      const why = await win.getByText(/실시간 화면 대신 사진으로/).first().innerText({ timeout: 1_000 }).catch(() => '(사유 표시 없음)');
       throw new Error(`실시간 화면이 뜨지 않음: ${why} (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`);
     });
     // 첫 디코드 프레임이 그려질 때까지(canvas 요소는 설정만 와도 생긴다 — 기본 300×150)
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
     check('패널 조작(위로 드래그)이 실시간 화면에 곧바로(2초 안)', changed >= 0 && changed < 2_000, changed >= 0 ? `${changed}ms(놓음 → IPC → 기기 스와이프 → 화면 → 인코드 → 디코드 → canvas, 표본 10% 넘게 바뀜)` : '5초 안에 바뀌지 않음');
     await win.getByRole('button', { name: '홈', exact: true }).click(); // 되돌려 둔다
     }
-    const note = await win.getByText(/실시간 화면 끔/).count();
+    const note = await win.getByText(/실시간 화면 대신 사진으로/).count();
     check('스트림이 끊기지 않음(스냅샷으로 돌아가지 않음)', note === 0);
   } finally {
     await studio.close().catch(() => {});

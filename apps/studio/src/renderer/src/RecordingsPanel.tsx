@@ -11,6 +11,7 @@ import type { CacheEntry, CacheTarget } from '@sinclair/protocol';
 import type { RecordingSummaryView, StudioApi } from '../../shared/studio-ipc.ts';
 import { describeTarget, removeAction, removeAnchor, setTarget, setText } from '../../shared/recording-edit.ts';
 import { ipcErrorMessage as message } from './labels.ts';
+import { ProblemBanner, type Problem } from './problem.tsx';
 import type { Activity } from './activity.tsx';
 
 const styles: Record<string, CSSProperties> = {
@@ -24,7 +25,7 @@ const BY_KEY = 'sinclair.recordings.by';
 const appFilterOf = (app: string): string => { try { const u = new URL(app); return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : app; } catch { return app; } };
 const when = (iso: string): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }); };
 
-export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange, onActivity }: { api: StudioApi; active: boolean; deviceId: string; appId: string; onBusyChange?: (busy: boolean) => void; /** 탭의 점과 아래 상태 줄(재생만) */ onActivity?: (a: Activity | undefined) => void }) {
+export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange, onActivity, onOpenSettings }: { onOpenSettings?: () => void; api: StudioApi; active: boolean; deviceId: string; appId: string; onBusyChange?: (busy: boolean) => void; /** 탭의 점과 아래 상태 줄(재생만) */ onActivity?: (a: Activity | undefined) => void }) {
   const rec = api.recordings!;
   const [q, setQ] = useState('');
   const [items, setItems] = useState<RecordingSummaryView[]>();
@@ -33,12 +34,15 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange, on
   const [by, setBy] = useState(() => { try { return localStorage.getItem(BY_KEY) ?? ''; } catch { return ''; } });
   const [reason, setReason] = useState('');
   const [status, setStatus] = useState('');
+  const [problem, setProblem] = useState<Problem>();
+  /** 목록을 못 받은 까닭. '녹화가 없다' 와 다르다: 서버에 연결하지 못했는데 없다고 말하던 것(C1) */
+  const [loadError, setLoadError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (query = q): Promise<void> => {
     // 성공해도 상태 문구는 그대로 둔다 — 저장·지우기 뒤 목록을 다시 읽을 때 그 결과 문구를 지우지 않게
-    try { setItems(await rec.list({ ...(appId ? { app: appFilterOf(appId) } : {}), ...(query.trim() ? { q: query.trim() } : {}) })); }
-    catch (e) { setItems([]); setStatus(`목록을 못 읽음: ${message(e)}`); }
+    try { const list = await rec.list({ ...(appId ? { app: appFilterOf(appId) } : {}), ...(query.trim() ? { q: query.trim() } : {}) }); setItems(list); setLoadError(undefined); }
+    catch (e) { setItems(undefined); setLoadError(e); }
   }, [rec, appId, q]);
   // 탭이 보일 때·툴바 앱이 바뀔 때 다시 읽는다(시작 때 한 번만 읽지 않는다 — 알려진 실수)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -49,55 +53,55 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange, on
       const r = await rec.get(s.key);
       setOpen({ key: s.key, summary: s, original: r.entry, draft: r.entry, ...(r.deleted ? { deleted: true as const } : {}), hasPrevious: !!r.previous || s.deleted });
       setEditing(undefined); setReason(''); setStatus('');
-    } catch (e) { setStatus(`열지 못함: ${message(e)}`); }
+    } catch (e) { setProblem({ title: '녹화를 열지 못했어요', error: e }); }
   };
-  const change = (f: (e: CacheEntry) => CacheEntry): void => { if (!open) return; try { setOpen({ ...open, draft: f(open.draft) }); setStatus(''); } catch (e) { setStatus(message(e)); } };
+  const change = (f: (e: CacheEntry) => CacheEntry): void => { if (!open) return; try { setOpen({ ...open, draft: f(open.draft) }); setStatus(''); } catch (e) { setProblem({ title: '이렇게는 고칠 수 없어요', error: e }); } };
   const dirty = !!open && JSON.stringify(open.draft) !== JSON.stringify(open.original);
-  const run = async (label: string, f: () => Promise<string>): Promise<void> => {
-    setBusy(true); onBusyChange?.(true); setStatus(`${label}…`);
-    try { setStatus(await f()); } catch (e) { setStatus(`${label} 실패: ${message(e)}`); } finally { setBusy(false); onBusyChange?.(false); }
+  const run = async (label: string, failed: string, f: () => Promise<string>): Promise<void> => {
+    setBusy(true); onBusyChange?.(true); setProblem(undefined); setStatus(`${label} 있어요`);
+    try { setStatus(await f()); } catch (e) { setStatus(''); setProblem({ title: failed, error: e }); } finally { setBusy(false); onBusyChange?.(false); }
   };
-  const save = (): Promise<void> => run('저장', async () => {
+  const save = (): Promise<void> => run('저장하고', '저장하지 못했어요', async () => {
     const saved = await rec.save(open!.key, open!.draft, by.trim(), reason.trim());
     try { localStorage.setItem(BY_KEY, by.trim()); } catch { /* 저장 못 해도 된다 */ }
     setOpen({ ...open!, original: saved, draft: saved, hasPrevious: true });
     setReason(''); void load();
-    return `저장함 — 노드들이 다음 실행부터 고친 녹화로 재생한다(앞 모습으로 되돌릴 수 있음)`;
+    return '저장했어요. 다음 실행부터 고친 녹화로 재생해요. 앞 모습으로 되돌릴 수 있어요';
   });
-  const replay = (): Promise<void> => run('재생', async () => {
+  const replay = (): Promise<void> => run('재생하고', '재생하지 못했어요', async () => {
     onActivity?.({ state: 'running', text: '녹화를 재생하고 있어요' });
     const r = await rec.replay(deviceId, open!.key, appId ? { restartApp: appId } : undefined).catch((e: unknown) => { onActivity?.({ state: 'fail', text: `재생하지 못했어요 · ${message(e)}` }); throw e; });
     onActivity?.(r.outcome === 'replayed' ? { state: 'ok', text: '녹화대로 끝까지 재생했어요' } : { state: 'fail', text: `재생이 ${r.executed}/${r.total} 단계에서 멈췄어요` });
-    return r.outcome === 'replayed' ? `재생 ${r.executed}/${r.total} — 녹화대로 끝까지 됨` : `재생 ${r.executed}/${r.total} 에서 멈춤: ${r.reason ?? r.outcome}`;
+    return r.outcome === 'replayed' ? `${r.total}단계를 녹화대로 끝까지 재생했어요` : `${r.executed}/${r.total}단계에서 멈췄어요: ${r.reason ?? r.outcome}`;
   });
-  const remove = (): Promise<void> => run('지우기', async () => {
+  const remove = (): Promise<void> => run('지우고', '지우지 못했어요', async () => {
     await rec.remove(open!.key);
     setOpen({ ...open!, deleted: true, hasPrevious: true }); void load();
-    return '지움 — 다음 실행이 다시 녹화한다(앞 모습으로 되돌릴 수 있음)';
+    return '지웠어요. 다음 실행 때 다시 녹화해요. 앞 모습으로 되돌릴 수 있어요';
   });
-  const restore = (): Promise<void> => run('되돌리기', async () => {
+  const restore = (): Promise<void> => run('되돌리고', '되돌리지 못했어요', async () => {
     const r = await rec.restore(open!.key);
-    if (r === 'no-previous') return '되돌릴 앞 모습이 없음';
+    if (r === 'no-previous') return '되돌릴 앞 모습이 없어요';
     await openItem(open!.summary); void load();
-    return '앞 모습으로 되돌림';
+    return '앞 모습으로 되돌렸어요';
   });
 
   return (
     <Stack as="section" aria-label="녹화" direction="vertical" gap={3} style={styles.panel}>
       <Stack direction="horizontal" gap={2}>
-        <TextInput type="search" label="녹화 검색" isLabelHidden size="sm" placeholder="테스트 이름·지시 (Enter)" value={q} onChange={setQ}
+        <TextInput type="search" label="녹화 검색" isLabelHidden size="sm" placeholder="테스트 이름이나 목표로 찾기" value={q} onChange={setQ}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void load(q); } }} />
         <Button label="새로 고침" size="sm" variant="ghost" onClick={() => void load()} />
-        <Text type="supporting" color="secondary" maxLines={1}>{appId ? `앱 ${appFilterOf(appId)} 의 녹화` : '모든 앱의 녹화(툴바에 앱을 넣으면 거른다)'}</Text>
+        <Text type="supporting" color="secondary" maxLines={1}>{appId ? `${appFilterOf(appId)} 앱의 녹화만 보여요` : '모든 앱의 녹화가 보여요. 위에 앱을 넣으면 그 앱만 보여요'}</Text>
       </Stack>
-      {items === undefined ? <Text type="supporting" color="secondary">불러오는 중…</Text> : items.length === 0 ? (
-        <EmptyState isCompact title="녹화 없음" description="자연어 테스트(agent.act)가 검증까지 통과하면 녹화가 생긴다. 설정의 control-plane 을 확인." />
+      {loadError !== undefined ? <ProblemBanner problem={{ title: '녹화 목록을 불러오지 못했어요', error: loadError }} onRetry={() => void load()} onOpenSettings={onOpenSettings} /> : items === undefined ? <Text type="supporting" color="secondary">불러오고 있어요</Text> : items.length === 0 ? (
+        <EmptyState isCompact title={q.trim() || appId ? '조건에 맞는 녹화가 없어요' : '아직 녹화가 없어요'} description="세션을 녹화로 저장하거나, AI 문장으로 된 테스트가 통과하면 여기에 생겨요" />
       ) : (
         <StackItem style={styles.list}>
           <List aria-label="녹화 목록" density="compact">
             {items.map((s) => (
-              <ListItem key={s.key} label={`${s.about?.testId ?? `(찾기 정보 없음) ${s.key.slice(0, 12)}…`} · ${s.about?.instruction ?? ''}`}
-                description={`스텝 ${s.actions}${s.gap ? ' · 앞부분만' : ''}${s.edits ? ` · 고침 ${s.edits}` : ''}${s.deleted ? ' · 지워짐' : ''} · ${when(s.updatedAt)}${s.recordedBy.agentId ? ` · ${s.recordedBy.agentId}` : ''}`}
+              <ListItem key={s.key} label={`${s.about?.testId ?? `이름 없는 녹화 ${s.key.slice(0, 8)}`} · ${s.about?.instruction ?? ''}`}
+                description={`${s.actions}단계${s.gap ? ' · 앞부분만' : ''}${s.edits ? ` · ${s.edits}번 고침` : ''}${s.deleted ? ' · 지운 녹화' : ''} · ${when(s.updatedAt)}${s.recordedBy.agentId ? ` · ${s.recordedBy.agentId}` : ''}`}
                 onClick={() => void openItem(s)} />
             ))}
           </List>
@@ -106,21 +110,21 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange, on
       {open ? (
         <Stack direction="vertical" gap={2}>
           <Heading level={3} maxLines={2}>{open.summary.about?.testId ?? open.key.slice(0, 12)} · {open.summary.about?.instruction ?? ''}</Heading>
-          <Text type="supporting" color="secondary">시작 앱 {open.draft.start.app ?? '(모름)'} · 녹화 {when(open.draft.createdAt)}{open.draft.recordedBy.agentId ? ` · ${open.draft.recordedBy.agentId}` : ''}{open.draft.gap ? ` · ${open.draft.gap.reason === 'visual-target' ? '트리에 없는 대상' : '이번 실행 값'} 앞까지만(재생 뒤 에이전트가 이어받음)` : ''}{open.deleted ? ' · 지워진 녹화(앞 모습)' : ''}</Text>
-          <table aria-label="녹화 스텝" style={styles.table}>
-            <thead><tr><th style={styles.cell}>#</th><th style={styles.cell}>툴</th><th style={styles.cell}>대상</th><th style={styles.cell}>입력</th><th style={styles.cell} /></tr></thead>
+          <Text type="supporting" color="secondary">시작 앱 {open.draft.start.app ?? '알 수 없음'} · 녹화 {when(open.draft.createdAt)}{open.draft.recordedBy.agentId ? ` · ${open.draft.recordedBy.agentId}` : ''}{open.draft.gap ? ` · ${open.draft.gap.reason === 'visual-target' ? '그림으로 찾아야 하는 단계' : '실행할 때마다 바뀌는 값'} 앞까지만 재생하고 나머지는 AI가 이어서 해요` : ''}{open.deleted ? ' · 지운 녹화의 앞 모습' : ''}</Text>
+          <table aria-label="녹화 단계" style={styles.table}>
+            <thead><tr><th style={styles.cell}>#</th><th style={styles.cell}>동작</th><th style={styles.cell}>대상</th><th style={styles.cell}>입력</th><th style={styles.cell} /></tr></thead>
             <tbody>{open.draft.actions.map((a, i) => (
               <tr key={i}>
                 <td style={styles.cell}>{i + 1}</td>
                 <td style={styles.cell}><code>{a.tool}{a.direction ? ` ${a.direction}` : ''}</code></td>
                 <td style={styles.cell}>{a.target ? describeTarget(a.target) : '—'}</td>
                 <td style={styles.cell}>{a.tool === 'type'
-                  ? <TextInput label={`스텝 ${i + 1} 입력 글자`} isLabelHidden size="sm" value={a.text ?? ''} onChange={(v) => change((e) => setText(e, i, v))} />
+                  ? <TextInput label={`${i + 1}단계 입력 글자`} isLabelHidden size="sm" value={a.text ?? ''} onChange={(v) => change((e) => setText(e, i, v))} />
                   : a.text ?? ''}</td>
                 <td style={styles.cell}>
                   <Stack direction="horizontal" gap={1}>
                     {a.target ? <Button label="대상 고치기" size="sm" variant="ghost" onClick={() => setEditing({ index: i, target: { ...a.target! } })} /> : null}
-                    <Button label="스텝 지우기" size="sm" variant="ghost" onClick={() => change((e) => removeAction(e, i))} />
+                    <Button label="단계 지우기" size="sm" variant="ghost" onClick={() => change((e) => removeAction(e, i))} />
                   </Stack>
                 </td>
               </tr>
@@ -159,6 +163,7 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange, on
           </Stack>
         </Stack>
       ) : null}
+      {problem ? <ProblemBanner problem={problem} onOpenSettings={onOpenSettings} onDismiss={() => setProblem(undefined)} /> : null}
       <Stack as="output" aria-label="녹화 상태" role="status"><Text type="supporting" color="secondary">{status}</Text></Stack>
     </Stack>
   );

@@ -5,29 +5,53 @@ import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@astryxdesign/core/Button';
-import { Stack } from '@astryxdesign/core/Layout';
+import { Stack, StackItem } from '@astryxdesign/core/Layout';
+import { CodeBlock } from '@astryxdesign/core/CodeBlock';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import type { StudioSettings } from '../../shared/settings.ts';
-import type { ConnectionInfo, StudioApi, StudioDevice } from '../../shared/studio-ipc.ts';
+import type { AgentStatus, ConnectionInfo, StudioApi, StudioDevice } from '../../shared/studio-ipc.ts';
 import type { UpdateStatus } from '../../shared/update.ts';
+import { explain, ProblemBanner } from './problem.tsx';
 
 const mb = (n: number): string => `${(n / 1024 / 1024).toFixed(1)} MB`;
 /** 설정 대화상자의 업데이트 한 줄(studio-update 03) */
 export function updateLine(u: UpdateStatus): string {
   switch (u.state) {
-    case 'idle': return u.note ? `최신 확인 못 함: ${u.note}` : u.checkedAt ? `최신 버전 · ${new Date(u.checkedAt).toLocaleTimeString('ko-KR', { hour12: false })} 확인` : '';
-    case 'checking': return '업데이트 확인 중…';
+    case 'idle': return u.note ? `최신인지 확인하지 못했어요: ${u.note}` : u.checkedAt ? `최신 버전이에요 · ${new Date(u.checkedAt).toTimeString().slice(0, 5)} 확인` : '';
+    case 'checking': return '업데이트를 확인하고 있어요';
     case 'available': return `새 버전 ${u.version} (${mb(u.size)})`;
-    case 'downloading': return `${u.version} 받는 중 ${Math.floor((u.received / u.size) * 100)}%`;
-    case 'installing': return `${u.version} 적용 — 다시 시작합니다`;
-    case 'error': return `업데이트 실패: ${u.error}`;
-    case 'unsupported': return `자동 업데이트 없음: ${u.reason}`;
+    case 'downloading': return `${u.version} 받고 있어요 ${Math.floor((u.received / u.size) * 100)}%`;
+    case 'installing': return `${u.version}(으)로 바꾸고 다시 시작해요`;
+    case 'error': return `업데이트하지 못했어요: ${u.error}`;
+    case 'unsupported': return `자동 업데이트를 쓸 수 없어요: ${u.reason}`;
   }
 }
 
-const MODE: Record<ConnectionInfo['mode'], string> = { daemon: '데몬', own: '직접', none: '연결 없음' };
-const STATE: Record<string, string> = { device: '연결됨', unauthorized: 'USB 디버깅 미승인', offline: '오프라인' };
+/** 설정의 AI 연결: 됐는지, 안 됐으면 까닭과 하는 방법. 키는 이 화면에서 받지 않는다(파일에만 둔다) */
+function AgentSection({ status, onCheck }: { status: AgentStatus | undefined; onCheck(): void }) {
+  return (
+    <Stack as="section" aria-label="AI 연결" direction="vertical" gap={2}>
+      <Stack direction="horizontal" gap={2} style={{ alignItems: 'center' }}>
+        <StatusDot variant={!status ? 'neutral' : status.ready ? 'success' : 'warning'} label="AI 연결 상태" isPulsing={!status} />
+        <StackItem size="fill"><Text>{!status ? 'AI 연결을 확인하고 있어요' : status.ready ? `AI가 연결됐어요${status.model ? ` · ${status.model}` : ''}` : 'AI가 연결되지 않았어요'}</Text></StackItem>
+        {status && !status.ready ? <Button label="다시 확인" size="sm" variant="ghost" onClick={onCheck} /> : null}
+      </Stack>
+      {status && !status.ready ? (
+        <>
+          <Text type="supporting" color="secondary">{explain(status.reason ?? '').why}</Text>
+          <Text type="supporting">1. 이 컴퓨터의 ~/.config/sinclair/env 파일을 열어 아래 한 줄을 넣어 주세요. 파일이 없으면 새로 만들어요</Text>
+          <CodeBlock code="ANTHROPIC_API_KEY=여기에 키" language="bash" hasLanguageLabel={false} size="sm" />
+          <Text type="supporting">2. 스튜디오를 껐다가 다시 켜 주세요</Text>
+        </>
+      ) : null}
+    </Stack>
+  );
+}
+
+const MODE: Record<ConnectionInfo['mode'], string> = { daemon: '실행기로 연결됨', own: '직접 연결됨', none: '기기 연결 없음' };
+const STATE: Record<string, string> = { device: '연결됨', unauthorized: '기기에서 USB 디버깅을 허용해 주세요', offline: '연결이 끊겼어요' };
 export const maskSerial = (id: string): string => `…${id.slice(-4)}`;
 /** 기기는 모델·끝 4자리, 웹 기기(studio-web)는 시리얼이 아니라 `Chromium <버전>` */
 export const deviceLabel = (d: StudioDevice): string => (d.platform === 'web' ? `${d.model} ${d.osVersion}`.trim() : `${d.model} (${maskSerial(d.id)})`);
@@ -35,7 +59,7 @@ export const deviceLabel = (d: StudioDevice): string => (d.platform === 'web' ? 
 /** Console 의 열기 요청(studio-console 06): 그 기기를 고르고 앱 id 를 채운다. nonce 가 바뀔 때마다 */
 export interface SelectRequest { deviceId: string; app?: string; nonce: number }
 
-export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { api: StudioApi; onDeviceChange: (id: string, label?: string) => void; onAppChange: (app: string) => void; selectRequest?: SelectRequest }) {
+export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, settingsRequest = 0 }: { /** 알림의 '설정 열기'. 바뀔 때마다 설정 창을 연다 */ settingsRequest?: number; api: StudioApi; onDeviceChange: (id: string, label?: string) => void; onAppChange: (app: string) => void; selectRequest?: SelectRequest }) {
   const [conn, setConn] = useState<ConnectionInfo>();
   const [devices, setDevices] = useState<StudioDevice[]>([]);
   const [device, setDevice] = useState('');
@@ -53,15 +77,21 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
     void api.getUpdateStatus?.().then(setUpdate, () => {});
     return api.onUpdateStatus?.(setUpdate);
   }, [api]);
-  const checkUpdate = async (): Promise<void> => { try { setUpdate(await api.checkUpdate!()); } catch (err) { setNote(`업데이트 확인 실패: ${err instanceof Error ? err.message : String(err)}`); } };
-  const installUpdate = async (): Promise<void> => { try { setUpdate(await api.installUpdate!()); } catch (err) { setNote(`업데이트 실패: ${err instanceof Error ? err.message : String(err)}`); } };
+  const checkUpdate = async (): Promise<void> => { try { setUpdate(await api.checkUpdate!()); } catch (err) { setNote(`업데이트를 확인하지 못했어요: ${err instanceof Error ? err.message : String(err)}`); } };
+  const installUpdate = async (): Promise<void> => { try { setUpdate(await api.installUpdate!()); } catch (err) { setNote(`업데이트하지 못했어요: ${err instanceof Error ? err.message : String(err)}`); } };
   const openSettings = async (): Promise<void> => {
     setSettingsProblem('');
+    checkAgent();
     try { setDraft(await api.getSettings()); } catch (err) { setSettingsProblem(err instanceof Error ? err.message : String(err)); }
     setSettingsOpen(true);
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (settingsRequest) void openSettings(); }, [settingsRequest]);
+  /** AI 연결(S6). 설정 창을 열 때와 '다시 확인' 때 본다 */
+  const [agent, setAgent] = useState<AgentStatus>();
+  const checkAgent = (): void => { setAgent(undefined); void Promise.resolve().then(() => api.agentStatus()).then(setAgent, (err: unknown) => setAgent({ ready: false, reason: err instanceof Error ? err.message : String(err) })); };
   const saveSettings = async (): Promise<void> => {
-    try { setDraft(await api.setSettings({ controlPlane: draft.controlPlane.trim(), testsDir: draft.testsDir.trim() })); setSettingsOpen(false); setNote('설정 저장함'); }
+    try { setDraft(await api.setSettings({ controlPlane: draft.controlPlane.trim(), testsDir: draft.testsDir.trim() })); setSettingsOpen(false); setNote('설정을 저장했어요'); }
     catch (err) { setSettingsProblem(err instanceof Error ? err.message : String(err)); }
   };
 
@@ -72,7 +102,7 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
       setConn(c);
       setDevices(list);
       setProblem('');
-      if (manual) setNote(`기기 ${list.length}대 · ${new Date().toLocaleTimeString('ko-KR', { hour12: false })} 새로 고침`);
+      if (manual) setNote(list.length ? `기기 ${list.length}대를 찾았어요` : '연결된 기기를 찾지 못했어요');
       // 고른 기기가 없거나 사라졌으면 첫 쓸 수 있는 기기
       setDevice((cur) => {
         const keep = list.some((d) => d.id === cur) ? cur : list.find((d) => d.state === 'device')?.id ?? '';
@@ -80,7 +110,7 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
         if (keep !== cur) onDeviceChange(keep, d ? deviceLabel(d) : undefined);
         return keep;
       });
-    } catch (err) { const m = err instanceof Error ? err.message : String(err); setProblem(m); setNote(`새로 고침 실패: ${m}`); }
+    } catch (err) { const m = err instanceof Error ? err.message : String(err); setProblem(m); setNote(`새로 고치지 못했어요: ${explain(m).why}`); }
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load(); }, [api]);
@@ -94,13 +124,13 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
         if (!alive) return;
         setDevices(list);
         const d = list.find((x) => x.id === selectRequest.deviceId);
-        if (!d) { setNote(`Console 의 요청 기기 …${selectRequest.deviceId.slice(-4)} 가 연결돼 있지 않음`); return; }
+        if (!d) { setNote(`웹 콘솔이 고른 기기 …${selectRequest.deviceId.slice(-4)} 가 연결돼 있지 않아요`); return; }
         if (!selectRequest.app) clearAppIfPlatformChanged(device, d, list);
         setDevice(d.id);
         onDeviceChange(d.id, deviceLabel(d));
         if (selectRequest.app) { setApp(selectRequest.app); onAppChange(selectRequest.app); }
-        setNote(`Console 에서 열림 — ${deviceLabel(d)}`);
-      } catch (err) { if (alive) setNote(`Console 요청을 열지 못함: ${err instanceof Error ? err.message : String(err)}`); }
+        setNote(`웹 콘솔에서 열었어요 · ${deviceLabel(d)}`);
+      } catch (err) { if (alive) setNote(`웹 콘솔의 요청을 열지 못했어요: ${err instanceof Error ? err.message : String(err)}`); }
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,19 +142,19 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
     const from = list.find((x) => x.id === fromId);
     if (!app || !from?.platform || !to?.platform || from.platform === to.platform) return;
     changeApp('');
-    setNote(`기기 플랫폼이 바뀌어(${from.platform} → ${to.platform}) 앱 id 를 비움`);
+    setNote(`${from.platform}에서 ${to.platform}(으)로 바뀌어 앱 id를 비웠어요`);
   };
   const pickDevice = (id: string): void => { const d = devices.find((x) => x.id === id); clearAppIfPlatformChanged(device, d, devices); setDevice(id); onDeviceChange(id, d ? deviceLabel(d) : undefined); };
   /** 웹 기기면 '앱' 은 시작 URL(studio-web): 세션의 처음부터·내보내기의 app.restart 가 그 주소로 */
   const isWeb = devices.find((d) => d.id === device)?.platform === 'web';
   const fillForeground = async (): Promise<void> => {
     if (!device) return;
-    setNote('현재 앱 확인 중…');
+    setNote('지금 앱을 확인하고 있어요');
     try {
       const a = await api.foregroundApp(device);
       if (a) { changeApp(a); setNote(`${isWeb ? '현재 페이지' : '현재 앱'}: ${a}`); }
-      else setNote(isWeb ? '빈 탭 — 기기 패널의 주소 칸으로 페이지를 먼저 연다' : '지금 화면의 앱을 알 수 없음(홈 화면이면 앱을 먼저 연다) — 앱 id 를 직접 넣어도 됨');
-    } catch (err) { setNote(`현재 앱 실패: ${err instanceof Error ? err.message : String(err)}`); }
+      else setNote(isWeb ? '빈 탭이에요. 기기 화면 위의 주소 칸으로 페이지를 먼저 열어 주세요' : '지금 앱을 알 수 없어요. 홈 화면이면 앱을 먼저 열어 주세요. 앱 id를 직접 넣어도 돼요');
+    } catch (err) { setNote(`지금 앱을 확인하지 못했어요: ${explain(err).why}`); }
   };
 
   return (
@@ -139,16 +169,17 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest }: { a
             value={device} onChange={(v) => { if (v) pickDevice(v); }}
             isDisabled={devices.length === 0}
           />
-          <TextInput label={isWeb ? '시작 URL' : '앱 id'} isLabelHidden size="sm" placeholder={isWeb ? 'https://…' : 'com.example.app'} value={app} onChange={(v) => changeApp(v)} />
+          <TextInput label={isWeb ? '시작 주소' : '앱 id'} isLabelHidden size="sm" placeholder={isWeb ? 'https://…' : 'com.example.app'} value={app} onChange={(v) => changeApp(v)} />
           <Button label="현재 앱" size="sm" variant="secondary" isDisabled={!device} onClick={() => void fillForeground()} />
           <Button label="새로 고침" size="sm" variant="ghost" onClick={() => void load(true)} />
           <Button label="설정" size="sm" variant="ghost" onClick={() => void openSettings()} />
           <Dialog isOpen={settingsOpen} onOpenChange={setSettingsOpen} width={520} aria-label="Studio 설정">
             <DialogHeader title="설정" onOpenChange={setSettingsOpen} />
             <Stack direction="vertical" gap={3} style={{ padding: 'var(--spacing-4)' }}>
-              <TextInput label="control-plane 주소" size="sm" value={draft.controlPlane} onChange={(v) => setDraft((d) => ({ ...d, controlPlane: v }))} />
-              <TextInput label="테스트 폴더" size="sm" description="Cycle 로 실행할 때 내보낸 테스트를 두는 곳(같은 머신의 데몬이 읽는다)" value={draft.testsDir} onChange={(v) => setDraft((d) => ({ ...d, testsDir: v }))} />
-              {settingsProblem ? <Text type="supporting" color="secondary">{settingsProblem}</Text> : null}
+              <TextInput label="테스트 서버 주소" size="sm" description="녹화를 모아 두고, 여러 기기에서 테스트를 돌리는 서버예요" value={draft.controlPlane} onChange={(v) => setDraft((d) => ({ ...d, controlPlane: v }))} />
+              <TextInput label="테스트 폴더" size="sm" description="테스트 파일을 두는 폴더예요. 서버에서 실행할 때도 이 폴더를 써요" value={draft.testsDir} onChange={(v) => setDraft((d) => ({ ...d, testsDir: v }))} />
+              {settingsProblem ? <ProblemBanner problem={{ title: '설정을 저장하지 못했어요', error: settingsProblem }} /> : null}
+              <AgentSection status={agent} onCheck={checkAgent} />
               <Button label="설정 저장" size="sm" variant="primary" onClick={() => void saveSettings()} />
               {update ? (
                 <Stack direction="horizontal" gap={2} aria-label="Studio 버전">

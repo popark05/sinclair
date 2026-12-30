@@ -1,0 +1,45 @@
+// 문제 알림 하나: 무슨 일(제목), 왜(풀어 쓴 까닭), 무엇을 누르면 되는지(버튼). 원래 문구는 '자세히' 에 남긴다(문의할 때 쓴다).
+import { Stack } from '@astryxdesign/core/Layout';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Text } from '@astryxdesign/core/Text';
+import { ipcErrorMessage } from './labels.ts';
+
+/** 원래 문구 → [까닭과 할 일, 설정에서 고칠 수 있는가]. 앞에서부터 처음 맞는 것 */
+const KNOWN: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => string, 'settings'?]> = [
+  [/control-plane 에 닿지 않음\(([^)]*)\)/, (m) => `테스트 서버(${m[1]})가 응답하지 않아요. 서버가 켜져 있는지, 주소가 맞는지 확인해 주세요`, 'settings'],
+  [/controlPlane: http/, () => '테스트 서버 주소는 http:// 나 https:// 로 시작해야 해요'],
+  [/testsDir:/, () => '테스트 폴더는 / 나 ~/ 로 시작하는 전체 경로여야 해요'],
+  [/설정\(control-plane|control-plane 주소/, () => '테스트 서버 주소가 정해져 있지 않아요. 설정에서 넣어 주세요', 'settings'],
+  [/자격 증명을 거부함/, () => 'AI 연결 키가 맞지 않아요', 'settings'],
+  [/자격 증명이 없음|자격 증명을 얻지 못함|API_KEY 없음/, () => 'AI 연결 키가 없어요', 'settings'],
+  [/Claude API 에 닿지 않음/, () => 'AI 서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요. 회사 안이면 보안 인증서 설정이 필요할 수 있어요', 'settings'],
+  [/도는 중|이미 실행 중|이미 탐색 중/, () => '이 기기에서 다른 일이 실행되고 있어요. 끝나거나 중지한 뒤에 다시 눌러 주세요'],
+  [/작업 프로세스/, () => '스튜디오 안의 작업 프로그램이 멈췄어요. 스튜디오를 다시 켜 주세요'],
+  [/기기 연결이 없음|안에 응답 없음/, () => '기기와 연결이 끊겼어요. 케이블과 화면 잠금을 확인하고 새로 고침을 눌러 주세요'],
+  [/이미 있음/, () => '같은 이름의 파일이 이미 있어요. 다른 이름을 써 주세요'],
+];
+
+export function explain(error: unknown): { why: string; raw?: string; fix?: 'settings' } {
+  const raw = ipcErrorMessage(error);
+  for (const [re, say, fix] of KNOWN) { const m = re.exec(raw); if (m) return { why: say(m), raw, ...(fix ? { fix } : {}) }; }
+  return { why: raw };
+}
+
+/** 화면이 들고 있는 문제: 무슨 일인지와, 있으면 받은 오류 */
+export interface Problem { title: string; error?: unknown }
+
+export function ProblemBanner({ problem, onRetry, onOpenSettings, onDismiss, status = 'error' }: { problem: Problem; onRetry?: (() => void) | undefined; /** 설정에서 고칠 수 있는 문제일 때만 버튼이 보인다 */ onOpenSettings?: (() => void) | undefined; onDismiss?: (() => void) | undefined; status?: 'error' | 'warning' }) {
+  const e = problem.error === undefined ? undefined : explain(problem.error);
+  const toSettings = e?.fix === 'settings' ? onOpenSettings : undefined;
+  return (
+    <Banner role="alert" status={status} title={problem.title}
+      description={e ? <Stack direction="vertical" gap={1}><Text wordBreak="break-word">{e.why}</Text>{e.raw ? <Collapsible defaultIsOpen={false} trigger={<Text type="supporting" color="secondary">자세히</Text>}><Text type="supporting" color="secondary" wordBreak="break-word">{e.raw}</Text></Collapsible> : null}</Stack> : undefined}
+      endContent={onRetry || toSettings ? <Stack direction="horizontal" gap={1}>
+        {toSettings ? <Button label="설정 열기" size="sm" variant="secondary" onClick={toSettings} /> : null}
+        {onRetry ? <Button label="다시 시도" size="sm" variant="secondary" onClick={onRetry} /> : null}
+      </Stack> : undefined}
+      {...(onDismiss ? { isDismissable: true, onDismiss, dismissLabel: '닫기' } : {})} />
+  );
+}

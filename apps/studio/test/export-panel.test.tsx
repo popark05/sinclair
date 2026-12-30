@@ -35,7 +35,7 @@ describe('ExportPanel', () => {
     setup();
     const preview = () => screen.getByRole('region', { name: '내보낼 코드' }).textContent ?? '';
     expect(preview()).toMatch(/agent\.act\('YouTube 에서 검색한다'\)/);
-    await act(async () => { screen.getByRole('radio', { name: '결정적' }).click(); });
+    await act(async () => { screen.getByRole('radio', { name: '고정 코드' }).click(); });
     expect(preview()).toMatch(/getByRole\('button', \{ name: '검색', exact: true \}\)\.tap\(\)/);
   });
 
@@ -57,7 +57,7 @@ describe('ExportPanel', () => {
     const calls: unknown[] = [];
     const api = { saveRecording: async (input: unknown) => { calls.push(input); return { key: 'k'.repeat(64) }; }, getSettings: async () => ({ controlPlane: 'http://10.0.0.5:4780', testsDir: '/tmp/tests' }) } as unknown as StudioApi;
     render(<ExportPanel api={api} record={ios} appId="com.apple.Preferences" deviceId="00008020-000000000000002E" deviceLabel="iPhone11,6 (…002E)" />);
-    await act(async () => { screen.getByRole('button', { name: '녹화 캐시에 저장' }).click(); });
+    await act(async () => { screen.getByRole('button', { name: '녹화로 저장' }).click(); });
     expect(calls).toEqual([expect.objectContaining({ app: '' })]);
     // 내보낸 코드의 app.restart 는 툴바 앱 id 그대로
     expect(screen.getByRole('region', { name: '내보낼 코드' }).textContent).toMatch(/app\.restart\('com\.apple\.Preferences'\)/);
@@ -66,30 +66,30 @@ describe('ExportPanel', () => {
   it('녹화 캐시에 저장: 테스트 이름·목표·시작 앱·녹화를 control-plane 으로', async () => {
     const { calls } = setup();
     fireEvent.change(screen.getByRole('textbox', { name: '테스트 이름' }), { target: { value: 'YouTube 검색' } });
-    await act(async () => { screen.getByRole('button', { name: '녹화 캐시에 저장' }).click(); });
+    await act(async () => { screen.getByRole('button', { name: '녹화로 저장' }).click(); });
     expect(calls).toEqual([['rec', { controlPlane: 'http://10.0.0.5:4780', testId: 'YouTube 검색', goal: 'YouTube 에서 검색한다', app: 'com.google.android.youtube', recording: record.result!.recording }]]);
-    expect(await screen.findByText(/녹화 캐시에 저장함/)).toBeTruthy();
+    expect(await screen.findByText(/녹화로 저장했어요/)).toBeTruthy();
   });
 
   it('앱 처음 화면에서 시작하지 않은 세션이면 경고(내보낸 테스트는 app.restart 로 처음 화면에서 시작)', async () => {
     setup();
-    expect(await screen.findByText(/앱 처음 화면에서 시작하지 않은 세션/)).toBeTruthy();
+    expect(await screen.findByText(/앱의 처음 화면에서 시작하지 않았어요/)).toBeTruthy();
   });
 
   it('처음부터 시작한 세션이면 경고 없음', async () => {
     setup({ ...record, result: { ...record.result!, freshStart: true } });
     await screen.findByRole('button', { name: '복사' });
-    expect(screen.queryByText(/앱 처음 화면에서 시작하지 않은 세션/)).toBeNull();
+    expect(screen.queryByText(/앱의 처음 화면에서 시작하지 않았어요/)).toBeNull();
   });
 
   it('Cycle 로 실행(studio-console 04): 자연어면 녹화를 먼저 저장하고, 고른 기기로 Cycle 을 등록해 상태를 보이며 Console 링크를 연다', async () => {
     const { calls } = setup();
     fireEvent.change(screen.getByRole('textbox', { name: '테스트 이름' }), { target: { value: 'YouTube 검색' } });
-    await act(async () => { screen.getByRole('button', { name: 'Cycle 로 실행' }).click(); });
+    await act(async () => { screen.getByRole('button', { name: '서버에서 실행' }).click(); });
     expect(calls.map((c) => (c as unknown[])[0])).toEqual(['rec', 'cycle', 'status']);
     expect((calls[1] as unknown[])[1]).toMatchObject({ testName: 'YouTube 검색', deviceId: 'R3CN30ABCDXLZW', deviceLabel: 'SM-N981N (…XLZW)', code: expect.stringContaining("agent.act('YouTube 에서 검색한다')") });
-    expect(await screen.findByText(/끝 · verified/)).toBeTruthy();
-    await act(async () => { screen.getByRole('button', { name: 'Console 에서 보기' }).click(); });
+    expect(await screen.findByText(/끝났어요 · 통과/)).toBeTruthy();
+    await act(async () => { screen.getByRole('button', { name: '웹 콘솔에서 보기' }).click(); });
     expect(calls.at(-1)).toEqual(['open', 'http://10.0.0.5:4780/console/cycles/studio-1']);
   });
 

@@ -43,7 +43,7 @@ describe('ExplorePanel', () => {
   it('기기·앱이 없거나 앱 id 가 틀리거나 데몬이 쓰는 중이면 시작할 수 없고 사유를 보인다', () => {
     const { api } = fake();
     const view = render(explore(api, { deviceId: '' }));
-    for (const [props, why] of [[{ deviceId: '' }, /기기를 고르면/], [{ appId: '' }, /앱.*을 넣으면/], [{ appId: 'rm -rf' }, /올바르지 않음/], [{ deviceInUse: true }, /데몬이/]] as const) {
+    for (const [props, why] of [[{ deviceId: '' }, /기기를 고르면/], [{ appId: '' }, /앱.*를 넣으면/], [{ appId: 'rm -rf' }, /올바르지 않아요/], [{ deviceInUse: true }, /다른 테스트 실행이/]] as const) {
       view.rerender(explore(api, props));
       expect(screen.getByLabelText('탐색 대상').textContent).toMatch(why);
       expect(isOff('탐색 시작')).toBe(true);
@@ -61,18 +61,18 @@ describe('ExplorePanel', () => {
     await press('탐색 시작');
     expect(calls).toEqual([['explore', { deviceId: 'D', app: 'com.example.shop', steps: 60, avoid: ['로그아웃', '결제하기'] }]]);
     const status = () => screen.getByRole('status', { name: '탐색 상태' }).textContent;
-    expect(status()).toBe('앱을 띄우는 중');
+    expect(status()).toBe('앱을 켜고 있어요');
     await emit({ type: 'log', line: '[1] s1 --장바구니--> s2 (장바구니)' });
     await emit({ type: 'progress', steps: 1, screens: 2, moves: 1 });
     await emit({ type: 'progress', steps: 9, screens: 9, moves: 9 }, '다른-탐색');
-    expect(status()).toBe('탐색 중 · 화면 2개 · 이동 1개');
+    expect(status()).toBe('탐색하고 있어요 · 화면 2개 · 이동 1개');
     expect(within(screen.getByRole('list', { name: '한 일' })).getByText(/장바구니--> s2/)).toBeTruthy();
     await press('중지');
     expect(calls.at(-1)).toEqual(['stop', 'e1']);
-    expect(status()).toMatch(/^중지하는 중/);
+    expect(status()).toMatch(/누르는 것까지만 하고 중지해요/);
     expect(isOff('중지')).toBe(true);
     await emit({ type: 'done', endedBy: 'stopped', steps: 2, screens: 3, moves: 2 });
-    expect(status()).toBe('끝: 화면 3개 · 이동 2개 — 중지함');
+    expect(status()).toBe('중지했어요 · 화면 3개 · 이동 2개');
     expect(screen.queryByRole('button', { name: '중지' })).toBeNull();
     expect(busy).toEqual([false, true, false]);
     await press('그래프 보기');
@@ -98,14 +98,14 @@ describe('ExplorePanel', () => {
     await emit({ type: 'progress', steps: 1, screens: 2, moves: 1 });
     await emit({ type: 'done', endedBy: 'done', steps: 1, screens: 2, moves: 1 });
     await act(async () => { answer({ exploreId: 'e1' }); });
-    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toBe('끝: 화면 2개 · 이동 1개 — 갈 수 있는 곳을 다 돎');
+    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toBe('갈 수 있는 곳을 다 돌았어요 · 화면 2개 · 이동 1개');
   });
 
   it('시작하지 못하면 사유, 남은 그래프가 없으면 그래프 보기도 없다', async () => {
     const { api } = fake({ explore: async () => { throw new Error("Error invoking remote method 'studio:request': Error: 세션·테스트 실행이 도는 중 — 끝난 뒤 탐색"); } });
     render(explore(api));
     await press('탐색 시작');
-    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toBe('탐색을 멈춤: 세션·테스트 실행이 도는 중 — 끝난 뒤 탐색');
+    expect(screen.getAllByRole('alert').map((a) => a.textContent).join('')).toMatch(/탐색하지 못했어요.*이 기기에서 다른 일이 실행되고 있어요/);
     expect(screen.queryByRole('button', { name: '그래프 보기' })).toBeNull();
     expect(isOff('탐색 시작')).toBe(false);
   });
@@ -143,12 +143,12 @@ describe('GraphPanel', () => {
     const { api } = fake({ openDir: () => answers.shift()!() });
     render(<GraphPanel api={api} active />);
     await press('폴더 열기');
-    expect(screen.getByText('그래프를 고르세요')).toBeTruthy();
+    expect(screen.getByText('그래프를 골라 주세요')).toBeTruthy();
     await press('폴더 열기');
-    expect(screen.getByText('열지 못함: 그래프가 없음: /x/graph.json').closest('[role=alert]')).toBeTruthy();
+    expect(screen.getAllByRole('alert').map((a) => a.textContent).join('')).toMatch(/그래프를 열지 못했어요.*그래프가 없음: \/x\/graph\.json/);
     await press('폴더 열기');
     expect(screen.getByRole('toolbar', { name: '그래프 보기' })).toBeTruthy();
-    expect(screen.queryByText(/^열지 못함/)).toBeNull();
+    expect(screen.queryByText('그래프를 열지 못했어요')).toBeNull();
   });
 
   it('늦게 온 앞의 답이 나중에 고른 것을 덮지 않는다', async () => {
@@ -198,7 +198,7 @@ describe('Workspace 의 두 탭', () => {
     // 다시 띄우면 볼 수 없는 첫 실행 안내에서는 시작할 수 없다
     card('관심사 고르기');
     expect(isOff('여기서 세션 시작')).toBe(true);
-    expect(screen.getByText(/^시작할 수 없음: /)).toBeTruthy();
+    expect(screen.getByText(/^여기서는 시작할 수 없어요: /)).toBeTruthy();
     const orders = card('주문 내역');
     await press('여기서 세션 시작');
     const start = screen.getByRole('region', { name: '시작할 화면' });

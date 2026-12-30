@@ -18,22 +18,22 @@ describe('Inspector', () => {
     await act(async () => { screen.getByText('button "검색" · search').click(); });
     expect(onSelect).toHaveBeenCalledWith('@e2');
     rerender(<Inspector snapshot={snap} selectedRef="@e2" onSelect={onSelect} />);
-    const list = screen.getByRole('list', { name: 'locator 후보' });
+    const list = screen.getByRole('list', { name: '요소 찾는 코드' });
     const rows = within(list).getAllByRole('listitem');
-    expect(rows[0]!.textContent).toMatch(/getByTestId\('com\.app:id\/search'\).*1개/);
-    expect(rows[1]!.textContent).toMatch(/getByRole\('button', \{ name: '검색', exact: true \}\).*2개.*하나로 정해지지 않음/);
+    expect(rows[0]!.textContent).toMatch(/getByTestId\('com\.app:id\/search'\).*하나뿐이에요/);
+    expect(rows[1]!.textContent).toMatch(/getByRole\('button', \{ name: '검색', exact: true \}\).*2개.*하나로 정해지지 않아요/);
   });
 
   it('복사 버튼은 그 코드를 클립보드에', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(<Inspector snapshot={snap} selectedRef="@e2" onSelect={() => {}} />);
-    await act(async () => { within(screen.getByRole('list', { name: 'locator 후보' })).getAllByRole('button', { name: '복사' })[0]!.click(); });
+    await act(async () => { within(screen.getByRole('list', { name: '요소 찾는 코드' })).getAllByRole('button', { name: '복사' })[0]!.click(); });
     expect(writeText).toHaveBeenCalledWith("screen.getByTestId('com.app:id/search')");
   });
 
   it('스냅샷이 없으면 안내', () => {
     render(<Inspector snapshot={undefined} selectedRef={undefined} onSelect={() => {}} />);
-    expect(screen.getByText('화면 트리 없음')).toBeTruthy();
+    expect(screen.getByText('아직 화면 트리가 없어요')).toBeTruthy();
   });
 });

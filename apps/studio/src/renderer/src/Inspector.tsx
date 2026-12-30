@@ -53,7 +53,7 @@ export function Inspector({ snapshot, selectedRef, onSelect }: { snapshot: Studi
         <SegmentedControlItem label="속성" value="props" />
       </SegmentedControl>
       {!snapshot ? (
-        <EmptyState isCompact icon={<Icon icon={Squares2X2Icon} size="lg" />} title="화면 트리 없음" description="기기를 연결하면 지금 화면의 노드 트리와 locator 후보가 보입니다." />
+        <EmptyState isCompact icon={<Icon icon={Squares2X2Icon} size="lg" />} title="아직 화면 트리가 없어요" description="기기를 연결하면 지금 화면의 요소와 요소 찾는 코드가 보여요" />
       ) : tab === 'tree' ? (
         <>
           <TextInput label="트리 검색" isLabelHidden size="sm" placeholder="역할·이름·testId" startIcon={MagnifyingGlassIcon} value={query} onChange={(v) => setQuery(v)} />
@@ -64,19 +64,19 @@ export function Inspector({ snapshot, selectedRef, onSelect }: { snapshot: Studi
       ) : null}
       {snapshot && node ? (
         <Stack direction="vertical" gap={2}>
-          <Text type="label">선택한 노드</Text>
+          <Text type="label">고른 요소</Text>
           {tab === 'props' ? (
             <MetadataList>
               {nodeProps(node).map(([k, v]) => <MetadataListItem key={k} label={k}>{v}</MetadataListItem>)}
             </MetadataList>
           ) : <Text type="supporting" color="secondary" maxLines={1}>{treeLabel(node)}</Text>}
-          <List aria-label="locator 후보">
-            {candidates.length === 0 ? <ListItem label="이 노드로는 locator 를 만들 수 없음 — 이름·글자·testId 가 있는 조상을 고르세요" /> : candidates.map((c) => (
+          <List aria-label="요소 찾는 코드">
+            {candidates.length === 0 ? <ListItem label="이 요소로는 찾는 코드를 만들 수 없어요. 이름이나 글자가 있는 바깥 요소를 골라 주세요" /> : candidates.map((c) => (
               <ListItem
                 key={c.code}
                 label={<Text maxLines={3} style={styles.code}>{c.code}</Text>}
-                description={c.count === 1 ? '현재 화면 1개' : `현재 화면 ${c.count}개 — 하나로 정해지지 않음`}
-                endContent={<Button label={copied === c.code ? '복사됨' : '복사'} aria-label="복사" size="sm" variant="ghost" onClick={() => void copy(c.code)} />}
+                description={c.count === 1 ? '이 화면에 하나뿐이에요' : `이 화면에 ${c.count}개 있어요. 하나로 정해지지 않아요`}
+                endContent={<Button label={copied === c.code ? '복사했어요' : '복사'} aria-label="복사" size="sm" variant="ghost" onClick={() => void copy(c.code)} />}
               />
             ))}
           </List>

@@ -8,11 +8,13 @@ import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
 import { DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { WEB_DEVICE_ID, type StudioApi, type StudioKey, type StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { fitRect, toDevicePoint, type Point } from './device-coords.ts';
 import { HIGHLIGHT_BOX } from './highlight.ts';
 import { findNode, nodeAt } from './inspector-model.ts';
+import { explain, ProblemBanner } from './problem.tsx';
 import { useCommands } from './useCommands.ts';
 import { liveDeps, startLivePlayer, type LivePlayerOptions } from './live-player.ts';
 
@@ -33,6 +35,15 @@ const styles: Record<string, CSSProperties> = {
   highlight: HIGHLIGHT_BOX,
 };
 
+export type DeviceUse = 'session' | 'tests' | 'recordings' | 'explore';
+/** [누가 쓰는가, 그동안 사진 화면은 언제 바뀌는가(실시간 화면이면 말하지 않는다)] */
+const USE_TEXT: Record<DeviceUse, [string, string]> = {
+  session: ['세션이 이 기기를 쓰고 있어요', '화면은 한 단계가 끝날 때마다 바뀌어요'],
+  tests: ['테스트가 이 기기를 쓰고 있어요', '화면은 테스트가 멈추거나 끝나면 바뀌어요'],
+  recordings: ['녹화를 재생하고 있어요', '화면은 재생이 끝나면 바뀌어요'],
+  explore: ['탐색이 이 기기를 쓰고 있어요', '화면은 탐색이 끝나면 바뀌어요'],
+};
+
 export interface DevicePanelProps {
   api: StudioApi;
   deviceId: string;
@@ -46,8 +57,8 @@ export interface DevicePanelProps {
   selectedRef?: string;
   /** 화면을 클릭하면 그 자리의 가장 안쪽 노드를 고른다(탭과 함께) */
   onSelectNode?: (ref: string) => void;
-  /** 세션 중: 화면을 턴마다만 갱신한다는 표시 */
-  paused?: boolean;
+  /** 이 기기를 쓰고 있는 일. 그동안 사진 화면은 그 일에 맞춰서만 바뀐다 */
+  usedBy?: DeviceUse | undefined;
   /** 데몬의 Run 이 이 기기를 쓰는 중 */
   inUse?: boolean;
   /** 실시간 화면이 켜지고 꺼질 때(live-stream 04 — 그동안 트리 폴링을 늦춘다) */
@@ -56,7 +67,7 @@ export interface DevicePanelProps {
   livePlayer?: (o: LivePlayerOptions) => { stop(): void; done: Promise<void> };
 }
 
-export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, error, selectedRef, onSelectNode, paused, inUse, onLiveChange, livePlayer }: DevicePanelProps) {
+export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, error, selectedRef, onSelectNode, usedBy, inUse, onLiveChange, livePlayer }: DevicePanelProps) {
   const img = useRef<HTMLImageElement>(null);
   // 실시간 화면(live-stream 04): 설정이 오면 canvas 로 그린다. 좌표·하이라이트는 설정의 기기 크기로(영상이 줄어 있어도). 끊기면 스냅샷으로
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -87,9 +98,9 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
       player = (livePlayer ?? startLivePlayer)({
         url, ...liveDeps(), draw,
         onConfig: (c) => { setLive({ w: c.deviceWidth, h: c.deviceHeight }); setLiveNote(''); set(true); },
-        onError: (m) => { setLive(undefined); setLiveNote(`실시간 화면 끔(스냅샷으로): ${m}`); set(false); },
+        onError: (m) => { setLive(undefined); setLiveNote(m); set(false); },
       });
-    }, (e: unknown) => { if (alive) setLiveNote(`실시간 화면 끔(스냅샷으로): ${e instanceof Error ? e.message : String(e)}`); });
+    }, (e: unknown) => { if (alive) setLiveNote(e instanceof Error ? e.message : String(e)); });
     return () => { alive = false; player?.stop(); setLive(undefined); set(false); };
   }, [api, deviceId, livePlayer]);
   /** 지금 그리는 화면 요소와 그 원본(기기 픽셀) 크기 */
@@ -196,12 +207,12 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
       <Stack direction="vertical" gap={1}>
         <Heading level={2} maxLines={1}>기기</Heading>
         {deviceLabel ? <Text type="supporting" color="secondary" maxLines={1}>{deviceLabel}</Text> : null}
-        {inUse ? <Text type="supporting" color="secondary" maxLines={2}>Run 실행 중 — 화면은 10초마다만 갱신(기기를 Run 에 양보)</Text> : null}
-        {paused ? <Text type="supporting" color="secondary" maxLines={2}>세션 중 — 화면은 에이전트 턴마다 갱신(기기를 에이전트에게 양보)</Text> : null}
+        {inUse ? <Text type="supporting" color="secondary" maxLines={2}>다른 테스트 실행이 이 기기를 쓰고 있어요{live ? '' : '. 화면은 10초마다 바뀌어요'}</Text> : null}
+        {usedBy ? <Text type="supporting" color="secondary" maxLines={3}>{USE_TEXT[usedBy][0]}{live ? '' : `. ${USE_TEXT[usedBy][1]}`}</Text> : null}
       </Stack>
       {isWeb ? (
         <Stack direction="horizontal" gap={2}>
-          <TextInput label="주소" isLabelHidden size="sm" placeholder="https://… (Enter 로 이동)" value={address}
+          <TextInput label="주소" isLabelHidden size="sm" placeholder="https://… 넣고 Enter" value={address}
             onChange={(v) => { editing.current = true; setAddress(v); }}
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }} />
           <Button label="이동" size="sm" variant="secondary" isDisabled={!address.trim()} onClick={go} />
@@ -238,8 +249,8 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
         <EmptyState
           isCompact
           icon={<Icon icon={DevicePhoneMobileIcon} size="lg" />}
-          title={deviceId ? '화면을 불러오는 중' : '연결된 기기 없음'}
-          description={error ?? (isWeb ? '주소를 넣고 이동하면 페이지가 여기 보입니다. 클릭하면 클릭, 드래그하면 스크롤합니다.' : deviceId ? '기기 화면과 화면 트리를 받고 있습니다.' : 'Android 기기를 USB 로 연결하면 화면이 여기 보입니다. 클릭하면 탭, 드래그하면 스와이프합니다.')}
+          title={deviceId ? (error ? '화면을 받지 못했어요' : '화면을 불러오고 있어요') : '연결된 기기가 없어요'}
+          description={error ? explain(error).why : isWeb ? '주소를 넣고 이동하면 페이지가 여기 보여요. 여기서 누르고 밀어서 쓸 수 있어요' : deviceId ? '곧 기기 화면이 보여요' : 'Android 기기를 USB로 연결하면 화면이 여기 보여요. 여기서 누르고 밀어서 쓸 수 있어요'}
         />
       )}
       <Stack direction="horizontal" gap={2}>
@@ -247,8 +258,8 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
         {/* 웹 기기의 home = 마지막으로 연 주소를 새 탭으로(처음 화면) */}
         <Button label={isWeb ? '처음 페이지' : '홈'} size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'home'))} />
       </Stack>
-      {problem || (snapshot && error) ? <Text type="supporting" color="secondary">{problem || error}</Text> : null}
-      {liveNote ? <Text type="supporting" color="secondary" maxLines={2}>{liveNote}</Text> : null}
+      {problem || (snapshot && error) ? <ProblemBanner problem={problem ? { title: '기기에 보내지 못했어요', error: problem } : { title: '새 화면을 받지 못했어요', error }} {...(problem ? { onDismiss: () => setProblem('') } : {})} /> : null}
+      {liveNote ? <Tooltip content={liveNote}><Text type="supporting" color="secondary">실시간 화면 대신 사진으로 보여 드리고 있어요</Text></Tooltip> : null}
     </Stack>
   );
 }

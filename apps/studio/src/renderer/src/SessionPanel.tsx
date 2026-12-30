@@ -1,7 +1,7 @@
 // 에이전트 세션(studio 05): 목표를 넣어 실행하면 작업 프로세스가 고른 기기에서 agent.act(실제 모델)를 돌리고,
 // 턴이 오는 대로 타임라인에 쌓는다. 실행 중엔 중지, 끝나면 결과. 지금 화면에 대한 판정(agent.assert)도 더할 수 있다.
 // 세션 기록(목표·턴·판정·녹화)은 onRecord 로 넘겨 내보내기(06)가 쓴다.
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -15,6 +15,7 @@ import { EXPECT_MATCHERS, expectCode, locatorCode, type ExpectMatcher, type Judg
 import { Banner } from '@astryxdesign/core/Banner';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { OutcomeIcon, secondsText, useElapsed, type Activity } from './activity.tsx';
+import { ProblemBanner, type Problem } from './problem.tsx';
 import { stepText } from './step-text.ts';
 import { useCommands } from './useCommands.ts';
 import { ExportPanel } from './ExportPanel.tsx';
@@ -25,7 +26,7 @@ export interface SessionRecord { goal: string; turns: TurnView[]; /** 단계마�
 export interface JudgeTarget { query: JudgeQuery; code: string; text?: string; value?: string }
 
 /** 판정 목록 한 줄 */
-export const judgmentText = (j: Judgment): string => (j.kind === 'expect' ? `${j.pass ? '통과' : '실패'} · ${expectCode(locatorCode(j.query), j.matcher, j.expected)}` : `${j.pass ? '참' : '거짓'} · ${j.statement}`);
+export const judgmentText = (j: Judgment): string => (j.kind === 'expect' ? `${j.pass ? '맞아요' : '달라요'} · ${expectCode(locatorCode(j.query), j.matcher, j.expected)}` : `${j.pass ? '맞아요' : '달라요'} · ${j.statement}`);
 
 const styles: Record<string, CSSProperties> = {
   // 높이를 채우지 않는다: 채우면 아래 칸(코드 내보내기 등)이 길어질 때 단계 목록이 0px 로 눌렸다. 넘치면 탭이 스크롤한다
@@ -36,7 +37,7 @@ const styles: Record<string, CSSProperties> = {
 /** 끝난 세션의 띠: 됐는지, 왜인지, 얼마나 들었는지 */
 export function resultView(r: SessionResult, seconds?: number): { status: 'success' | 'warning' | 'error'; title: string; why: string; cost: string } {
   const cost = [`${r.turns}단계`, ...(seconds !== undefined ? [secondsText(seconds)] : []), `AI 호출 ${r.modelCalls}회`, ...(r.inputTokens !== undefined ? [`입력 ${r.inputTokens.toLocaleString('en-US')}토큰`] : [])].join(' · ');
-  if (r.blocked) return { status: 'warning', title: '막혀서 멈췄어요', why: `${r.blocked.reason}${r.blocked.secret ? ` · 비밀값 ${r.blocked.secret} 이 필요해요. 아래 비밀값 칸에 넣고 다시 실행해 주세요` : ''}`, cost };
+  if (r.blocked) return { status: 'warning', title: '막혀서 멈췄어요', why: `${r.blocked.reason}${r.blocked.secret ? ` · 비밀값 ${r.blocked.secret} 을(를) 넣고 다시 실행해 주세요` : ''}`, cost };
   return r.ok ? { status: 'success', title: '성공했어요', why: r.summary ?? '', cost } : { status: 'error', title: '실패했어요', why: r.reason ?? '', cost };
 }
 
@@ -61,9 +62,10 @@ export interface SessionPanelProps {
   onActivity?: (a: Activity | undefined) => void;
   /** 보이는 탭인가(메뉴·단축키) */
   active?: boolean;
+  onOpenSettings?: () => void;
 }
 
-export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active }: SessionPanelProps) {
+export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, onOpenSettings }: SessionPanelProps) {
   const [matcher, setMatcher] = useState<ExpectMatcher>('visible');
   const [expected, setExpected] = useState('');
   // 대상이 바뀌면 값 칸을 그 노드의 글자·값으로 채운다(글자·값 검사의 출발점)
@@ -83,7 +85,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   const [sessionId, setSessionId] = useState<string>();
   const [record, setRecord] = useState<SessionRecord>();
   const [statement, setStatement] = useState('');
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem>();
   /** 앱 처음부터 시작(studio 08): 내보낸 테스트는 app.restart 로 처음 화면에서 시작하므로 세션도 같은 화면에서 */
   const [fresh, setFresh] = useState(true);
   const current = useRef<string>(undefined);
@@ -93,7 +95,8 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   // 고른 화면이 바뀌면 앞 세션의 출처 문구는 맞지 않다
   useEffect(() => { if (startFrom) setOpenedFrom(''); }, [startFrom]);
 
-  useEffect(() => { void api.agentStatus().then(setStatus, (err: unknown) => setStatus({ ready: false, reason: err instanceof Error ? err.message : String(err) })); }, [api]);
+  const checkAgent = useCallback((): void => { void api.agentStatus().then(setStatus, (err: unknown) => setStatus({ ready: false, reason: err instanceof Error ? err.message : String(err) })); }, [api]);
+  useEffect(checkAgent, [checkAgent]);
   useEffect(() => api.onEvent((e) => {
     if (e.kind !== 'session' || e.sessionId !== current.current) return;
     const p = e.payload;
@@ -128,18 +131,18 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   const canRun = !!deviceId && !!status?.ready && !!goal.trim() && !running && !deviceInUse;
   const addSecret = (): void => {
     const name = secretName.trim();
-    if (!SECRET_NAME_RE.test(name)) { setProblem('비밀값 이름은 대문자로 시작하는 대문자·숫자·_ (예: SIMPLE_PIN)'); return; }
-    if (secretValue.length < 4) { setProblem('비밀값은 4자 이상이어야 함(짧은 값은 기록에서 안전하게 가릴 수 없다)'); return; }
+    if (!SECRET_NAME_RE.test(name)) { setProblem({ title: '비밀값 이름은 영어 대문자로 시작하고 대문자, 숫자, 밑줄(_)만 쓸 수 있어요. 예: SIMPLE_PIN' }); return; }
+    if (secretValue.length < 4) { setProblem({ title: '비밀값은 네 글자보다 짧을 수 없어요. 짧으면 기록에서 안전하게 가리지 못해요' }); return; }
     setSecrets((s) => ({ ...s, [name]: secretValue }));
     // 러너 규칙: 목표에 자리표시로 주어진 비밀값만 쓴다 — 목표에 덧붙여 내보낸 테스트·녹화 키도 같은 문장이 되게
     const placeholder = `{{secret:${name}}}`;
     if (!goal.includes(placeholder)) setGoal((g) => `${g.trimEnd()}\n비밀값 ${name}: ${placeholder}`.trimStart());
-    setSecretName(''); setSecretValue(''); setProblem('');
+    setSecretName(''); setSecretValue(''); setProblem(undefined);
   };
   const run = async (): Promise<void> => {
-    setProblem('');
+    setProblem(undefined);
     const missing = [...goal.matchAll(/\{\{secret:([A-Z][A-Z0-9_]*)\}\}/g)].map((m) => m[1]!).filter((n) => !(n in secrets));
-    if (missing.length) { setProblem(`비밀값 ${[...new Set(missing)].join(', ')} 의 값을 넣어 주세요(아래 비밀값 칸)`); return; }
+    if (missing.length) { setProblem({ title: `비밀값 ${[...new Set(missing)].join(', ')} 의 값을 넣어 주세요` }); return; }
     try {
       setCodeOpen(false);
       startedAt.current = turnAt.current = Date.now();
@@ -149,7 +152,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       const { sessionId: id } = await api.startSession(deviceId, goal.trim(), Object.keys(opts).length ? opts : undefined);
       current.current = id;
       setSessionId(id);
-    } catch (err) { setProblem(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { setRecord(undefined); setProblem({ title: '세션을 시작하지 못했어요', error: err }); }
   };
   useCommands(api, active !== false, { run: () => { if (canRun) void run(); }, stop: () => { if (sessionId) void api.stopSession(sessionId); } });
   const judge = async (): Promise<void> => {
@@ -159,7 +162,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       const j = await api.assertNow(deviceId, st);
       addJudgment({ ...j, statement: st });
       setStatement('');
-    } catch (err) { setProblem(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { setProblem({ title: '지금 화면을 확인하지 못했어요', error: err }); }
   };
 
   const addJudgment = (j: Judgment): void => setRecord((r) => { const next = { ...(r ?? { goal: '', turns: [], judgments: [] }), judgments: [...(r?.judgments ?? []), j] }; onRecord?.(next); return next; });
@@ -169,25 +172,25 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
     try {
       const v = await api.expectCheck(deviceId, target.query, matcher, needsValue ? expected : undefined);
       addJudgment({ kind: 'expect', query: target.query, matcher, ...(needsValue ? { expected } : {}), ...v });
-    } catch (err) { setProblem(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { setProblem({ title: '지금 화면을 확인하지 못했어요', error: err }); }
   };
 
-  const why = !deviceId ? '기기를 고르세요' : deviceInUse ? 'Run 이 이 기기를 쓰는 중 — 끝난 뒤 실행하세요' : status && !status.ready ? status.reason : undefined;
+  const why = !deviceId ? '위에서 기기를 골라 주세요' : deviceInUse ? '다른 테스트 실행이 이 기기를 쓰고 있어요. 끝나면 실행할 수 있어요' : undefined;
   return (
     <Stack as="section" aria-label="세션" direction="vertical" gap={3} style={styles.panel}>
-      {openedFrom ? <Text type="supporting" color="secondary">Console 에서 열림 · {openedFrom} — 목표를 확인하고 실행하세요</Text> : null}
+      {openedFrom ? <Text type="supporting" color="secondary">웹 콘솔에서 열었어요 · {openedFrom}. 목표를 확인하고 실행해 주세요</Text> : null}
       <TextArea label="목표" value={goal} onChange={(v) => setGoal(v)} rows={2} placeholder='예: YouTube 앱에서 "florence guerin 영화" 를 검색해 결과 목록을 연다' />
       {startFrom ? (
         <Stack as="section" aria-label="시작할 화면" direction="horizontal" gap={2}>
           <StackItem size="fill">
             <Text>시작할 화면: {startFrom.title}</Text>
-            <Text type="supporting" color="secondary">{startFrom.appName} 앱을 다시 띄우고 {startFrom.route.length ? `${startFrom.route.join(' → ')} 순서로 눌러 그 화면까지 간 뒤` : '그 화면이 뜨면'} 목표를 시작한다</Text>
+            <Text type="supporting" color="secondary">{startFrom.appName} 앱을 다시 켜고 {startFrom.route.length ? `${startFrom.route.join(' → ')} 순서로 눌러 그 화면까지 간 뒤` : '그 화면이 보이면'} 목표를 시작해요</Text>
           </StackItem>
           <Button label="빼기" aria-label="시작할 화면 빼기" size="sm" variant="ghost" isDisabled={running} onClick={() => onClearStart?.()} />
         </Stack>
       ) : <CheckboxInput
         label="앱 처음부터 시작"
-        description={canRestart ? `${appId} 를 종료하고 다시 띄운 뒤 시작 — 내보낸 테스트와 같은 시작 화면` : '툴바에 앱 id(웹 기기는 시작 URL)를 넣으면 쓸 수 있음 — 지금 화면에서 시작'}
+        description={canRestart ? `${appId} 앱을 끄고 다시 켠 뒤 시작해요. 저장한 테스트도 같은 화면에서 시작해요` : '지금 보이는 화면에서 시작해요. 처음부터 시작하려면 위에 앱 id(웹은 시작 주소)를 넣어 주세요'}
         value={canRestart && fresh}
         onChange={(v) => setFresh(v)}
         isDisabled={!canRestart || running}
@@ -195,21 +198,21 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       <Stack as="section" aria-label="비밀값 칸" direction="vertical" gap={1}>
         <Stack direction="horizontal" gap={2}>
           <TextInput label="비밀값 이름" isLabelHidden size="sm" placeholder="비밀값 이름 (예: SIMPLE_PIN)" value={secretName} onChange={(v) => setSecretName(v.toUpperCase())} />
-          <TextInput label="비밀값 값" isLabelHidden size="sm" type="password" placeholder="값 (저장하지 않음)" value={secretValue} onChange={(v) => setSecretValue(v)} />
+          <TextInput label="비밀값 값" isLabelHidden size="sm" type="password" placeholder="값 (저장하지 않아요)" value={secretValue} onChange={(v) => setSecretValue(v)} />
           <Button label="비밀값 추가" size="sm" variant="secondary" isDisabled={!secretName.trim() || !secretValue || running} onClick={addSecret} />
         </Stack>
         {Object.keys(secrets).length ? (
           <List aria-label="비밀값">
             {Object.keys(secrets).map((n) => <ListItem key={n} label={`${n} · ••••`} endContent={<Button label="지우기" aria-label={`${n} 지우기`} size="sm" variant="ghost" isDisabled={running} onClick={() => setSecrets((s) => { const { [n]: _drop, ...rest } = s; return rest; })} />} />)}
           </List>
-        ) : <Text type="supporting" color="secondary">앱 중간 PIN·비밀번호는 비밀값으로 — 값은 이 창의 메모리에만 있고 모델·기록·내보낸 코드에는 이름만 간다</Text>}
+        ) : <Text type="supporting" color="secondary">앱에서 묻는 PIN이나 비밀번호를 넣어 두세요. 값은 저장하지 않고, AI와 기록에는 이름만 보내요</Text>}
       </Stack>
       <Stack direction="horizontal" gap={2} style={styles.row}>
         {running
           ? <Button label="중지" variant="destructive" size="sm" onClick={() => void api.stopSession(sessionId)} />
           : <Button label="실행" variant="primary" size="sm" isDisabled={!canRun} onClick={() => void run()} />}
         {running ? <Spinner size="sm" aria-label="실행 중" /> : null}
-        <Text type="supporting" color={running ? 'primary' : 'secondary'} maxLines={2} hasTabularNumbers>{running ? `${secondsText(elapsed)} · ${doing}` : why ?? (status?.model ? `모델 ${status.model}` : '')}</Text>
+        <Text type="supporting" color={running ? 'primary' : 'secondary'} maxLines={2} hasTabularNumbers>{running ? `${secondsText(elapsed)} · ${doing}` : why ?? (status?.ready ? `AI 연결됨${status.model ? ` · ${status.model}` : ''}` : status ? '' : 'AI 연결을 확인하고 있어요')}</Text>
       </Stack>
       {record && result ? (
         <Stack as="output" aria-label="세션 결과" direction="vertical" gap={2}>
@@ -217,8 +220,9 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
             endContent={record.result!.ok && !running ? <Button label={codeOpen ? '코드 닫기' : '코드 보기'} size="sm" variant="secondary" aria-expanded={codeOpen} onClick={() => setCodeOpen((o) => !o)} /> : undefined} />
         </Stack>
       ) : null}
-      {codeOpen && record?.result?.ok && !running ? <ExportPanel api={api} record={record} {...(appId ? { appId } : {})} deviceId={deviceId} {...(deviceLabel ? { deviceLabel } : {})} /> : null}
-      {problem ? <Text type="supporting" color="secondary">{problem}</Text> : null}
+      {codeOpen && record?.result?.ok && !running ? <ExportPanel api={api} onOpenSettings={onOpenSettings} record={record} {...(appId ? { appId } : {})} deviceId={deviceId} {...(deviceLabel ? { deviceLabel } : {})} /> : null}
+      {status && !status.ready ? <ProblemBanner status="warning" problem={{ title: 'AI가 연결되지 않아 세션을 실행할 수 없어요', error: status.reason ?? '까닭을 알 수 없어요' }} onRetry={checkAgent} onOpenSettings={onOpenSettings} /> : null}
+      {problem ? <ProblemBanner status={problem.error === undefined ? 'warning' : 'error'} problem={problem} onOpenSettings={onOpenSettings} onDismiss={() => setProblem(undefined)} /> : null}
       {record && (record.turns.length || running) ? (
         <List aria-label="한 일" density="compact">
           {record.turns.map((t, i) => (
@@ -230,21 +234,21 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       ) : null}
       <Stack direction="horizontal" gap={2}>
         <StackItem size="fill">
-          <TextInput label="판정 문장" isLabelHidden size="sm" width="100%" placeholder="지금 화면에서 참이어야 할 문장 — 예: 검색 결과 목록이 열려 있다" value={statement} onChange={(v) => setStatement(v)} />
+          <TextInput label="확인할 문장" isLabelHidden size="sm" width="100%" placeholder="지금 화면이 어때야 하나요? 예: 검색 결과 목록이 열려 있다" value={statement} onChange={(v) => setStatement(v)} />
         </StackItem>
-        <Button label="판정" size="sm" variant="secondary" isDisabled={!deviceId || !status?.ready || running || !!deviceInUse || !statement.trim()} onClick={() => void judge()} />
+        <Button label="화면 확인" size="sm" variant="secondary" isDisabled={!deviceId || !status?.ready || running || !!deviceInUse || !statement.trim()} onClick={() => void judge()} />
       </Stack>
       {target ? (
-        <Stack as="section" aria-label="요소 판정" direction="vertical" gap={1}>
-          <Text type="supporting" color="secondary" maxLines={2}>선택한 노드: {target.code}</Text>
+        <Stack as="section" aria-label="요소 확인" direction="vertical" gap={1}>
+          <Text type="supporting" color="secondary" maxLines={2}>고른 요소: {target.code}</Text>
           <Stack direction="horizontal" gap={2}>
             <Selector label="검사 종류" isLabelHidden size="sm" variant="secondary" options={Object.entries(EXPECT_MATCHERS).map(([value, m]) => ({ value, label: m.label }))} value={matcher} onChange={(v) => { if (v) setMatcher(v as ExpectMatcher); }} />
-            {needsValue ? <StackItem size="fill"><TextInput label="판정 값" isLabelHidden size="sm" width="100%" placeholder="기대하는 글자·값" value={expected} onChange={(v) => setExpected(v)} /></StackItem> : null}
-            <Button label="요소 판정" size="sm" variant="secondary" isDisabled={!deviceId || running || !!deviceInUse} onClick={() => void judgeElement()} />
+            {needsValue ? <StackItem size="fill"><TextInput label="기대하는 값" isLabelHidden size="sm" width="100%" placeholder="기대하는 글자나 값" value={expected} onChange={(v) => setExpected(v)} /></StackItem> : null}
+            <Button label="요소 확인" size="sm" variant="secondary" isDisabled={!deviceId || running || !!deviceInUse} onClick={() => void judgeElement()} />
           </Stack>
         </Stack>
-      ) : <Text type="supporting" color="secondary">기기 화면에서 누르거나 테스트 탭의 화면 트리에서 노드를 고르면 요소 판정(모델 없이 보인다·글자·값·체크 검사)을 더할 수 있음</Text>}
-      <List aria-label="판정">
+      ) : <Text type="supporting" color="secondary">기기 화면에서 요소를 누르면 그 요소의 글자나 값도 AI 없이 확인할 수 있어요</Text>}
+      <List aria-label="확인한 것">
         {(record?.judgments ?? []).map((j, i) => <ListItem key={i} label={judgmentText(j)} description={j.reason} />)}
       </List>
     </Stack>

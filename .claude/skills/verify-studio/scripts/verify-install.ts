@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   check('웹 기기: 설치본 작업 프로세스가 Chromium 을 띄워 주소 칸의 페이지를 스냅샷·트리로(동봉 playwright-core)', webOk && webSize === '1280×800', webSize || '스냅샷 없음');
 
   // 기기: 데몬이 있으면 발견 파일로 붙는다
-  const daemon = await win.getByText('데몬', { exact: true }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  const daemon = await win.getByText('실행기로 연결됨', { exact: true }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
   let deviceId: string | undefined;
   if (daemon) {
     const devices = await fetch(`${controlPlane}/fleet`).then((r) => r.json() as Promise<{ nodes: Array<{ online: boolean; devices: Array<{ id: string; state: string }> }> }>).catch(() => undefined);
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
     const links = await studio.evaluate(() => (globalThis as { __verifyLinks?: string[] }).__verifyLinks ?? []);
     check('macOS open sinclair:// 이 실행 중인 Studio 의 open-url 로 닿음(새 인스턴스 없음)', links.includes(`sinclair://open?request=${id}`), `${links.length}건`);
     // 폴링(3초) 차례를 기다리지 않았다: 링크 뒤 2초 안
-    check('링크로 열기 요청의 목표가 채워지고 "Console 에서 열림"(폴링 차례 전에)', filled === goal && ms < 2_000 && await win.getByText(/Console 에서 열림/).first().isVisible(), `${ms}ms`);
+    check('링크로 열기 요청의 목표가 채워지고 "Console 에서 열림"(폴링 차례 전에)', filled === goal && ms < 2_000 && await win.getByText(/웹 콘솔에서 열었어요/).first().isVisible(), `${ms}ms`);
   }
   // 콜드 스타트: Studio 가 꺼져 있을 때 링크가 앱을 띄우고, 뜬 Studio 가 그 요청을 받는다(ack 로 목록에서 빠짐)
   if (deviceId) {

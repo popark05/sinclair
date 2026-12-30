@@ -66,7 +66,7 @@ describe('TraceViewer', () => {
     await act(async () => { fireEvent.click(await screen.findByRole('option', { name: /로그인/ })); });
     expect((await screen.findByRole('list', { name: '타임라인' })).textContent).toMatch(/act "로그인한다".*재생/);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^✓ 1\. act/ })); });
-    expect(screen.getByRole('list', { name: '에이전트 턴' }).textContent).toMatch(/tap @e4.*환영합니다[\s\S]*done/);
+    expect(screen.getByRole('list', { name: 'AI가 한 일' }).textContent).toMatch(/1\. 항목을 눌렀어요.*@e4.*환영합니다[\s\S]*목표를 이뤘는지 확인했어요/);
   });
 
   it('폴더 열기는 메인의 대화상자', async () => {

@@ -82,14 +82,14 @@ describe('Inspector 가 보이는 탭', () => {
     expect(await within(inspector()!).findByText('button "결제하기"')).toBeTruthy();
   });
 
-  it('테스트 탭의 트리에서 고른 노드는 세션 탭의 요소 판정 대상으로 남는다', async () => {
+  it('테스트 탭의 트리에서 고른 노드는 세션 탭의 요소 확인 대상으로 남는다', async () => {
     render(<Workspace api={full()} />);
-    await screen.findByText(/테스트 탭의 화면 트리에서 노드를 고르면 요소 판정/);
+    await screen.findByText(/기기 화면에서 요소를 누르면/);
     await tab('테스트');
     fireEvent.click(await within(inspector()!).findByText('button "결제하기"'));
     await tab('세션');
     expect(inspector()).toBeNull();
-    expect((await screen.findByRole('region', { name: '요소 판정' })).textContent).toMatch(/getByRole\('button', \{ name: '결제하기'/);
+    expect((await screen.findByRole('region', { name: '요소 확인' })).textContent).toMatch(/getByRole\('button', \{ name: '결제하기'/);
   });
 
   it('트레이스 탭은 트리가 남은 스텝을 골랐을 때 그 트리를 보인다(지금 기기의 트리가 아니라)', async () => {

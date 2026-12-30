@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Device 패널(studio 03): 스냅샷을 그리고, 클릭 = 탭(기기 픽셀), 드래그 = 스와이프, 키보드 = 글자·키, 뒤로·홈.
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
 import { DevicePanel } from '../src/renderer/src/DevicePanel.tsx';
 import type { StudioApi, StudioSnapshot } from '../src/shared/studio-ipc.ts';
 
@@ -64,6 +64,19 @@ describe('DevicePanel', () => {
     fireEvent.keyDown(img, { key: 'Backspace' });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     expect(calls).toEqual(['text SER1 ab', 'key SER1 enter', 'key SER1 backspace']);
+  });
+
+  it('Tab 은 기기로 보내지 않고 다음 버튼으로 넘어가게 둔다. 기기로는 Ctrl+Tab', async () => {
+    const { calls, img } = setup();
+    expect(fireEvent.keyDown(img, { key: 'Tab' })).toBe(true); // 막지 않았다(preventDefault 없음)
+    expect(calls).toEqual([]);
+    expect(fireEvent.keyDown(img, { key: 'Tab', ctrlKey: true })).toBe(false);
+    await waitFor(() => expect(calls).toEqual(['key SER1 tab']));
+  });
+
+  it.each([['session', /세션이.*한 단계가/], ['tests', /테스트가.*멈추거나 끝나면/], ['recordings', /녹화를 재생/], ['explore', /탐색이.*탐색이 끝나면/]] as const)('기기를 쓰는 일이 %s 이면 그 이름으로 말한다', (usedBy, text) => {
+    setup({ usedBy } as never);
+    expect(screen.getByRole('region', { name: '기기' }).textContent).toMatch(text);
   });
 
   it('뒤로·홈 버튼', async () => {
@@ -155,7 +168,7 @@ describe('DevicePanel · 실시간 화면(live-stream 04)', () => {
     await act(async () => { feed!.error('디코더 오류'); });
     expect(screen.getByRole('img', { name: /^기기 화면/ })).toBeTruthy(); // 스냅샷으로 돌아감
     expect(liveChanges).toEqual([true, false]);
-    expect(screen.getByText(/실시간 화면 끔.*디코더 오류/)).toBeTruthy();
+    expect(screen.getByText(/실시간 화면 대신 사진으로/)).toBeTruthy();
     view.unmount();
     expect(calls.at(-1)).toBe('stop');
   });

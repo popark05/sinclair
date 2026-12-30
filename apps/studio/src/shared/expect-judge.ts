@@ -3,13 +3,13 @@
 import { jsString } from './js-string.ts';
 
 export const EXPECT_MATCHERS = {
-  visible: { label: '보인다', method: 'toBeVisible', needsValue: false },
-  hidden: { label: '안 보인다', method: 'toBeHidden', needsValue: false },
-  text: { label: '글자가 같다', method: 'toHaveText', needsValue: true },
-  contains: { label: '글자를 포함', method: 'toContainText', needsValue: true },
-  value: { label: '값이 같다', method: 'toHaveValue', needsValue: true },
-  checked: { label: '체크됨', method: 'toBeChecked', needsValue: false },
-  disabled: { label: '비활성', method: 'toBeDisabled', needsValue: false },
+  visible: { label: '보여요', method: 'toBeVisible', needsValue: false },
+  hidden: { label: '안 보여요', method: 'toBeHidden', needsValue: false },
+  text: { label: '글자가 같아요', method: 'toHaveText', needsValue: true },
+  contains: { label: '글자가 들어 있어요', method: 'toContainText', needsValue: true },
+  value: { label: '값이 같아요', method: 'toHaveValue', needsValue: true },
+  checked: { label: '체크돼 있어요', method: 'toBeChecked', needsValue: false },
+  disabled: { label: '눌리지 않는 상태예요', method: 'toBeDisabled', needsValue: false },
 } as const;
 export type ExpectMatcher = keyof typeof EXPECT_MATCHERS;
 export const isExpectMatcher = (v: unknown): v is ExpectMatcher => typeof v === 'string' && Object.hasOwn(EXPECT_MATCHERS, v);

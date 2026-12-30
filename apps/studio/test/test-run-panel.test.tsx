@@ -52,11 +52,11 @@ describe('TestsPanel · 실행', () => {
     ev({ type: 'event', event: { ...base, eventId: 'e1', type: 'attempt.started', attemptId: 'a1', testId: '로그인', attemptNo: 1 } });
     ev({ type: 'event', event: { ...base, eventId: 'e2', type: 'step.recorded', attemptId: 'a1', stepIndex: 0, kind: 'locator', instruction: 'tap { role="button" }', modelCalls: 0, durationMs: 812 } });
     ev({ type: 'event', event: { ...base, eventId: 'e3', type: 'step.recorded', attemptId: 'a1', stepIndex: 1, kind: 'assert', instruction: 'expect … → 실패: 없음', modelCalls: 0, durationMs: 5000 } });
-    const steps = screen.getByRole('list', { name: '실행 스텝' });
+    const steps = screen.getByRole('list', { name: '실행 단계' });
     expect(steps.textContent).toMatch(/로그인[\s\S]*tap \{ role="button" \}[\s\S]*0\.8초[\s\S]*expect … → 실패: 없음/);
     ev({ type: 'done', tests: [{ name: '로그인', result: 'failed', attempts: 1, durationMs: 6000, errorCode: 'assertion', error: '없음' }], summary: { passed: 0, failed: 1, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/ud/traces/r1' });
     expect(screen.getByRole('status', { name: '실행 상태' }).textContent).toMatch(/끝났어요.*실패 1/);
-    expect(screen.getByRole('list', { name: '실행 결과' }).textContent).toMatch(/로그인.*실패.*assertion/);
+    expect(screen.getByRole('list', { name: '실행 결과' }).textContent).toMatch(/로그인.*실패.*기대한 화면과 달라요/);
     expect(busy.at(-1)).toBe(false);
     // 06: 끝난 실행의 트레이스를 트레이스 탭에서
     fireEvent.click(screen.getByRole('button', { name: '트레이스 보기' }));
@@ -86,7 +86,7 @@ describe('TestsPanel · 실행', () => {
   it('한 스텝씩을 켜고 실행, 멈추면 어디서·왜와 다음 스텝·계속·중지, 멈춘 동안 busy 가 풀린다', async () => {
     const { calls, ev, busy } = setup();
     await openFile();
-    fireEvent.click(screen.getByLabelText('한 스텝씩'));
+    fireEvent.click(screen.getByLabelText('한 단계씩'));
     fireEvent.click(screen.getByLabelText('실패에서 멈춤')); // 끔
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '파일 실행' })); });
     expect(calls).toContainEqual(['start', { deviceId: 'D1', file: 'a.sinclair.ts', stepMode: true }]);

@@ -9,10 +9,10 @@ const ROLE: Record<string, string> = {
 const withObject = (noun: string): string => { const c = noun.charCodeAt(noun.length - 1); return `${noun}${c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'}`; };
 const short = (s: string): string => (s.length > 30 ? `${s.slice(0, 30)}…` : s);
 
-/** 대상: '‘검색’ 버튼', 이름을 모르면 '버튼 하나' */
+/** 대상: '‘검색’ 버튼', 이름이 없으면 '이름 없는 버튼', 화면을 모르면(옛 기록) '항목' */
 function targetOf(t: TurnView, fallback: string): string {
   const role = (t.role && ROLE[t.role]) || fallback;
-  return t.label ? `‘${short(t.label)}’ ${role}` : `이름 없는 ${role}`;
+  return t.label ? `‘${short(t.label)}’ ${role}` : t.role ? `이름 없는 ${role}` : role;
 }
 
 /** [한 말, 하지 못한 말] */

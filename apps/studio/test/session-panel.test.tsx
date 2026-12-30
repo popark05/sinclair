@@ -84,15 +84,15 @@ describe('SessionPanel', () => {
     const expectCheck = async (d: string, query: unknown, matcher: string, expected?: string) => { calls.push([d, query, matcher, expected]); return { pass: true, reason: '통과' }; };
     const target = { query: { text: '창신동', exact: true }, code: "screen.getByText('창신동', { exact: true })", text: '창신동' };
     const { rerenderWith } = setupWith({ expectCheck }, { onRecord: (r: unknown) => recs.push(r) });
-    expect(await screen.findByText(/노드를 고르면 요소 판정/)).toBeTruthy();
+    expect(await screen.findByText(/기기 화면에서 요소를 누르면/)).toBeTruthy();
     rerenderWith({ target });
     const kind = await screen.findByRole('combobox', { name: '검사 종류' });
     expect(kind).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: '판정 값' })).toBeNull(); // 보인다 는 값이 없다
-    await act(async () => { screen.getByRole('button', { name: '요소 판정' }).click(); });
+    expect(screen.queryByRole('textbox', { name: '기대하는 값' })).toBeNull(); // 보인다 는 값이 없다
+    await act(async () => { screen.getByRole('button', { name: '요소 확인' }).click(); });
     expect(calls).toEqual([['SER1', target.query, 'visible', undefined]]);
-    const items = within(screen.getByRole('list', { name: '판정' })).getAllByRole('listitem').map((li) => li.textContent);
-    expect(items[0]).toMatch(/통과 · expect\(screen.getByText\('창신동', \{ exact: true \}\)\).toBeVisible\(\)/);
+    const items = within(screen.getByRole('list', { name: '확인한 것' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items[0]).toMatch(/맞아요 · expect\(screen.getByText\('창신동', \{ exact: true \}\)\).toBeVisible\(\)/);
     expect(recs.at(-1)).toMatchObject({ judgments: [{ kind: 'expect', query: target.query, matcher: 'visible', pass: true }] });
   });
 
@@ -125,14 +125,14 @@ describe('SessionPanel', () => {
     setupWith({}, { deviceInUse: true });
     fireEvent.change(await screen.findByRole('textbox', { name: '목표' }), { target: { value: '로그인' } });
     expect(screen.getByRole('button', { name: '실행' }).hasAttribute('disabled') || screen.getByRole('button', { name: '실행' }).getAttribute('aria-disabled') === 'true').toBe(true);
-    expect(screen.getByText(/Run 이 이 기기를 쓰는 중/)).toBeTruthy();
+    expect(screen.getByText(/다른 테스트 실행이 이 기기를 쓰고 있어요/)).toBeTruthy();
   });
 
   it('열기 요청(studio-console 06): goalRequest 로 목표를 채우고 어디서 왔는지 보인다(실행은 하지 않음)', async () => {
     const { rerenderWith } = setupWith({});
     rerenderWith({ goalRequest: { goal: '로그인한다', label: 'Console · 로그인 @smoke', nonce: 1 } });
     expect(((await screen.findByRole('textbox', { name: '목표' })) as HTMLTextAreaElement).value).toBe('로그인한다');
-    expect(screen.getByText(/Console 에서 열림 · Console · 로그인 @smoke/)).toBeTruthy();
+    expect(screen.getByText(/웹 콘솔에서 열었어요 · Console · 로그인 @smoke/)).toBeTruthy();
   });
 
   it('도는 동안 지금 단계를, 끝나면 결과를 알리고(탭의 점·상태 줄), 코드는 눌러야 펼친다', async () => {
@@ -175,15 +175,16 @@ describe('SessionPanel', () => {
 
   it('판정 추가: 지금 화면에 대한 참·거짓과 근거', async () => {
     const { calls } = setup();
-    fireEvent.change(await screen.findByRole('textbox', { name: '판정 문장' }), { target: { value: '홈 화면이다' } });
-    await act(async () => { screen.getByRole('button', { name: '판정' }).click(); });
+    fireEvent.change(await screen.findByRole('textbox', { name: '확인할 문장' }), { target: { value: '홈 화면이다' } });
+    await act(async () => { screen.getByRole('button', { name: '화면 확인' }).click(); });
     expect(calls).toEqual(['assert SER1 홈 화면이다']);
-    expect(within(screen.getByRole('list', { name: '판정' })).getByRole('listitem').textContent).toMatch(/거짓.*홈 화면이다.*설정 화면이 보인다/);
+    expect(within(screen.getByRole('list', { name: '확인한 것' })).getByRole('listitem').textContent).toMatch(/달라요.*홈 화면이다.*설정 화면이 보인다/);
   });
 
   it('에이전트가 준비되지 않았거나 기기가 없으면 실행할 수 없고 이유를 보인다', async () => {
     setup({ agentStatus: async () => ({ ready: false, reason: 'ANTHROPIC_API_KEY 없음' }) } as Partial<StudioApi>);
-    expect(await screen.findByText(/ANTHROPIC_API_KEY 없음/)).toBeTruthy();
+    await screen.findByText(/AI 연결 키가 없어요/);
+    expect(screen.getAllByRole('alert').map((a) => a.textContent).join('')).toMatch(/AI가 연결되지 않아 세션을 실행할 수 없어요.*AI 연결 키가 없어요/);
     expect(screen.getByRole('button', { name: '실행' }).getAttribute('aria-disabled')).toBe('true');
   });
 });

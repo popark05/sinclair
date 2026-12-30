@@ -80,7 +80,7 @@ describe('TestsPanel', () => {
     await screen.findByRole('button', { name: 'login.sinclair.ts' });
     fireEvent.change(screen.getByLabelText('새 파일 이름'), { target: { value: 'login' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '새 파일' })); });
-    expect((await screen.findAllByRole('alert')).some((a) => /이미 있음/.test(a.textContent ?? ''))).toBe(true);
+    expect((await screen.findAllByRole('alert')).some((a) => /파일을 만들지 못했어요.*이미 있/.test(a.textContent ?? ''))).toBe(true);
   });
 
   // verify-studio 에서 드러남: 목록을 앱 시작 때 한 번만 읽어 그 뒤 생긴 파일('Cycle 로 실행'·'테스트 폴더에 저장'·밖에서 만든 파일)이 안 보였다

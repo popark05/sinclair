@@ -9,23 +9,28 @@ import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { Text } from '@astryxdesign/core/Text';
 import type { StudioApi } from '../../shared/studio-ipc.ts';
 import { exportTest } from '../../shared/export.ts';
+import { OutcomeIcon } from './activity.tsx';
+import { ProblemBanner, type Problem } from './problem.tsx';
 import type { SessionRecord } from './SessionPanel.tsx';
 
-const defaultName = (goal: string): string => (goal.length > 60 ? `${goal.slice(0, 60)}…` : goal) || 'Studio 세션';
+/** 서버의 판단 */
+const VERDICT: Record<string, string> = { verified: '통과', blocked: '막힘', incomplete: '아직 판단 전' };
+const defaultName = (goal: string): string => (goal.length > 60 ? `${goal.slice(0, 60)}…` : goal) || '스튜디오 세션';
 
 /** 테스트 이름 → 파일 이름(경로 구분자·특수문자는 _, 비면 studio-test) */
 export const testFileName = (name: string): string => name.trim().replace(/[^\p{L}\p{N} ._-]/gu, '_').slice(0, 80) || 'studio-test';
 
-export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api: StudioApi; record: SessionRecord; appId?: string; deviceId?: string; deviceLabel?: string }) {
+export function ExportPanel({ api, record, appId, deviceId, deviceLabel, onOpenSettings }: { api: StudioApi; onOpenSettings?: (() => void) | undefined; record: SessionRecord; appId?: string; deviceId?: string; deviceLabel?: string }) {
   const [style, setStyle] = useState<'natural' | 'deterministic'>('natural');
   const [name, setName] = useState(() => defaultName(record.goal));
   // control-plane 주소는 Studio 설정(툴바 '설정')에서
   const [controlPlane, setControlPlane] = useState('');
   useEffect(() => { void Promise.resolve().then(() => api.getSettings()).then((s) => setControlPlane(s.controlPlane), () => {}); }, [api]);
   const [status, setStatus] = useState('');
+  const [problem, setProblem] = useState<Problem>();
   // 앱: 툴바에서 고른 앱, 없으면 세션이 시작된 화면의 앱
   const app = record.result?.from?.app || appId || record.result?.startApp || '';
-  const code = useMemo(() => exportTest(record, { style, testName: name.trim() || 'Studio 세션', ...(app ? { appId: app } : {}) }), [record, style, name, app]);
+  const code = useMemo(() => exportTest(record, { style, testName: name.trim() || '스튜디오 세션', ...(app ? { appId: app } : {}) }), [record, style, name, app]);
   const recording = record.result?.recording;
   // 녹화 키의 앱: 러너와 같은 값이어야 재생된다 — 러너는 act 시작 화면의 트리에서 앱을 알아낸다(appPackageOf, 모르면 빈 값). 세션의 startApp 이 같은 값이다.
   // 툴바 앱 id 를 쓰면 iOS(트리에 패키지 없음)에서 키가 어긋났다
@@ -43,24 +48,25 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api
         if (!alive) return;
         setCycleState(s);
         if (s.state !== 'finished') timer = setTimeout(() => void poll(), 3_000);
-      } catch (err) { if (alive) setStatus(`Cycle 상태를 읽지 못함: ${err instanceof Error ? err.message : String(err)}`); }
+      } catch (err) { if (alive) setProblem({ title: '서버의 실행 상태를 읽지 못했어요', error: err }); }
     };
     void poll();
     return () => { alive = false; clearTimeout(timer); };
   }, [api, cycle]);
   const cycleText = (s: { state: string; verdict: string; runState?: string }): string =>
-    s.state === 'finished' ? `끝 · ${s.verdict}` : s.runState === 'queued' ? '대기 중 — 이 기기의 데몬이 가져가기를 기다림' : '실행 중';
+    s.state === 'finished' ? `끝났어요 · ${VERDICT[s.verdict] ?? s.verdict}` : s.runState === 'queued' ? '차례를 기다리고 있어요. 이 기기가 연결된 실행기가 가져가면 시작해요' : '실행하고 있어요';
 
   const run = async (label: string, f: () => Promise<string>): Promise<void> => {
-    try { setStatus(await f()); } catch (err) { setStatus(`${label} 실패: ${err instanceof Error ? err.message : String(err)}`); }
+    setProblem(undefined); setStatus('');
+    try { setStatus(await f()); } catch (err) { setProblem({ title: `${label} 못했어요`, error: err }); }
   };
 
   return (
     <Stack as="section" aria-label="코드로 내보내기" direction="vertical" gap={2}>
       <Stack direction="horizontal" gap={2}>
-        <SegmentedControl label="내보내기 방식" value={style} onChange={(v) => setStyle(v as 'natural' | 'deterministic')} size="sm">
-          <SegmentedControlItem label="자연어" value="natural" />
-          <SegmentedControlItem label="결정적" value="deterministic" />
+        <SegmentedControl label="코드 방식" value={style} onChange={(v) => setStyle(v as 'natural' | 'deterministic')} size="sm">
+          <SegmentedControlItem label="AI 문장" value="natural" />
+          <SegmentedControlItem label="고정 코드" value="deterministic" />
         </SegmentedControl>
         <TextInput label="테스트 이름" isLabelHidden size="sm" placeholder="테스트 이름" value={name} onChange={(v) => setName(v)} />
       </Stack>
@@ -68,25 +74,25 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api
         <CodeBlock code={code} language="ts" size="sm" hasCopyButton={false} hasLineNumbers />
       </Stack>
       <Stack direction="horizontal" gap={2}>
-        <Button label="복사" size="sm" variant="secondary" onClick={() => void run('복사', async () => { await navigator.clipboard.writeText(code); return '클립보드에 복사함'; })} />
-        <Button label="파일로 저장" size="sm" variant="secondary" onClick={() => void run('저장', async () => { const p = await api.saveTestFile(name.trim() || 'studio-test', code); return p ? `저장함: ${p}` : '저장 취소'; })} />
-        {api.tests ? <Button label="테스트 폴더에 저장" size="sm" variant="secondary" onClick={() => void run('저장', async () => { const file = `${testFileName(name)}.sinclair.ts`; await api.tests!.create(file, code); return `테스트 폴더에 저장함: ${file} — 테스트 탭에서 열어 고치고 돌린다`; })} /> : null}
+        <Button label="복사" size="sm" variant="secondary" onClick={() => void run('복사하지', async () => { await navigator.clipboard.writeText(code); return '복사했어요'; })} />
+        <Button label="파일로 저장" size="sm" variant="secondary" onClick={() => void run('저장하지', async () => { const p = await api.saveTestFile(name.trim() || 'studio-test', code); return p ? `저장했어요: ${p}` : ''; })} />
+        {api.tests ? <Button label="테스트 폴더에 저장" size="sm" variant="secondary" onClick={() => void run('저장하지', async () => { const file = `${testFileName(name)}.sinclair.ts`; await api.tests!.create(file, code); return `테스트 폴더에 저장했어요: ${file}. 테스트 탭에서 열 수 있어요`; })} /> : null}
         {style === 'natural' && recording ? (
           <>
-            <Button label="녹화 캐시에 저장" size="sm" variant="secondary" onClick={() => void run('녹화 저장', async () => {
+            <Button label="녹화로 저장" size="sm" variant="secondary" onClick={() => void run('녹화로 저장하지', async () => {
               const cp = controlPlane || (await api.getSettings()).controlPlane; // 설정을 아직 못 읽었으면 지금
-              if (!cp) throw new Error('control-plane 주소가 없음 — 툴바의 설정에서 넣으세요');
-              await api.saveRecording({ controlPlane: cp, testId: name.trim() || 'Studio 세션', goal: record.goal, app: recordingApp, recording });
+              if (!cp) throw new Error('설정(control-plane)이 없음');
+              await api.saveRecording({ controlPlane: cp, testId: name.trim() || '스튜디오 세션', goal: record.goal, app: recordingApp, recording });
               // 이번 실행의 값(화면에서 읽은 코드·날짜)을 입력한 세션은 그 앞까지만 저장된다 — 그 뒤는 실행 때 모델이 지금 화면에서 값을 얻는다(recording-cache 08)
-              return recording.gap ? `녹화 캐시에 앞 ${recording.gap.at}개 액션만 저장함 — ${recording.gap.reason === 'visual-target' ? '다음 대상이 트리에 없어 그림으로 찾아야 해서' : `다음 입력이 이번 실행의 값(${recording.gap.reason})이라`} 거기서부터는 실행 때 모델이 이어받는다` : '녹화 캐시에 저장함 — 이 테스트의 첫 실행부터 모델 없이 재생된다';
+              return recording.gap ? `앞 ${recording.gap.at}단계만 녹화로 저장했어요. ${recording.gap.reason === 'visual-target' ? '다음 단계는 그림을 보고 찾아야 해서' : '다음 단계에는 실행할 때마다 바뀌는 값이 들어가서'} 그때부터는 AI가 이어서 해요` : '녹화로 저장했어요. 이 테스트는 첫 실행부터 AI 없이 재생돼요';
             })} />
           </>
         ) : null}
       </Stack>
-      {!record.result?.freshStart ? <Text type="supporting" color="secondary">앱 처음 화면에서 시작하지 않은 세션 — 내보낸 테스트는 app.restart 로 앱 처음 화면에서 시작하므로 녹화 재생·locator 가 어긋날 수 있음. 세션 패널의 "앱 처음부터 시작" 으로 다시 돌리면 맞는다</Text> : null}
+      {!record.result?.freshStart ? <Text type="supporting" color="secondary">이 세션은 앱의 처음 화면에서 시작하지 않았어요. 저장한 테스트는 처음 화면에서 시작하니 어긋날 수 있어요. ‘앱 처음부터 시작’을 켜고 다시 실행하면 맞아요</Text> : null}
       <Stack direction="horizontal" gap={2}>
-        <Button label="Cycle 로 실행" size="sm" variant="primary" isDisabled={!deviceId} onClick={() => void run('Cycle 로 실행', async () => {
-          const testName = name.trim() || 'Studio 세션';
+        <Button label="서버에서 실행" size="sm" variant="primary" isDisabled={!deviceId} onClick={() => void run('서버에서 실행하지', async () => {
+          const testName = name.trim() || '스튜디오 세션';
           // 자연어: 녹화를 먼저 저장해 첫 실행부터 모델 없이 재생되게
           if (style === 'natural' && recording) {
             const cp = controlPlane || (await api.getSettings()).controlPlane;
@@ -95,13 +101,14 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel }: { api
           const r = await api.runAsCycle({ deviceId: deviceId!, deviceLabel: deviceLabel ?? deviceId!, testName, code });
           setCycleState(undefined);
           setCycle({ cycleId: r.cycleId, consoleUrl: r.consoleUrl });
-          return `Cycle ${r.cycleId} 등록 — ${r.file}`;
+          return `서버에 올렸어요: ${r.cycleId} · ${r.file}`;
         })} />
-        {cycle ? <Button label="Console 에서 보기" size="sm" variant="secondary" onClick={() => void run('Console 열기', async () => { await api.openConsole(cycle.consoleUrl); return 'Console 을 열었음'; })} /> : null}
+        {cycle ? <Button label="웹 콘솔에서 보기" size="sm" variant="secondary" onClick={() => void run('웹 콘솔을 열지', async () => { await api.openConsole(cycle.consoleUrl); return '웹 콘솔을 열었어요'; })} /> : null}
         {cycle && cycleState ? <Text type="supporting" color="secondary" maxLines={1}>{cycleText(cycleState)}</Text> : null}
       </Stack>
-      {style === 'natural' && !recording ? <Text type="supporting" color="secondary">이 세션은 녹화가 없어(가림·애매한 대상) 녹화 캐시에 저장할 수 없음 — 첫 실행은 모델로 돈다</Text> : null}
-      {status ? <Text type="supporting" color="secondary">{status}</Text> : null}
+      {style === 'natural' && !recording ? <Text type="supporting" color="secondary">이 세션은 녹화로 저장할 수 없어요. 가려지거나 비슷한 것이 여럿인 요소가 있었어요. 첫 실행은 AI가 해요</Text> : null}
+      {status ? <Stack as="output" direction="horizontal" gap={2}><OutcomeIcon outcome="ok" /><Text type="supporting">{status}</Text></Stack> : null}
+      {problem ? <ProblemBanner problem={problem} onOpenSettings={onOpenSettings} onDismiss={() => setProblem(undefined)} /> : null}
     </Stack>
   );
 }
