@@ -1,0 +1,18 @@
+{
+  "name": "@sinclair/change-impact",
+  "version": "0.0.0",
+  "private": true,
+  "description": "변경 영향 분석: 바뀐 코드가 닿는 화면 고르기(Android·Swift 저장소). protocol 에만 기댄다(protocol ← change-impact ← apps)",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sinclair/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@sinclair/screen-graph": "workspace:*"
+  }
+}

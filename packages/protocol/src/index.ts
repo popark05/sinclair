@@ -11,3 +11,4 @@ export * from './tags.ts';
 export * from './trace.ts';
 export * from './stream-frames.ts';
 export * from './screen-graph.ts';
+export * from './change-impact.ts';

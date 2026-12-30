@@ -3,6 +3,7 @@ import { parseRunArgs, parseResumeArgs, parseDaemonArgs, parseExploreArgs, Agent
 import { graphExploreCommand } from './graph-explore.ts';
 import { graphTestsCommand } from './graph-tests.ts';
 import { graphUploadCommand } from './graph-upload.ts';
+import { graphImpactCommand } from './graph-impact.ts';
 import { exploreOnce } from './explore.ts';
 import { agentFromEnv, ModelConfigError } from '@sinclair/agent';
 import { runOnce, EXIT } from './run-once.ts';
@@ -60,6 +61,7 @@ const COMMANDS: Record<string, Command> = {
   'graph-explore': graphExploreCommand,
   'graph-tests': graphTestsCommand,
   'graph-upload': graphUploadCommand,
+  'graph-impact': graphImpactCommand,
   daemon: { summary: '타깃별로 대기 중인 Run 을 클레임해 실행·보고를 반복한다', help: DAEMON_HELP, run: withArgs(parseDaemonArgs, DAEMON_HELP, daemon) },
   resume: { summary: '스풀에 남은(보내지 못한) 이벤트를 이어 보낸다', help: RESUME_HELP, run: withArgs(parseResumeArgs, RESUME_HELP, resume) },
 };
