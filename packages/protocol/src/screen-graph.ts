@@ -1,6 +1,7 @@
 // 화면 그래프(spec 0007): 앱을 돌며 본 화면(GraphScreen)과 화면 사이의 이동(GraphMove). 탐색이 쓰고 테스트 내보내기·그래프 화면·변경 영향 분석이 읽는다.
 // 요소와 조작 대상은 트리와 같은 어휘(역할·이름·글자·testId)로, 기록한 순간 그 화면에서 하나로 정해진 질의(find)를 함께 둔다 — ref 는 화면마다 바뀌므로 넣지 않는다.
 import { MAX_NEAR_OFFSET, MAX_NEAR_UP, type NearLabel, type SemanticNode } from './engine.ts';
+import { testTags } from './tags.ts';
 
 export const SCREEN_GRAPH_SCHEMA = 'sg-1';
 /** 앱을 벗어난 곳(브라우저·공유 창·홈 화면)을 가리키는 이동의 도착지. 화면 목록에는 없다 */
@@ -86,6 +87,18 @@ export interface ScreenGraph {
   history: GraphEvent[];
 }
 
+// ---- 화면별 테스트의 태그 ----
+
+/** 그래프 id: 내용에서 정해진다(screen-graph `graphId`). 화면 id(s1, s2…)는 그래프마다 다시 쓰이므로 둘을 함께 적어야 한 화면이다 */
+export const GRAPH_ID = /^[0-9a-f]{12}$/;
+/** 만든 테스트의 이름에 붙이는 태그 */
+export const screenTestTags = (graphId: string, screen: string): string => `@screen-${screen} @graph-${graphId}`;
+/** 테스트 이름이 말하는 그래프와 화면. 화면별 테스트가 아니면 undefined */
+export function screenOfTest(testId: string): { graphId: string; screen: string } | undefined {
+  const tag = (prefix: string, shape: RegExp): string | undefined => testTags(testId).map((t) => (t.startsWith(prefix) ? t.slice(prefix.length) : '')).find((v) => shape.test(v));
+  const graphId = tag('graph-', GRAPH_ID), screen = tag('screen-', SCREEN_ID);
+  return graphId && screen ? { graphId, screen } : undefined;
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0;

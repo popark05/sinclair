@@ -1,0 +1,73 @@
+/* 화면 그래프. 색과 글꼴은 쓰는 앱이 .sg 에 --sg-* 를 주어 정한다(아래는 주지 않았을 때의 값) */
+:where(.sg) {
+  --sg-bg: #f6f8fa; --sg-surface: #fff; --sg-fg: #1f2328; --sg-muted: #59636e; --sg-border: #d0d7de; --sg-line: #8c959f;
+  --sg-accent: #0969da; --sg-good: #1a7f37; --sg-bad: #cf222e; --sg-warn: #9a6700; --sg-target: #ff6d00; --sg-on-color: #fff;
+}
+.sg { display: flex; flex-direction: column; min-height: 0; color: var(--sg-fg); background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 8px; overflow: hidden; font-size: 14px; line-height: 1.4; }
+.sg *, .sg *::before { box-sizing: border-box; }
+.sg button { font: inherit; color: inherit; }
+.sg :focus-visible { outline: 2px solid var(--sg-accent); outline-offset: 2px; }
+.sg-muted { color: var(--sg-muted); }
+
+.sg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--sg-border); }
+.sg-count { color: var(--sg-muted); margin-right: auto; }
+.sg-bar label { display: flex; align-items: center; gap: 6px; color: var(--sg-muted); cursor: pointer; }
+.sg-bar button, .sg-tabs button { padding: 3px 10px; background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 6px; cursor: pointer; }
+.sg-bar button:hover { border-color: var(--sg-accent); }
+.sg-main { display: flex; flex: 1; min-height: 0; }
+
+.sg-viewport { position: relative; flex: 1; min-width: 0; overflow: clip; background: var(--sg-bg); cursor: grab; touch-action: none; }
+.sg-viewport:active { cursor: grabbing; }
+.sg .sg-viewport:focus-visible { outline-offset: -2px; }
+.sg-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.sg-lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.sg-line { fill: none; stroke: var(--sg-line); stroke-width: 1.5; }
+.sg-line-back { stroke-dasharray: 5 4; }
+.sg-line-on { stroke: var(--sg-accent); stroke-width: 2.5; }
+.sg-arrow { fill: var(--sg-line); }
+.sg-arrow-on { fill: var(--sg-accent); }
+.sg-line-label { font-size: 11px; fill: var(--sg-muted); paint-order: stroke; stroke: var(--sg-bg); stroke-width: 4px; stroke-linejoin: round; }
+.sg-line-label-on { fill: var(--sg-accent); font-weight: 600; }
+
+.sg-card { position: absolute; left: 0; top: 0; display: block; padding: 7px; text-align: left; background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 10px; cursor: pointer; user-select: none; }
+.sg-card:hover { border-color: var(--sg-accent); }
+.sg-selected { border-color: var(--sg-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sg-accent) 30%, transparent); }
+.sg-result-failed { border: 2px solid var(--sg-bad); padding: 6px; }
+.sg-impact-high { background: color-mix(in srgb, var(--sg-bad) 8%, var(--sg-surface)); }
+.sg-impact-medium, .sg-impact-low { background: color-mix(in srgb, var(--sg-warn) 8%, var(--sg-surface)); }
+.sg-outside { display: flex; flex-direction: column; justify-content: center; border-style: dashed; text-align: center; color: var(--sg-muted); cursor: grab; }
+.sg-shot { display: block; width: 100%; object-fit: cover; object-position: top; background: var(--sg-bg); border: 1px solid var(--sg-border); border-radius: 6px; pointer-events: none; }
+.sg-no-shot { display: flex; align-items: center; justify-content: center; color: var(--sg-muted); font-size: 12px; }
+.sg-name { display: block; margin-top: 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-sub { display: block; color: var(--sg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-todo { color: var(--sg-warn); }
+.sg-id, .sg-flag, .sg-pill { padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.sg-id, .sg-flag { position: absolute; z-index: 1; }
+.sg-id { left: -8px; top: -8px; background: var(--sg-border); color: var(--sg-fg); }
+.sg-root .sg-id { background: var(--sg-accent); color: var(--sg-on-color); }
+.sg-flag, .sg-pill { background: var(--sg-muted); color: var(--sg-on-color); }
+.sg-flag-impact { right: -8px; top: -8px; }
+.sg-flag-result { right: -8px; bottom: -8px; }
+.sg-flag-compare { left: -8px; bottom: -8px; }
+.sg-result-passed .sg-flag-result, .sg-compare-good .sg-flag-compare, .sg-pill-passed, .sg-pill-good { background: var(--sg-good); }
+.sg-result-failed .sg-flag-result, .sg-impact-high .sg-flag-impact, .sg-compare-bad .sg-flag-compare, .sg-pill-failed, .sg-pill-bad { background: var(--sg-bad); }
+.sg-impact-medium .sg-flag-impact, .sg-compare-warn .sg-flag-compare, .sg-pill-warn { background: var(--sg-warn); }
+
+.sg-panel { position: relative; flex: none; width: 340px; max-width: 50%; padding: 16px; overflow-y: auto; border-left: 1px solid var(--sg-border); }
+.sg-panel h2 { margin: 0 32px 2px 0; font-size: 16px; overflow-wrap: anywhere; }
+.sg-panel h3 { margin: 16px 0 6px; font-size: 13px; }
+.sg-panel p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.sg-panel .sg-meta { margin-bottom: 12px; font-size: 12px; }
+.sg-panel ul { list-style: none; margin: 0; padding: 0; }
+.sg-panel li { overflow-wrap: anywhere; }
+.sg-row { display: block; width: 100%; padding: 5px 8px; text-align: left; background: none; border: 0; border-radius: 6px; }
+button.sg-row { cursor: pointer; }
+button.sg-row:hover { background: color-mix(in srgb, var(--sg-accent) 12%, transparent); }
+.sg-close { position: absolute; right: 12px; top: 12px; width: 28px; height: 28px; background: none; border: 1px solid var(--sg-border); border-radius: 6px; cursor: pointer; }
+.sg-panel-shot { position: relative; margin-top: 8px; }
+.sg-panel-shot img { display: block; width: 100%; border: 1px solid var(--sg-border); border-radius: 8px; }
+.sg-target { position: absolute; border: 3px solid var(--sg-target); background: color-mix(in srgb, var(--sg-target) 25%, transparent); border-radius: 4px; pointer-events: none; }
+.sg-tabs { display: flex; gap: 6px; }
+.sg-tabs button[aria-pressed='true'] { background: var(--sg-accent); border-color: var(--sg-accent); color: var(--sg-on-color); }
+.sg-tabs button:disabled { opacity: 0.4; cursor: default; }
+@media (max-width: 760px) { .sg-main { flex-direction: column; } .sg-panel { width: auto; max-width: none; max-height: 45%; border-left: 0; border-top: 1px solid var(--sg-border); } }

@@ -24,6 +24,12 @@
 //   DELETE /fleet/nodes/:agentId → 204 | 404 | 409 node-online — offline 노드 기록 삭제(다시 보고하면 새로 나타난다)
 //   GET  /studio/releases/latest?arch=arm64|x64 → LatestRelease | 404 배포 없음(studio-update 02, --studio-releases-dir)
 //   GET  /studio/releases/files/:name → 목록(latest-mac.json)에 적힌 zip 바이트만
+//   POST /graphs             graph.json(sg-1) → { graphId, created, missing: 그림이 없는 화면 id[] } (201 처음 | 200 이미 있음) | 400 | 413 (spec 0009)
+//   GET  /graphs             그래프 목록(최근에 올린 것부터, 100개까지)
+//   GET  /graphs/:id         { summary, graph, shots: 그림이 있는 화면 id[] }
+//   GET  /graphs/:id/results?limit= → 화면 id 마다 이 그래프로 만든 테스트의 최근 결과(최근 N Cycle 에서)
+//   PUT  /graphs/:id/screens/:screen 화면 그림(PNG·JPEG, 201) | 400 그림이 아님 | 404 없는 그래프·화면 | 413
+//   GET  /graphs/:id/screens/:screen 그 그림
 //   GET  /health             200
 import { createOpenRequestStore, parseOpenRequest } from './studio-open.ts';
 import { createStudioReleases } from './studio-releases.ts';
@@ -33,7 +39,7 @@ import * as fs from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ingestBatch } from './ingest.ts';
-import { KNOWN_FINDINGS_LIMITS, TRACE_MODES, type TraceMode } from '@sinclair/protocol';
+import { GRAPH_ID, KNOWN_FINDINGS_LIMITS, parseScreenGraph, SCREEN_ID, TRACE_MODES, type TraceMode } from '@sinclair/protocol';
 import { projectRun, type RunView } from './projection.ts';
 import type { EventStore } from './store.ts';
 import { createMemoryCycleStore, type CycleStore, type RunRegistration } from './cycle-store.ts';
@@ -44,6 +50,8 @@ import { buildCycleView, sweepAbandoned, sweepAllAbandoned } from './cycle-view.
 import { cycleUsage, testHistory } from './insights.ts';
 import { ISSUE_ID, createMemoryIssueStore, listIssues, parseTriage, type IssueStore } from './issues.ts';
 import { createMemoryRecordingLibrary, type RecordingLibrary } from './recording-library.ts';
+import { createMemoryGraphStore, graphResults, imageType, type GraphStore } from './graphs.ts';
+import { graphId } from '@sinclair/screen-graph';
 import { ARTIFACT_KEY, ARTIFACT_MIME, DEFAULT_MAX_ARTIFACT_BYTES, createMemoryArtifactStore, type ArtifactStore } from './artifacts.ts';
 
 export interface ControlPlaneOptions {
@@ -68,6 +76,9 @@ export interface ControlPlaneOptions {
   recordingCache?: RecordingLibrary;
   /** 아티팩트 저장소(없으면 메모리) */
   artifacts?: ArtifactStore;
+  /** 화면 그래프 저장소(없으면 메모리) */
+  graphs?: GraphStore;
+  /** 아티팩트·그래프·화면 그림 하나의 상한 */
   maxArtifactBytes?: number;
   /** Studio 업데이트 배포 디렉터리(zip + latest-mac.json). 없으면 /studio/releases 는 404 */
   studioReleasesDir?: string;
@@ -80,6 +91,7 @@ export interface CycleSummary {
   runs: { total: number; finished: number };
 }
 const DEFAULT_SUMMARY_LIMIT = 50;
+const MAX_GRAPH_LIST = 100;
 /** 요약은 Cycle 마다 모든 Run 의 이벤트를 읽어 투영한다(인증 없는 서버에서 한 요청이 이벤트 루프를 오래 붙잡지 않게) */
 const MAX_SUMMARY_LIMIT = 100;
 /** GET 경로와 겹쳐 Cycle id 로 쓸 수 없는 이름 */
@@ -154,8 +166,7 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
   };
   /** 본문을 JSON 으로 읽는다. 상한을 넘으면 413 을 보내고 undefined, 파싱 실패면 400 을 보내고 undefined */
   const openRequests = createOpenRequestStore(opts.now ?? Date.now);
-  const readJson = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<{ body: unknown } | undefined> => {
-    const limit = opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const readJson = async (req: http.IncomingMessage, res: http.ServerResponse, limit = opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES): Promise<{ body: unknown } | undefined> => {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const c of req) {
@@ -195,6 +206,9 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
   };
   const releases = opts.studioReleasesDir ? createStudioReleases(opts.studioReleasesDir) : undefined;
   const artifacts = opts.artifacts ?? createMemoryArtifactStore();
+  const graphs = opts.graphs ?? createMemoryGraphStore();
+  /** 그림은 한 그래프의 것이 잇달아 온다: 그때마다 큰 그래프 파일을 다시 읽지 않게. 내용이 id 라 바뀌지 않는다 */
+  let lastGraph: { id: string; screens: Set<string> } | undefined;
   const issues = opts.issues ?? createMemoryIssueStore();
   const recordingCache = opts.recordingCache ?? createMemoryRecordingLibrary();
   /** 본문 바이트. 상한을 넘으면 413 을 보내고 undefined */
@@ -240,6 +254,52 @@ export async function serveControlPlane(store: EventStore, opts: ControlPlaneOpt
         if (!bytes) return;
         await artifacts.put(runId, key, bytes);
         return json(res, 201, { runId, key, bytes: bytes.length });
+      }
+      // 화면 그래프(spec 0009)
+      if (req.method === 'POST' && url.pathname === '/graphs') {
+        const read = await readJson(req, res, opts.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES);
+        if (!read) return;
+        const parsed = parseScreenGraph(read.body);
+        if (!parsed.ok) return json(res, 400, { error: '화면 그래프가 올바르지 않음', errors: parsed.errors.slice(0, 20) });
+        const id = graphId(parsed.value);
+        const known = await graphs.get(id);
+        lastGraph = undefined;
+        await graphs.put(id, parsed.value, new Date((opts.now ?? Date.now)()).toISOString());
+        const have = new Set(await graphs.shots(id));
+        return json(res, known ? 200 : 201, { graphId: id, created: !known, missing: parsed.value.screens.filter((s) => s.screenshot && !have.has(s.id)).map((s) => s.id) });
+      }
+      if (req.method === 'GET' && url.pathname === '/graphs') return json(res, 200, (await graphs.list()).slice(0, MAX_GRAPH_LIST));
+      if (parts[0] === 'graphs' && parts.length >= 2) {
+        const id = parts[1]!;
+        if (!GRAPH_ID.test(id)) return json(res, 400, { error: '그래프 id 가 올바르지 않음' });
+        if (parts.length === 4 && parts[2] === 'screens' && (req.method === 'PUT' || req.method === 'GET')) {
+          const screen = parts[3]!;
+          if (!SCREEN_ID.test(screen)) return json(res, 400, { error: '화면 id 가 올바르지 않음' });
+          if (req.method === 'GET') {
+            const bytes = await graphs.getShot(id, screen);
+            const type = bytes && imageType(bytes);
+            if (!type) return json(res, 404, { error: '없는 화면 그림' });
+            res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }).end(bytes);
+            return;
+          }
+          // 그래프에 있는 화면만 받는다(아무 파일이나 쌓이지 않게)
+          if (lastGraph?.id !== id) lastGraph = { id, screens: new Set((await graphs.get(id))?.graph.screens.map((s) => s.id)) };
+          if (!lastGraph.screens.has(screen)) return json(res, 404, { error: `그래프 ${id} 에 없는 화면: ${screen}` });
+          const bytes = await readBytes(req, res, opts.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES);
+          if (!bytes) return;
+          if (!imageType(bytes)) return json(res, 400, { error: 'PNG·JPEG 그림이 아님' });
+          await graphs.putShot(id, screen, bytes);
+          return json(res, 201, { graphId: id, screen, bytes: bytes.length });
+        }
+        if (req.method === 'GET' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'results'))) {
+          const found = await graphs.get(id);
+          if (!found) return json(res, 404, { error: '모르는 그래프' });
+          if (parts.length === 2) return json(res, 200, { ...found, shots: await graphs.shots(id) });
+          const limitText = url.searchParams.get('limit') ?? '20';
+          const limit = Number(limitText);
+          if (!/^\d+$/.test(limitText) || limit < 1 || limit > 50) return json(res, 400, { error: 'limit 는 1~50 정수여야 함(Cycle 마다 이벤트를 읽는다)' });
+          return json(res, 200, await graphResults(store, cycles, id, limit));
+        }
       }
       if (req.method === 'POST' && url.pathname === '/ingest') {
         const read = await readJson(req, res);

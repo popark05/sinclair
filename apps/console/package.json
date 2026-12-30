@@ -13,11 +13,14 @@
   },
   "dependencies": {
     "@sinclair/protocol": "workspace:*",
+    "@sinclair/ui": "workspace:*",
     "react": "19.1.1",
     "react-dom": "19.1.1"
   },
   "devDependencies": {
     "@sinclair/control-plane": "workspace:*",
+    "@sinclair/runner-agent": "workspace:*",
+    "@sinclair/screen-graph": "workspace:*",
     "@testing-library/react": "16.3.0",
     "@types/react": "19.1.12",
     "@types/react-dom": "19.1.9",

@@ -71,3 +71,12 @@ h2 { font-size: 16px; margin: 20px 0 8px; }
 .trace-tree { font-size: 0.85rem; max-height: 50vh; overflow: auto; }
 .trace-tree ul { padding-left: 1rem; }
 .trace-detail > .button { display: block; margin-top: 0.75rem; }
+
+/* 화면 그래프(spec 0009): 그래프가 남은 화면을 채운다. 색은 Console 의 것을 준다 */
+main.wide { max-width: none; }
+.graph-page { display: flex; flex-direction: column; height: calc(100vh - 80px); min-height: 480px; }
+.graph-page h1 { margin-top: 0; }
+.graph-page p { margin: 0 0 8px; }
+.graph-page .sg { flex: 1; --sg-bg: var(--bg); --sg-fg: var(--fg); --sg-muted: var(--muted); --sg-border: var(--line); --sg-accent: var(--info); --sg-good: var(--good); --sg-bad: var(--bad); --sg-warn: var(--warn); }
+.graph-failed { color: var(--bad); }
+.as-link { padding: 0; font: inherit; color: inherit; background: none; border: 0; text-decoration: underline; cursor: pointer; }

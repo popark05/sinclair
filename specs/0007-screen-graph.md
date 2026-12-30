@@ -1,7 +1,7 @@
 # 0007. 화면 그래프와 화면별 테스트
 
 - 상태: 형식(`sg-1`), 옛 QA Factory 그래프 읽기, 화면별 테스트 만들기 구현. 가짜 앱에서만 확인(2026-12-30), 실제 앱·기기에서는 돌리지 않았다
-- 관련: specs/0002-engine-contract.md(역할·locator), 티켓 `.scratch/screen-graph/issues/`
+- 관련: specs/0002-engine-contract.md(역할·locator), specs/0009-graph-canvas.md(그래프 화면), 티켓 `.scratch/screen-graph/issues/`
 
 앱을 돌며 본 화면과, 어떤 조작으로 어느 화면에 갔는지를 한 파일에 남긴다. 탐색이 쓰고, 테스트 만들기·그래프 화면·변경 영향 분석이 읽는다.
 
@@ -29,7 +29,7 @@
 sinclair-agent graph-tests --graph <graph.json 또는 폴더> --out <테스트 폴더>
 ```
 
-화면마다 `<id>.sinclair.ts` 하나, 이름에 `@screen-<id>`. 모델을 쓰지 않는다.
+화면마다 `<id>.sinclair.ts` 하나, 이름에 `@screen-<id> @graph-<그래프 id>`(0009 가 결과를 화면에 붙일 때 쓴다). 모델을 쓰지 않는다.
 
 1. 앱을 띄운다. 탐색이 데이터를 지우고 시작했으면 `app.reset`(되돌릴 수 없다), 아니면 `app.restart`. 실제 iPhone 은 지울 수 없어 iOS 는 늘 `restart`.
 2. 기록된 가장 짧은 길로 간다. 뒤로·닫기·앱 밖으로 나가는 조작은 쓰지 않는다. 같은 조작이 여러 곳으로 간 적이 있으면 가장 자주 간 곳만 믿는다.

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 export const BASE = '/console';
 export const href = (path: string): string => `${BASE}${path}`;
 
-export type Route = { page: 'cycles' } | { page: 'cycle'; cycleId: string } | { page: 'case'; cycleId: string; testId: string; targetId: string } | { page: 'fleet' } | { page: 'issues' } | { page: 'tests'; testId?: string } | { page: 'run'; runId: string } | { page: 'trace'; runId: string; attemptId: string } | { page: 'explore'; cycleId: string; runId: string } | { page: 'not-found'; path: string };
+export type Route = { page: 'cycles' } | { page: 'cycle'; cycleId: string } | { page: 'case'; cycleId: string; testId: string; targetId: string } | { page: 'fleet' } | { page: 'issues' } | { page: 'tests'; testId?: string } | { page: 'run'; runId: string } | { page: 'trace'; runId: string; attemptId: string } | { page: 'explore'; cycleId: string; runId: string } | { page: 'graphs' } | { page: 'graph'; graphId: string; screen?: string } | { page: 'not-found'; path: string };
 
 export function parseRoute(pathname: string, search = ''): Route {
   const rest = pathname.startsWith(BASE) ? pathname.slice(BASE.length) : pathname;
@@ -13,6 +13,8 @@ export function parseRoute(pathname: string, search = ''): Route {
   if (parts[0] === 'fleet' && parts.length === 1) return { page: 'fleet' };
   if (parts[0] === 'issues' && parts.length === 1) return { page: 'issues' };
   if (parts[0] === 'tests' && parts.length === 1) { const testId = new URLSearchParams(search).get('testId'); return testId ? { page: 'tests', testId } : { page: 'tests' }; }
+  if (parts[0] === 'graphs' && parts.length === 1) return { page: 'graphs' };
+  if (parts[0] === 'graphs' && parts.length === 2) { const screen = new URLSearchParams(search).get('screen'); return { page: 'graph', graphId: parts[1]!, ...(screen ? { screen } : {}) }; }
   if (parts[0] === 'runs' && parts.length === 2) return { page: 'run', runId: parts[1]! };
   if (parts[0] === 'runs' && parts[2] === 'attempts' && parts[4] === 'trace' && parts.length === 5) return { page: 'trace', runId: parts[1]!, attemptId: parts[3]! };
   if (parts[0] === 'cycles' && parts.length === 1) return { page: 'cycles' };
@@ -29,6 +31,9 @@ export const caseHref = (cycleId: string, testId: string, targetId: string): str
 export const traceHref = (runId: string, attemptId: string): string => href(`/runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attemptId)}/trace`);
 
 export const exploreHref = (cycleId: string, runId: string): string => `${cycleHref(cycleId)}/explores/${encodeURIComponent(runId)}`;
+
+/** 화면 그래프(spec 0009). screen 을 주면 그 화면을 고른 채로 */
+export const graphHref = (graphId: string, screen?: string): string => href(`/graphs/${encodeURIComponent(graphId)}${screen ? `?screen=${encodeURIComponent(screen)}` : ''}`);
 
 /** 링크 클릭을 가로채 새로 읽지 않고 화면만 바꾼다 */
 export function navigate(to: string): void {

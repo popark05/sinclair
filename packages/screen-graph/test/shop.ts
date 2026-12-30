@@ -1,5 +1,6 @@
 // 예시 상점(지어낸 앱): fixtures/shop-app.json 을 읽어 FakeEngine 위에서 움직인다. shop-graph.qa-factory.json 은 같은 앱을 QA Factory 의 탐색기로 돌아 얻은 진짜 기록이다.
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { SemanticNode } from '@sinclair/protocol';
 import { FakeEngine } from '@sinclair/protocol/testing';
 
@@ -10,7 +11,7 @@ export interface ShopNode {
 }
 export interface Shop { package: string; start: { first: string; later: string }; screens: Record<string, { activity: string; nodes: ShopNode[] }> }
 
-const read = (name: string): string => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+const read = (name: string): string => fs.readFileSync(path.join(import.meta.dirname, 'fixtures', name), 'utf8');
 export const shop = (): Shop => JSON.parse(read('shop-app.json')) as Shop;
 export const shopGraphText = (): string => read('shop-graph.qa-factory.json');
 

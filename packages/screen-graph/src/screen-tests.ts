@@ -1,7 +1,8 @@
 // 화면 그래프 → 화면마다 결정적 테스트 하나(spec 0007): 앱을 처음 상태로 띄우고, 그 화면까지 기록된 조작을 따라간 뒤, 제목과 주요 버튼이 보이는지 본다.
 // 모델을 쓰지 않는다. 바뀐 빌드에서 돌리면 문구가 달라지거나 버튼이 없어진 화면, 거기까지 갈 수 없게 된 화면만 실패한다. 새로 생긴 것은 알리지 않는다.
-import { locateInTree, type AppPermission, type GraphAction, type GraphElement, type GraphQuery, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { locateInTree, screenTestTags, type AppPermission, type GraphAction, type GraphElement, type GraphQuery, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 import { flatTree } from './find.ts';
+import { graphId } from './id.ts';
 import { routeTo, type Hop } from './route.ts';
 
 /** 만든 파일의 첫 줄. 이 줄이 있는 파일만 다시 만들 때 덮어쓴다 */
@@ -125,6 +126,7 @@ export function screenTests(graph: ScreenGraph, options: ScreenTestOptions = {})
   const start = options.start ?? (graph.app.platform !== 'ios' && first && 'launch' in first && first.reset ? 'reset' : 'restart');
   const allow = start === 'reset' && options.allow?.length ? `, { permissions: { ${options.allow.map((p) => `${p}: 'allow'`).join(', ')} } }` : '';
   const target = appId ? js(appId) : allow ? 'undefined' : '';
+  const id = graphId(graph);
   const out: ScreenTestsResult = { tests: [], skipped: [] };
   for (const screen of graph.screens) {
     if (options.screens && !options.screens.includes(screen.id)) continue;
@@ -146,7 +148,7 @@ export function screenTests(graph: ScreenGraph, options: ScreenTestOptions = {})
     const title = line(screen.title).replace(/@/g, '');
     out.tests.push({
       screen: screen.id, title: screen.title, file: `${screen.id}.sinclair.ts`, steps: route.length, checks: checks.length,
-      code: `${GENERATED_MARK}\n// 화면 ${screen.id}: ${line(screen.title)} — 시작 화면에서 ${route.length}단계\nimport { test } from '@sinclair/runner';\n\ntest(${js(`화면 ${title} @screen-${screen.id}`)}, async ({ app, screen, expect }) => {\n${lines.join('\n')}\n});\n`,
+      code: `${GENERATED_MARK}\n// 화면 ${screen.id}: ${line(screen.title)} — 시작 화면에서 ${route.length}단계\nimport { test } from '@sinclair/runner';\n\ntest(${js(`화면 ${title} ${screenTestTags(id, screen.id)}`)}, async ({ app, screen, expect }) => {\n${lines.join('\n')}\n});\n`,
     });
   }
   return out;
