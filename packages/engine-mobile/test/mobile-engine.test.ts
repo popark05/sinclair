@@ -1,7 +1,7 @@
 // engine-mobile 고유 동작: ref 재매핑, rect 안정화 대기, 액션 → 디바이스 RPC 매핑, 오류 변환, pixels 요청 시에만 snapshot.
 import { describe, it, expect } from 'vitest';
 import { createDeviceServer, RPC_ERRORS, RpcError } from '@sinclair/device-layer';
-import type { SemanticNode } from '@sinclair/protocol';
+import type { ActResult, SemanticNode } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
 import { ScenarioBackend } from './scenario-backend.ts';
 
@@ -679,6 +679,95 @@ describe('느린 스크롤·URL·같은 기술자', () => {
     backend.setScreen(root([{ ref: '@e1', role: 'text', text: '광고', rect: { x: 0, y: 0, width: 1000, height: 40 } }, { ...row(1, 40), ref: '@e2' }, { ref: '@e3', role: 'text', text: '사이', rect: { x: 0, y: 500, width: 10, height: 10 } }, { ...row(2, 40), ref: '@e4' }, { ...row(3, 40), ref: '@e5' }]));
     await engine.perform(third.ref, 'tap');
     expect(backend.calls.at(-1)).toBe('tap 50,990');
+  });
+
+  describe('act: 조작과 그 뒤의 화면을 한 번에(spec 0011)', () => {
+    const at = (y: number, height: number) => ({ x: 0, y, width: 1000, height });
+    const screen = (...children: SemanticNode[]): SemanticNode => ({ ref: '@e0', role: 'root', rect: at(0, 2000), children: [{ ref: '@h', role: 'button', name: '뒤로', rect: at(0, 100) }, ...children] });
+    const list = screen({ ref: '@a', role: 'button', name: '담기', testId: 'add', rect: at(300, 100) }, { ref: '@off', role: 'button', name: '끔', rect: at(500, 100), states: { disabled: true } }, { ref: '@l', role: 'list', rect: at(100, 1900) }, { ref: '@z', role: 'button', name: '아래', rect: at(2500, 100) });
+    const cart = screen({ ref: '@c', role: 'button', name: '결제하기', rect: at(300, 100) }, { ref: '@p', role: 'textbox', value: 'hunter2', states: { secure: true }, rect: at(500, 100) });
+    type Params = Parameters<NonNullable<ScenarioBackend['act']>>[1];
+    /** 기기가 replies 를 차례로 답한다(마지막 것은 되풀이) */
+    async function acting(...replies: Array<ActResult | Error>) {
+      const { backend, engine } = setup({ settleChangeMs: 1000, blankWaitMs: 300 });
+      backend.setScreen(list);
+      const got: Params[] = [];
+      backend.act = async (_, p) => { got.push(p); const r = replies.length > 1 ? replies.shift()! : replies[0]!; if (r instanceof Error) throw r; return structuredClone(r); };
+      await engine.observe();
+      return { backend, engine, got };
+    }
+    const done: ActResult = { outcome: 'done', root: cart, app: 'com.shop', keyboardShown: true, changed: true, changedAfterMs: 120 };
+
+    it('누를 것의 자리와 이름을 보내 기기가 누르기 직전에 다시 확인하게 하고, 받은 화면은 관찰한 것처럼 쓴다', async () => {
+      const { backend, engine, got } = await acting(done);
+      const reads = engine.screenReads!();
+      const seen = await engine.act!({ action: 'tap', ref: '@a' });
+      expect(got).toEqual([{ act: { kind: 'tap', expect: { role: 'button', name: '담기', testId: 'add', rect: at(300, 100) } }, changeMs: 1000, quietMs: 150, totalMs: expect.any(Number) }]);
+      expect(seen).toMatchObject({ outcome: 'done', changed: true, changedAfterMs: 120, foreground: { app: 'com.shop', keyboardShown: true } });
+      expect(JSON.stringify(seen)).not.toContain('hunter2'); // observe 와 같이 비밀번호를 가린다
+      expect(engine.screenReads!() - reads).toBe(1);
+      await engine.act!({ action: 'tap', ref: '@c' }, { loose: true }); // 받은 화면의 ref 로 이어서
+      expect(got[1]).toMatchObject({ act: { expect: { name: '결제하기' } }, loose: true });
+      expect(backend.calls).toEqual([]);
+    });
+
+    it('화면이 바뀌어 누르지 않았으면 moved 와 지금 화면', async () => {
+      const { engine, got } = await acting({ outcome: 'moved', root: cart, changed: true });
+      expect(await engine.act!({ action: 'tap', ref: '@a' })).toMatchObject({ outcome: 'moved', root: { children: [{}, { name: '결제하기' }, {}] } });
+      expect(got).toHaveLength(1);
+    });
+
+    it('스크롤·뒤로·기다리기. 처음 보는 화면은 더 오래 보고 그림을 잡아 두고, 그림은 나중에 받는다', async () => {
+      const { backend, engine, got } = await acting({ ...done, captureId: 7 });
+      await engine.act!({ action: 'scroll', ref: '@l' });
+      expect(got[0]!.act).toMatchObject({ kind: 'swipe', fromX: 500, toX: 500 });
+      await engine.act!({ action: 'back' });
+      expect(got[1]!.act).toEqual({ kind: 'back' });
+      const seen = await engine.act!({ action: 'wait', changeMs: 500 }, { steady: true });
+      expect(got[2]).toMatchObject({ act: { kind: 'wait' }, changeMs: 500, quietMs: 250, capture: true });
+      backend.capture = async (_, id) => (id === 7 ? new Uint8Array([1, 2, 3]) : undefined);
+      expect([...(await seen!.pixelsLater!())!]).toEqual([1, 2, 3]);
+      backend.capture = async () => { throw new Error('끊김'); };
+      expect(await seen!.pixelsLater!()).toBeUndefined(); // 그림을 못 받는 것은 조작의 실패가 아니다
+    });
+
+    it('모르는 기기면 undefined 이고 다시 묻지 않는다. 거부·화면 밖은 undefined(perform 이 다른 길로 한다), 꺼진 버튼은 perform 과 같은 오류', async () => {
+      const { engine, got } = await acting(new RpcError(RPC_ERRORS.methodNotFound, '옛 헬퍼'));
+      expect([await engine.act!({ action: 'tap', ref: '@a' }), await engine.act!({ action: 'back' })]).toEqual([undefined, undefined]);
+      expect(got).toHaveLength(1);
+      const refused = await acting({ outcome: 'refused', detail: '취소됨' });
+      expect(await refused.engine.act!({ action: 'tap', ref: '@a' })).toBeUndefined();
+      expect(await refused.engine.act!({ action: 'tap', ref: '@z' })).toBeUndefined();
+      expect(await refused.engine.act!({ action: 'tap', ref: '@none' })).toBeUndefined();
+      await expect(refused.engine.act!({ action: 'tap', ref: '@off' })).rejects.toMatchObject({ code: 'not-actionable' });
+      expect(refused.got).toHaveLength(1);
+    });
+
+    it('답을 받지 못하면 다시 누르지 않고 화면만 다시 본다(두 번 누르지 않게)', async () => {
+      const { backend, engine, got } = await acting(new Error('연결이 끊김'));
+      backend.setScreen(cart);
+      expect(await engine.act!({ action: 'tap', ref: '@a' })).toMatchObject({ outcome: 'done', changed: true });
+      expect(got).toHaveLength(1);
+      expect(backend.calls).toEqual([]);
+    });
+
+    it('덮은 창이 있으면 not-actionable, 다시 누르지 않는다', async () => {
+      const { backend, engine } = await acting(new RpcError(RPC_ERRORS.invalidParams, '다른 앱의 창이 덮고 있음'));
+      await expect(engine.act!({ action: 'tap', ref: '@a' })).rejects.toMatchObject({ code: 'not-actionable' });
+      expect(backend.calls).toEqual([]);
+    });
+
+    it('조작 뒤 본문이 비어 있으면 내용이 뜰 때까지 기기에 더 기다리게 한다. 끝내 비면 상한까지만', async () => {
+      const blank: ActResult = { ...done, root: screen({ ref: '@w', role: 'webview', rect: at(200, 1700) }) };
+      const { engine, got } = await acting(blank, blank, done);
+      expect(await engine.act!({ action: 'tap', ref: '@a' })).toMatchObject({ changed: true, changedAfterMs: 120, root: { children: [{}, { name: '결제하기' }, {}] } });
+      expect(got.map((p) => p.act.kind)).toEqual(['tap', 'wait', 'wait']);
+      const never = await acting(blank);
+      const slow = never.backend.act!;
+      never.backend.act = async (id, p) => { if (p.act.kind === 'wait') await new Promise((r) => setTimeout(r, 100)); return slow(id, p); };
+      expect((await never.engine.act!({ action: 'tap', ref: '@a' }))!.outcome).toBe('done');
+      expect(never.got.length).toBeLessThan(8);
+    });
   });
 
   describe('시스템 알림창이 앱을 덮으면', () => {

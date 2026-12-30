@@ -1,7 +1,7 @@
 // 온디바이스 헬퍼(packages/device-layer/android-helper)와의 HTTP 세션. adb forward 터널 위에서 Bearer 토큰으로 말한다.
 import * as http from 'node:http';
 import { randomBytes } from 'node:crypto';
-import type { SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import type { ActParams, ActResult, ScreenshotResult, SemanticNode, SnapshotResult } from '@sinclair/protocol';
 import type { Dadb } from '../adb/dadb.ts';
 import type { AdbTunnel } from '../adb/services/forward.ts';
 
@@ -17,7 +17,9 @@ const TOKEN_RECEIVER = `${HELPER_PACKAGE}/.TokenReceiver`;
 const REQUEST_TIMEOUT_MS = 5_000;
 /** 스냅샷(스크린샷 PNG + 트리)은 실기 약 2초, 다른 호출과 겹치면 6초를 넘는다 — 느린 것을 실패로 보지 않게 따로 */
 const SNAPSHOT_TIMEOUT_MS = 15_000;
-export const helperRequestTimeoutMs = (path: string): number => (path === '/snapshot' ? SNAPSHOT_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+/** /act(화면이 멎을 때까지 기다린다. 헬퍼의 상한 4.5초 + 그림)·/capture(압축이 끝날 때까지)도 스냅샷만큼 */
+const SLOW_PATHS: ReadonlySet<string> = new Set(['/snapshot', '/act', '/capture']);
+export const helperRequestTimeoutMs = (path: string): number => (SLOW_PATHS.has(path) ? SNAPSHOT_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
 
 export class HelperHttpError extends Error {
   constructor(readonly status: number, readonly body: string) {
@@ -84,6 +86,15 @@ export class HelperSession {
   /** 제스처·입력. 헬퍼가 거부하면(제스처 취소, 포커스 없음 등) HelperHttpError(409) 다. */
   action(body: HelperAction): Promise<HelperActionResult> {
     return this.request('POST', '/action', JSON.stringify(body)) as Promise<HelperActionResult>;
+  }
+
+  /** 조작하고 화면이 잠잠해진 뒤의 화면. 거부는 action 과 같은 409·423, 옛 헬퍼(0.3.0 전)는 405 */
+  act({ act, ...limits }: Omit<ActParams, 'deviceId'>): Promise<ActResult> {
+    return this.request('POST', '/act', JSON.stringify({ ...act, ...limits })) as Promise<ActResult>;
+  }
+
+  capture(id: number): Promise<ScreenshotResult> {
+    return this.request('POST', '/capture', JSON.stringify({ id })) as Promise<ScreenshotResult>;
   }
 
   close(): Promise<void> {

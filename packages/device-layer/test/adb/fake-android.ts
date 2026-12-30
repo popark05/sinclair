@@ -59,6 +59,16 @@ export class FakeAndroid {
     failPings: 0,
     /** 다음 /dump 몇 번을 503 으로(바쁜 헬퍼) */
     failDumps: 0,
+    /** true 면 /act 를 모르는 옛 헬퍼(0.3.0 전): POST /action 외에는 405 */
+    old: false,
+    /** POST /act 로 받은 본문 */
+    acts: [] as Array<Record<string, unknown>>,
+    /** /act 가 누르기 전에 화면이 바뀐 것을 봤다 */
+    moved: false,
+    /** true 면 /act 를 하고 나서 답을 주기 전에 끊긴다 */
+    dropActReply: false,
+    /** /capture 로 줄 그림 */
+    captures: new Map<number, string>(),
   };
   /** screencap -p 가 돌려줄 PNG. 시그니처 + 멀티바이트 안전성 확인용 0x80 이상 바이트를 포함한다. */
   screenshotPng: Buffer = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from([0xff, 0xfe, 0x00, 0xc3, 0x28, 0x80])]);
@@ -405,6 +415,19 @@ export class FakeAndroid {
       if (this.helper.refuseGestures) return respond(409, { ok: false, detail: '제스처가 취소됨(dispatchGesture cancelled)' });
       this.helper.gestures.push(line);
       return respond(200, { ok: true, via: 'gesture' });
+    }
+    if (method === 'POST' && !this.helper.old && path === '/act') {
+      const a = JSON.parse(body) as Record<string, unknown>;
+      if (this.helper.coveredBy && a['kind'] === 'tap') return respond(423, { ok: false, detail: `다른 앱(${this.helper.coveredBy})의 떠 있는 창이 덮고 있음` });
+      if (this.helper.refuseGestures) return respond(409, { ok: false, detail: '제스처가 취소됨(dispatchGesture cancelled)' });
+      if (!this.helper.moved) this.helper.acts.push(a);
+      if (this.helper.dropActReply) return s.close();
+      return respond(200, { root: this.helper.tree, app: 'com.shop', keyboardShown: false, outcome: this.helper.moved ? 'moved' : 'done', changed: true, quiet: true });
+    }
+    if (method === 'POST' && !this.helper.old && path === '/capture') {
+      const { id } = JSON.parse(body) as { id: number };
+      const png = this.helper.captures.get(id);
+      return png ? respond(200, { format: 'png', base64: png }) : respond(404, { error: '그런 그림이 없음' });
     }
     if (method !== 'GET') return respond(405, { error: 'GET/POST 만 지원' });
     if (path === '/ping') return respond(200, { ok: true, version: this.helper.version, sdk: this.helper.sdk, service: 'ready' });

@@ -18,6 +18,7 @@ public final class SinclairAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        ScreenEvents.reset();
         if (server == null) {
             server = new HelperServer(this, PORT);
             server.start();
@@ -27,7 +28,8 @@ public final class SinclairAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // 트리는 요청 시 읽는다. 이벤트는 구독하지 않는다.
+        // 트리는 요청 시 읽는다. 이벤트는 /act 가 화면이 멎은 때를 아는 데만 쓴다.
+        ScreenEvents.on(this, event);
     }
 
     @Override
