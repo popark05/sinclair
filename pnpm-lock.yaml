@@ -246,6 +246,9 @@ importers:
       '@sinclair/runner':
         specifier: workspace:*
         version: link:../../packages/runner
+      '@sinclair/screen-graph':
+        specifier: workspace:*
+        version: link:../../packages/screen-graph
     devDependencies:
       '@sinclair/control-plane':
         specifier: workspace:*
@@ -396,6 +399,16 @@ importers:
       '@sinclair/engine-mobile':
         specifier: workspace:*
         version: link:../engine-mobile
+
+  packages/screen-graph:
+    dependencies:
+      '@sinclair/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@sinclair/runner':
+        specifier: workspace:*
+        version: link:../runner
 
   packages/ui:
     dependencies:

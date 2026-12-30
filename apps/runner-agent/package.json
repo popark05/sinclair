@@ -15,7 +15,8 @@
     "@sinclair/engine-mobile": "workspace:*",
     "@sinclair/engine-web": "workspace:*",
     "@sinclair/protocol": "workspace:*",
-    "@sinclair/runner": "workspace:*"
+    "@sinclair/runner": "workspace:*",
+    "@sinclair/screen-graph": "workspace:*"
   },
   "devDependencies": {
     "@sinclair/control-plane": "workspace:*"

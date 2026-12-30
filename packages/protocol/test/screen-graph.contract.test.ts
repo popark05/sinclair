@@ -1,0 +1,48 @@
+// 화면 그래프 형식(spec 0007): 탐색·테스트 내보내기·그래프 화면이 같은 파일을 읽는다.
+import { describe, expect, it } from 'vitest';
+import { OUTSIDE_APP, parseScreenGraph, SCREEN_GRAPH_SCHEMA, type ScreenGraph } from '../src/index.ts';
+
+const graph = (): ScreenGraph => ({
+  schema: SCREEN_GRAPH_SCHEMA, app: { platform: 'android', name: '예시', id: 'com.example.a' }, root: 's1', steps: 3,
+  screens: [
+    {
+      id: 's1', title: '홈', titles: ['홈'], location: 'com.example.a.Main', size: { width: 1080, height: 2340 }, depth: 0, visits: 2, screenshot: 'screens/s1.png', fingerprints: ['aa'], selections: [['홈']], firstSeen: 1,
+      elements: [{ key: 'q', role: 'textbox', testId: 'q', rect: { x: 0, y: 0, width: 10, height: 10 }, states: { secure: true }, does: ['tap', 'type'], find: { testId: 'q' } }],
+      actions: [{ id: 'type:q', tool: 'type', label: '넣기', element: 'q', find: { testId: 'q' }, text: '가' }, { id: 'tap:go', tool: 'tap', label: '가기', find: { text: '가기', exact: true, nth: 1 } }, { id: 'back', tool: 'back', label: 'back' }],
+      tried: ['type:q', 'back'],
+    },
+    { id: 's2', title: '', depth: 1, visits: 1, fingerprints: [], elements: [], actions: [], tried: [] },
+  ],
+  moves: [{ from: 's1', to: 's2', action: 'tap:go', count: 1 }, { from: 's1', to: OUTSIDE_APP, action: 'back', count: 1 }],
+  history: [{ launch: true, reset: true, arrived: 's1' }, { from: 's1', action: 'back', arrived: OUTSIDE_APP }, { from: OUTSIDE_APP, action: 'back', arrived: '' }],
+});
+const errorsAfter = (edit: (g: any) => void): string[] => { const g = graph(); edit(g); const r = parseScreenGraph(g); return r.ok ? [] : r.errors; };
+
+describe('화면 그래프 계약', () => {
+  it('올바른 그래프는 JSON 을 거쳐도 그대로 읽힌다', () => {
+    expect(parseScreenGraph(JSON.parse(JSON.stringify(graph())))).toEqual({ ok: true, value: graph() });
+  });
+
+  it.each<[string, (g: any) => void, RegExp]>([
+    ['다른 판', (g) => { g.schema = 'sg-2'; }, /schema/],
+    ['모르는 필드', (g) => { g.screens[0].note = 'x'; }, /note: 모르는 필드/],
+    ['없는 시작 화면', (g) => { g.root = 's9'; }, /root: 없는 화면/],
+    ['같은 화면 id 둘', (g) => { g.screens[1].id = 's1'; }, /같은 id 가 둘/],
+    ['파일 이름으로 쓸 수 없는 화면 id', (g) => { g.screens[1].id = '../s2'; }, /id: 영문/],
+    ['앱 밖을 뜻하는 화면 id', (g) => { g.screens[1].id = OUTSIDE_APP; }, /id: 영문/],
+    ['없는 화면으로 간 이동', (g) => { g.moves[0].to = 's9'; }, /moves\[0\]\.to: 없는 화면/],
+    ['없는 조작으로 간 이동', (g) => { g.moves[0].action = 'tap:x'; }, /moves\[0\]\.action: s1 에 없는 조작/],
+    ['없는 조작을 해 봤다는 기록', (g) => { g.screens[0].tried = ['tap:x']; }, /tried: 없는 조작/],
+    ['기록 속 없는 조작', (g) => { g.history[1].action = 'tap:x'; }, /history\[1\]\.action/],
+    ['앱 밖에서 한 다른 조작', (g) => { g.history[2].action = 'tap:x'; }, /앱 밖에서는 back 뿐/],
+    ['폴더 밖 스크린샷', (g) => { g.screens[0].screenshot = 'screens/../../etc/passwd'; }, /screenshot/],
+    ['절대 경로 스크린샷', (g) => { g.screens[0].screenshot = '/etc/passwd'; }, /screenshot/],
+    ['비밀번호 칸의 글자', (g) => { g.screens[0].elements[0].text = 'hunter2'; }, /secure 요소의 글자/],
+    ['넣을 글자 없는 type', (g) => { delete g.screens[0].actions[0].text; }, /text: type 에만/],
+    ['정규식 질의(JSON 에 담기지 않음)', (g) => { g.screens[0].elements[0].find = { text: {} }; }, /find\.text/],
+    ['조건 없는 질의', (g) => { g.screens[0].elements[0].find = { nth: 1 }; }, /하나는 있어야 함/],
+    ['ref 가 든 요소', (g) => { g.screens[0].elements[0].ref = '@1'; }, /ref: 모르는 필드/],
+  ])('%s 는 거부한다', (_n, edit, want) => { expect(errorsAfter(edit).join('\n')).toMatch(want); });
+
+  it.each([null, [], 'x', {}])('객체가 아니거나 빈 것은 거부한다: %j', (v) => { expect(parseScreenGraph(v).ok).toBe(false); });
+});

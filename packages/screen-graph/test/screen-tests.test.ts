@@ -1,0 +1,136 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runTests } from '@sinclair/runner';
+import type { GraphElement, GraphScreen, ScreenGraph } from '@sinclair/protocol';
+import { GENERATED_MARK, readScreenGraph, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
+import { change, shop, ShopEngine, shopGraphText, type Shop } from './shop.ts';
+
+const graphOf = (text = shopGraphText()): ScreenGraph => { const r = readScreenGraph(text); if (!r.ok) throw new Error(r.errors.join('\n')); return r.value; };
+const idOf = (g: ScreenGraph, title: string): string => g.screens.find((s) => s.title === title)!.id;
+
+// 만든 파일은 사용자의 테스트 폴더처럼 리포 밖에 두고, `@sinclair/runner` 는 node_modules 링크로 준다
+let dir: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-graph-'));
+  fs.mkdirSync(path.join(dir, 'node_modules/@sinclair'), { recursive: true });
+  fs.symlinkSync(fileURLToPath(new URL('../../runner', import.meta.url)), path.join(dir, 'node_modules/@sinclair/runner'), 'dir');
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+async function play(app: Shop, options: ScreenTestOptions = {}): Promise<{ engine: ShopEngine; passed: string[]; failed: Record<string, string> }> {
+  const g = graphOf();
+  const files = screenTests(g, options).tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
+  const engine = new ShopEngine(app);
+  const report = await runTests(files, { engine, timeoutMs: 300 });
+  const title = (name: string): string => g.screens.find((s) => name.includes(`@screen-${s.id}`) && !name.includes(`@screen-${s.id}0`))!.title;
+  return { engine, passed: report.tests.filter((r) => r.result === 'passed').map((r) => title(r.name)), failed: Object.fromEntries(report.tests.filter((r) => r.result !== 'passed').map((r) => [title(r.name), r.error ?? ''])) };
+}
+
+const ALL = ['관심사 고르기', '오늘의 상품', '최근 검색어가 없어요', '린넨 셔츠', '찜한 상품', '내 정보', '알림 설정', '검색 결과', '주문 내역', '오픈소스 라이선스'];
+
+describe('화면 그래프에서 만든 테스트(QA Factory 탐색기가 남긴 예시 상점 기록)', () => {
+  it('같은 빌드에서는 모든 화면의 테스트가 통과한다', async () => {
+    const r = await play(shop());
+    expect(r.failed).toEqual({});
+    expect(r.passed).toEqual(ALL);
+    expect(r.engine.sessionCalls).toContain('reset');
+  });
+
+  it('문구 하나가 바뀐 빌드에서는 그 화면만 실패한다', async () => {
+    const r = await play(change(shop(), 'orders', (n) => { if (n.text === '최근 주문이 없어요') n.text = '주문한 상품이 없어요'; }));
+    expect(Object.keys(r.failed)).toEqual(['주문 내역']);
+    expect(r.failed['주문 내역']).toContain('최근 주문이 없어요');
+  });
+
+  it('id 가 그대로인 버튼의 글자만 바뀌어도 그 화면이 실패한다', async () => {
+    const r = await play(change(shop(), 'alarms', (n) => { if (n.toggles) n.text = '소식 받기'; }));
+    expect(Object.keys(r.failed)).toEqual(['알림 설정']);
+  });
+
+  it('버튼이 없어진 빌드에서는 그 화면과, 그 버튼으로만 갈 수 있던 화면이 실패한다', async () => {
+    const r = await play(change(shop(), 'me', (n) => !n.children?.some((c) => c.text === '주문 내역')));
+    expect(Object.keys(r.failed).sort()).toEqual(['내 정보', '주문 내역'].sort());
+  });
+
+  it('내용(목록의 상품과 값)이 달라진 것은 실패가 아니다', async () => {
+    const r = await play(change(shop(), 'home', (n) => { if (n.text?.endsWith('원')) n.text = '31,000원'; if (n.text === '머그컵') n.text = '유리컵'; }));
+    expect(r.failed).toEqual({});
+  });
+});
+
+const el = (e: Partial<GraphElement> & { key: string }): GraphElement => ({ role: 'button', rect: { x: 0, y: 0, width: 10, height: 10 }, does: ['tap'], ...e });
+const scr = (id: string, s: Partial<GraphScreen> = {}): GraphScreen => ({ id, title: id, depth: 0, visits: 1, fingerprints: [id], elements: [el({ key: `b-${id}`, text: `${id} 버튼`.replace(/\d/g, '가'), find: { text: `${id} 버튼`.replace(/\d/g, '가'), exact: true } })], actions: [], tried: [], ...s });
+const graph = (g: Partial<ScreenGraph>): ScreenGraph => ({ schema: 'sg-1', app: { platform: 'android', id: 'com.example.a' }, root: 's1', steps: 0, screens: [], moves: [], history: [{ launch: true, reset: true, arrived: 's1' }], ...g });
+const go = (label: string, extra: object = {}) => ({ id: `tap:${label}`, tool: 'tap' as const, label, element: label, find: { text: label, exact: true }, ...extra });
+
+describe('screenTests', () => {
+  it('첫 줄에 만든 표시, 이름에 화면 태그를 단다', () => {
+    const t = screenTests(graphOf()).tests.find((x) => x.title === '주문 내역')!;
+    expect(t.code.startsWith(`${GENERATED_MARK}\n`)).toBe(true);
+    expect(t.code).toContain(`@screen-${t.screen}'`);
+    expect(t.file).toBe(`${t.screen}.sinclair.ts`);
+    expect(t.steps).toBe(3);
+  });
+
+  it('처음에는 꺼져 있던 버튼을 누르기 전에, 기록에서 먼저 한 조작을 한다', () => {
+    const g = graphOf();
+    const code = screenTests(g, { screens: [idOf(g, '검색 결과')] }).tests[0]!.code;
+    const at = (s: string): number => { const i = code.indexOf(s); expect(i, s).toBeGreaterThan(0); return i; };
+    expect(at("'여행'")).toBeLessThan(at("'완료'"));
+    expect(at(".type('머그컵')")).toBeLessThan(at("'찾기'"));
+  });
+
+  it('시작: 데이터를 지우고 시작한 탐색이면 reset, iOS 는 늘 restart, 옵션이 이긴다', () => {
+    const start = (p: 'android' | 'ios', o: ScreenTestOptions = {}): string => screenTests(graph({ app: { platform: p, id: 'com.example.a' }, screens: [scr('s1')] }), o).tests[0]!.code.match(/app\..*;/)![0];
+    expect(start('android')).toBe("app.reset('com.example.a');");
+    expect(start('android', { allow: ['notifications'] })).toBe("app.reset('com.example.a', { permissions: { notifications: 'allow' } });");
+    expect(start('android', { start: 'restart', allow: ['notifications'], appId: 'com.example.b' })).toBe("app.restart('com.example.b');");
+    expect(start('ios')).toBe("app.restart('com.example.a');");
+  });
+
+  it('불러오는 중에 본 화면, 뒤로·닫기로만 간 화면, 앱 밖으로 나가는 길은 만들지 않고 이유를 준다', () => {
+    const g = graph({
+      screens: [scr('s1', { actions: [go('닫기'), { id: 'back', tool: 'back', label: 'back' }, go('공유'), go('가기')] }), scr('s2'), scr('s3', { loading: true }), scr('s4')],
+      moves: [{ from: 's1', to: 's2', action: 'tap:닫기', count: 1 }, { from: 's1', to: 's2', action: 'back', count: 1 }, { from: 's1', to: 'outside', action: 'tap:공유', count: 1 }, { from: 's1', to: 's4', action: 'tap:가기', count: 1 }],
+    });
+    const r = screenTests(g);
+    expect(r.tests.map((t) => t.screen)).toEqual(['s1', 's4']);
+    expect(r.skipped.map((s) => s.screen)).toEqual(['s2', 's3']);
+    expect(routeTo(g, 's2')).toBeUndefined();
+  });
+
+  it('같은 조작이 여러 곳으로 간 적이 있으면 가장 자주 간 곳으로만 간다', () => {
+    const g = graph({ screens: [scr('s1', { actions: [go('탭')] }), scr('s2'), scr('s3')], moves: [{ from: 's1', to: 's2', action: 'tap:탭', count: 1 }, { from: 's1', to: 's3', action: 'tap:탭', count: 4 }] });
+    expect(routeTo(g, 's2')).toBeUndefined();
+    expect(routeTo(g, 's3')).toHaveLength(1);
+  });
+
+  it('스크롤한 뒤에 나타난 대상은 찾아 내려간 뒤 누른다', () => {
+    const g = graph({
+      screens: [scr('s1', { elements: [el({ key: 'list', role: 'list', does: ['scroll'], testId: 'feed', find: { testId: 'feed' } })], actions: [{ id: 'scroll:list', tool: 'scroll', label: 'scroll', element: 'list', find: { testId: 'feed' } }, go('아래 항목')] }), scr('s2')],
+      moves: [{ from: 's1', to: 's2', action: 'tap:아래 항목', count: 1 }],
+      history: [{ launch: true, reset: true, arrived: 's1' }, { from: 's1', action: 'scroll:list', arrived: 's1' }, { from: 's1', action: 'tap:아래 항목', arrived: 's2' }],
+    });
+    expect(screenTests(g, { screens: ['s2'] }).tests[0]!.code).toContain("await screen.getByText('아래 항목', { exact: true }).scrollIntoView();\n  await screen.getByText('아래 항목', { exact: true }).tap();");
+  });
+
+  it('늘 켜져 있는 버튼도, 글자를 넣은 뒤에만 넘어간 기록이면 글자를 먼저 넣는다', () => {
+    const type = { id: 'type:칸', tool: 'type' as const, label: 'type', element: '칸', find: { testId: 'q' }, text: '가방' };
+    const of = (history: ScreenGraph['history']) => screenTests(graph({ screens: [scr('s1', { elements: [el({ key: '찾기', text: '찾기' })], actions: [type, go('찾기')] }), scr('s2')], moves: [{ from: 's1', to: 's2', action: 'tap:찾기', count: 1 }], history }), { screens: ['s2'] }).tests[0]!.code;
+    const launch = { launch: true as const, reset: true, arrived: 's1' };
+    const typed = [{ from: 's1', action: 'type:칸', arrived: 's1' }, { from: 's1', action: 'tap:찾기', arrived: 's2' }];
+    expect(of([launch, ...typed])).toContain("screen.getByTestId('q').type('가방')");
+    expect(of([launch, ...typed, launch, { from: 's1', action: 'tap:찾기', arrived: 's2' }])).not.toContain('.type(');
+  });
+
+  it('화면에서 온 글자는 문자열 밖으로 새지 않는다', () => {
+    const evil = "'); process.exit(1); //\n`${1}`";
+    const { code } = screenTests(graph({ app: { platform: 'android', id: evil }, screens: [scr('s1', { title: evil, elements: [el({ key: 'k', name: evil, find: { name: evil } }), el({ key: 'n', text: '저장', find: { text: '저장', exact: true } })] })] })).tests[0]!;
+    // 줄바꿈이 코드가 되지 않는다: 표시·설명·import·빈 줄·test·시작·확인·닫기
+    expect(code.split('\n').filter((l) => l.includes('process.exit')).every((l) => l.startsWith('//') || /^\s*(test|await app\.reset|await expect)\(/.test(l) || l.includes("\\'); process"))).toBe(true);
+    expect(code).not.toMatch(/^`/m);
+  });
+});
