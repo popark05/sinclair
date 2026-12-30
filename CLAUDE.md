@@ -19,7 +19,8 @@ pnpm install
 pnpm typecheck        # 모든 워크스페이스 tsc --noEmit
 pnpm test             # vitest (packages/*/test, apps/*/test)
 pnpm lint             # oxlint
-pnpm check            # lint + typecheck + test
+pnpm check            # 사내 정보 검사 + lint + typecheck + test
+pnpm check:private    # 공개하면 안 되는 것(사내 이름·기기 번호·사내 주소·메일·키) 찾기. 올리기 전에 node scripts/check-private.mjs --commits origin/main..HEAD
 npx vitest run packages/protocol   # 단일 패키지
 # 실제 Chrome 을 띄우는 테스트는 *.browser.test.ts — vitest 프로젝트 'browser' 로 나머지('unit') 뒤에 돈다(같이 돌면 타이밍 테스트가 기한을 넘음)
 pnpm control-plane -- --help   # 서버 CLI (리포 체크아웃에서 .ts 실행)
@@ -32,6 +33,8 @@ pnpm dist:studio               # Studio 설치본 release/studio/Sinclair-Studio
 Node 는 22.18 이상(`node:sqlite` 와 사용자 테스트 파일 `.sinclair.ts` 의 네이티브 타입 스트리핑). 환경변수 `SINCLAIR_RESOURCES_DIR` 로 자산(헬퍼 APK) 위치를, `SINCLAIR_BUNDLED` 는 번들 빌드가 고정한다.
 
 사내망(SSL 인터셉션)에서는 `export NODE_EXTRA_CA_CERTS=$HOME/.certs/all-system-certs.pem` 후 설치한다.
+
+**이 리포는 공개다.** 사내 앱 이름·화면·주소와 실기 번호를 코드·문서·커밋 메시지에 적지 않는다. 사내 이름 목록은 리포에 두지 않고 `SINCLAIR_PRIVATE_TERMS=<파일>` 이나 `.private-terms`(git 이 무시)로 준다. 목록이 없으면 검사는 일반 규칙만 본다.
 
 ## 구조
 
@@ -47,6 +50,7 @@ packages/
   engine-mobile/ 러너 엔진 계약의 모바일 구현 (device-layer 위)
   agent/        에이전트 레이어: agent.act 툴 루프, 닫힌 툴 스키마(단일 action spec), StepExecutor(모델) 경계. protocol 에만 기댄다
   runner/       테스트 러너: locator/expect, agent.act/assert, 녹화·재생 캐시, 리포터
+  screen-graph/ 화면 그래프: 옛 QA Factory 그래프 읽기, 화면별 테스트 만들기. protocol 에만 기댄다
   ui/           공유 React 컴포넌트: device-view, trace-viewer, tree-inspector
 apps/
   studio/       Electron 데스크탑 앱 (테스트 작성·디버깅, 라이브 기기 뷰)
@@ -57,7 +61,7 @@ samples/
   android-bugbash/ 결함 심은 샘플 상점 앱(결함판·수정판, 정답 테스트·채점 스크립트). 정답표는 버그 배시 에이전트에게 보여 주지 않는다
 ```
 
-의존 방향은 `protocol ← device-layer ← engine-mobile ← runner ← apps`, 에이전트는 `protocol ← agent ← runner`(엔진 계약에만 기대 디바이스 레이어를 모른다). 역방향 import 금지. apps 끼리는 런타임 import 를 하지 않는다(서로 HTTP 로만 대화). 테스트 전용 `devDependencies`(예: runner-agent 테스트가 control-plane 을 인프로세스로 띄움)만 허용.
+의존 방향은 `protocol ← device-layer ← engine-mobile ← runner ← apps`, 에이전트는 `protocol ← agent ← runner`(엔진 계약에만 기대 디바이스 레이어를 모른다), 화면 그래프는 `protocol ← screen-graph ← apps`. 역방향 import 금지. apps 끼리는 런타임 import 를 하지 않는다(서로 HTTP 로만 대화). 테스트 전용 `devDependencies`(예: runner-agent 테스트가 control-plane 을 인프로세스로 띄움)만 허용.
 
 ## 핵심 설계 결정 (상세는 specs/)
 

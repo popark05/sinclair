@@ -17,3 +17,6 @@ packages/device-layer/ios-runner/*.xcodeproj/
 
 # Studio 작업 프로세스 번들(설치본)
 apps/studio/dist-worker/
+
+# 사내 이름 목록(scripts/check-private.mjs) — 이 목록이 올라가면 그 자체가 새는 것이다
+.private-terms
