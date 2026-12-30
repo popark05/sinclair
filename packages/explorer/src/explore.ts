@@ -13,7 +13,7 @@ import {
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { kindOfKey, grew, leavesTitle, leftOf, likeness, samePage, sameScreenOtherState, viewOf, type View } from './view.ts';
+import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, samePage, sameScreenOtherState, tabOf, viewOf, type View } from './view.ts';
 
 const MAX_ACTIONS_PER_SCREEN = 40;
 /** 한 화면에서 잇따라 새것을 못 찾은 조작이 이만큼이면 미뤄 둔다 */
@@ -499,8 +499,8 @@ class Explorer {
       this.view = view;
       const { pixels, pixelsLater } = got.observation;
       picture = pixels?.length ? async () => pixels : pixelsLater;
-      // 있던 것이 다 남고 새것만 늘었으면 다음 화면이 겹쳐 오는 중일 수 있다(아는 화면처럼 보여도): 한 번 더 기다렸다 본다
-      if (this.fast && read === 0 && acted && acted.action.tool !== 'scroll' && grew(acted.before, view)) {
+      // 있던 것이 다 남고 새것만 늘었거나 고른 탭만 바뀌었으면 다음 화면이 오는 중일 수 있다(아는 화면처럼 보여도): 한 번 더 기다렸다 본다
+      if (this.fast && read === 0 && acted && acted.action.tool !== 'scroll' && (grew(acted.before, view) || onlyTabMoved(acted.before, view))) {
         const more = await this.settled({ action: 'wait', changeMs: this.untilArrived() });
         if (more) continue;
       }
@@ -615,13 +615,13 @@ class Explorer {
     return this.graph.screens.find((s) => s.fingerprints.includes(view.fingerprint) && (s.titles!.includes(view.title) || s.selections!.some((x) => x.join('\n') === view.selection.join('\n'))));
   }
 
-  /** 방금 누른 것의 형제(같은 화면의 같은 종류, 다른 글자)가 갔던 화면 가운데 이 화면과 닮은 것. 다르게 온 화면은 닮아도 따로 둔다 */
+  /** 방금 누른 것의 형제(같은 화면의 같은 종류, 다른 글자)가 갔던 화면 가운데 이 화면과 닮은 것. 고른 탭이 다르면 형제가 아니다(첫 화면의 '완료' 와 보관함 탭). 다르게 온 화면은 닮아도 따로 둔다 */
   private sibling(view: View, from: GraphScreen, action: GraphAction): GraphScreen | undefined {
     if (action.tool !== 'tap') return undefined;
     const kind = kindOfKey(action.element!);
     for (const m of this.out.get(from.id) ?? []) {
       const s = this.screens.get(m.to), by = from.actions.find((a) => a.id === m.action);
-      if (!s || s === from || by?.tool !== 'tap' || by.id === action.id || kindOfKey(by.element!) !== kind || s.location !== (view.location || undefined)) continue;
+      if (!s || s === from || by?.tool !== 'tap' || by.id === action.id || kindOfKey(by.element!) !== kind || !this.tabs.get(s.id)?.has(tabOf(view)) || s.location !== (view.location || undefined)) continue;
       const { labels, shape } = likeness(this.signatures.get(s.id)!, view.signature);
       if (s.titles!.includes(view.title) ? labels >= LOOK_ALIKE : labels >= LOOK_ALIKE_OTHER_TITLE && shape >= SAME_SHAPE) return s;
     }
@@ -696,9 +696,6 @@ class Explorer {
     return undefined;
   }
 }
-
-/** 고른 탭. 켜 둔 체크박스(북마크)는 내용이다 */
-const tabOf = (v: View): string => v.elements.filter((e) => e.selected && !e.node.states?.checked).map((e) => e.label).sort().join('\n');
 
 /** 그 화면에서 그 조작만 안 되는 것. 기기·엔진이 멈춘 것은 아니다 */
 const isRefusal = (err: unknown): boolean => err instanceof EngineError && ['not-found', 'not-actionable', 'unsupported-action'].includes(err.code);

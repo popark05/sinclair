@@ -228,6 +228,16 @@ export const grew = (before: Pick<View, 'elements'>, after: Pick<View, 'elements
   return before.elements.every((e) => now.has(e.key));
 };
 
+/** 고른 탭. 켜 둔 체크박스(북마크)는 내용이다 */
+export const tabOf = (v: Pick<View, 'elements'>): string => v.elements.filter((e) => e.selected && !e.node.states?.checked).map((e) => e.label).sort().join('\n');
+
+/** 고른 탭만 바뀌고 떠난 화면의 내용은 모두 그대로인가: 탭 막대는 화면 밖에 있어 내용보다 먼저 바뀐다 */
+export const onlyTabMoved = (before: Pick<View, 'elements'>, after: Pick<View, 'elements'>): boolean => {
+  if (tabOf(before) === tabOf(after)) return false;
+  const tabs = new Set([...tabOf(before).split('\n'), ...tabOf(after).split('\n')]), now = new Set(after.elements.map((e) => e.key));
+  return before.elements.every((e) => tabs.has(e.label) || now.has(e.key));
+};
+
 /** 떠난 화면의 제목이 아직 있거나, 새 화면의 제목이 둘인가: 두 화면이 겹쳐 있을 수 있다. 아니면 버튼이 많이 같아도(늘 있는 탭·검색) 다 넘어온 것이다 */
 export const leavesTitle = (before: Pick<View, 'title'>, after: Pick<View, 'elements' | 'title'>): boolean =>
   after.elements.some((e) => e.label === before.title) || after.elements.filter((e) => !e.does.length && !e.selected && e.label === after.title).length > 1;

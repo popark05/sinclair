@@ -245,6 +245,57 @@ describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
     expect(leavesTitle(list, view('Alpha page', 'Home', '=Alpha page', 'Copy'))).toBe(true);
   });
 
+  it('버튼 하나로 첫 화면이 보관함을 닮아져도, 고른 탭이 다르면 보관함으로 보지 않는다', async () => {
+    /** Done 을 누르면 관심사 칸이 사라지고, 보관함처럼 기사와 주제 버튼만 남는다 */
+    class Home extends FastApp {
+      done = false;
+      override nodes(s: string): SemanticNode[] {
+        const tabs = [['home', 'For you'], ['saved', 'Saved']].map(([k, w], i) => button(`tab-${k}`, w!, 640, { rect: { x: i * 180, y: 640, width: 180, height: 60 }, ...(s === k ? { states: { selected: true } } : {}) }));
+        const rows = (words: string[]): SemanticNode[] => words.map((w, i) => button(`r-${w}`, w, 120 + 60 * i));
+        if (s === 'saved') return [text('t', 'Saved items', 0), ...rows(['Search', 'Settings', 'Bookmark', 'Share']), ...tabs];
+        return [text('t', 'Reader', 0), ...rows(this.done ? ['Search', 'Settings', 'Bookmark', 'Listen'] : ['Search', 'Settings', 'News', 'Music', 'Sports', 'Travel', 'Done']), ...tabs];
+      }
+      override tapped({ ref }: SemanticNode): void { if (ref.startsWith('tab-')) this.stack = [ref.slice(4)]; else if (ref === 'r-Done') this.done = true; }
+    }
+    const r = await explore(new Home(), { maxSteps: 40 });
+    expect(r.graph.screens.find((s) => s.title === 'Saved items')!.titles).toEqual(['Saved items']);
+    expect(titles(r).filter((t) => t === 'Saved items')).toHaveLength(1);
+    expect(unreached(r.graph)).toEqual([]);
+  });
+
+  it('탭 막대만 먼저 바뀐 모습은 아는 화면과 같아 보여도 도착한 화면이 아니다', async () => {
+    /** 두 탭이 저마다 보던 화면을 남긴다. 탭을 누르면 고른 탭이 먼저 바뀌고, 내용은 기다려야 온다 */
+    class Rail extends FastApp {
+      tab = 'home'; shown: string | undefined;
+      kept: Record<string, string[]> = {};
+      override nodes(s: string): SemanticNode[] {
+        const at = this.shown ?? s;
+        const tabs = [['home', 'For you'], ['saved', 'Saved']].map(([k, w], i) => button(`tab-${k}`, w!, 640, { rect: { x: i * 180, y: 640, width: 180, height: 60 }, ...(this.tab === k ? { states: { selected: true } } : {}) }));
+        const page: Record<string, [string, string[]]> = { home: ['Reader', ['Find', 'News']], saved: ['Library', ['Find', 'Sort']], find: ['Recent searches', ['Back', 'Clear']], news: ['News page', ['Back', 'Share', 'Listen']] };
+        return [text('t', page[at]![0], 0), ...page[at]![1].map((w, i) => button(`r-${w}`, w, 120 + 60 * i)), ...tabs];
+      }
+      override tapped({ ref }: SemanticNode): void {
+        if (ref.startsWith('tab-')) { this.kept[this.tab] = this.stack; this.tab = ref.slice(4); this.stack = this.kept[this.tab] ?? [this.tab]; }
+        else if (ref === 'r-Find') this.stack.push('find'); else if (ref === 'r-News') this.stack.push('news'); else if (ref === 'r-Back') this.stack.pop();
+      }
+      override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> {
+        const from = this.at, tab = this.tab;
+        if (this.shown) { this.shown = undefined; this.setRoot(this.tree()); if (what.action !== 'wait') return { ...(await this.observe({ foreground: true })), outcome: 'moved', changed: true }; }
+        const seen = await super.act(what, o);
+        if (this.tab === tab) return seen;
+        this.shown = from;
+        this.setRoot(this.tree());
+        return { ...seen, ...(await this.observe({ foreground: true })) };
+      }
+    }
+    const r = await explore(new Rail(), { maxSteps: 40, settleMs: 1000 });
+    expect(r.stats.moved).toBe(0);
+    for (const m of r.graph.moves) {
+      const [from, to] = [m.from, m.to].map((id) => r.graph.screens.find((s) => s.id === id)) as [ScreenGraph['screens'][number], ScreenGraph['screens'][number] | undefined];
+      if (to && ['For you', 'Saved'].includes(from.actions.find((a) => a.id === m.action)!.label)) expect(to.title).not.toBe(from.title);
+    }
+  });
+
   it('제목이 모두 같아도 버튼이 다른 화면은 따로 둔다', async () => {
     const same: Buttons = { a: ['App', [['Next', 'b'], ['One', null], ['Two', null]]], b: ['App', [['Continue', 'c'], ['Three', null], ['Four', null]]], c: ['App', [['Finish', 'd'], ['Five', null], ['Six', null]]], d: ['App', [['Seven', null], ['Eight', null], ['Nine', null]]] };
     const r = await explore(new FastApp(same, 'a'), { maxSteps: 40 });
