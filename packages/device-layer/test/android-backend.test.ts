@@ -11,6 +11,8 @@ import { createDeviceServer, RPC_ERRORS, type InputRouteEvent } from '../src/ind
 import { FakeAndroid } from './adb/fake-android.ts';
 import { FakeUsbBackend, FakeUsbDevice } from './adb/fake-usb.ts';
 import { AdbKeyPair } from '../src/adb/protocol/key-pair.ts';
+import { encodeHeader } from '../src/adb/protocol/message.ts';
+import { CMD_OPEN } from '../src/adb/protocol/constants.ts';
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -158,6 +160,53 @@ describe('AndroidBackend 상태 판정', () => {
     const reads = usbDevice.transferInCalls;
     await new Promise((r) => setTimeout(r, 500)); // 끊긴 연결은 300ms 뒤 다시 붙는다
     expect([usbDevice.opened, usbDevice.transferInCalls]).toEqual([false, reads]);
+  });
+
+  it('닫는 동안 하던 일이 폰을 다시 열지 않는다 — 끄는 Studio 가 다시 붙다가 끝나 다음 Studio 의 첫 인사가 답을 못 받았다(실기 SM-F936N)', async () => {
+    const { backend, usbDevice } = setup('PHONE1', { listCacheMs: 0 });
+    await backend.listDevices();
+    usbDevice.writeDelayMs = 5;
+    // 화면 갱신, 입력, 목록이 도는 중에 끈다. 저마다 실패하면 다른 길로 한 번 더 한다
+    const busy = [backend.screenshot('PHONE1'), backend.tap('PHONE1', { x: 1, y: 1 }), backend.listDevices(), backend.shell('PHONE1', 'getprop')];
+    const again = busy.map((p) => p.catch(() => backend.tap('PHONE1', { x: 2, y: 2 })).catch(() => backend.listDevices()).catch(() => undefined));
+    await new Promise((r) => setTimeout(r, 12));
+    await backend.close();
+    const sent = usbDevice.outTransfers.length;
+    await Promise.all(again);
+    await new Promise((r) => setTimeout(r, 400)); // 다시 붙는다면 잔여 입력을 비운 뒤(150ms) 인사를 보낸다
+    expect([usbDevice.outTransfers.length, usbDevice.opened, usbDevice.adb.midMessage]).toEqual([sent, false, false]);
+    await expect(backend.listDevices()).rejects.toThrow(/닫/);
+  });
+
+  describe('앞 프로그램이 메시지를 반만 보내고 죽어 폰이 첫 인사에 답하지 않는다', () => {
+    /** 폰은 이 본문 60바이트를 기다린다 */
+    const halfSent = (usbDevice: FakeUsbDevice): void => usbDevice.adb.feed(encodeHeader(CMD_OPEN, 1, 0, Buffer.alloc(60)));
+    const start = { probeWaitMs: 100, listCacheMs: 0, dadb: { keyPair: null, includeEmulators: false, helloTimeoutMs: 100, usb: { claimRetries: 0 } } };
+
+    it('다시 인사하고, 폰이 USB 에서 사라졌다가 나타나면 곧바로 붙는다. 그동안은 연결하는 중이다', async () => {
+      const { backend, usbDevice } = setup('PHONE1', start);
+      halfSent(usbDevice);
+      const seen = new Set<string>();
+      await expect.poll(async () => { const [d] = await backend.listDevices(); seen.add(d?.state ?? '없음'); return d?.state; }, { interval: 20, timeout: 8_000 }).toBe('device');
+      expect(usbDevice.reconnections).toBe(1);
+      expect([...seen]).toEqual(['connecting', 'device']);
+    }, 10_000);
+
+    it('다시 나타난 폰을 다른 프로그램이 먼저 잡으면 그렇다고 알리고, 놓으면 다음 목록에서 붙는다', async () => {
+      const { backend, usbDevice } = setup('PHONE1', start);
+      halfSent(usbDevice);
+      usbDevice.grabbedOnReturn = true;
+      await expect.poll(async () => (await backend.listDevices())[0], { interval: 20, timeout: 8_000 }).toMatchObject({ state: 'offline', stateDetail: expect.stringContaining('다른 프로그램') });
+      usbDevice.claimError = undefined;
+      await expect.poll(async () => (await backend.listDevices())[0]?.state).toBe('device');
+    }, 10_000);
+
+    it('끝내 답하지 않으면 그만두고 끊김으로 알린다', async () => {
+      const { backend, usbDevice } = setup('PHONE1', start);
+      usbDevice.adb.silent = true;
+      await backend.listDevices();
+      await expect.poll(async () => (await backend.listDevices())[0]?.state, { timeout: 12_000 }).toBe('offline');
+    }, 15_000);
   });
 
   it('기기가 사라지면 목록에서 빠진다', async () => {

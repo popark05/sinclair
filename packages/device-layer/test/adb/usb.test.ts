@@ -317,6 +317,34 @@ describe('UsbTransport.open: 이전 세션 잔여 데이터', () => {
     expect((await dadb.shell('echo hi')).output).toBe('hi\n');
   }, 5_000);
 
+  it('메시지를 보내는 중에 닫아도 그 메시지는 끝까지 보낸다 — 헤더만 보내고 끝나면 폰이 나머지를 기다리며 다음 연결의 인사를 그 본문으로 삼킨다', async () => {
+    const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
+    const dadb = real(usbDevice);
+    await dadb.connect();
+    usbDevice.writeDelayMs = 20;
+    const working = dadb.shell('echo hi').catch((e: unknown) => e);
+    await expect.poll(() => usbDevice.pendingWrites, { interval: 1 }).toBe(1); // 헤더가 가는 중이다
+    await dadb.close();
+    expect(await working).toBeInstanceOf(Error);
+    expect([usbDevice.adb.midMessage, usbDevice.reconnections, usbDevice.opened]).toEqual([false, 0, false]);
+    expect((await dadb.shell('echo again')).output).toBe('again\n');
+  }, 3_000);
+
+  it('끝낸 연결은 다시 붙지 않는다: 붙는 순간에 끝내도 새 연결을 남기지 않는다', async () => {
+    const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
+    const dadb = real(usbDevice);
+    await dadb.connect();
+    usbDevice.writeDelayMs = 5;
+    // 연결을 쓰던 일은 끊기면 스스로 다시 연결한다
+    const working = [dadb.shell('echo 1').catch(() => dadb.shell('echo 2')), dadb.close().then(() => dadb.shell('echo 3'))].map((p) => p.catch((e: unknown) => e));
+    await new Promise((r) => setTimeout(r, 160)); // 닫힌 뒤 새 연결이 잔여 입력을 비우는 중이다
+    await dadb.dispose();
+    const sent = usbDevice.outTransfers.length;
+    expect((await Promise.all(working)).every((r) => r instanceof AdbConnectionClosedException)).toBe(true);
+    await expect(dadb.shell('echo late')).rejects.toBeInstanceOf(AdbConnectionClosedException);
+    expect([usbDevice.outTransfers.length, usbDevice.opened, usbDevice.adb.midMessage]).toEqual([sent, false, false]);
+  }, 3_000);
+
   it('연결하는 중에 닫으면 그 연결도 닫는다: 반쯤 연 연결을 두고 끝나지 않는다', async () => {
     const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
     usbDevice.adb.requireAuth = true;

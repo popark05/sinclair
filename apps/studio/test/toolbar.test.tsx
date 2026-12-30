@@ -34,6 +34,28 @@ describe('Toolbar', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('끊겼거나 다른 프로그램이 쓰는 폰도 한동안 다시 보고, 되면 고른다. 다른 프로그램이 쓰면 그렇다고 말한다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let reads = 0, selected = '', ready = false;
+      const listDevices = async () => { reads++; return [{ id: 'PHONE00001234', platform: 'android', model: 'M', osVersion: '14', ...(ready ? { state: 'device' } : { state: 'offline', stateDetail: 'USB 기기의 ADB 인터페이스를 열지 못했습니다. 다른 프로그램(adb server, Android Studio 등)이 기기를 사용 중일 수 있습니다.' }) }]; };
+      render(<Toolbar api={api({ listDevices } as never)} onDeviceChange={(id) => { selected = id; }} onAppChange={() => {}} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { fireEvent.click(screen.getByRole('combobox', { name: '기기' })); });
+      expect((await screen.findByRole('option', { name: /1234/ })).textContent).toContain('다른 프로그램이 폰을 쓰고 있어요');
+      ready = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+      expect(selected).toBe('PHONE00001234');
+      // 끝내 안 되면 약 1분 뒤에는 그만 읽는다
+      ready = false;
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '새로 고침' })); });
+      for (let i = 0; i < 40; i++) await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+      const after = reads;
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(reads).toBe(after);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('연결 방식과 첫 쓸 수 있는 기기를 고른 상태(원시 시리얼 대신 끝 4자리)', async () => {
     let selected = '';
     render(<Toolbar api={api()} onDeviceChange={(id) => { selected = id; }} onAppChange={() => {}} />);

@@ -117,7 +117,7 @@ export class FakeDevice {
   approvalPrompts = 0;
   /** 핸드셰이크를 마쳤나. 실제 adbd 처럼 그 전에는 OPEN 에 답하지 않는다 */
   private online = false;
-  private readonly decoder = new MessageDecoder();
+  private decoder = new MessageDecoder();
   private nextId = 1000;
   /** 기기가 연 스트림 중 호스트 응답(OKAY/CLSE)을 기다리는 것. */
   private readonly pendingOpens = new Map<number, { destination: string; resolve: (s: FakeDeviceStream | null) => void }>();
@@ -133,6 +133,18 @@ export class FakeDevice {
       // 실제 기기처럼 비동기 처리.
       queueMicrotask(() => { if (this.silent) this.held.push(message); else this.handle(message); });
     }
+  }
+
+  /** 메시지를 헤더만 받고 본문을 기다리는 중인가 */
+  get midMessage(): boolean {
+    return this.decoder.pendingBytes > 0;
+  }
+
+  /** adbd 가 연결을 버리고 새로 시작한다 */
+  restart(): void {
+    this.decoder = new MessageDecoder();
+    this.streams.clear();
+    this.online = false;
   }
 
   send(message: AdbMessage): void {
