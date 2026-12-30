@@ -229,6 +229,9 @@ async function main(): Promise<void> {
     const [x, y] = (tap ?? '').slice(4).split(',').map(Number);
     check('화면 클릭이 기기 픽셀 좌표 탭으로 감(여백·배율 변환)', tap !== undefined && Math.abs(x! - target.x) <= 3 && Math.abs(y! - target.y) <= 3, tap ?? '탭 없음');
   }
+  // Inspector 는 테스트 탭에서만 보인다(고른 노드는 탭을 옮겨도 남는다)
+  const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
+  await tab('테스트');
   const candidates = win.getByRole('list', { name: 'locator 후보' });
   await win.getByRole('radio', { name: '속성' }).or(win.getByRole('tab', { name: '속성' })).or(win.getByText('속성', { exact: true })).first().click();
   await candidates.waitFor({ timeout: 10_000 });
@@ -245,6 +248,8 @@ async function main(): Promise<void> {
     const t = await candidates.innerText();
     check('트리 검색 → 노드 선택 → 역할+이름 locator', /getByRole\('button', \{ name: '로그인'/.test(t), t.split('\n')[0]);
   }
+
+  await tab('세션');
 
   // ───────────── 에이전트 세션 ─────────────
   const ready = win.getByText(/^모델 /);
@@ -271,7 +276,8 @@ async function main(): Promise<void> {
   const judgedText = await judged.innerText();
   check('지금 화면 판정 = 참', judgedText.startsWith('참'), judgedText.split('\n')[0]);
 
-  // 요소 판정(studio 09): 트리 검색으로 노드를 고르고(화면 탭 없이) "보인다" 를 모델 없이 판정
+  // 요소 판정(studio 09): 테스트 탭의 트리 검색으로 노드를 고르고(화면 탭 없이) 세션 탭으로 돌아와 "보인다" 를 모델 없이 판정
+  await tab('테스트');
   await win.getByText('화면 트리', { exact: true }).first().click();
   // 요소 판정 대상: --element 가 있으면 트리 검색어(그 글자를 담은 첫 줄), 없으면 YouTube 검색어 노드(실기)·환영 글자(fake)
   const element = opt('--element');
@@ -279,6 +285,7 @@ async function main(): Promise<void> {
   // Inspector 안에서만(판정 결과 문장도 같은 글자를 담을 수 있다)
   const hit = win.locator('section[aria-label="Inspector"]').getByText(element ? new RegExp(`"${element.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`) : DEVICE ? /· search_query/ : /text "환영합니다"/).first();
   await hit.click();
+  await tab('세션');
   const fakeJudgeBefore = fakeApi?.judgeCalls ?? 0;
   await win.getByRole('button', { name: '요소 판정' }).click();
   const elementItem = win.getByRole('list', { name: '판정' }).getByRole('listitem').nth(1);
