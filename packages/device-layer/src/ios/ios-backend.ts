@@ -3,20 +3,27 @@
 // iOS 에는 하드웨어 뒤로 버튼이 없어 back 은 왼쪽 가장자리 스와이프(시스템 뒤로 제스처)다.
 import { iosScreenBinary, spawnIosScreen } from './ios-screen.ts';
 import { randomBytes } from 'node:crypto';
-import type { AppCrash, DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import type { AppCrash, AppPermission, AppPermissionState, DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import * as net from 'node:net';
 import { withoutHold, type DeviceBackend } from '../backend.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
 import { createUsbmuxClient, forwardPort, readLockdownValues, type UsbmuxClient } from './usbmux.ts';
 import { REBUILD_HINT } from './xctestrun.ts';
 import { IosRunnerClient, IOS_RUNNER_PORT, type IosRunnerPing } from './runner-client.ts';
+import type { IosSimulators, Simulator } from './simulators.ts';
 
 /** 기기 안 러너를 띄운다. token 은 러너가 요청을 받을 Bearer 토큰(러너에 환경변수로 전한다) */
 export interface IosRunnerLauncher {
-  /** hooks.onExit: 러너 프로세스가 스스로 끝났을 때(stop 으로 끝낸 것은 제외) 사람이 읽을 사유. onLocked: 기기 잠금이 풀리기를 기다리는 중 */
-  start(udid: string, token: string, hooks?: { onExit(detail: string): void; onLocked?(): void }): Promise<{ stop(): Promise<void> }>;
+  /** 쓸 러너 빌드가 없으면 그 안내. 있으면 띄워 보지 않는다 */
+  readonly missing?: string;
+  /** hooks.onExit: 러너 프로세스가 스스로 끝났을 때(stop 으로 끝낸 것은 제외) 사람이 읽을 사유. onLocked: 기기 잠금이 풀리기를 기다리는 중. port: 러너가 열 포트(기본 IOS_RUNNER_PORT) */
+  start(udid: string, token: string, hooks?: { onExit(detail: string): void; onLocked?(): void }, port?: number): Promise<{ stop(): Promise<void> }>;
 }
 export interface IosBackendOptions {
-  usbmux?: UsbmuxClient;
+  /** false 면 꽂힌 iPhone 은 보지 않는다(시뮬레이터만) */
+  usbmux?: UsbmuxClient | false;
+  /** 있으면 켜져 있는 시뮬레이터도 기기 목록에 넣는다(simctlSimulators) */
+  simulators?: IosSimulators;
   /** 실시간 화면 도구(ios-live 01). 기본 SINCLAIR_IOS_SCREEN 또는 리포 빌드 */
   screenBinary?: string;
   launcher?: IosRunnerLauncher;
@@ -50,6 +57,8 @@ const RECONNECT_GRACE_MS = 2_000;
 const RECONNECT_POLL_MS = 100;
 /** 띄우는 중에 USB 가 다시 붙었을 때 처음부터 다시 하는 횟수 */
 const MAX_RECONNECT_STARTS = 3;
+/** 시뮬레이터의 기기 번호(usbmux 번호는 양수). 끊겼다 다시 붙는 일이 없어 바뀌지 않는다 */
+const SIMULATOR_ID = 0;
 /** USB 가 다시 붙은 뒤 이만큼은 Xcode 가 기기를 아직 못 찾을 수 있다(usbmux 목록에는 이미 있다) */
 const REATTACH_SETTLE_MS = 30_000;
 
@@ -60,6 +69,8 @@ const KEYS: Record<string, string> = {
 
 interface Tracked {
   deviceId: number;
+  /** 시뮬레이터면 그 정보 */
+  sim?: Simulator;
   info?: { model?: string; osVersion?: string };
   /** 없음 = 아직 띄우지 않음(필요할 때 띄운다). Fleet 후보를 막지 않는다 */
   helper?: HelperInfo;
@@ -84,25 +95,43 @@ const LOCKED_REASON = 'iPhone 이 잠겨 있음 — 잠금을 풀고 다시 실�
 
 /** 실행기 없음: 러너 빌드(.xctestrun)를 지정하라는 안내로 실패 */
 const NO_LAUNCHER = 'iOS 러너 실행기가 없음 — Xcode 로 packages/device-layer/ios-runner 를 build-for-testing(build.sh)하고 SINCLAIR_IOS_XCTESTRUN 에 .xctestrun 경로를 지정';
-export const noLauncher: IosRunnerLauncher = { async start() { throw new Error(NO_LAUNCHER); } };
+export const missingLauncher = (missing: string): IosRunnerLauncher => ({ missing, async start() { throw new Error(missing); } });
+export const noLauncher = missingLauncher(NO_LAUNCHER);
+
+/** 이 Mac 의 빈 포트. 시뮬레이터의 러너는 이 Mac 의 포트를 그대로 연다 */
+const freePort = (): Promise<number> => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once('error', reject);
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)); });
+});
+const noUsb: UsbmuxClient = { async listDevices() { return []; }, async connect() { throw new Error('usbmux 를 쓰지 않음'); }, async listen() { return () => {}; } };
 
 export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & { foregroundApp(id: string): Promise<string | undefined>; close(): Promise<void> } {
-  const usbmux = opts.usbmux ?? createUsbmuxClient();
-  const launcher = opts.launcher ?? noLauncher;
+  const usbmux = opts.usbmux === false ? noUsb : opts.usbmux ?? createUsbmuxClient();
+  const sims = opts.simulators;
+  const phoneLauncher = opts.launcher ?? noLauncher;
+  const launcherOf = (t: Pick<Tracked, 'sim'>): IosRunnerLauncher => (t.sim ? sims!.launcher : phoneLauncher);
   const tracked = new Map<string, Tracked>();
   const step = (udid: string, t: string): void => opts.onStep?.(udid, t);
   const backoffMs = opts.runnerRetryBackoffMs ?? RUNNER_RETRY_BACKOFF_MS;
-  const lockedNow = async (udid: string): Promise<boolean | undefined> => opts.locked?.(udid).catch(() => undefined);
+  /** 아직 목록을 읽지 않았으면 읽고 답한다(첫 호출이 앱 실행일 수 있다) */
+  const isSim = async (udid: string): Promise<boolean> => { if (sims && !tracked.has(udid)) await refresh(); return tracked.get(udid)?.sim !== undefined; };
+  const lockedNow = async (udid: string): Promise<boolean | undefined> => ((await isSim(udid)) ? false : opts.locked?.(udid).catch(() => undefined)); // 시뮬레이터에는 암호가 없다
+  const appInstalled = async (udid: string, appId: string): Promise<boolean | undefined> => ((await isSim(udid)) ? sims!.appInstalled(udid, appId) : opts.appInstalled?.(udid, appId));
+  const installedApps = async (udid: string): Promise<string[] | undefined> => ((await isSim(udid)) ? sims!.installedApps(udid) : opts.installedApps?.(udid))?.catch(() => undefined);
   /** 러너를 못 띄웠다(또는 떠 있던 러너가 끝났다): 다음 재시도 시각을 정한다 */
   const failed = (t: Tracked): void => {
-    if (launcher === noLauncher) return; // 실행기가 없으면 다시 해도 같은 빌드 안내 — 재시도하지 않는다
+    if (launcherOf(t).missing) return; // 실행기가 없으면 다시 해도 같은 빌드 안내 — 재시도하지 않는다
     if (t.helper?.detail === LOCKED_REASON) { t.retryAt = Date.now() + backoffMs; return; }
     t.failures = (t.failures ?? 0) + 1;
     t.retryAt = Date.now() + Math.min(backoffMs * 2 ** (t.failures - 1), RUNNER_RETRY_MAX_MS);
   };
 
   const refresh = async (): Promise<Array<[string, Tracked]>> => {
-    const read = async () => (await usbmux.listDevices().catch(() => [])).filter((d) => d.connection === 'USB');
+    const read = async (): Promise<Array<{ udid: string; deviceId: number; sim?: Simulator }>> => {
+      const [phones, booted] = await Promise.all([usbmux.listDevices().catch(() => []), sims?.list() ?? []]);
+      return [...phones.filter((d) => d.connection === 'USB'), ...booted.map((sim) => ({ udid: sim.udid, deviceId: SIMULATOR_ID, sim }))];
+    };
     let list = await read();
     const deadline = Date.now() + (opts.reconnectGraceMs ?? RECONNECT_GRACE_MS);
     while ([...tracked.keys()].some((udid) => !list.some((d) => d.udid === udid)) && Date.now() < deadline) {
@@ -111,7 +140,12 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     }
     for (const d of list) {
       let t = tracked.get(d.udid);
-      if (!t) { t = launcher === noLauncher ? { deviceId: d.deviceId, helper: { state: 'unreachable', detail: NO_LAUNCHER } } : { deviceId: d.deviceId }; tracked.set(d.udid, t); }
+      if (!t) {
+        t = { deviceId: d.deviceId, ...(d.sim ? { sim: d.sim, info: { model: `${d.sim.name} (시뮬레이터)`, osVersion: d.sim.osVersion } } : {}) };
+        const { missing } = launcherOf(t);
+        if (missing) t.helper = { state: 'unreachable', detail: missing };
+        tracked.set(d.udid, t);
+      }
       if (t.deviceId !== d.deviceId) {
         t.deviceId = d.deviceId;
         t.reattachedAt = Date.now();
@@ -146,7 +180,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     await t?.forward?.close().catch(() => {});
     await t?.runner?.stop().catch(() => {});
   };
-  const toInfo = (udid: string, t: Tracked): DeviceInfo => ({ id: udid, platform: 'ios', model: t.ping?.model ?? t.info?.model ?? 'iPhone', osVersion: t.ping?.iosVersion ?? t.info?.osVersion ?? '', state: 'device', ...(t.helper ? { helper: t.helper } : {}) });
+  const toInfo = (udid: string, t: Tracked): DeviceInfo => ({ id: udid, platform: 'ios', model: (t.sim ? undefined : t.ping?.model) ?? t.info?.model ?? 'iPhone', osVersion: t.ping?.iosVersion ?? t.info?.osVersion ?? '', state: 'device', ...(t.helper ? { helper: t.helper } : {}) });
 
   const find = async (udid: string): Promise<Tracked> => {
     await refresh(); // 호출마다 본다(로컬 소켓 하나, 수 ms): USB 가 다시 붙어 기기 번호가 바뀌었으면 옛 러너에 보내지 않게
@@ -172,14 +206,16 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
         await old?.stop().catch(() => {});
         return attempt(left - 1);
       };
-      t.forward ??= await forwardPort(usbmux, () => t.deviceId, IOS_RUNNER_PORT);
+      // 시뮬레이터는 띄울 때마다 새 포트로: 닫히는 중인 옛 러너가 아직 쥐고 있을 수 있다
+      if (t.sim) t.forward = { port: await freePort(), close: async () => {} };
+      else t.forward ??= await forwardPort(usbmux, () => t.deviceId, IOS_RUNNER_PORT);
       const token = randomBytes(16).toString('hex');
       t.token = token;
       step(udid, '러너 실행');
       let exited: string | undefined;
       let waitsUnlock = false;
       try {
-        t.runner = await launcher.start(udid, token, {
+        t.runner = await launcherOf(t).start(udid, token, {
           onLocked: () => { waitsUnlock = true; },
           onExit: (detail) => {
             exited = detail;
@@ -189,7 +225,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
             if (!t.starting) failed(t); // 떠 있던 러너가 끝남. 기동 중이면 아래 실패 처리가 센다
             step(udid, detail);
           },
-        });
+        }, t.sim ? t.forward.port : IOS_RUNNER_PORT);
       } catch (err) {
         t.helper = { state: 'unreachable', detail: err instanceof Error ? err.message : String(err) };
         throw new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너를 띄우지 못함: ${t.helper.detail}`);
@@ -298,11 +334,11 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       await (await runner(udid)).button(name);
     },
     async launchApp(udid, appId) {
-      if ((await opts.appInstalled?.(udid, appId)) === false) throw new RpcError(RPC_ERRORS.invalidParams, `설치되지 않은 앱: ${appId}`);
+      if ((await appInstalled(udid, appId)) === false) throw new RpcError(RPC_ERRORS.invalidParams, `설치되지 않은 앱: ${appId}`);
       await repeatable(udid, (r) => r.app('launch', appId));
     },
     async terminateApp(udid, appId) {
-      if ((await opts.appInstalled?.(udid, appId)) === false) return; // 없는 앱은 이미 종료된 것과 같다
+      if ((await appInstalled(udid, appId)) === false) return; // 없는 앱은 이미 종료된 것과 같다
       await repeatable(udid, (r) => r.app('terminate', appId));
     },
     async openUrl(udid, url) {
@@ -315,22 +351,33 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
         throw err;
       }
       // 러너는 자기가 띄운 앱만 앞 화면으로 안다: 설치 목록을 주어 방금 열린 앱을 알게 해야 다음 화면 트리가 그 앱의 것이다
-      const candidates = await opts.installedApps?.(udid).catch(() => undefined);
+      const candidates = await installedApps(udid);
       if (candidates?.length) await r.foreground(candidates).catch(() => undefined);
     },
     async foregroundApp(udid) {
-      const candidates = await opts.installedApps?.(udid).catch(() => undefined);
+      const candidates = await installedApps(udid);
       return (await repeatable(udid, (r) => r.foreground(candidates))) ?? undefined;
     },
-    async clearApp() { throw new RpcError(RPC_ERRORS.invalidParams, 'iPhone 에서는 앱 데이터를 지울 수 없음(앱을 지우고 다시 설치해야 함)'); },
-    async setPermissions(udid, appId, permissions) {
-      const wanted = Object.entries(permissions);
-      for (const [name, state] of wanted) {
-        if (!IOS_PERMISSIONS.has(name)) throw new RpcError(RPC_ERRORS.invalidParams, `iPhone 에서 되돌릴 수 없는 권한: ${name}(${[...IOS_PERMISSIONS].join('|')} 만)`);
-        if (state !== 'ask') throw new RpcError(RPC_ERRORS.invalidParams, `iPhone 에서는 권한을 미리 ${state === 'allow' ? '허용' : '거부'}할 수 없음(${name}): 'ask' 로 되돌린 뒤 뜨는 창에 답한다`);
+    async clearApp(udid, appId) {
+      if ((await find(udid)).sim) {
+        // 없는 앱을 러너에 종료시키면 1분 넘게 붙잡힌다. 끝내지 못했어도 지울 때 함께 끝난다
+        if ((await appInstalled(udid, appId)) !== false && tracked.get(udid)?.client) await repeatable(udid, (r) => r.app('terminate', appId)).catch(() => undefined);
+        return sims!.clearApp(udid, appId);
       }
-      if ((await opts.appInstalled?.(udid, appId)) === false) throw new RpcError(RPC_ERRORS.internal, `설치되지 않은 앱: ${appId}`);
-      for (const [name] of wanted) {
+      throw new RpcError(RPC_ERRORS.invalidParams, 'iPhone 에서는 앱 데이터를 지울 수 없음(앱을 지우고 다시 설치해야 함)');
+    },
+    async setPermissions(udid, appId, permissions) {
+      const sim = (await find(udid)).sim !== undefined;
+      const wanted = Object.entries(permissions) as Array<[AppPermission, AppPermissionState]>;
+      const bySimctl = (name: AppPermission): boolean => sim && sims!.permissions.has(name);
+      for (const [name, state] of wanted) {
+        if (bySimctl(name)) continue;
+        if (!IOS_PERMISSIONS.has(name)) throw new RpcError(RPC_ERRORS.invalidParams, `iPhone 에서 되돌릴 수 없는 권한: ${name}(${[...IOS_PERMISSIONS].join('|')} 만)`);
+        if (state !== 'ask') throw new RpcError(RPC_ERRORS.invalidParams, `${sim ? '시뮬레이터' : 'iPhone'} 에서는 이 권한을 미리 ${state === 'allow' ? '허용' : '거부'}할 수 없음(${name}): 'ask' 로 되돌린 뒤 뜨는 창에 답한다`);
+      }
+      if ((await appInstalled(udid, appId)) === false) throw new RpcError(RPC_ERRORS.internal, `설치되지 않은 앱: ${appId}`);
+      for (const [name, state] of wanted) {
+        if (bySimctl(name)) { await sims!.setPermission(udid, appId, name, state); continue; }
         await repeatable(udid, (r) => r.resetPermission(appId, name)).catch((err: unknown) => {
           throw /모르는 app action/.test(err instanceof Error ? err.message : '') ? new RpcError(RPC_ERRORS.internal, `러너가 옛 빌드라 권한을 되돌릴 수 없음 — ${REBUILD_HINT}`) : err;
         });
@@ -339,7 +386,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     async logs(udid, appId, sinceMs) {
       const until = Date.now() + (opts.crashWaitMs ?? CRASH_WAIT_MS);
       const since = Date.now() - sinceMs;
-      const read = async (): Promise<AppCrash[] | undefined> => opts.crashes?.(udid, appId, since).catch(() => undefined);
+      const read = async (): Promise<AppCrash[] | undefined> => ((await isSim(udid)) ? sims!.crashes(udid, appId, since) : opts.crashes?.(udid, appId, since))?.catch(() => undefined);
       let found = await read();
       // 앱이 앞 화면에 있으면 죽지 않았다: 기다리지 않는다. 러너가 없거나 답하지 않으면 알 수 없으니 역시 기다리지 않는다
       const client = found?.length === 0 ? tracked.get(udid)?.client : undefined;
@@ -348,7 +395,11 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       return { appId, crashes: found ?? [], text: '', truncated: false, detail: found ? 'iOS 는 앱 로그를 주지 않아 크래시 기록만 봄' : '크래시 기록을 읽지 못함(iOS 는 앱 로그도 주지 않음)' };
     },
     // 실시간 화면(ios-live 01): macOS 화면 캡처(QuickTime 경로) — 러너(XCUITest)와 무관하게 돈다
-    stream: (udid, o) => spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, o ?? {}),
+    // 시뮬레이터는 화면 캡처 장치로 보이지 않는다
+    stream: async (udid, o) => {
+      if ((await find(udid)).sim) throw new RpcError(RPC_ERRORS.methodNotFound, '시뮬레이터는 실시간 화면이 없음(화면 사진으로 본다)');
+      return spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, o ?? {});
+    },
     async close() { for (const udid of tracked.keys()) await drop(udid); },
   };
 }

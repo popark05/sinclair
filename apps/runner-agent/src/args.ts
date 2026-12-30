@@ -20,6 +20,8 @@ export interface RunArgs {
   app?: string;
   /** iOS 기기의 세션 앱(번들 id). Android 앱 id 를 iOS 기기에 쓰지 않는다(ios-backend 05) */
   iosApp?: string;
+  /** 켜져 있는 iOS 시뮬레이터도 이 노드의 기기로(기본 off). --device 로 시뮬레이터를 직접 고르면 off 여도 그것만 쓴다 */
+  iosSimulators?: 'on' | 'off';
   /** 웹 슬롯의 시작 URL(spec 0004). --engine web 이면 --app 이 시작 URL 이라 없어도 된다 — 모바일 데몬에 브라우저 슬롯을 더할 때 쓴다 */
   webApp?: string;
   /** 실패 스냅샷 디렉터리. 없으면 스풀 옆 artifacts/(올린 뒤 지운다) */
@@ -126,6 +128,7 @@ const OPTIONS = [
   { name: 'app', key: 'app', env: 'SINCLAIR_AGENT_APP', required: false, help: 'mobile: session.open 이 띄울 앱 id (Android 기기). web: 시작 URL' },
   { name: 'web-app', key: 'webApp', env: 'SINCLAIR_AGENT_WEB_APP', required: false, help: '브라우저 슬롯의 시작 URL (mobile 데몬에 --web-slots 를 줄 때. --engine web 은 --app)' },
   { name: 'ios-app', key: 'iosApp', env: 'SINCLAIR_AGENT_IOS_APP', required: false, help: 'mobile: iOS 기기의 session.open 앱 번들 id (없으면 iOS 기기는 세션 앱 없음 — 테스트가 app.restart(번들 id) 로 연다)' },
+  { name: 'ios-simulators', key: 'iosSimulators', env: 'SINCLAIR_AGENT_IOS_SIMULATORS', required: false, help: 'mobile: on|off(기본) — 켜져 있는 iOS 시뮬레이터도 기기로 쓴다(macOS, ios-runner/build.sh --simulator 빌드). 실기기로 확인할 Run 을 시뮬레이터가 받지 않게 기본은 off. --device 로 시뮬레이터 UDID 를 주면 off 여도 그것을 쓴다' },
   { name: 'artifacts', key: 'artifacts', env: 'SINCLAIR_AGENT_ARTIFACTS', required: false, help: '실패 스냅샷 디렉터리 (기본 스풀 옆 artifacts/ — 올린 뒤 지운다)' },
   { name: 'upload-artifacts', key: 'uploadArtifacts', env: 'SINCLAIR_AGENT_UPLOAD_ARTIFACTS', required: false, help: 'on(기본)|off — 실패 스냅샷(스크린샷·화면 트리)을 control-plane 에 올린다. 스크린샷은 화면 그대로라 개인정보가 보일 수 있다' },
   { name: 'timeout', key: 'timeoutMs', env: 'SINCLAIR_AGENT_TIMEOUT', required: false, help: 'locator 액션 기한 ms (기본 10000)' },
@@ -204,6 +207,10 @@ export function parseResumeArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   return { spool, ...(controlPlane ? { controlPlane } : {}) };
 }
 
+function onOff(name: string, v: string | undefined): void {
+  if (v !== undefined && v !== 'on' && v !== 'off') throw new AgentConfigError(`--${name} 는 on|off 여야 함: ${v}`);
+}
+
 function traceMode(v: string | undefined): TraceMode {
   const m = v ?? 'on-failure';
   if (!(TRACE_MODES as readonly string[]).includes(m)) throw new AgentConfigError(`--trace 는 ${TRACE_MODES.join('|')} 중 하나여야 함: ${m}`);
@@ -235,7 +242,8 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: N
   const timeoutMs = positiveInt('timeout', timeoutText);
   const retries = positiveInt('retries', retriesText, 0, MAX_RETRIES);
   const testTimeoutMs = positiveInt('test-timeout', testTimeoutText, 0, MAX_TIMER_MS);
-  if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
+  onOff('upload-artifacts', out.uploadArtifacts);
+  onOff('ios-simulators', out.iosSimulators);
   const cache = cacheMode(out.cache);
   const trace = traceMode(out.trace);
   return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, trace, screenshots: screenshotWrite(out.screenshots, env), engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}) } as unknown as RunArgs;
@@ -246,7 +254,7 @@ const DAEMON_OPTIONS: readonly OptionSpec[] = [
   OPTIONS.find((o) => o.name === 'control-plane')!,
   { name: 'targets', key: 'targets', env: 'SINCLAIR_AGENT_TARGETS', required: false, help: '이 노드가 맡는 이름 타깃들, 쉼표 구분. 조건 타깃(플랫폼·모델·OS)은 기기가 맞으면 선언 없이 받는다' },
   { ...OPTIONS.find((o) => o.name === 'tests')!, help: 'Cycle 에 suite 가 없을 때 쓸 기본 테스트 디렉터리' },
-  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'test-timeout', 'app-notes', 'retries', 'cache', 'trace', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'ios-simulators', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'test-timeout', 'app-notes', 'retries', 'cache', 'trace', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'web-slots', key: 'webSlots', env: 'SINCLAIR_AGENT_WEB_SLOTS', required: false, help: `Fleet 에 보고할 브라우저 슬롯 수 0~${MAX_WEB_SLOTS} (--engine web 은 기본 ${DEFAULT_WEB_SLOTS}, 그 밖은 0). mobile 데몬에 주면 기기와 브라우저를 함께 받는다` },
   { name: 'poll', key: 'pollMs', env: 'SINCLAIR_AGENT_POLL', required: false, help: '대기 중인 Run 이 없을 때 다시 묻는 간격 ms (기본 5000, 최소 100)' },
   { name: 'fake-devices', key: 'fakeDevices', env: 'SINCLAIR_AGENT_FAKE_DEVICES', required: false, help: '--engine fake 전용: 보고할 가짜 기기 목록 JSON 파일([{id, platform, model, osVersion, connection, helper?, locked?}]). 없으면 fake-<agent> 한 대' },
@@ -285,7 +293,8 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   const retries = positiveInt('retries', out.retries, 0, MAX_RETRIES);
   const testTimeoutMs = positiveInt('test-timeout', out.testTimeoutMs, 0, MAX_TIMER_MS);
   const { targets: _t, pollMs: _p, timeoutMs: _m, testTimeoutMs: _tt, retries: _r, concurrency: _cc, webSlots: _w, ...rest } = out;
-  if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
+  onOff('upload-artifacts', out.uploadArtifacts);
+  onOff('ios-simulators', out.iosSimulators);
   const cache = cacheMode(out.cache);
   const trace = traceMode(out.trace);
   return { ...rest, cache, trace, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}), ...(webSlots !== undefined ? { webSlots } : {}) } as unknown as DaemonCliArgs;
@@ -295,7 +304,7 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
 const EXPLORE_OPTIONS: readonly OptionSpec[] = [
   ...OPTIONS.filter((o) => ['control-plane', 'cycle', 'target'].includes(o.name)),
   { name: 'goal', key: 'goal', env: 'SINCLAIR_AGENT_GOAL', required: true, help: '탐색 목표(charter): 영역·관점과 금지(예: "결제 전에 멈춘다")를 한 문장으로' },
-  ...OPTIONS.filter((o) => ['engine', 'run', 'device', 'app', 'ios-app', 'app-notes', 'artifacts', 'upload-artifacts', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  ...OPTIONS.filter((o) => ['engine', 'run', 'device', 'app', 'ios-app', 'ios-simulators', 'app-notes', 'artifacts', 'upload-artifacts', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'max-turns', key: 'maxTurns', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TURNS', required: false, help: '턴 예산 1~200 (기본 40)' },
   { name: 'max-minutes', key: 'maxMinutes', env: 'SINCLAIR_AGENT_EXPLORE_MAX_MINUTES', required: false, help: '시간 예산(분) 1~120 (기본 15)' },
   { name: 'max-tokens', key: 'maxTokens', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TOKENS', required: false, help: '입력+출력 토큰 예산(없으면 무제한). 넘으면 budget-cost 로 끝난다' },
@@ -326,7 +335,8 @@ export function parseExploreArgs(argv: string[], env: NodeJS.ProcessEnv, platfor
   try { new URL(out.controlPlane!); } catch { throw new AgentConfigError(`--control-plane 은 URL 이어야 함: ${out.controlPlane}`); }
   const engine = out.engine ?? 'mobile';
   if (!(ENGINES as readonly string[]).includes(engine)) throw new AgentConfigError(`--engine 은 ${ENGINES.join('|')} 중 하나여야 함: ${engine}`);
-  if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
+  onOff('upload-artifacts', out.uploadArtifacts);
+  onOff('ios-simulators', out.iosSimulators);
   const { maxTurns: turnsText, maxMinutes: minutesText, maxTokens: tokensText, ...rest } = out;
   const maxTurns = positiveInt('max-turns', turnsText, 1, 200) ?? 40;
   const maxMinutes = positiveInt('max-minutes', minutesText, 1, 120) ?? 15;

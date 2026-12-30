@@ -2,13 +2,14 @@
 /**
  * 실기기(opt-in): 권한을 'ask' 로 되돌리면 앱이 다시 물을 수 있다. 데이터 지우기·미리 허용은 거부된다.
  *   SINCLAIR_IOS_XCTESTRUN=<경로> SINCLAIR_IOS_RUNNER_APP=dev.sinclair.<이름>.runner npx vitest run packages/engine-mobile/test/ios-permission.device.test.ts
+ * 시뮬레이터: SINCLAIR_TEST_SIMULATOR=1 (러너는 ios-runner/build.sh --simulator)
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createDeviceServer, createIosBackend, iosLauncherFromEnv } from '@sinclair/device-layer';
+import { createDeviceServer, type createIosBackend } from '@sinclair/device-layer';
 import { systemAlertOf, type Engine } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
+import { onSimulator, openIos, runnerApp as app } from './open-ios.ts';
 
-const app = process.env.SINCLAIR_IOS_RUNNER_APP;
 const START_MS = 180_000;
 const APPEAR_MS = 10_000;
 
@@ -21,8 +22,9 @@ describe.skipIf(!app)('실기 iPhone 권한 되돌리기', () => {
   };
   const shows = (text: string) => until(text, async () => (await engine.locate({ text })).length > 0);
   beforeAll(async () => {
-    backend = createIosBackend({ launcher: iosLauncherFromEnv(process.env).launcher });
-    const deviceId = (await backend.listDevices())[0]!.id;
+    const ios = await openIos();
+    backend = ios.backend;
+    const deviceId = ios.deviceId;
     engine = createMobileEngine(rpcOverDispatcher(createDeviceServer([backend])), { deviceId, appId: app! });
     await engine.session!.restart();
   }, START_MS);
@@ -39,6 +41,6 @@ describe.skipIf(!app)('실기 iPhone 권한 되돌리기', () => {
     await engine.session!.setPermissions!({ camera: 'ask' });
     await shows('카메라 미정');
     await expect(engine.session!.setPermissions!({ camera: 'allow' })).rejects.toMatchObject({ code: 'unsupported-action' });
-    await expect(engine.session!.reset()).rejects.toMatchObject({ code: 'unsupported-action' });
+    if (!onSimulator) await expect(engine.session!.reset()).rejects.toMatchObject({ code: 'unsupported-action' });
   }, START_MS);
 });

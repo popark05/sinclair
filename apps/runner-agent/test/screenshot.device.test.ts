@@ -2,6 +2,7 @@
 /**
  * 실기기(opt-in): 스크린샷 비교(spec 0006)를 휴대폰의 브라우저로 연 샘플 웹 상점에서 확인한다. 기기의 설정은 바꾸지 않는다.
  *   iPhone:  SINCLAIR_TEST_IOS=1 npx vitest run apps/runner-agent/test/screenshot.device.test.ts      (Mac, Safari)
+ *   시뮬레이터: SINCLAIR_TEST_SIMULATOR=1 npx vitest run apps/runner-agent/test/screenshot.device.test.ts  (Mac, Safari. 꽂힌 폰은 열지 않는다)
  *   Android: SINCLAIR_TEST_USB=1 npx vitest run apps/runner-agent/test/screenshot.device.test.ts      (Chrome)
  * 전제: 잠금 해제, 이 컴퓨터와 같은 Wi-Fi(페이지를 이 컴퓨터가 준다), 브라우저의 첫 실행 안내를 끝내 둠. 같은 종류가 여러 대면 1 대신 기기 id.
  * - iPhone: 서명한 러너 빌드가 있어야 한다(packages/device-layer/ios-runner/README.md, SINCLAIR_IOS_XCTESTRUN). Android USB 는 열지 않아 꽂아 둔 Android 폰을 건드리지 않는다.
@@ -17,7 +18,7 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, devicectlLocked, iosLauncherFromEnv, type DeviceBackend } from '@sinclair/device-layer';
+import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, devicectlLocked, iosLauncherFromEnv, iosSimulatorsFromEnv, type DeviceBackend } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
 import { runTests } from '@sinclair/runner';
 import { defaultHelperCacheDir } from '../src/args.ts';
@@ -36,12 +37,14 @@ function openIphone(): Closable {
   const apps = devicectlApps();
   return createIosBackend({ launcher: iosLauncherFromEnv(process.env, { log: console.log }).launcher, appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked() });
 }
+const openSimulator = (): Closable => createIosBackend({ usbmux: false, simulators: iosSimulatorsFromEnv(process.env, { log: console.log }) });
 async function openAndroid(): Promise<Closable> {
   const apk = await resolveHelperApk({ env: process.env, cacheDir: defaultHelperCacheDir(process.env), log: console.log });
   return createAndroidBackend({ dadb: { includeEmulators: false, authTimeoutMs: APPROVAL_WAIT_MS }, probeWaitMs: APPROVAL_WAIT_MS, helperApkPath: apk.path });
 }
 const PHONES = [
   { name: 'iPhone', target: process.env.SINCLAIR_TEST_IOS, appId: 'com.apple.mobilesafari', open: openIphone },
+  { name: '시뮬레이터', target: process.env.SINCLAIR_TEST_SIMULATOR, appId: 'com.apple.mobilesafari', open: openSimulator },
   { name: 'Android', target: process.env.SINCLAIR_TEST_USB, appId: 'com.android.chrome', open: openAndroid },
 ];
 const lanAddress = (): string | undefined => process.env.SINCLAIR_TEST_HOST ?? Object.values(os.networkInterfaces()).flat().find((a) => a && a.family === 'IPv4' && !a.internal)?.address;
@@ -57,7 +60,7 @@ async function pickDevice(backend: DeviceBackend, target: string): Promise<strin
 
 describe.each(PHONES)('실기기 toHaveScreenshot · $name', ({ name, target, appId, open }) => {
   it.skipIf(!target)(`그대로면 ${TIMES}번 이어서 통과하고, 버튼 색 하나를 바꾸면 실패한다`, async () => {
-    const host = lanAddress();
+    const host = name === '시뮬레이터' ? '127.0.0.1' : lanAddress();
     if (!host) throw new Error('이 컴퓨터의 Wi-Fi 주소를 찾지 못함: SINCLAIR_TEST_HOST 로 준다');
     let buttonColor = GRAY;
     const server = http.createServer((_req, res) => {
@@ -88,7 +91,7 @@ test('샘플 상점', async ({ app, screen, expect }) => {
       const ui = await backend.systemUi?.(deviceId);
       if (!ui) throw new Error('이 기기의 화면 크기와 막대를 읽지 못함');
       const top = Math.round(ui.screen.height * 0.88);
-      writeTest(page, name === 'iPhone' ? JSON.stringify({ maskRegions: [{ x: 0, y: top, width: ui.screen.width, height: ui.screen.height - top }] }) : '{}');
+      writeTest(page, name !== 'Android' ? JSON.stringify({ maskRegions: [{ x: 0, y: top, width: ui.screen.width, height: ui.screen.height - top }] }) : '{}');
       const run = async (screenshots: 'all' | 'none', whole: boolean) => {
         if (whole) process.env.SINCLAIR_SHOT_WHOLE = '1'; else delete process.env.SINCLAIR_SHOT_WHOLE;
         const t = (await runTests([file], { engine, artifactsDir: path.join(work, 'out'), screenshots, deviceId: `…${deviceId.slice(-4)}`, testTimeoutMs: 600_000 })).tests[0]!;

@@ -4,7 +4,7 @@ import type { Engine, NodeDevice } from '@sinclair/protocol';
 // testing/index 는 vitest 계약 스위트를 끌어오므로(vitest 밖에서 import 불가) 파일 단위 export 를 쓴다
 import { FakeEngine } from '@sinclair/protocol/testing/fake-engine';
 import { HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing/login-scenario';
-import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, devicectlCrashes, devicectlLocked, iosLauncherFromEnv, REBUILD_HINT, routeBackends, serveHttp, type DeviceBackend, type ScreenState } from '@sinclair/device-layer';
+import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, devicectlCrashes, devicectlLocked, iosLauncherFromEnv, iosSimulatorsFromEnv, REBUILD_HINT, routeBackends, serveHttp, type DeviceBackend, type ScreenState } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
 import type { RunArgs } from './args.ts';
 import { resolveHelperApk } from './helper-apk.ts';
@@ -65,7 +65,7 @@ export interface AndroidNode {
   close(): Promise<void>;
 }
 
-export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperCache'>, log: (line: string) => void, overrides: EngineOverrides = {}): Promise<AndroidNode> {
+export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperCache' | 'iosSimulators' | 'device'>, log: (line: string) => void, overrides: EngineOverrides = {}): Promise<AndroidNode> {
   // USB 를 건드리기 전에 APK 부터: 없으면 기기 상태와 무관하게 "헬퍼 APK 없음" 으로 빨리 실패한다
   const helperApk = await resolveHelperApk({ ...(args.helperApk ? { flag: args.helperApk } : {}), env: process.env, cacheDir: args.helperCache, log, ...overrides });
   // listDevices 가 첫 판정(온보딩 포함)을 기다리므로 "방금 설치·활성화했는지" 는 info 상태가 아니라 온보딩 단계 콜백으로 안다
@@ -80,7 +80,7 @@ export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperC
     onHelperStep: (serial, text) => { if (/(?<!이미 )설치됨|활성화됨/.test(text)) needsWarmup.add(serial); log(`헬퍼 온보딩(…${serial.slice(-4)}): ${text}`); },
   });
   // iOS(ios-backend 05): macOS 에서만(usbmuxd·Xcode). 러너 빌드는 SINCLAIR_IOS_XCTESTRUN 또는 리포 빌드 산출물, 없으면 iPhone 이 '러너 빌드 없음' 사유로 보인다
-  const ios = process.platform === 'darwin' ? openIos(log) : undefined;
+  const ios = process.platform === 'darwin' ? openIos(log, args) : undefined;
   let listError = ''; // 목록은 몇 초마다 읽힌다: 같은 이유를 되풀이해 적지 않는다
   const backend = routeBackends([android, ...(ios ? [ios] : [])], { onListError: (p, m) => { if (m !== listError) log(`${p === 'ios' ? 'iOS' : 'Android'} 기기 목록 실패: ${listError = m}`); }, onListTimeout: (p) => log(`${p === 'ios' ? 'iOS' : 'Android'} 기기 목록이 기한 안에 답하지 않음(이번 목록에서 뺌)`) });
   // 같은 프로세스 엔진과 워커용 HTTP 가 같은 디스패처를 쓴다: 기기별 호출 직렬화(rpc.ts)가 둘 사이에도 지켜진다
@@ -219,7 +219,7 @@ export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperC
   return node;
 }
 
-function openIos(log: (line: string) => void): DeviceBackend & { close(): Promise<void> } {
+function openIos(log: (line: string) => void, args: Pick<RunArgs, 'iosSimulators' | 'device'>): DeviceBackend & { close(): Promise<void> } {
   const { launcher, xctestrun, expiresAt } = iosLauncherFromEnv(process.env, { log });
   if (xctestrun) {
     // 무료 팀 서명은 7일: 만료일을 알리고, 하루 안이면 경고(만료됐으면 실행기가 다시 빌드 안내로 실패한다)
@@ -228,7 +228,9 @@ function openIos(log: (line: string) => void): DeviceBackend & { close(): Promis
     if (left !== undefined && left < 1) log(`경고: iOS 러너 서명이 ${left > 0 ? '하루 안에 만료됨' : '만료됨'} — ${REBUILD_HINT}`);
   }
   const apps = devicectlApps();
-  return createIosBackend({ launcher, appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked(), crashes: devicectlCrashes(), onStep: (udid, text) => log(`iOS 러너(…${udid.slice(-4)}): ${text}`) });
+  // 시뮬레이터는 켰을 때만, 또는 --device 로 직접 고른 것만: 실기기로 확인할 Run 을 시뮬레이터가 받지 않게
+  const simulators = args.iosSimulators === 'on' ? iosSimulatorsFromEnv(process.env, { log }) : args.device ? iosSimulatorsFromEnv(process.env, { log, only: args.device }) : undefined;
+  return createIosBackend({ launcher, ...(simulators ? { simulators } : {}), appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked(), crashes: devicectlCrashes(), onStep: (udid, text) => log(`iOS 러너(…${udid.slice(-4)}): ${text}`) });
 }
 
 /**

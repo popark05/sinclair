@@ -2,21 +2,23 @@
 /**
  * 실기기(opt-in): 앱이 죽으면 실패 기록에 그 앱의 크래시(사유·스택)가 붙는다.
  *   SINCLAIR_IOS_XCTESTRUN=<경로> SINCLAIR_IOS_RUNNER_APP=dev.sinclair.<이름>.runner npx vitest run packages/engine-mobile/test/ios-crash.device.test.ts
+ * 시뮬레이터: SINCLAIR_TEST_SIMULATOR=1 (러너는 ios-runner/build.sh --simulator)
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createDeviceServer, createIosBackend, devicectlCrashes, iosLauncherFromEnv } from '@sinclair/device-layer';
+import { createDeviceServer, type createIosBackend } from '@sinclair/device-layer';
 import type { Engine } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
+import { openIos, runnerApp as app } from './open-ios.ts';
 
-const app = process.env.SINCLAIR_IOS_RUNNER_APP;
 const START_MS = 180_000;
 
 describe.skipIf(!app)('실기 iPhone 크래시 기록', () => {
   let backend: ReturnType<typeof createIosBackend>;
   let engine: Engine;
   beforeAll(async () => {
-    backend = createIosBackend({ launcher: iosLauncherFromEnv(process.env).launcher, crashes: devicectlCrashes() });
-    const deviceId = (await backend.listDevices())[0]!.id;
+    const ios = await openIos();
+    backend = ios.backend;
+    const deviceId = ios.deviceId;
     engine = createMobileEngine(rpcOverDispatcher(createDeviceServer([backend])), { deviceId, appId: app! });
     await engine.session!.restart();
   }, START_MS);

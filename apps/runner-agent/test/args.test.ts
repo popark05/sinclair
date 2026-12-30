@@ -38,6 +38,20 @@ describe('--test-timeout·--app-notes(mobai-adoption)', () => {
   });
 });
 
+describe('--ios-simulators(ios-backend 08)', () => {
+  it('run·daemon·explore: on|off, 없으면 싣지 않는다(시뮬레이터를 쓰지 않음)', () => {
+    const base = ['--control-plane', 'http://x', '--tests', 't'];
+    const explore = ['--control-plane', 'http://x', '--cycle', 'c', '--target', 'a', '--goal', 'g'];
+    expect(parseRunArgs(required, {})).not.toHaveProperty('iosSimulators');
+    expect(parseRunArgs([...required, '--ios-simulators', 'on'], {})).toMatchObject({ iosSimulators: 'on' });
+    expect(parseDaemonArgs(base, { SINCLAIR_AGENT_IOS_SIMULATORS: 'on' })).toMatchObject({ iosSimulators: 'on' });
+    expect(parseExploreArgs([...explore, '--ios-simulators', 'off'], {})).toMatchObject({ iosSimulators: 'off' });
+    expect(() => parseRunArgs([...required, '--ios-simulators', 'yes'], {})).toThrow(AgentConfigError);
+    expect(() => parseDaemonArgs([...base, '--ios-simulators', '1'], {})).toThrow(/on\|off/);
+    expect(() => parseExploreArgs([...explore, '--ios-simulators', '1'], {})).toThrow(/on\|off/);
+  });
+});
+
 describe('parseRunArgs', () => {
   it('재시도 상한은 러너·control-plane·runner-agent 가 같은 숫자다(apps 가 러너를 import 하지 않아 상수를 따로 둔다)', () => {
     expect([MAX_RETRIES, MAX_SUITE_RETRIES]).toEqual([RUNNER_MAX_RETRIES, RUNNER_MAX_RETRIES]);
