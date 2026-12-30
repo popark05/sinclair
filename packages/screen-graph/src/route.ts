@@ -1,4 +1,4 @@
-// 시작 화면에서 한 화면까지 가는 가장 짧은 기록된 길.
+// 시작 화면에서 한 화면까지 가는, 기록된 길 가운데 가장 적게 조작하는 것.
 import { OUTSIDE_APP, type GraphAction, type GraphMove, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 
 /** 창을 닫으면 열었던 곳으로 돌아간다: 뒤로와 같이 어디로 갈지 정해져 있지 않다 */
@@ -8,8 +8,8 @@ export interface Hop { move: GraphMove; screen: GraphScreen; action: GraphAction
 /** 누르지 않을 버튼인가: 이름 전체가 같은 것만, 대소문자 무시(탐색의 avoid 와 같다) */
 export const avoided = (avoid: readonly string[] = []): ((label: string) => boolean) => { const names = new Set(avoid.map((a) => a.trim().toLowerCase())); return (label) => names.has(label.trim().toLowerCase()); };
 
-/** 테스트로 다시 할 수 있는 이동만으로. 없으면 undefined, 떠나는 화면(기본은 시작 화면)이면 빈 배열 */
-export function routeTo(graph: ScreenGraph, target: string, { from = graph.root, avoid }: { from?: string; avoid?: readonly string[] } = {}): Hop[] | undefined {
+/** 테스트로 다시 할 수 있는 이동만으로. 없으면 undefined, 떠나는 화면(기본은 시작 화면)이면 빈 배열. extra 는 그 이동 앞에 더 해야 하는 조작 수 */
+export function routeTo(graph: ScreenGraph, target: string, { from = graph.root, avoid, extra = () => 0 }: { from?: string; avoid?: readonly string[]; extra?: (hop: Hop) => number } = {}): Hop[] | undefined {
   const never = avoided(avoid);
   const screens = new Map(graph.screens.map((s) => [s.id, s]));
   const out = new Map<string, Hop[]>();
@@ -22,14 +22,15 @@ export function routeTo(graph: ScreenGraph, target: string, { from = graph.root,
     if (move.to === OUTSIDE_APP || (action.tool !== 'tap' && action.tool !== 'type') || !action.find || DISMISS.has(action.label.trim().toLowerCase()) || never(action.label)) continue;
     out.set(move.from, [...(out.get(move.from) ?? []), { move, screen, action }]);
   }
-  const queue: Array<{ at: string; hops: Hop[] }> = [{ at: from, hops: [] }];
-  const seen = new Set([from]);
-  for (let next = queue.shift(); next; next = queue.shift()) {
-    if (next.at === target) return next.hops;
-    for (const hop of out.get(next.at) ?? []) {
-      if (seen.has(hop.move.to)) continue;
-      seen.add(hop.move.to);
-      queue.push({ at: hop.move.to, hops: [...next.hops, hop] });
+  // 조작 수가 같은 것끼리 모아 적은 것부터 본다. 수가 같으면 먼저 찾은 길
+  const byCost: Array<Array<{ at: string; hops: Hop[] }>> = [[{ at: from, hops: [] }]];
+  const seen = new Set<string>();
+  for (let cost = 0; cost < byCost.length; cost++) {
+    for (const next of byCost[cost] ?? []) {
+      if (seen.has(next.at)) continue;
+      seen.add(next.at);
+      if (next.at === target) return next.hops;
+      for (const hop of out.get(next.at) ?? []) if (!seen.has(hop.move.to)) (byCost[cost + 1 + extra(hop)] ??= []).push({ at: hop.move.to, hops: [...next.hops, hop] });
     }
   }
   return undefined;

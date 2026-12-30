@@ -98,6 +98,23 @@ describe('탐색할 때와 상태가 달라진 앱', () => {
       expect(from.code.join('\n')).not.toContain('담기'); // 내보낸 테스트에도 하지 않은 것은 없다
     }
   });
+
+  it('준비가 정말 필요하면 한다: 펼쳐야 나오는 버튼은, 밀어서 못 찾으면 위로 돌아와 펼친다', async () => {
+    const name = (n: string): GraphElement => ({ key: n, role: 'button', name: n, does: ['tap'], find: { role: 'button', name: n, exact: true } });
+    let open = false, low = false, arrived = false;
+    const tree = (): SemanticNode => ({ ref: '@', role: 'root', children: arrived ? [{ ref: '@d', role: 'text', text: '숨은 곳' }] : [{ ref: '@list', role: 'list', children: [...(low ? [] : [{ ref: '@m', role: 'button', name: '더 보기' }]), { ref: `@t${low}`, role: 'text', text: low ? '아래' : '위' }, ...(open && low ? [{ ref: '@h', role: 'button', name: '숨은 메뉴' }] : [])] }] });
+    const engine = new FakeEngine({ root: tree(), onTap: (n) => { if (n.name === '더 보기') open = true; else arrived = true; return tree(); }, onScroll: (_n, arg) => { low = !arg?.startsWith('up'); return tree(); } });
+    const act = (id: string, e?: GraphElement) => ({ id, tool: e ? 'tap' as const : 'scroll' as const, label: e?.name ?? '스크롤', element: e?.key ?? 'list', ...(e?.find ? { find: e.find } : {}) });
+    const scr = (id: string, title: string, s: Partial<GraphScreen>): GraphScreen => ({ id, title, depth: 0, visits: 1, fingerprints: [id], elements: [{ key: title, role: 'text', text: title, find: { text: title, exact: true } }], actions: [], tried: [], ...s });
+    const g2: ScreenGraph = {
+      schema: 'sg-1', app: { platform: 'fake', id: 'com.example.b' }, root: 's1', steps: 3, moves: [{ from: 's1', to: 's2', action: 'hidden', count: 1 }],
+      history: [{ launch: true, reset: false, arrived: 's1' }, { from: 's1', action: 'more', arrived: 's1' }, { from: 's1', action: 'scroll', arrived: 's1' }, { from: 's1', action: 'hidden', arrived: 's2' }],
+      screens: [scr('s1', '위', { elements: [name('더 보기'), { key: 'list', role: 'list', does: ['scroll'] }], actions: [act('more', name('더 보기')), act('scroll'), act('hidden', name('숨은 메뉴'))] }), scr('s2', '숨은 곳', {})],
+    };
+    const labels: string[] = [];
+    expect((await walkToScreen(engine, graphStart(g2, 's2'), { ...FAST, onStep: (_i, _n, l) => labels.push(l) })).title).toBe('숨은 곳');
+    expect(labels).toEqual(['더 보기', '숨은 메뉴', '숨은 메뉴']);
+  });
 });
 
 function setup(engine: ShopEngine, onEvent: (id: string, e: SessionEvent) => void = () => {}) {

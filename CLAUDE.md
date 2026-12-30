@@ -86,6 +86,7 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 - **USB IN 엔드포인트의 잔여 데이터를 별도 `transferIn` 으로 비우지 않는다.** 타임아웃으로 취소된 전송이 뒤이어 오는 adbd 응답을 삼켜 핸드셰이크가 영영 멈춘다(실기기에서 확인). 읽기 루프를 그대로 돌리며 잠시 버리는 방식(`UsbTransport.discardStaleInput`)을 쓴다. 2026-11-07.
 - **앞 세션의 잔여는 메시지의 처음부터 남아 있지 않다.** 본문을 읽다 강제 종료되면 한가운데부터 남는다. 그것을 헤더로 읽어 엉뚱한 길이를 기다리느라, 다시 켠 Studio 가 40초 가까이 연결하지 못했다(실기 SM-F936N, 원인은 코드와 가짜 기기로 확인). 버리는 동안은 나누지 않고, 헤더는 magic 을 확인하고, 닫을 때도 받던 메시지는 끝까지 읽는다(`UsbTransport.runReadLoop`). 핸드셰이크에서는 앞 세션의 CLSE·OKAY·WRTE 를 넘긴다. 핸드셰이크 전의 adbd 는 wake OPEN 을 무시하므로 닫을 때 CNXN 으로 깨운다. 2026-12-30.
 - **아직 모르는 연결 상태를 '허용 필요' 로 말하지 않는다.** 처음 상태가 `unauthorized` 라 이미 허용한 폰에 허용하라고 했다. 모르면 `connecting`, `unauthorized` 는 공개키를 보내 기기가 화면에서 물을 때만이다. 2026-12-30.
+- **화면을 알아볼 때 버튼 수만 세지 않는다.** 탭 이름이 제목인 앱은 제목이 글자로 하나로 정해지지 않아 확인에서 빠지고, 담아 둔 것이 없어 버튼이 줄면 탭 막대가 같은 첫 화면이 이겼다(실기, Now in Android 의 Saved). 적힌 제목과 고른 탭을 먼저 본다. 기록에는 넘어오는 도중의 화면(앞 화면의 것이 섞임)도 있다. 켜고 끄는 조작은 지금 필요할 때만 한다(`screen-graph/src/path.ts` `placesOf`, `screen-walk.ts`). 2026-12-30.
 - **USB 유휴 읽기를 짧은 timeout 으로 폴링하지 않는다.** node-usb 3(nusb) 는 timeout 취소 순간 도착한 패킷을 버려 스트림이 어긋난다(헬퍼 응답 ~1초와 1초 폴링이 겹쳐 재현). 유휴 timeout 은 60초, 종료는 `UsbTransport.shutdown` 의 wake OPEN 으로 끝낸다. 보류 읽기가 있으면 release/close 가 native borrow 오류로 실패한다. 2026-11-07.
 - **일부 adbd 는 헤더와 본문을 한 USB 전송으로 보낸다.** 헤더 24바이트만 요청하면 node-usb 가 잘라낸 나머지가 사라진다. 헤더 읽기는 패킷 하나를 통째로 요청하고 초과분은 `pending` 으로 넘긴다(`UsbTransport.readExact`). 2026-11-07.
 - **실기기 테스트에서 `settings put` 은 `--user 0`.** Secure Folder 가 있는 Samsung 은 기본 사용자가 150 으로 잡혀 설정이 엉뚱한 사용자에 쓰인다.

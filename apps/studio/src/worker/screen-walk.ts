@@ -1,7 +1,7 @@
 // 화면 그래프의 한 화면까지 앱을 데려가기(studio-graph 06): 앱을 다시 띄우고, 기록된 길을 결정적으로 따라가고, 그 화면에 도착했는지 확인한다. 모델은 쓰지 않는다.
 // 도착을 확인하지 못하면 던진다: 엉뚱한 화면에서 목표를 시작하면 에이전트가 다른 것을 누른다.
-import { EngineError, type Engine, type GraphPlatform, type GraphQuery, type ScreenGraph } from '@sinclair/protocol';
-import { createScreen, type Locator, type Screen } from '@sinclair/runner';
+import { EngineError, type Engine, type GraphPlatform, type GraphQuery, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
+import { createScreen, type Locator, type Screen, type ScrollIntoViewOptions } from '@sinclair/runner';
 import { line, pathTo, placesOf, queryCode, restartScreen, stepCode, type ScreenPath } from '@sinclair/screen-graph';
 import { isStartApp, type SessionFrom } from '../shared/studio-ipc.ts';
 
@@ -9,7 +9,12 @@ import { isStartApp, type SessionFrom } from '../shared/studio-ipc.ts';
 const WAIT_MS = 10_000;
 /** 지나가는 화면은 이만큼만 기다리고 다음 버튼을 찾는다: 화면 내용이 달라졌어도 버튼이 있으면 갈 수 있다 */
 const PASS_MS = 3_000;
+/** 미리 해 두는 조작이 필요한지, 할 수 있는지는 이만큼만 본다: 넘어온 화면은 이미 잠잠하다 */
+const SETUP_MS = 1_000;
 const POLL_MS = 150;
+
+/** 누르면 켜지고 꺼지는 것 */
+const TOGGLES: ReadonlySet<string> = new Set(['checkbox', 'switch']);
 
 export interface GraphStart { graph: ScreenGraph; path: ScreenPath; app: string }
 
@@ -53,14 +58,38 @@ export async function walkToScreen(engine: Engine, { graph, path, app }: GraphSt
     }
   };
   const at = (id: string) => async (): Promise<boolean> => places.isAt((await engine.observe()).root, id);
-  const where = async (): Promise<string> => { const s = await engine.observe().then((x) => places.nearest(x.root), () => undefined); return s ? `지금은 '${line(s.title) || s.id}' 화면으로 보임` : '지금 화면은 지도에 없는 화면'; };
+  const where = async (): Promise<string> => {
+    const s = await engine.observe().then((x) => places.nearest(x.root), () => undefined);
+    return !s ? '지금 화면은 지도에 없는 화면' : s.id !== path.screen.id && s.title === path.screen.title ? '제목은 같지만 버튼이 다른 화면으로 보임' : `지금은 '${line(s.title) || s.id}' 화면으로 보임`;
+  };
 
   stopped();
   await session.restart(app).catch((err: unknown) => { throw new Error(`앱을 다시 띄우지 못함(${app}): ${err instanceof Error ? err.message : String(err)}`); });
   const screen = createScreen(engine, { timeoutMs: 0 });
   const code: string[] = [];
   const total = path.steps.length;
+  const setupMs = Math.min(passMs, SETUP_MS);
+  const find = async (q: GraphQuery, scroll: ScrollIntoViewOptions = {}): Promise<boolean> => locatorOf(createScreen(engine, { timeoutMs: waitMs }), q).scrollIntoView(scroll).then(() => true, (err: unknown) => { if (err instanceof EngineError) return false; throw err; });
+  /** 기한 안에 하나로 보이면 그 노드 */
+  const seen = async (q: GraphQuery): Promise<SemanticNode | undefined> => { let node: SemanticNode | undefined; await until(setupMs, async () => { const nodes = await locatorOf(screen, q).probe(); node = nodes.length === 1 ? nodes[0] : undefined; return !!node; }); return node; };
+  const ready = async (q: GraphQuery): Promise<boolean> => { const node = await seen(q); return !!node && !node.states?.disabled; };
+  /** 미리 해 두는 조작이 필요 없는 이동(그 이동의 단계 번호) */
+  let settled = -1;
+  /** 찾으러 내려갔다가 못 찾아, 미리 할 조작은 위에 있다 */
+  let below = -1;
   for (const [i, step] of path.steps.entries()) {
+    if (step.setup) {
+      stopped();
+      const move = path.steps.findIndex((s, j) => j > i && s.to), goal = path.steps[move]!;
+      if (settled === move) continue;
+      if (step.setup === 'ready' && path.steps[i - 1]?.setup === undefined) {
+        // 켜고 끄는 것은 탐색할 때와 지금이 다를 수 있고, 하면 사용자의 것이 바뀐다. 다음에 누를 것이 이미 있으면 하지 않는다. 탐색 때 밀어서 나왔으면 먼저 밀어 본다
+        if (await ready(goal.find) || (path.steps[move - 1]!.scrolled && (await find(goal.find) ? await ready(goal.find) : (below = move, false)))) { settled = move; continue; }
+      }
+      const node = await seen(step.find) ?? (below === move && await find(step.find, { direction: 'up' }) ? await seen(step.find) : undefined);
+      // 없거나 꺼져 있으면 이미 그 상태일 수 있다. 정말 필요했으면 다음 버튼에서 멈춘다. 모습만 맞추려고 켜고 끄지는 않는다
+      if (!node || node.states?.disabled || node.states?.checked === true || (step.setup === 'look' && (TOGGLES.has(node.role) || node.states?.checked === false))) continue;
+    }
     o.onStep?.(i + 1, total, step.label);
     stopped();
     const target = locatorOf(screen, step.find);

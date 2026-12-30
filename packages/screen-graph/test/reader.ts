@@ -57,7 +57,7 @@ export function readerGraph(): ScreenGraph {
   return {
     schema: 'sg-1', app: { platform: 'fake', id: READER, name: '책장' }, root: 's1', steps: 10, moves: moves.filter((m, i) => moves.findIndex((x) => x.from === m.from && x.action === m.action) === i), history,
     screens: [
-      scr('s1', '오늘의 책', explore), scr('s2', '서재', shelf), scr('s3', '최근 검색어', search),
+      scr('s1', '오늘의 책', explore), scr('s2', '서재', shelf, { visits: 4, selections: [['서재'], ['담기 취소', '서재']] }), scr('s3', '최근 검색어', search),
       // 검색에서 돌아오는 도중에 기록돼, 검색 화면의 것이 아직 남아 있는 서재
       scr('s4', '서재', [...shelf, ...search.slice(1)]),
       scr('s5', '주제', topics),

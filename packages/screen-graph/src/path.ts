@@ -60,7 +60,7 @@ export function checksOf(screen: GraphScreen): GraphQuery[] {
  * 이동의 조작을 하기 전에 그 화면에서 해 둘 것(기록에서). 대상이 처음 본 화면에 없거나 꺼져 있었으면 처음 그 이동을 했을 때 먼저 한 조작 모두,
  * 처음 간 이동이고 갈 화면의 모습이 올 때마다 달랐으면 그때 먼저 한 조작 모두, 아니면 글자 넣기만(늘 켜져 있는 '찾기' 버튼도 글자를 넣어야 넘어간다) — 넣지 않고도 간 적이 있으면 없음
  */
-function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll: boolean } {
+function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll: boolean; scrolled?: boolean; setup?: PathStep['setup'] } {
   const { from, to, action } = hop.move;
   const target = hop.screen.elements.find((e) => e.key === hop.action.element);
   const visits = graph.history.flatMap((e, at) => {
@@ -77,15 +77,25 @@ function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll
   const usable = (list: GraphAction[], tools: string[]): GraphAction[] => list.filter((a) => tools.includes(a.tool) && a.find).slice(-MAX_SETUP);
   if (!target || target.states?.disabled) {
     const first = visits[0] ?? [];
-    return { before: usable(first, ['tap', 'type']), scroll: first.some((a) => a.tool === 'scroll') || (!target && hop.screen.elements.some((e) => e.does?.includes('scroll'))) };
+    const scrolled = first.some((a) => a.tool === 'scroll');
+    return { before: usable(first, ['tap', 'type']), setup: 'ready', scrolled, scroll: scrolled || (!target && hop.screen.elements.some((e) => e.does?.includes('scroll'))) };
   }
   // 확인하는 것은 처음 본 모습이다. 올 때마다 모습이 다른 화면(담은 것이 보이는 장바구니)은, 이 이동으로 처음 갔을 때 먼저 한 조작까지 해야 그 모습이 된다
   const there = graph.screens.find((s) => s.id === to);
   const first = graph.history.findIndex((e) => e.arrived === to);
   const came = graph.history[first];
-  if (visits[0] && there && there.fingerprints.length > 1 && came && !('launch' in came) && came.from === from && came.action === action) return { before: usable(visits[0], ['tap', 'type']), scroll: false };
+  if (visits[0] && there && there.fingerprints.length > 1 && came && !('launch' in came) && came.from === from && came.action === action) return { before: usable(visits[0], ['tap', 'type']), scroll: false, setup: 'look' };
   const typed = visits.map((v) => usable(v, ['type']));
   return { before: typed.some((t) => !t.length) ? [] : (typed[0] ?? []), scroll: false };
+}
+
+const KIND: Readonly<Record<string, string>> = { button: '버튼', link: '링크', checkbox: '체크박스', switch: '스위치', radio: '선택 버튼', tab: '탭', menuitem: '메뉴', option: '항목' };
+/** 사람에게 보일 이름. 이름도 글자도 id 도 없는 버튼은 기록에 역할('button')이 이름으로 남는다: 어디로 가는지나 무엇 옆에 있는지로 부른다 */
+function spokenLabel(a: GraphAction, screen: GraphScreen, to?: GraphScreen): string {
+  const e = screen.elements.find((x) => x.key === a.element);
+  const kind = KIND[a.label];
+  if (!kind || (e ? e.role !== a.label || labelOf(e) || e.testId : a.find?.role !== a.label || a.find.name !== undefined)) return a.label;
+  return `이름 없는 ${kind}${to?.title ? `('${to.title}'${/[가-힣]$/.test(to.title) ? (((to.title.charCodeAt(to.title.length - 1) - 0xac00) % 28) % 8 ? '으로' : '로') : '(으)로'} 감)` : a.find?.near ? `('${a.find.near.label}' 옆)` : ''}`;
 }
 
 export interface PathStep {
@@ -97,6 +107,13 @@ export interface PathStep {
   label: string;
   /** 이 조작으로 넘어가는 화면. 같은 화면에서 미리 해 두는 조작에는 없다 */
   to?: { id: string; title: string };
+  /**
+   * 이동 앞에 해 두는 조작인데, 기기에서 갈 때는 형편을 보고 뺄 수 있다(만든 테스트는 앱을 처음 상태로 띄우므로 그대로 한다).
+   * ready: 다음에 누를 것이 기록에서는 없거나 꺼져 있었다 — 지금 누를 수 있으면 하지 않는다. look: 갈 화면을 처음 본 모습으로 만들 뿐이다 — 할 수 없으면 넘어간다
+   */
+  setup?: 'ready' | 'look';
+  /** scrollIntoView: 탐색 때 밀고 나서 눌렀다(아니면 민 적은 없고 밀 수 있는 화면일 뿐이다) */
+  scrolled?: true;
 }
 export interface ScreenPath {
   screen: { id: string; title: string };
@@ -118,15 +135,20 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
   const screen = graph.screens.find((s) => s.id === target);
   if (!screen) return { ok: false, reason: `그래프에 없는 화면: ${target}` };
   if (screen.loading) return { ok: false, reason: '불러오는 중에 기록된 화면이라 다시 만들 수 없음' };
-  const route = routeTo(graph, target, options);
+  const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length });
   if (!route) return { ok: false, reason: options.avoid?.length && routeTo(graph, target, { ...options, avoid: [] }) ? '누르지 않을 버튼을 눌러야만 갈 수 있음' : '시작 화면에서 가는 기록된 길이 없음(뒤로 가기로만 갔거나, 가는 길의 버튼을 테스트로 찾을 수 없음)' };
   const checks = checksOf(screen);
   if (!checks.length) return { ok: false, reason: '다시 봐도 같을 제목이나 버튼이 없음' };
-  const step = (a: GraphAction): PathStep => ({ tool: a.tool === 'type' ? 'type' : 'tap', find: a.find!, label: a.label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}) });
+  const step = (a: GraphAction, label: string): PathStep => ({ tool: a.tool === 'type' ? 'type' : 'tap', find: a.find!, label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}) });
   const steps = route.flatMap((hop): PathStep[] => {
-    const { before, scroll } = setupFor(graph, hop);
+    const { before, scroll, scrolled, setup } = setupFor(graph, hop);
     const to = graph.screens.find((s) => s.id === hop.move.to)!;
-    return [...before.map(step), ...(scroll ? [{ tool: 'scrollIntoView' as const, find: hop.action.find!, label: hop.action.label }] : []), { ...step(hop.action), to: { id: to.id, title: to.title } }];
+    const label = spokenLabel(hop.action, hop.screen, to);
+    return [
+      ...before.map((a) => ({ ...step(a, spokenLabel(a, hop.screen)), ...(setup ? { setup } : {}) })),
+      ...(scroll ? [{ tool: 'scrollIntoView' as const, find: hop.action.find!, label, ...(scrolled ? { scrolled: true as const } : {}) }] : []),
+      { ...step(hop.action, label), to: { id: to.id, title: to.title } },
+    ];
   });
   const never = avoided(options.avoid);
   const blocked = steps.find((s) => never(s.label));
@@ -147,21 +169,80 @@ export interface Places {
   nearest(root: SemanticNode): GraphScreen | undefined;
 }
 
+const CONTROL_ROLES: ReadonlySet<string> = new Set(['button', 'link', 'checkbox', 'switch', 'radio', 'tab', 'menuitem', 'option']);
+const same = (s: string): string => s.replace(/\d+/g, '0').trim();
+const ownLabel = (n: SemanticNode): string => (n.name || n.text || '').trim();
+const firstLabel = (n: SemanticNode): string => ownLabel(n) || (n.children ?? []).reduce((found, c) => found || firstLabel(c), '');
+/** 지금 화면에 적힌 글자(버튼·탭 안의 것은 그 버튼의 이름이라 뺀다)와 고른 탭·항목의 이름 */
+function readNow(root: SemanticNode): { words: ReadonlySet<string>; selected: readonly string[] } {
+  const words = new Set<string>(), selected: string[] = [];
+  const visit = (n: SemanticNode): void => {
+    if (n.states?.selected) { const label = same(firstLabel(n)); if (label) selected.push(label); return; }
+    if (CONTROL_ROLES.has(n.role)) return;
+    if (ownLabel(n)) words.add(ownLabel(n));
+    n.children?.forEach(visit);
+  };
+  visit(root);
+  return { words, selected };
+}
+
+/** 기록한 화면에서 버튼·탭 밖에 적힌 글자 */
+function freeWords(s: GraphScreen): Set<string> {
+  const controls = s.elements.filter((e) => CONTROL_ROLES.has(e.role) || e.states?.selected);
+  return new Set(s.elements.filter((e) => !controls.includes(e) && labelOf(e) && !controls.some((c) => covers(c, e))).map(labelOf));
+}
+
+/** 처음 봤을 때 골라져 있던 탭·항목(켜 둔 체크박스는 빼고: 그것은 내용이다) */
+const tabsOf = (s: GraphScreen): string => s.elements.filter((e) => e.states?.selected).map((e) => same(labelOf(e) || labelOf(s.elements.find((o) => o !== e && labelOf(o) && covers(e, o)) ?? e))).sort().join('\n');
+
+/** 조작할 것의 모양들: id(번호 빼고)·역할·바뀌지 않을 글자 */
+const shapesOf = (s: GraphScreen): Set<string> => new Set(s.elements.filter((e) => e.does?.some((d) => d !== 'scroll')).map((e) => { const l = labelOf(e); return `${(e.testId ?? '').replace(/\d+/g, '')}|${e.role}|${steady(l, MAX_CONTROL_LABEL) ? l : ''}`; }));
+
 /**
- * 화면마다 보여야 할 것(checksOf) 가운데 보이는 수에서 안 보이는 수를 뺀 값으로 견준다. 탭 막대처럼 여러 화면에 있는 버튼 몇 개로는 다른 화면을 그 화면으로 보지 않고,
- * 버튼이 적은 화면이 많은 화면을 이기지도 않는다. 모두 보여야 한다고 하면 켜고 끈 버튼 하나로 실패한다
+ * 지금 화면이 기록된 어느 화면인지는 두 가지를 차례로 본다.
+ * 1. 제목이 적혀 있고 같은 탭이 골라져 있는가. 내용은 늘 달라지지만(담아 둔 것이 없는 보관함) 이 둘은 그대로다. 없다고 떨어뜨리지는 않는다: 제목이 내용인 화면도 있다.
+ * 2. 화면마다 보여야 할 것(checksOf) 가운데 보이는 수에서 안 보이는 수를 뺀 값. 탭 막대처럼 여러 화면에 있는 버튼 몇 개로는 다른 화면을 그 화면으로 보지 않고,
+ *    버튼이 적은 화면이 많은 화면을 이기지도 않는다. 모두 보여야 한다고 하면 켜고 끈 버튼 하나로 실패한다
  */
 export function placesOf(graph: ScreenGraph): Places {
-  const known = graph.screens.filter((s) => !s.loading).map((screen) => ({ screen, checks: checksOf(screen) })).filter((k) => k.checks.length > 0);
-  const scores = (root: SemanticNode) => known.map(({ screen, checks }) => ({ screen, score: 2 * checks.filter((q) => locateInTree(root, q).length > 0).length - checks.length }));
+  /** 다른 화면에도 버튼 밖에 적혀 있는 글자(목록에 보이는 상품 이름)는 제목이어도 가르지 못한다 */
+  const written = graph.screens.map((s) => ({ title: s.title, words: freeWords(s) }));
+  const telling = (t: string, of: GraphScreen): boolean => t !== '' && !written.some((w) => w.title !== of.title && w.words.has(t));
+  const known = graph.screens.filter((s) => !s.loading).map((screen) => ({
+    screen, checks: checksOf(screen), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)),
+    selections: (screen.selections ?? [screen.elements.filter((e) => e.states?.selected).map(labelOf)]).map((c) => c.map(same).filter(Boolean)).filter((c) => c.length),
+  })).filter((k) => k.checks.length > 0);
+  type Score = { screen: GraphScreen; /** 제목이 보인다 */ titled: boolean; sure: number; score: number };
+  const scores = (root: SemanticNode): Score[] => {
+    const now = readNow(root);
+    return known.map(({ screen, checks, titles, selections }) => {
+      const titled = titles.some((t) => now.words.has(t));
+      const picked = now.selected.length > 0 && selections.some((c) => now.selected.every((s) => c.includes(s)));
+      return { screen, titled, sure: Number(titled) + Number(picked), score: 2 * checks.filter((q) => locateInTree(root, q).length > 0).length - checks.length };
+    });
+  };
+  const near = (s: Score): boolean => s.titled || s.score > 0;
+  const beats = (a: Score, b: Score): boolean => a.sure > b.sure || (a.sure === b.sure && a.score > b.score);
+
+  /** 넘어오는 도중에 기록돼 앞 화면의 것이 아직 섞인 화면인가: 제목과 고른 탭이 같고, 더 있는 것이 모두 바로 앞 화면의 것이다 */
+  const blurred = (mixed: GraphScreen, clean: GraphScreen): boolean => {
+    if (mixed.title !== clean.title || tabsOf(mixed) !== tabsOf(clean)) return false;
+    const m = shapesOf(mixed), c = shapesOf(clean);
+    if (!c.size || [...c].some((x) => !m.has(x))) return false;
+    const before = new Set(graph.moves.filter((v) => v.to === mixed.id).flatMap((v) => [...shapesOf(graph.screens.find((s) => s.id === v.from)!)]));
+    return [...m].every((x) => c.has(x) || before.has(x));
+  };
   return {
     isAt(root, screen) {
-      const all = scores(root), mine = all.find((s) => s.screen.id === screen)?.score ?? 0;
-      return mine > 0 && all.every((s) => s.score <= mine);
+      const all = scores(root), mine = all.find((s) => s.screen.id === screen);
+      if (!mine) return false;
+      if (near(mine) && !all.some((s) => beats(s, mine))) return true;
+      const best = all.reduce((a, b) => (beats(b, a) ? b : a));
+      return near(best) && (blurred(mine.screen, best.screen) || blurred(best.screen, mine.screen));
     },
     nearest(root) {
-      const best = scores(root).reduce<{ screen: GraphScreen; score: number } | undefined>((a, b) => (!a || b.score > a.score ? b : a), undefined);
-      return best && best.score > 0 ? best.screen : undefined;
+      const best = scores(root).reduce<Score | undefined>((a, b) => (!a || beats(b, a) ? b : a), undefined);
+      return best && near(best) ? best.screen : undefined;
     },
   };
 }

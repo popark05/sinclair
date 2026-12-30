@@ -1,6 +1,6 @@
 // 화면까지 가는 길과 지금 화면 알아보기(path.ts).
 import { describe, expect, it } from 'vitest';
-import type { ScreenGraph, SemanticNode } from '@sinclair/protocol';
+import type { GraphElement, ScreenGraph, SemanticNode } from '@sinclair/protocol';
 import { pathTo, placesOf, readScreenGraph, restartScreen, routeTo } from '../src/index.ts';
 import { flatTree } from '../src/find.ts';
 import { shopGraphText } from './shop.ts';
@@ -31,17 +31,25 @@ describe('pathTo', () => {
   });
 });
 
+/** 기록한 요소들을 기기가 주는 트리처럼: 버튼 자리 안의 글자는 그 버튼의 자식이다 */
+function treeAt(elements: readonly GraphElement[]): SemanticNode {
+  const flat = flatTree(elements).children!, inside = (o: GraphElement, i: GraphElement): boolean => o !== i && !!o.rect && !!i.rect && o.rect.x <= i.rect.x && o.rect.y <= i.rect.y && i.rect.x + i.rect.width <= o.rect.x + o.rect.width && i.rect.y + i.rect.height <= o.rect.y + o.rect.height;
+  const isControl = (e: GraphElement): boolean => !!e.states?.selected || !!e.does?.includes('tap');
+  const owner = elements.map((e) => (isControl(e) ? -1 : elements.findIndex((o) => isControl(o) && inside(o, e))));
+  return { ref: 'root', role: 'root', children: flat.flatMap((n, i) => (owner[i]! >= 0 ? [] : [{ ...n, children: flat.filter((_, j) => owner[j] === i) }])) };
+}
+
 describe('placesOf', () => {
   const places = placesOf(graph);
   it('기록된 화면은 모두 자기 자신으로 알아본다', () => {
     for (const s of graph.screens) {
-      const root = flatTree(s.elements);
+      const root = treeAt(s.elements);
       expect([places.nearest(root)?.id, places.isAt(root, s.id)], s.title).toEqual([s.id, true]);
       expect(graph.screens.filter((o) => places.isAt(root, o.id)).map((o) => o.title), s.title).toEqual([s.title]);
     }
   });
   it('요소 하나가 없어도 그 화면이고, 모르는 화면은 어느 것도 아니다', () => {
-    for (const s of graph.screens.filter((x) => x.elements.length > 4)) for (let i = 0; i < s.elements.length; i++) expect(places.isAt(flatTree(s.elements.filter((_, j) => j !== i)), s.id), `${s.title} - ${s.elements[i]!.key}`).toBe(true);
+    for (const s of graph.screens.filter((x) => x.elements.length > 4)) for (let i = 0; i < s.elements.length; i++) expect(places.isAt(treeAt(s.elements.filter((_, j) => j !== i)), s.id), `${s.title} - ${s.elements[i]!.key}`).toBe(true);
     const unknown: SemanticNode = { ref: 'r', role: 'root', children: [{ ref: 'a', role: 'text', text: '처음 보는 화면' }] };
     expect(places.nearest(unknown)).toBeUndefined();
     expect(places.isAt(unknown, graph.root)).toBe(false);
