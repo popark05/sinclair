@@ -33,7 +33,7 @@ import {
   type ReverseRule
 } from './services/reverse.ts';
 import { AdbOperationFailedException } from './results.ts';
-import { AdbConnectException, AdbUsbAccessException } from './errors.ts';
+import { AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException } from './errors.ts';
 
 export interface DadbOptions {
   /**
@@ -49,6 +49,8 @@ export interface DadbOptions {
   writeTimeoutMs?: number | undefined;
   /** 사용자의 "USB 디버깅 허용"을 기다리는 시간(ms). */
   authTimeoutMs?: number | undefined;
+  /** 기기가 화면에서 허용할지 묻기 시작했다(이미 허용한 키면 부르지 않는다). */
+  onApprovalRequested?: ((serial: string) => void) | undefined;
   keepAlive?: boolean | undefined;
   /** USB 전송 세부 설정(fromUsb/list에서 사용). */
   usb?: Omit<UsbTransportOptions, 'writeTimeoutMs'>;
@@ -91,6 +93,10 @@ export class Dadb implements AdbOpener {
   private connection: AdbSession | undefined;
   /** 동시 호출이 연결을 두 번 만들지 않도록 진행 중인 연결 시도를 공유한다. */
   private connecting: Promise<AdbSession> | undefined;
+  /** 핸드셰이크 중인 전송. 연결하는 중에 닫으면 이것을 닫는다. */
+  private handshaking: AdbTransport | undefined;
+  /** close 를 부른 횟수: 전송을 여는 사이에 닫혔는지 안다. */
+  private closes = 0;
   private keyPair: Promise<AdbKeyPair | undefined> | undefined;
   /**
    * 우리가 설치한 reverse 규칙(remote → local). adbd는 연결이 끊기면 규칙을 지우므로,
@@ -338,10 +344,14 @@ export class Dadb implements AdbOpener {
     return this.connecting;
   }
 
+  /** 지금 연결을 닫는다. 연결하는 중이면 그것도 그만두고 닫힐 때까지 기다린다(반쯤 연 연결을 두고 프로세스가 끝나지 않게). */
   async close(): Promise<void> {
     const connection = this.connection;
     this.connection = undefined;
+    this.closes++;
     await connection?.close();
+    await this.handshaking?.close();
+    await this.connecting?.catch(() => undefined);
   }
 
   toString(): string {
@@ -360,12 +370,19 @@ export class Dadb implements AdbOpener {
     if (!this.openTransport) return this.openServerSession();
     try {
       const keyPair = await this.resolveKeyPair();
+      const closes = this.closes;
       const transport = await this.openTransport();
+      this.handshaking = transport;
+      if (closes !== this.closes) {
+        await transport.close();
+        throw new AdbConnectionClosedException('연결하는 중에 닫았습니다.');
+      }
       const connection = await AdbConnection.connect(transport, {
         keyPair,
         authTimeoutMs: this.options.authTimeoutMs,
+        onApprovalRequested: () => this.options.onApprovalRequested?.(this.serial),
         readTimeoutMs: this.options.readTimeoutMs
-      });
+      }).finally(() => { this.handshaking = undefined; });
       // 기기가 여는 스트림(reverse)은 우리가 설치한 규칙의 목적지만 받는다.
       // (adb server 경유일 때는 서버가 직접 처리한다.)
       connection.setOpenHandler(

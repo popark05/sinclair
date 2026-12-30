@@ -14,11 +14,11 @@ import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
 import { holdUsb, type UsbHold, type UsbHoldOptions } from './usb-hold.ts';
 import { readSystemBars } from './system-bars.ts';
-import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException } from '../adb/errors.ts';
+import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbProtocolException, AdbUsbAccessException } from '../adb/errors.ts';
 import type { UsbBackend } from '../adb/transport/usb-discovery.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
 
-/** 첫 목록 응답에서 연결 판정을 기다리는 시간. 넘으면 사용자 승인 대기(unauthorized)로 표시한다. */
+/** 첫 목록 응답에서 연결 판정을 기다리는 시간. 넘으면 연결하는 중(connecting)으로 표시한다. */
 const FIRST_PROBE_WAIT_MS = 1_500;
 /** "USB 디버깅 허용" 승인을 기다리는 시간(연결 시도 1회). 실패하면 다음 목록 갱신에서 다시 시도한다. */
 const AUTH_TIMEOUT_MS = 15_000;
@@ -152,7 +152,10 @@ export interface DeviceTunnel { readonly devicePort: number; close(): Promise<vo
 
 export function createAndroidBackend(options: AndroidBackendOptions = {}): AndroidBackend {
   const entries = new Map<string, TrackedDevice>();
-  const dadbOptions: DadbListOptions = { authTimeoutMs: AUTH_TIMEOUT_MS, ...options.dadb };
+  const dadbOptions: DadbListOptions = {
+    authTimeoutMs: AUTH_TIMEOUT_MS, ...options.dadb,
+    onApprovalRequested: (serial) => { const entry = entries.get(serial); if (entry?.probe) needsApproval(entry); },
+  };
   const usbBackendOption = options.usbBackend ? { usbBackend: options.usbBackend } : {};
   const listCacheMs = options.listCacheMs ?? LIST_CACHE_MS;
   const probeWaitMs = options.probeWaitMs ?? FIRST_PROBE_WAIT_MS;
@@ -162,12 +165,15 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
   /** 진행 중인 USB 열거(동시 listDevices/dumpUi 가 열거를 겹치지 않게). */
   let refreshing: Promise<DeviceInfo[]> | undefined;
 
+  function needsApproval(entry: TrackedDevice): void {
+    entry.state = 'unauthorized';
+    entry.detail = '기기 화면에서 "USB 디버깅 허용"을 승인하세요.';
+  }
+
   function classify(entry: TrackedDevice, error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
-    if (error instanceof AdbAuthException) {
-      entry.state = 'unauthorized';
-      entry.detail = '기기 화면에서 "USB 디버깅 허용"을 승인하세요.';
-    } else {
+    if (error instanceof AdbAuthException) needsApproval(entry);
+    else {
       entry.state = 'offline';
       entry.detail = error instanceof AdbUsbAccessException ? message : `연결 실패: ${message}`;
     }
@@ -183,13 +189,19 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
   /** 연결 시도를 시작한다(이미 진행 중이면 그 시도를 반환). */
   function probe(entry: TrackedDevice): Promise<void> {
     if (!entry.probe) {
+      entry.state = 'connecting';
+      entry.detail = '기기에 연결하는 중';
+      /** 연결하는 사이에 목록에서 빠졌거나 백엔드가 닫혔으면 다시 붙지 않는다 */
+      const dropped = (): boolean => entries.get(entry.dadb.serial) !== entry;
       entry.probe = entry.dadb
         .connect()
         // 새 프로세스의 첫 연결이 열자마자 끊기는 기기가 있다(SM-F956N, macOS kIOReturnNotResponding). 다시 열면 바로 된다
         .catch(async (e) => {
-          if (!((e as Error).cause instanceof AdbConnectionClosedException)) throw e; // 핸드셰이크 실패로 감싸여 온다. 승인 대기·점유·시간 초과는 다시 하지 않는다
+          // 끊김은 핸드셰이크 실패로 감싸여 온다. 어긋난 메시지는 앞 세션의 조각이 뒤늦게 온 것이라 다시 열면 된다. 승인 대기·점유·시간 초과는 다시 하지 않는다
+          if (!((e as Error).cause instanceof AdbConnectionClosedException) && !(e instanceof AdbProtocolException)) throw e;
           for (let left = RECONNECT_TRIES; ; left--) {
             await new Promise((r) => setTimeout(r, RECONNECT_DELAY_MS));
+            if (dropped()) throw e;
             try { return await entry.dadb.connect(); } catch (again) {
               // 끊긴 기기가 USB 목록에서 잠깐 사라진 동안만 더 기다린다(그 오류에는 cause 가 없다)
               const absent = again instanceof AdbConnectException && !(again instanceof AdbUsbAccessException) && again.cause === undefined;
@@ -221,8 +233,8 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
         (emulator
           ? Dadb.fromEmulator(Number(emulator[1]) + 1, dadbOptions)
           : Dadb.fromUsb(serial, { ...dadbOptions, ...usbBackendOption }));
-      // 첫 판정 전에는 승인 대기로 본다(곧 연결 결과로 갱신된다). 헬퍼는 온보딩 전이므로 pending.
-      entry = { dadb: created, state: 'unauthorized', helper: { state: 'pending' } };
+      // 허용이 필요한지는 기기가 말해 주기 전에는 모른다. 헬퍼는 온보딩 전이므로 pending.
+      entry = { dadb: created, state: 'connecting', helper: { state: 'pending' } };
       entries.set(serial, entry);
     }
     return entry;

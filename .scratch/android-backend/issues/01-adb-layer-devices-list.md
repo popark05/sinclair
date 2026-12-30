@@ -17,3 +17,4 @@
 
 - 2026-11-07: 이식·백엔드·캐시·serve.ts 실기기 모드 완료(커밋 e7e633b, bcc26c1 이후). 실기기 항목은 기기가 연결되지 않아 미검증. 실행: `adb kill-server && SINCLAIR_TEST_USB=1 npx vitest run packages/device-layer/test/android-backend.device.test.ts`.
 - 2026-11-07 09:47: 실기기(USB)에서 `SINCLAIR_TEST_USB=1` 테스트 통과(1 passed, 486ms). 티켓 완료.
+- 2026-12-30: 다시 켠 Studio 가 이미 허용한 폰에서 'USB 디버깅을 허용해 주세요' 에 멈추는 일(5번 중 2번, 실기 SM-F936N). 앞 작업 프로세스가 화면 데이터를 받다 끝나면 본문 조각이 남고, 새 연결이 그것을 헤더로 읽어 엉뚱한 길이를 기다렸다. 그동안의 상태는 '아직 모름' 인데 처음 값이 `unauthorized` 라 허용하라고 했다. 연결 상태에 `connecting` 을 더하고, 닫기·버리기·핸드셰이크를 고쳤다. 가짜 기기로만 확인했고 실기기에서는 아직 돌리지 않았다: Studio 를 강제 종료했다 켜기, 실시간 화면이 나오는 중에 껐다 켜기를 각각 여러 번.

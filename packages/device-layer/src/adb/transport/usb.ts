@@ -21,10 +21,11 @@ import type { AdbTransport } from './transport.ts';
 import {
   AdbConnectException,
   AdbConnectionClosedException,
+  AdbProtocolException,
   AdbTimeoutException,
   AdbUsbAccessException
 } from '../errors.ts';
-import { CMD_OPEN, HEADER_LENGTH } from '../protocol/constants.ts';
+import { CMD_CNXN, CMD_OPEN, CONNECT_MAXDATA, CONNECT_PAYLOAD, CONNECT_VERSION, HEADER_LENGTH } from '../protocol/constants.ts';
 import { encodeMessage } from '../protocol/message.ts';
 import { ADB_TRACE, adbTrace } from '../trace.ts';
 
@@ -191,7 +192,11 @@ const STALE_INPUT_POLL_MS = 10;
  */
 const DEFAULT_IDLE_POLL = 60_000;
 /** shutdown 의 wake 메시지에 기기가 답하기를 기다리는 시간. 살아 있는 adbd 는 수 ms 안에 CLSE 를 보낸다. */
-const WAKE_REPLY_TIMEOUT = 2_000;
+const WAKE_REPLY_TIMEOUT = 500;
+/** 그래도 답이 없어 인사(CNXN)를 보냈을 때. 둘을 더해도 Studio 가 작업 프로세스를 강제로 끝내는 3초보다 짧아야 한다 */
+const HELLO_REPLY_TIMEOUT = 1_500;
+/** 닫을 때 보내는 메시지의 쓰기 기한 */
+const WAKE_WRITE_TIMEOUT = 500;
 const DEFAULT_PAYLOAD_TIMEOUT = 30_000;
 const CLAIM_RETRY_DELAY = 300;
 
@@ -199,8 +204,6 @@ export class UsbTransport implements AdbTransport {
   private readonly dataListeners: Array<(chunk: Uint8Array) => void> = [];
   /** open 직후 잔여 데이터를 버리는 동안 true. */
   private discarding = true;
-  /** 읽기 루프가 헤더의 첫 바이트를 기다리는 중(= 패킷 경계)이면 true. */
-  private atPacketBoundary = true;
   /** 헤더 패킷에 섞여 온 본문 앞부분. 다음 readExact 가 먼저 소비한다. */
   private pending: Buffer | undefined;
   /** 잔여 입력 버리기 통계. */
@@ -271,7 +274,9 @@ export class UsbTransport implements AdbTransport {
    * CNXN 응답 앞에 끼어들어 핸드셰이크를 깨뜨린다(실기기에서 "예상치 못한 응답 CLSE", 헤더 magic 오류로 관찰).
    * 호스트가 CNXN 을 보내기 전에는 adbd 가 먼저 말하지 않으므로, 잠시 동안 읽히는 것은 모두 버린다.
    * 별도 transferIn 으로 비우면 안 된다: 타임아웃으로 취소된 전송이 뒤이어 오는 응답을 삼켜 핸드셰이크가 멈춘다(실기기 확인).
-   * 그래서 평소 읽기 루프를 그대로 돌리되 리스너에 전달하지 않고, 패킷 경계에서 넘긴다.
+   * 그래서 평소 읽기 루프를 그대로 돌리되 리스너에 전달하지 않고, 조용해지면 넘긴다.
+   * 버리는 동안에는 메시지로 나누지 않는다: 앞 프로세스가 본문을 읽다 죽었으면 남은 것은 본문 한가운데다. 그 바이트를 헤더로 읽으면 엉뚱한 길이(수 GB)를
+   * 본문이라고 기다리며 새 응답까지 삼킨다(실기 SM-F936N: 강제 종료 뒤 다시 켠 Studio 가 40초 가까이 연결하지 못함, 2026-12-30).
    */
   private async discardStaleInput(): Promise<void> {
     const started = Date.now();
@@ -279,8 +284,8 @@ export class UsbTransport implements AdbTransport {
     for (;;) {
       if (this.closed) break;
       const quietFor = Date.now() - this.lastDiscardedAt;
-      if (this.atPacketBoundary && quietFor >= STALE_INPUT_QUIET_MS) break;
-      if (Date.now() - started >= STALE_INPUT_MAX_MS && this.atPacketBoundary) break;
+      if (quietFor >= STALE_INPUT_QUIET_MS) break;
+      if (Date.now() - started >= STALE_INPUT_MAX_MS) break;
       await new Promise((r) => setTimeout(r, STALE_INPUT_POLL_MS));
     }
     if (ADB_TRACE && this.discardedBytes > 0) adbTrace(`usb open: 이전 세션 잔여 ${this.discardedBytes} bytes 버림 (${Date.now() - started}ms)`);
@@ -323,34 +328,49 @@ export class UsbTransport implements AdbTransport {
 
   // ---- 내부 ----
 
-  private async transferOut(endpoint: number, data: Uint8Array): Promise<void> {
-    const result = await this.device.transferOut(endpoint, data, this.options.writeTimeoutMs);
+  private async transferOut(endpoint: number, data: Uint8Array, timeoutMs = this.options.writeTimeoutMs): Promise<void> {
+    const result = await this.device.transferOut(endpoint, data, timeoutMs);
     if (result.status !== 'ok') throw new Error(`transferOut status: ${result.status}`);
   }
 
-  /** 헤더 → payload 순으로 정확한 길이만 읽어 청크로 내보낸다. */
+  /**
+   * 헤더 → payload 순으로 정확한 길이만 읽어 청크로 내보낸다.
+   * 닫을 때도 받던 메시지는 끝까지 읽는다: 헤더만 읽고 그만두면 본문이 기기에 남아 다음 연결이 그것부터 받는다.
+   */
   private async runReadLoop(): Promise<void> {
     try {
-      while (!this.closed) {
-        this.atPacketBoundary = true;
+      while (this.discarding && !this.closed) await this.discardTransfer();
+      while (!this.closed || this.pending) {
         const header = await this.readExact(HEADER_LENGTH, true);
         if (!header) return; // 유휴 대기 중 close
-        this.atPacketBoundary = false;
-        this.emit(header);
         const payloadLength = header.readUInt32LE(12);
-        if (payloadLength > 0) {
-          const payload = await this.readExact(payloadLength, false);
-          if (!payload) return;
-          this.emit(payload);
-        }
+        // 어긋난 헤더의 길이를 믿고 기다리지 않는다
+        if (header.readUInt32LE(20) !== (header.readUInt32LE(0) ^ 0xffffffff) >>> 0 || payloadLength > CONNECT_MAXDATA) throw new AdbProtocolException('USB 로 받은 것이 ADB 메시지의 처음이 아닙니다.');
+        this.emit(header);
+        if (payloadLength > 0) this.emit((await this.readExact(payloadLength, false))!);
       }
     } catch (e) {
       if (this.closed) return;
-      const error = isCancelled(e)
+      const error = e instanceof AdbProtocolException ? e : isCancelled(e)
         ? new AdbTimeoutException('USB 읽기 시간 초과: payload를 끝까지 받지 못했습니다.', e)
         : new AdbConnectionClosedException('USB 읽기 실패: 기기 연결이 끊겼습니다.', e);
       void this.shutdown(error);
     }
+  }
+
+  /**
+   * 이전 세션의 잔여 하나를 읽어 버린다. 조용해져 버리기가 끝난 뒤에 온 것은 새 세션의 첫 헤더이므로 readExact 에 넘긴다.
+   * 패킷 하나씩 청한다: 크게 청하면 패킷 크기 배수로 끝난 잔여 뒤에 새 응답이 이어 붙는다.
+   */
+  private async discardTransfer(): Promise<void> {
+    let result: { data?: DataView; status: string };
+    try { result = await this.device.transferIn(this.adbInterface.inEndpoint, this.adbInterface.packetSize, this.options.idlePollMs); }
+    catch (e) { if (isCancelled(e)) return; throw e; }
+    if (result.status !== 'ok') throw new Error(`transferIn status: ${result.status}`);
+    const view = result.data;
+    if (!view || view.byteLength === 0) return;
+    if (this.discarding) { this.lastDiscardedAt = Date.now(); this.discardedBytes += view.byteLength; }
+    else this.pending = Buffer.from(view.buffer, view.byteOffset, view.byteLength);
   }
 
   /**
@@ -368,8 +388,8 @@ export class UsbTransport implements AdbTransport {
       have = take.length;
     }
     while (have < n) {
-      if (this.closed) return null;
       const waitingForFirstByte = idle && have === 0;
+      if (this.closed && waitingForFirstByte) return null;
       // 헤더(24바이트)는 패킷 하나를 통째로 요청한다: 일부 adbd 는 헤더와 본문을 한 전송으로 보내 한 패킷에 섞이는데,
       // node-usb 가 요청 길이로 잘라내면 초과분이 사라져 스트림이 어긋난다(실기기 Samsung 에서 관찰). 헤더만 오면 짧은
       // 패킷이라 전송이 바로 끝나고, 섞여 오면 가득 찬 패킷이 바로 돌아오므로 교착은 없다. 본문은 정확한 길이만 요청한다
@@ -404,11 +424,7 @@ export class UsbTransport implements AdbTransport {
   }
 
   private emit(chunk: Buffer): void {
-    if (this.discarding) {
-      this.lastDiscardedAt = Date.now();
-      this.discardedBytes += chunk.length;
-      return;
-    }
+    if (this.closed) return; // wake 응답 등 닫은 뒤에 오는 데이터는 위로 올리지 않는다
     for (const listener of this.dataListeners) listener(chunk);
   }
 
@@ -418,24 +434,31 @@ export class UsbTransport implements AdbTransport {
     if (ADB_TRACE && error) adbTrace(`usb shutdown: ${error.message}${error.cause instanceof Error ? ` <- ${error.cause.message}` : ''}`);
     this.closed = true;
     this.closeError = error;
-    this.discarding = true; // wake 응답 등 이제부터 오는 데이터는 위로 올리지 않는다
     this.releasing = (async () => {
       // 보류 중인 유휴 읽기를 취소 없이 끝내기 위해 기기가 반드시 답하는 메시지(모르는 서비스 OPEN → CLSE)를 보낸다.
       // 취소(timeout)는 도착 중인 패킷을 버릴 수 있고, 읽기가 보류 중이면 인터페이스를 놓을 수도 없다.
       // 오류 경로에서도 보낸다: 기기가 사라졌으면 쓰기가 실패할 뿐이고, 살아 있으면(쓰기 timeout 등) 보류 읽기를 끝내 준다.
       // 로컬 스트림 id 0x7fffffff 는 연결이 쓰는 id(1부터 증가)와 겹치지 않는다.
       const wake = encodeMessage({ command: CMD_OPEN, arg0: 0x7fffffff, arg1: 0, payload: Buffer.from('sinclair:wake\0') });
-      await this.transferOut(this.adbInterface.outEndpoint, wake).catch(() => undefined);
-      // 응답 대기 상한 + 읽기 루프가 그 응답을 처리하고 빠져나올 여유 1초.
-      await Promise.race([
-        this.readLoop,
-        new Promise((r) => setTimeout(r, Math.min(this.options.idlePollMs, WAKE_REPLY_TIMEOUT) + 1_000))
-      ]);
+      await this.transferOut(this.adbInterface.outEndpoint, wake, WAKE_WRITE_TIMEOUT).catch(() => undefined);
+      if (!(await this.readLoopEnds(WAKE_REPLY_TIMEOUT))) {
+        // 핸드셰이크 전(허용을 기다리는 중 등)의 adbd 는 OPEN 을 무시한다. 인사에는 늘 답하므로 그것으로 읽기를 끝낸다.
+        // 끝내지 못한 읽기는 이 프로세스에 남아 다음 연결이 받을 응답을 가로챈다
+        const hello = encodeMessage({ command: CMD_CNXN, arg0: CONNECT_VERSION, arg1: CONNECT_MAXDATA, payload: Buffer.from(CONNECT_PAYLOAD) });
+        await this.transferOut(this.adbInterface.outEndpoint, hello, WAKE_WRITE_TIMEOUT).catch(() => undefined);
+        await this.readLoopEnds(HELLO_REPLY_TIMEOUT);
+      }
       await this.device.releaseInterface(this.adbInterface.interfaceNumber).catch(() => undefined);
       await this.device.close().catch(() => undefined);
       for (const listener of this.closeListeners.splice(0)) listener(error);
     })();
     return this.releasing;
+  }
+
+  private async readLoopEnds(withinMs: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try { return await Promise.race([this.readLoop.then(() => true), new Promise<boolean>((r) => { timer = setTimeout(() => r(false), withinMs); })]); }
+    finally { clearTimeout(timer); }
   }
 }
 
