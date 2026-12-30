@@ -11,6 +11,7 @@ describe('웹 주소의 화면', () => {
   it('항목 번호는 :id, 해시 경로는 넣고 질의와 앵커는 뺀다', () => {
     expect(routeOf('https://shop.example.com/orders/1042?token=abc#top')).toBe('/orders/:id');
     expect(routeOf('http://127.0.0.1:4810/fixed/#/cart')).toBe('/fixed/#/cart');
+    expect(routeOf('http://127.0.0.1:4810/fixed/#/')).toBe(routeOf('http://127.0.0.1:4810/fixed/'));
     expect(routeOf('https://shop.example.com')).toBe('/');
     expect(routeOf('앱')).toBe('');
   });

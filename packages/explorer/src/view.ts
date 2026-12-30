@@ -75,7 +75,8 @@ export function looksGenerated(token: string): boolean {
 export function routeOf(url: string): string {
   let u: URL;
   try { u = new URL(url); } catch { return ''; }
-  const hash = /^#!?\//.test(u.hash) ? `/${u.hash.replace('!', '')}` : '';
+  // '#/' 뿐이면 처음 화면이다: 돌아오는 링크에만 붙는다
+  const hash = /^#!?\/./.test(u.hash) ? `/${u.hash.replace('!', '')}` : '';
   const path = (hash ? u.pathname.replace(/\/+$/, '') : u.pathname) + hash;
   return path.split('/').map((s) => (s !== '#' && looksGenerated(s) ? ':id' : s)).join('/').slice(0, SCREEN_GRAPH_LIMITS.label) || '/';
 }

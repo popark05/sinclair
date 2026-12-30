@@ -47,11 +47,14 @@ describe.skipIf(!findBrowser(process.env))('engine-web 휴대폰 흉내', () => 
     expect(flat(seen.root).some((n) => n.text === '넓은 화면 메뉴')).toBe(false);
   });
 
-  it('휴대폰에 맞추지 않은 페이지(축소돼 보임)에서도 트리의 자리를 누르면 그 버튼이 눌린다', async () => {
-    const e = await open(page('<h1 id="out">0</h1><div style="width:980px;height:300px"></div><button style="width:300px;height:120px;margin-left:500px" onclick="document.getElementById(\'out\').textContent=\'눌림\'">가기</button>', ''));
-    const r = (await e.locate({ role: 'button' }))[0]!.rect!;
+  it('휴대폰에 맞추지 않은 페이지(축소돼 보임)에서도 버튼도, 트리의 그 자리도 눌린다', async () => {
+    const e = await open(page('<h1 id="out">0</h1><div style="width:980px;height:300px"></div><button style="width:300px;height:120px;margin-left:500px" onclick="document.getElementById(\'out\').textContent+=1">가기</button>', ''));
+    const b = (await e.locate({ role: 'button' }))[0]!, r = b.rect!;
+    expect(r.x + r.width).toBeLessThanOrEqual(390); // 축소된 자리다
+    await e.perform(b.ref, 'tap');
+    expect(await heading(e)).toBe('01');
     await e.performAt(r.x + r.width / 2, r.y + r.height / 2, 'tap');
-    expect(await heading(e)).toBe('눌림');
+    expect(await heading(e), JSON.stringify(r)).toBe('011');
   });
 
   it('길게 누르기와 끌기도 손가락으로 간다', async () => {

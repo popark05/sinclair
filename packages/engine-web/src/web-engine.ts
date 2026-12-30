@@ -70,6 +70,8 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
   const userAgent = opts.userAgent ?? (mobile ? mobileUserAgent(browser.version()) : undefined);
   const settleChangeMs = opts.settleChangeMs ?? 1_000;
   const settleQuietMs = opts.settleQuietMs ?? 300;
+  /** 페이지가 축소돼 보이는 비율(휴대폰 흉내에서 휴대폰에 맞추지 않은 페이지). 마지막으로 읽은 화면의 것 */
+  let zoom = 1;
   let context: BrowserContext;
   let page: Page;
   let cdp: CDPSession;
@@ -121,6 +123,7 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
         const doc = snap.documents[0]!;
         // 휴대폰 흉내에서는 페이지가 축소돼 보이거나(meta viewport 없는 페이지) 스냅샷이 기기 픽셀로 올 수 있어, 지금 보이는 자리로 옮긴다
         const seen = mobile || scale !== 1 ? seenArea(doc, (await cdp.send('Page.getLayoutMetrics')) as unknown as LayoutMetrics, scale) : undefined;
+        zoom = seen?.zoom ?? 1;
         const built = buildTree(ax.nodes, doc, snap.strings, await page.title().catch(() => ''), viewport, seen);
         refs = built.refs;
         nodes = new Map();
@@ -165,8 +168,8 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
   /** 이미 뷰포트에 걸쳐 있으면 되돌려 맞추지 않고 보이는 부분의 가운데(긴 목록을 이어서 밀 때). 안 보이면 보이게 한 뒤 */
   const visibleCenter = async (ref: string): Promise<{ x: number; y: number; height: number }> => {
     const r = await center(ref, false);
-    const top = Math.max(r.y - r.height / 2, 0), bottom = Math.min(r.y + r.height / 2, viewport.height);
-    const left = Math.max(r.x - r.width / 2, 0), right = Math.min(r.x + r.width / 2, viewport.width);
+    const top = Math.max(r.y - r.height / 2, 0), bottom = Math.min(r.y + r.height / 2, area().height);
+    const left = Math.max(r.x - r.width / 2, 0), right = Math.min(r.x + r.width / 2, area().width);
     return bottom - top > 1 && right - left > 1 ? { x: (left + right) / 2, y: (top + bottom) / 2, height: r.height } : center(ref);
   };
   const centerOf = async (backendNodeId: number, ref: string, reveal = true): Promise<{ x: number; y: number; width: number; height: number }> => {
@@ -183,6 +186,10 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
     }
   };
 
+  /** 트리·그림의 자리 → CDP 입력의 자리. 페이지가 축소돼 보이면 입력은 축소하기 전의 CSS px 로 센다(center 의 자리도 그렇다) */
+  const unzoom = (p: { x: number; y: number }): { x: number; y: number } => ({ x: p.x / zoom, y: p.y / zoom });
+  /** 보이는 화면의 크기, 입력과 같은 단위로 */
+  const area = (): { width: number; height: number } => ({ width: viewport.width / zoom, height: viewport.height / zoom });
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
   /** 누르기: 데스크톱은 마우스, 휴대폰 흉내는 손가락(touchstart·touchend 뒤 click 이 온다) */
   const tapAt = (x: number, y: number): Promise<void> => (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
@@ -287,12 +294,12 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
           const parsed = parseScrollArg(arg);
           if (!parsed) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
           // 루트는 DOM 노드가 아니라 뷰포트다(ref → 노드 표에 없다). 뷰포트보다 큰 노드의 가운데는 화면 밖일 수 있어 안으로 당긴다
-          const c = node.role === 'root' ? { x: viewport.width / 2, y: viewport.height / 2, height: viewport.height } : await visibleCenter(ref);
-          const at = { x: Math.min(Math.max(c.x, 1), viewport.width - 1), y: Math.min(Math.max(c.y, 1), viewport.height - 1) };
+          const c = node.role === 'root' ? { x: area().width / 2, y: area().height / 2, height: area().height } : await visibleCenter(ref);
+          const at = { x: Math.min(Math.max(c.x, 1), area().width - 1), y: Math.min(Math.max(c.y, 1), area().height - 1) };
           const v = { down: [0, 1], up: [0, -1], right: [1, 0], left: [-1, 0] }[parsed.direction];
           const fraction = parsed.slow ? SLOW_SCROLL_FRACTION : SCROLL_FRACTION;
           await page.mouse.move(at.x, at.y);
-          await page.mouse.wheel(v[0]! * viewport.width * fraction, v[1]! * Math.min(c.height, viewport.height) * fraction);
+          await page.mouse.wheel(v[0]! * area().width * fraction, v[1]! * Math.min(c.height, area().height) * fraction);
           break;
         }
         default: throw new EngineError('unsupported-action', `engine-web 은 ${action} 을 지원하지 않는다`, { action });
@@ -303,11 +310,12 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
     async performAt(x: number, y: number, action: 'tap' | 'long_press' | 'drag_to', to?: { x: number; y: number }): Promise<void> {
       assertOpen();
       const before = lastRoot ?? (await dump());
-      if (action === 'tap') await tapAt(x, y);
-      else if (action === 'long_press') await holdAt(x, y);
+      const at = unzoom({ x, y });
+      if (action === 'tap') await tapAt(at.x, at.y);
+      else if (action === 'long_press') await holdAt(at.x, at.y);
       else {
         if (!to) throw new EngineError('not-actionable', 'drag_to 에는 목적지 좌표가 필요하다');
-        await dragTo({ x, y }, to);
+        await dragTo(at, unzoom(to));
       }
       await settleAfter(before);
     },
@@ -359,8 +367,9 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
     async wheel(x: number, y: number, dx: number, dy: number): Promise<void> {
       assertOpen();
       const before = lastRoot ?? (await dump());
-      await page.mouse.move(x, y);
-      await page.mouse.wheel(dx, dy);
+      const at = unzoom({ x, y });
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.wheel(dx / zoom, dy / zoom);
       await settleAfter(before);
     },
 
