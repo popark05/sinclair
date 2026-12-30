@@ -42,6 +42,8 @@ export function routeBackends(backends: readonly DeviceBackend[], opts: RouteBac
     async text(id, t) { return (await owner(id)).text(id, t); },
     async keys(id, k) { return (await owner(id)).keys(id, k); },
     async button(id, name) { return (await owner(id)).button(id, name); },
+    async act(id, p) { const b = await owner(id); if (!b.act) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 조작과 화면을 한 번에 줄 수 없음`); return b.act(id, p); },
+    async capture(id, n) { const b = await owner(id); return b.capture ? b.capture(id, n) : undefined; },
     async keyboardShown(id) { const b = await owner(id); return b.keyboardShown ? b.keyboardShown(id) : undefined; },
     async foregroundApp(id) { const b = await owner(id); return b.foregroundApp ? b.foregroundApp(id) : undefined; },
     async systemUi(id) { const b = await owner(id); return b.systemUi ? b.systemUi(id) : undefined; },

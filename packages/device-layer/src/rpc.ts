@@ -20,6 +20,9 @@ export class RpcError extends Error {
   }
 }
 
+/** 기기별 줄에 세우지 않는 것: 이미 잡아 둔 그림을 받기만 한다. 수 MB 라 줄에 세우면 다음 조작이 그만큼 늦는다. 헬퍼는 연결마다 따로 답한다 */
+const UNORDERED: ReadonlySet<DeviceRpcMethod> = new Set(['device.capture']);
+
 export type Handler = (params: Record<string, unknown>) => Promise<unknown>;
 
 export class RpcDispatcher {
@@ -52,7 +55,7 @@ export class RpcDispatcher {
     const params = req.params ?? {};
     const deviceId = typeof params['deviceId'] === 'string' ? params['deviceId'] : undefined;
     try {
-      const result = deviceId
+      const result = deviceId && !UNORDERED.has(req.method as DeviceRpcMethod)
         ? await this.serialized(deviceId, () => handler(params))
         : await handler(params);
       return { jsonrpc: '2.0', id: id as number | string, result };

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
-import { OUTSIDE_APP, parseScreenGraph, type Engine, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
+import { OUTSIDE_APP, parseScreenGraph, type Engine, type ScreenGraph, type SemanticNode, type SettledAction, type SettledOptions, type SettledScreen } from '@sinclair/protocol';
 import { screenTests } from '@sinclair/screen-graph';
 import { exploreApp, type ExploreAppOptions } from '../src/index.ts';
 import { button, ButtonApp, DEMO, OUT, ShopApp, StackApp, text, WebShopApp, type Buttons } from '../src/testing/apps.ts';
@@ -54,6 +54,124 @@ async function runScreenTests(graph: ScreenGraph, engine: Engine): Promise<{ mad
     return { made: tests.length, failed: report.tests.filter((t) => t.result !== 'passed').map((t) => [t.name, t.error]) };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+
+/** 조작과 그 뒤의 화면을 한 번에 주는 기기(Engine.act) */
+class FastApp extends ButtonApp {
+  acts: Array<[string, SettledOptions]> = [];
+  /** 이 단추가 여는 화면은 처음 한 번 늦게 뜬다. before: 다음 조작을 하기 직전에, after: 다음 조작을 한 뒤에 */
+  late: { label: string; shows: 'before' | 'after' } | undefined;
+  private pending: string | null | undefined;
+  async act(what: SettledAction, options: SettledOptions = {}): Promise<SettledScreen> {
+    const node = 'ref' in what ? this.tree().children!.find((n) => n.ref === what.ref)! : undefined;
+    this.acts.push([node?.text ?? what.action, options]);
+    const from = this.at;
+    let outcome: SettledScreen['outcome'] = 'done';
+    if (what.action !== 'wait' && this.pending !== undefined) {
+      if (this.late!.shows === 'before') outcome = 'moved';
+      this.show(this.pending);
+      this.pending = undefined;
+      this.late = undefined;
+    } else if (node?.text !== undefined && node.text === this.late?.label) this.pending = this.app[from!]![1][Number(node.ref.slice(1))]![1];
+    else if (what.action === 'tap') await this.perform(what.ref, 'tap');
+    else if (what.action === 'back') await this.session.back();
+    return { ...(await this.observe({ foreground: true })), outcome, changed: this.at !== from };
+  }
+  private show(to: string | null): void { this.go(to); this.setRoot(this.tree()); }
+}
+
+describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
+  const named = (g: ScreenGraph): string[] => g.moves.map((m) => { const s = g.screens.find((x) => x.id === m.from)!; return `${s.title} --${s.actions.find((a) => a.id === m.action)!.label}--> ${g.screens.find((x) => x.id === m.to)?.title ?? m.to}`; }).sort();
+  const small: Buttons = { home: ['Home', [['List', 'list'], ['Help', 'help']]], list: ['List', [['Alpha', 'a'], ['Beta', null]]], a: ['Alpha page', [['Copy', null]]], help: ['Help', [['Contact', null]]] };
+
+  it('같은 화면과 이동을 찾고, 앱을 덜 다시 띄운다', async () => {
+    const [old, now] = [new FastApp(), new FastApp()];
+    const steady = await explore(old, { pace: 'steady' });
+    const fast = await explore(now);
+    expect(fast.endedBy).toBe('done');
+    expect(titles(fast).sort()).toEqual(titles(steady).sort());
+    const taps = (g: ScreenGraph): string[] => named(g).filter((m) => !m.includes('--뒤로-->'));
+    expect(taps(fast.graph)).toEqual(taps(steady.graph));
+    expect(now.launches).toBeLessThan(old.launches);
+    expect(fast.stats).toMatchObject({ launches: now.launches, moved: 0, corrected: 0 });
+    expect(fast.stats.settled).toBeGreaterThanOrEqual(fast.graph.steps);
+    // 처음 보는 화면은 더 오래 멎었는지 보고 기록한다
+    expect(now.acts.some(([what, o]) => what === 'wait' && o.steady)).toBe(true);
+    expect(old.acts).toEqual([]);
+    expect(steady.stats.settled).toBe(0);
+  });
+
+  it('누르기 직전에 늦은 화면이 뜨면 누르지 않고, 그 화면은 앞에서 누른 것의 이동으로 적는다', async () => {
+    const engine = new FastApp(small);
+    engine.late = { label: 'Alpha', shows: 'before' };
+    const r = await explore(engine, { maxSteps: 40 });
+    expect(r.stats.moved).toBe(1);
+    expect(named(r.graph).filter((m) => m.startsWith('List --') && m.endsWith('Alpha page'))).toEqual(['List --Alpha--> Alpha page']);
+    // 하지 않은 조작은 세지도 적지도 않고, 나중에 다시 한다
+    expect(r.graph.history.filter((h) => 'action' in h && h.from !== OUTSIDE_APP)).toHaveLength(r.graph.steps);
+    expect(engine.acts.filter(([what]) => what === 'Beta')).toHaveLength(2);
+    expect(r.graph.screens.every((s) => s.tried.length === s.actions.length)).toBe(true);
+  });
+
+  it('늦은 화면을 다음에 누른 것의 이동으로 잘못 적었으면, 끝에 다시 해 보고 고친다', async () => {
+    const engine = new FastApp(small);
+    engine.late = { label: 'Alpha', shows: 'after' };
+    const r = await explore(engine, { maxSteps: 40 });
+    expect(r.stats).toMatchObject({ rechecked: 1, corrected: 1 });
+    expect(named(r.graph).filter((m) => m.startsWith('List --') && m.endsWith('Alpha page'))).toEqual(['List --Alpha--> Alpha page']);
+    expect(parseScreenGraph(JSON.parse(JSON.stringify(r.graph)))).toMatchObject({ ok: true });
+  });
+
+  it('다시 해 봐서 맞는 이동은 그대로 둔다. 다시 해 보는 데 쓰는 조작은 상한 안이다', async () => {
+    const r = await explore(new FastApp({ ...small, list: ['List', [['Beta', null], ['Alpha', 'a']]] }), { maxSteps: 40 });
+    expect(r.stats).toMatchObject({ rechecked: 1, corrected: 0 });
+    expect(named(r.graph)).toContain('List --Alpha--> Alpha page');
+    const short = await explore(new FastApp(), { maxSteps: 12 });
+    expect(short.graph.steps).toBe(12);
+  });
+
+  it('저절로 바뀌는 화면이라 한 번 멈췄으면, 다음에는 누를 것이 그 자리에 있는지만 본다', async () => {
+    class Ticks extends FastApp {
+      stopped = false;
+      override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> {
+        if (what.action === 'tap' && !o.loose && !this.stopped) { this.stopped = true; this.acts.push(['멈춤', o]); return { ...(await this.observe({ foreground: true })), outcome: 'moved', changed: true }; }
+        return super.act(what, o);
+      }
+    }
+    const engine = new Ticks(small);
+    const r = await explore(engine, { maxSteps: 40 });
+    expect(engine.acts.slice(0, 3).map(([what, o]) => [what, o.loose])).toEqual([['멈춤', false], ['List', true], ['wait', undefined]]);
+    expect(r.endedBy).toBe('done');
+    expect(titles(r).sort()).toEqual(['Alpha page', 'Help', 'Home', 'List']);
+  });
+
+  it('기기가 못 한다고 하면(undefined) 예전 방식으로 하고, 결과가 같다', async () => {
+    class Old extends FastApp { override async act(): Promise<never> { return undefined as never; } }
+    const [a, b] = [await explore(new Old()), await explore(new ButtonApp())];
+    expect(JSON.stringify(a.graph)).toBe(JSON.stringify(b.graph));
+    expect(a.stats.settled).toBe(0);
+  });
+
+  it('그림은 뒤에서 받아 저장하고 끝나기 전에 모두 기다린다. 못 받은 화면은 그림 없이, 저장이 실패하면 그래프를 남기고 오류', async () => {
+    class Later extends FastApp {
+      n = 0; done = 0;
+      override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> {
+        const seen = await super.act(what, o), n = ++this.n;
+        return o.steady ? { ...seen, pixelsLater: async () => { await new Promise((ok) => setTimeout(ok, 30)); this.done++; return n % 2 ? new Uint8Array([n]) : undefined; } } : seen;
+      }
+    }
+    const shots = new Set<string>(), engine = new Later();
+    const r = await explore(engine, { saveScreenshot: async (p) => { shots.add(p); } });
+    expect(engine.done).toBeGreaterThan(1);
+    expect(shots.size).toBeLessThan(r.graph.screens.length);
+    expect(r.graph.screens.flatMap((s) => s.screenshot ?? []).sort()).toEqual([...shots].sort());
+    // 그림을 못 잡는 기기(Android 11 미만)는 스냅샷으로 찍는다
+    const plain = await explore(new FastApp(), { saveScreenshot: async () => {} });
+    expect(plain.graph.screens.every((s) => s.screenshot)).toBe(true);
+    let steps = 0;
+    await expect(explore(new Later(), { saveGraph: async (g) => { steps = g.steps; }, saveScreenshot: async () => { throw new Error('디스크가 참'); } })).rejects.toThrow('디스크가 참');
+    expect(steps).toBeGreaterThan(5);
+  });
+});
 
 describe('예시 상점', () => {
   const shop = (o: Partial<ExploreAppOptions> = {}) => explore(new ShopApp(), { reset: true, settings: { inputs: { default: '머그컵' } }, ...o });

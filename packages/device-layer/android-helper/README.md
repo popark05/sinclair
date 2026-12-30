@@ -12,6 +12,8 @@
 | --- | --- |
 | `GET /ping` | `{"ok":true,"version":"0.1.0","sdk":33,"service":"ready"}` |
 | `GET /dump` | 활성 창의 접근성 트리. `packages/protocol` 의 `SemanticNode`(루트 객체). `ref` 는 이 dump 안에서만 유효한 DFS 순번 `@e0…` |
+| `POST /act` | 조작(`tap`·`swipe`·`back`·`wait`)하고, 화면이 잠잠해지면 그 화면을 준다: `{"root","app","keyboardShown","outcome":"done"\|"moved","changed","changedAfterMs","captureId"}`. 누르기 직전에 다시 읽은 화면이 마지막으로 준 것과 다르거나 누를 것이 그 자리에 없으면 누르지 않고 `moved`. 거부 409, 덮은 창 423(`/action` 과 같다). 0.3.0 부터(specs/0011) |
+| `POST /capture` | `/act` 가 `capture: true` 로 잡아 둔 그림(`{"id"}` → PNG base64). 한 번만 주고, 마지막 세 장만 남긴다. 없으면 404 |
 | 그 외 | 404. 토큰 없음/불일치 401, GET 외 405 |
 
 `/dump` 의 노드: `ref`, `role`(className 과 clickable 로 결정: button/textbox/checkbox/switch/radio/image/text/list/scrollable/webview/slider/combobox/tab/group/view), `name`(contentDescription), `text`(보이는 글자) 또는 `value`(textbox 의 입력 내용, slider 의 현재값), `testId`(resource-id), `placeholder`(hint), `rect`(화면 좌표, 정수), `states`(true 인 것만: focused/selected/checked/disabled/secure), `children`(화면에 보이는 자식만). 비밀번호 필드의 `value` 는 비운다. 펼친 폴더블처럼 같은 앱의 창이 겹치지 않고 나란히 있으면 `group` 루트 아래 왼쪽 창부터 모두 담는다. 활성 창이 없으면 `role: view`, 크기 0 인 노드 하나를 돌려준다. 계약 테스트: `packages/protocol/test/helper-dump.contract.test.ts` (실기기 샘플 `fixtures/helper-dump.sample.json`).
@@ -26,6 +28,16 @@ JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ANDROID_
 ```
 
 Gradle 9.5 + AGP 9.3 (래퍼 포함). 처음 한 번은 `aapt2` 등을 받기 위해 네트워크가 필요하고, 그 뒤로는 `--offline` 으로 빌드된다. 사내망이면 JVM 트러스트스토어가 사내 CA 를 신뢰해야 한다(Android Studio 의 JBR 은 보통 된다).
+
+## 기다림 규칙 확인
+
+`/act` 가 언제 끝나는지는 `Settle.java` 에 기기와 떼어 두었다. 이 규칙을 바꾸면 기기 없이 먼저 확인한다(org.json jar 하나면 된다).
+
+```bash
+JSON=<org.json jar 경로>   # 예: Maven Central 의 org.json:json:20240303
+javac -encoding UTF-8 -cp $JSON -d /tmp/settle app/src/main/java/io/sinclair/helper/Settle.java check/io/sinclair/helper/SettleCheck.java
+java -cp /tmp/settle:$JSON io.sinclair.helper.SettleCheck
+```
 
 ## 릴리스 (runner-agent 가 내려받는 산출물)
 

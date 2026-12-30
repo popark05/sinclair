@@ -23,6 +23,8 @@ import java.util.concurrent.Callable;
  *   GET /ping  → {"ok":true,"version":"<versionName>","sdk":<API>,"service":"ready"}
  *   GET /dump  → 활성 창의 접근성 트리(SemanticNode JSON, 루트 객체)
  *   GET /snapshot → {"root":…, "atomic":true, "screenshot":{"format":"png","base64":…}} 또는 {"root":…, "atomic":false, "detail":…}
+ *   POST /act → 조작하고 화면이 잠잠해진 뒤의 화면(SettledAct). {"outcome":"done"|"moved","changed":…,"root":…,"app":…,"keyboardShown":…,"captureId":…}. 거부는 /action 과 같다
+ *   POST /capture {"id":n} → /act 가 잡아 둔 그림 {"format":"png","base64":…}. 없으면 404
  *   POST /action  → {"ok":true,"via":"gesture"|"set_text"} 또는 409 {"ok":false,"detail":…}(호스트가 shell 로 대체), 423(다른 앱의 떠 있는 창이 덮음: 대체하지 않음)
  */
 final class HelperServer extends Thread {
@@ -111,7 +113,7 @@ final class HelperServer extends Thread {
                 respond(out, 401, "Unauthorized", errorBody(HelperAuth.locked() ? "세션 토큰이 설정되지 않음" : "토큰 불일치"));
                 return;
             }
-            if (method.equals("POST") && path.equals("/action")) {
+            if (method.equals("POST") && (path.equals("/action") || path.equals("/act") || path.equals("/capture"))) {
                 if (contentLength <= 0 || contentLength > MAX_BODY_BYTES) {
                     respond(out, 400, "Bad Request", errorBody("본문이 없거나 너무 큽니다"));
                     return;
@@ -125,10 +127,22 @@ final class HelperServer extends Thread {
                 }
                 AccessibilityInput.Outcome outcome;
                 try {
-                    outcome = action(new JSONObject(new String(body, 0, got, StandardCharsets.UTF_8)));
+                    JSONObject asked = new JSONObject(new String(body, 0, got, StandardCharsets.UTF_8));
+                    if (path.equals("/act")) {
+                        SettledAct.Reply r = SettledAct.run(service, asked);
+                        respond(out, r.status, r.status == 200 ? "OK" : r.status == 423 ? "Locked" : "Conflict", r.body.toString());
+                        return;
+                    }
+                    if (path.equals("/capture")) {
+                        String png = Captures.give(asked.getInt("id"));
+                        if (png == null) respond(out, 404, "Not Found", errorBody("모르는 그림 번호"));
+                        else respond(out, 200, "OK", new JSONObject().put("format", "png").put("base64", png).toString());
+                        return;
+                    }
+                    outcome = action(asked);
                 } catch (JSONException e) {
                     // 본문이 JSON 이 아니거나 필수 키(x, y, durationMs, text …)가 빠진 것: 호출자 잘못이므로 400.
-                    respond(out, 400, "Bad Request", errorBody("action 본문 오류: " + e.getMessage()));
+                    respond(out, 400, "Bad Request", errorBody("본문 오류: " + e.getMessage()));
                     return;
                 }
                 JSONObject o = new JSONObject().put("ok", outcome.ok);
@@ -145,7 +159,7 @@ final class HelperServer extends Thread {
                     respond(out, 200, "OK", ping());
                     break;
                 case "/dump":
-                    respond(out, 200, "OK", TreeDumper.dumpWithWebContent(service).toString());
+                    respond(out, 200, "OK", SettledAct.give(TreeDumper.dumpWithWebContent(service)).toString());
                     break;
                 case "/snapshot":
                     respond(out, 200, "OK", snapshot());
@@ -185,7 +199,7 @@ final class HelperServer extends Thread {
             shot = ScreenCapture.capture(service, dump);
         }
         JSONObject o = new JSONObject();
-        o.put("root", shot.tree);
+        o.put("root", SettledAct.give(shot.tree));
         if (shot.pngBase64 != null) {
             o.put("atomic", true);
             o.put("screenshot", new JSONObject().put("format", "png").put("base64", shot.pngBase64));

@@ -14,6 +14,9 @@ export class ScenarioBackend implements DeviceBackend {
   /** 앱 로그(테스트가 넣는다) */
   logs?: NonNullable<DeviceBackend['logs']>;
   /** 앱이 실행 중이 아니면 빈 화면(root 만). */
+  /** 조작과 화면을 한 번에(테스트가 넣는다). 없으면 못 하는 기기 */
+  act?: NonNullable<DeviceBackend['act']>;
+  capture?: NonNullable<DeviceBackend['capture']>;
   private screen: SemanticNode | undefined = structuredClone(LOGIN_SCREEN);
   private focused: string | undefined;
   /** true 면 다음 dump 마다 로그인 버튼 rect 가 움직인다(애니메이션 흉내). dumps 로 횟수를 센다. */
