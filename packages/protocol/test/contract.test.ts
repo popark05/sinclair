@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { FakeEngine } from '../src/testing/index.ts';
 import {
   APP_CRASH_KINDS, APP_PERMISSIONS, APP_PERMISSION_STATES, type DeviceLogsResult, RUN_EVENT_TYPES, DEVICE_RPC_METHODS, ATTEMPT_RESULTS, CACHE_DECISIONS, NETWORK_MODES,
-  capabilitiesOf, type Engine, type RunEvent, type ForegroundAppResult,
+  capabilitiesOf, type ActResult, type Engine, type RunEvent, type ForegroundAppResult, type SettledScreen,
   DEVICE_CONNECTION_STATES, DEVICE_PLATFORMS, DEVICE_BUTTONS, HELPER_STATES, type DeviceInfo, type DeviceRpcParams, type SnapshotResult,
 } from '../src/index.ts';
 
@@ -153,6 +153,29 @@ describe('device.snapshot 계약 (스크린샷·트리 원자 캡처)', () => {
     expect(fallback.detail).toBeDefined();
     const p: DeviceRpcParams['device.snapshot'] = { deviceId: 'D' };
     expect(p.deviceId).toBe('D');
+  });
+});
+
+describe('조작과 화면을 한 번에 (device.io.act·device.capture·Engine.act, spec 0011)', () => {
+  it('누를 것을 자리와 함께 보내고, 결과는 했다·화면이 바뀌어 안 했다·기기가 거부했다로 갈린다', () => {
+    expect(DEVICE_RPC_METHODS).toEqual(expect.arrayContaining(['device.io.act', 'device.capture']));
+    const p: DeviceRpcParams['device.io.act'] = { deviceId: 'D', act: { kind: 'tap', expect: { role: 'button', name: '담기', rect: { x: 0, y: 0, width: 10, height: 10 } } }, changeMs: 1000, quietMs: 150, totalMs: 4000 };
+    const done: ActResult = { outcome: 'done', root: { ref: '@e0', role: 'root' }, app: 'com.shop', keyboardShown: false, changed: true, changedAfterMs: 120, captureId: 1 };
+    const moved: ActResult = { outcome: 'moved', root: { ref: '@e0', role: 'root' }, changed: true };
+    const refused: ActResult = { outcome: 'refused', detail: '제스처가 취소됨' };
+    const c: DeviceRpcParams['device.capture'] = { deviceId: 'D', id: 1 };
+    expect(Object.keys(p).sort()).toEqual(['act', 'changeMs', 'deviceId', 'quietMs', 'totalMs']);
+    expect([done, moved, refused].map((r) => r.outcome)).toEqual(['done', 'moved', 'refused']);
+    expect(c.id).toBe(done.captureId);
+  });
+
+  it('Engine.act 는 선택이고, 못 하면 undefined 다(부르는 쪽이 perform·observe 로 한다). 성능의 길이라 capability 로 세지 않는다', async () => {
+    const base: Engine = { name: 'fake', spiVersion: 1, actions: ['tap'], observe: async () => ({ root: { ref: '@e0', role: 'root' } }), locate: async () => [], perform: async () => {} };
+    const seen: SettledScreen = { root: { ref: '@e0', role: 'root' }, foreground: { app: 'com.shop' }, outcome: 'done', changed: false };
+    const able: Engine = { ...base, act: async (what) => (what.action === 'back' ? undefined : seen) };
+    expect(await able.act!({ action: 'tap', ref: '@e1' })).toBe(seen);
+    expect(await able.act!({ action: 'back' })).toBeUndefined();
+    expect(capabilitiesOf(able)).toEqual(capabilitiesOf(base));
   });
 });
 

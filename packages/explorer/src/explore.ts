@@ -4,9 +4,13 @@
 // 조작 수를 한곳에 다 쓰지 않게 하는 두 가지:
 // - 순서: 어디서도 해 보지 않은 것 → 스크롤 → 다른 화면에서 해 본 것(탭 막대) → 뒤로. 같은 모양이 여럿이면 안 해 본 모양부터.
 // - 미뤄 두기: 몇 번을 해도 새것이 없는 화면(설정 창의 선택지들)은 두었다가, 다른 곳에 남은 것이 없을 때 돌아온다.
+//
+// 엔진이 act 를 주면(specs/0011) 조작과 그 뒤의 화면을 한 번에 받는다. 이때는 앱을 다시 띄우는 대신 뒤로도 길로 쓰고,
+// 늦게 뜬 화면을 다음 조작이 연 것으로 적었을 수 있는 이동은 끝에 다시 해 본다.
 import {
   EngineError, OUTSIDE_APP, SCREEN_GRAPH_LIMITS, SCREEN_GRAPH_SCHEMA, describeSystemAlert, systemAlertOf,
   type Engine, type GraphAction, type GraphMove, type GraphPlatform, type GraphScreen, type Observation, type ScreenGraph, type SemanticNode,
+  type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
 import { kindOfKey, likeness, samePage, sameScreenOtherState, viewOf, type View } from './view.ts';
@@ -22,6 +26,12 @@ const LOOK_ALIKE = 0.6;
 /** 항목 이름이 제목인 화면(상품 상세)은 값을 보이는 글자가 달라 덜 겹친다. 대신 조작 대상의 종류가 거의 같아야 한다 */
 const LOOK_ALIKE_OTHER_TITLE = 0.4;
 const SAME_SHAPE = 0.8;
+/** 아무 일 없던 조작 뒤 이만큼 안에 다음 조작이 화면을 바꿨으면, 앞 조작의 화면이 늦게 뜬 것일 수 있다 */
+const LATE_MS = 3_000;
+/** 의심 가는 이동을 다시 해 보는 데 쓰는 조작 수의 상한(전체의 몫) */
+const RECHECK_SHARE = 0.1;
+/** 의심 하나를 다시 해 보는 데 드는 조작 수의 어림: 그 화면으로 가기 + 두 조작 */
+const RECHECK_STEPS = 4;
 /** 권한 창은 잇따라 뜨기도 한다 */
 const MAX_PERMISSIONS = 3;
 
@@ -50,6 +60,8 @@ export interface ExploreAppOptions {
   maxSteps?: number;
   /** 처음 보는 화면을 다시 읽기까지 기다리는 시간 ms */
   settleMs?: number;
+  /** fast(기본): 엔진이 act 를 주면 쓴다. steady: 쓰지 않는다(예전 방식) */
+  pace?: 'fast' | 'steady';
   choose?: Choose;
   log?: (line: string) => void;
   signal?: AbortSignal;
@@ -60,7 +72,27 @@ export interface ExploreAppOptions {
 }
 /** done = 갈 수 있는 곳에서 다 해 봄, budget = 조작 수를 다 씀, stopped = 멈추라고 함, system-alert = iOS 시스템 알림창이 앱을 가림(사람이 눌러야 한다) */
 export type ExploreEnd = 'done' | 'budget' | 'stopped' | 'system-alert';
-export interface ExploreAppResult { graph: ScreenGraph; endedBy: ExploreEnd; detail?: string }
+/** 걸린 시간과, 빠른 길을 얼마나 썼는가 */
+export interface ExploreStats {
+  ms: number;
+  /** act 로 한 조작 수 */
+  settled: number;
+  launches: number;
+  /** 누르기 직전에 화면이 바뀌어 누르지 않은 횟수 */
+  moved: number;
+  /** 다시 해 본 의심 가는 이동과, 그 가운데 고친 것 */
+  rechecked: number;
+  corrected: number;
+}
+export interface ExploreAppResult { graph: ScreenGraph; endedBy: ExploreEnd; detail?: string; stats: ExploreStats }
+
+type ActionEvent = { from: string; action: string; arrived: string };
+/** 방금 한 조작 */
+interface Done { screen: GraphScreen; action: GraphAction; before: View; event: ActionEvent; at: number; changed: boolean }
+/** 늦게 뜬 화면을 잘못 적었을 수 있는 이동: missed 뒤에 아무 일이 없었고, 곧이어 한 blamed 가 to 를 연 것으로 적혔다 */
+interface Suspect { missed: Done; blamed: Done; to: string }
+/** 그림을 가져오는 일. 지금 있을 수도, 기기가 만드는 중일 수도 있다 */
+type Picture = () => Promise<Uint8Array | undefined>;
 
 class CoveredByAlert extends Error {}
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
@@ -100,6 +132,18 @@ class Explorer {
   private appKnown = false;
   /** 닫아도 떠 있다고 하는 키보드는 다시 닫지 않는다(뒤로 버튼이라 화면을 떠난다) */
   private keyboardStays = false;
+  private readonly stats: ExploreStats = { ms: 0, settled: 0, launches: 0, moved: 0, rechecked: 0, corrected: 0 };
+  /** 엔진의 act 가 이 기기에서 된 적이 있는가. 그때만 뒤로 길·다시 해 보기를 쓴다 */
+  private fast = false;
+  /** act 가 돌려준, 아직 보지 않은 화면 */
+  private seen: SettledScreen | undefined;
+  /** 이번 조작 전에 화면이 저절로 바뀌어 한 번 멈췄다. 또 바뀌어도 대상이 그 자리에 있으면 누른다 */
+  private loose = false;
+  private last: Done | undefined;
+  /** 여기까지 온 길(시작 화면부터 지금까지). 뒤로가 갈 곳을 짐작한다 */
+  private trail: string[] = [];
+  private suspects: Suspect[] = [];
+  private readonly pictures: Array<Promise<void>> = [];
 
   constructor(private readonly o: ExploreAppOptions) {
     this.log = o.log ?? (() => {});
@@ -108,6 +152,7 @@ class Explorer {
 
   async run(): Promise<ExploreAppResult> {
     const maxSteps = this.o.maxSteps ?? 60;
+    const started = Date.now();
     try {
       let current = await this.launch(this.o.reset === true);
       this.graph.root = current.id;
@@ -117,6 +162,10 @@ class Explorer {
       let walking = 0;
       while (this.graph.steps < maxSteps) {
         if (this.o.signal?.aborted) return this.end('stopped');
+        if (this.suspects.length && this.graph.steps + Math.min(this.suspects.length * RECHECK_STEPS, Math.floor(maxSteps * RECHECK_SHARE)) >= maxSteps) {
+          current = await this.recheck(current, maxSteps);
+          continue;
+        }
         let action = await this.next(current);
         if (action && current.tried.includes(action.id)) {
           if (++walking > this.screens.size) action = undefined; // 앱이 기록된 길을 따라가지 않는다
@@ -125,6 +174,7 @@ class Explorer {
           walking = 0;
           if (relaunched) {
             if (this.unpark()) continue; // 미뤄 둔 화면만 남았다
+            if (this.suspects.length) { current = await this.recheck(current, maxSteps); relaunched = false; continue; }
             this.log('시작 화면에서 갈 수 있는 곳을 다 해 봤다');
             return this.end('done');
           }
@@ -143,11 +193,15 @@ class Explorer {
       if (err instanceof CoveredByAlert) return this.end('system-alert', err.message);
       throw err;
     } finally {
+      this.stats.ms = Date.now() - started;
+      const pictures = await Promise.allSettled(this.pictures);
       await this.save();
+      const failed = pictures.find((p) => p.status === 'rejected');
+      if (failed) throw failed.reason;
     }
   }
 
-  private end(endedBy: ExploreEnd, detail?: string): ExploreAppResult { return { graph: this.graph, endedBy, ...(detail ? { detail } : {}) }; }
+  private end(endedBy: ExploreEnd, detail?: string): ExploreAppResult { return { graph: this.graph, endedBy, stats: this.stats, ...(detail ? { detail } : {}) }; }
   private async save(): Promise<void> { if (this.graph.root) await this.o.saveGraph?.(this.graph); }
 
   // ---- 조작 하나 ----
@@ -157,11 +211,23 @@ class Explorer {
     const n = ++graph.steps;
     const walking = current.tried.includes(action.id);
     const expected = new Set((this.out.get(current.id) ?? []).filter((m) => m.action === action.id).map((m) => m.to));
-    if (!walking) { current.tried.push(action.id); this.triedLabels.add(pair(action.tool, action.label)); }
+    if (this.fast && action.id === BACK.id && this.trail.length > 1) expected.add(this.trail.at(-2)!);
+    const label = pair(action.tool, action.label), newLabel = !this.triedLabels.has(label);
+    if (!walking) { current.tried.push(action.id); this.triedLabels.add(label); }
     const before = this.view!;
-    const event = { from: current.id, action: action.id, arrived: '' };
+    const event: ActionEvent = { from: current.id, action: action.id, arrived: '' };
     graph.history.push(event);
+    const previous = this.last;
+    this.last = undefined;
     const did = await this.act(action);
+    if (did === 'moved') {
+      // 누르지 않았다: 하지 않은 것으로 되돌리고 지금 화면부터 본다
+      graph.steps--;
+      graph.history.pop();
+      if (!walking) { current.tried.pop(); if (newLabel) this.triedLabels.delete(label); }
+      return this.cameLate(current, previous);
+    }
+    this.loose = false;
     if (did !== 'done') {
       graph.history.pop();
       this.unreliable.add(pair(current.id, action.id));
@@ -169,25 +235,120 @@ class Explorer {
       // 화면에 없던 것이면 보던 그대로다. 기기가 거절했으면 화면이 달라졌을 수 있어 다시 본다
       return did === 'absent' ? current : (await this.look(current.depth)) ?? this.launch(false);
     }
+    const changed = this.seen?.changed, at = Date.now();
     const arrived = await this.look(current.depth + 1, { screen: current, action, before });
     event.arrived = arrived?.id ?? OUTSIDE_APP;
+    if (changed !== undefined) {
+      this.last = { screen: current, action, before, event, at, changed: changed || arrived !== current };
+      if (previous && !previous.changed && previous.screen === current && previous.action.tool === 'tap' && at - previous.at < LATE_MS && arrived !== current && !expected.has(event.arrived)) this.suspects.push({ missed: previous, blamed: this.last, to: event.arrived });
+    }
     if (walking && !(arrived && expected.has(arrived.id))) this.unreliable.add(pair(current.id, action.id));
     if (!walking) this.streak.set(current.id, arrived && this.foundNew ? 0 : (this.streak.get(current.id) ?? 0) + 1);
     if (!arrived) {
       this.move(current.id, OUTSIDE_APP, action.id);
       this.log(`[${n}] ${current.id} --${action.label}--> 앱 밖`);
-      return this.returnToApp();
+      // 뒤로 나갔으면 뒤로 돌아올 수 없다
+      return this.fast && action.id === BACK.id ? this.launch(false) : this.returnToApp();
     }
     if (arrived.id !== current.id) this.move(current.id, arrived.id, action.id);
+    this.follow(action, arrived.id);
     this.log(`[${n}] ${current.id} --${action.label}--> ${arrived.id} (${this.view!.title})`);
     return arrived;
   }
 
-  private async act(action: GraphAction): Promise<'done' | 'absent' | 'refused'> {
+  /**
+   * 화면이 저절로 바뀌어 누르지 않았다. 앞의 조작이 아무 일 없이 끝났었다면 그 조작의 화면이 늦게 뜬 것이다: 그 조작의 이동으로 적는다.
+   * 아니면(광고·새로고침) 지금 화면을 다시 볼 뿐이다
+   */
+  private async cameLate(current: GraphScreen, previous: Done | undefined): Promise<GraphScreen> {
+    this.stats.moved++;
+    const late = previous && !previous.changed && previous.screen === current ? previous : undefined;
+    const arrived = await this.look(late ? current.depth + 1 : current.depth, late && { screen: late.screen, action: late.action, before: late.before });
+    if (arrived === current) { this.loose = true; return current; }
+    const to = arrived?.id ?? OUTSIDE_APP;
+    this.log(`${current.id}: 누르기 전에 화면이 바뀜 → ${arrived ? `${to} (${this.view!.title})` : '앱 밖'}${late ? `, '${late.action.label}' 이(가) 늦게 연 것` : ''}`);
+    if (late) { late.event.arrived = to; this.move(current.id, to, late.action.id); this.streak.set(current.id, 0); }
+    if (!arrived) return this.returnToApp();
+    if (late) this.follow(late.action, to); else this.trail = [to];
+    return arrived;
+  }
+
+  /** 엔진의 act. 돌려준 화면은 다음 읽기가 쓴다. 못 하는 엔진·조작이면 undefined(아무것도 하지 않았다) */
+  private async settled(what: SettledAction, options: SettledOptions = {}): Promise<SettledScreen | undefined> {
+    if (this.o.pace === 'steady' || !this.o.engine.act) return undefined;
+    const got = await this.o.engine.act(what, options);
+    if (!got) return undefined;
+    this.fast = true;
+    if (what.action !== 'wait' && got.outcome === 'done') this.stats.settled++;
+    this.seen = got;
+    return got;
+  }
+
+  // ---- 의심 가는 이동 ----
+
+  /** 그 화면에서 다시 해 본다. 같은 곳으로 가면 맞는 것이고, 아니면 잘못 적은 이동을 지운다(두 조작의 진짜 이동은 다시 하면서 적힌다) */
+  private async recheck(start: GraphScreen, maxSteps: number): Promise<GraphScreen> {
+    let current = start;
+    const until = Math.min(maxSteps, this.graph.steps + Math.max(RECHECK_STEPS, Math.floor(maxSteps * RECHECK_SHARE)));
+    for (const { missed, blamed, to } of this.suspects.splice(0)) {
+      const at = blamed.screen;
+      const wrong = (this.out.get(at.id) ?? []).find((m) => m.action === blamed.action.id && m.to === to);
+      if (!wrong || wrong.count > 1) continue; // 그 뒤에 같은 길로 다시 갔다
+      current = await this.goTo(current, at, until);
+      if (current !== at || this.graph.steps >= until) continue;
+      this.stats.rechecked++;
+      current = await this.step(current, blamed.action);
+      if (wrong.count > 1 || this.last?.action !== blamed.action) continue; // 맞거나, 하지 못했다
+      this.stats.corrected++;
+      this.log(`${at.id}: '${blamed.action.label}' → ${to} 를 지움. 다시 하니 거기로 가지 않는다('${missed.action.label}' 이(가) 늦게 연 것으로 보임)`);
+      this.forget(wrong);
+      blamed.event.arrived = '';
+      this.unreliable.delete(pair(at.id, blamed.action.id));
+      current = await this.goTo(current, at, until);
+      if (current !== at || this.graph.steps >= until) continue;
+      current = await this.step(current, missed.action);
+      const real = (this.out.get(at.id) ?? []).find((m) => m.action === missed.action.id);
+      if (real) { missed.event.arrived = real.to; this.unreliable.delete(pair(at.id, missed.action.id)); }
+    }
+    this.suspects = []; // 다시 해 보다 생긴 의심까지 쫓지 않는다
+    return current;
+  }
+
+  /** 아는 길로 target 에 간다. 길이 없으면 앱을 다시 띄워 한 번 더. 못 가면 그때 있는 화면 */
+  private async goTo(from: GraphScreen, target: GraphScreen, until: number): Promise<GraphScreen> {
+    let current = from, relaunched = false;
+    for (let walked = 0; current !== target && this.graph.steps < until && walked <= 2 * this.screens.size; walked++) {
+      const action = this.path(current.id, (id) => id === target.id)?.first;
+      if (action) { current = await this.step(current, action); continue; }
+      if (relaunched) break;
+      current = await this.launch(false);
+      relaunched = true;
+    }
+    return current;
+  }
+
+  private forget(move: GraphMove): void {
+    this.out.set(move.from, this.out.get(move.from)!.filter((m) => m !== move));
+    this.graph.moves.splice(this.graph.moves.indexOf(move), 1);
+  }
+
+  /** 지나온 길: 이미 지난 화면이면 거기까지 걷는다(앱 안의 뒤로 버튼·탭) */
+  private follow(action: GraphAction, to: string): void {
+    const i = this.trail.lastIndexOf(to);
+    if (i >= 0) this.trail.length = i + 1;
+    else if (action.id === BACK.id) this.trail = [to];
+    else this.trail.push(to);
+  }
+
+  private async act(action: GraphAction): Promise<'done' | 'absent' | 'refused' | 'moved'> {
     const { engine } = this.o;
     const element = action.tool === 'back' ? undefined : this.view?.elements.find((e) => e.key === action.element);
     if (action.tool !== 'back' && !element) return 'absent';
     try {
+      if (action.tool !== 'type') {
+        const did = await this.settled(element ? { action: action.tool as 'tap' | 'scroll', ref: element.node.ref } : { action: 'back' }, { loose: this.loose });
+        if (did) return did.outcome;
+      }
       if (!element) await engine.session!.back();
       else if (action.tool === 'tap') await engine.perform(element.node.ref, 'tap');
       else if (action.tool === 'scroll') await engine.perform(element.node.ref, 'scroll', 'down');
@@ -216,10 +377,13 @@ class Explorer {
   private async returnToApp(): Promise<GraphScreen> {
     const event = { from: OUTSIDE_APP, action: BACK.id, arrived: '' };
     this.graph.history.push(event);
-    try { await this.o.engine.session!.back(); } catch (err) { if (!isRefusal(err)) throw err; }
+    this.last = undefined;
+    try { if (!await this.settled({ action: 'back' }, { loose: true })) await this.o.engine.session!.back(); } catch (err) { if (!isRefusal(err)) throw err; }
     const screen = await this.look(99);
     event.arrived = screen?.id ?? OUTSIDE_APP;
-    return screen ?? this.launch(false);
+    if (!screen) return this.launch(false);
+    this.follow(BACK, screen.id);
+    return screen;
   }
 
   private async launch(reset: boolean): Promise<GraphScreen> {
@@ -227,20 +391,25 @@ class Explorer {
     if (!session) throw new EngineError('unsupported-action', '앱을 띄우고 뒤로 갈 수 없는 엔진에서는 탐색할 수 없음');
     const event = { launch: true as const, reset, arrived: '' };
     this.graph.history.push(event);
+    this.stats.launches++;
+    this.last = undefined;
+    this.seen = undefined;
     if (reset) await session.reset(this.o.app); else await session.restart(this.o.app);
     const screen = await this.look(0);
     if (!screen) throw new EngineError('device-error', `앱을 띄웠지만 앞에 보이지 않음${this.o.app ? `: ${this.o.app}` : ''}`);
     event.arrived = screen.id;
+    this.trail = [screen.id];
     return screen;
   }
 
   // ---- 화면 보기 ----
 
   /** 한 번 읽는다. 권한 창은 허용하고, 앱 밖이면 undefined */
-  private async read(pixels: boolean): Promise<{ view: View; observation: Observation } | undefined> {
+  private async read(pixels: boolean): Promise<{ view: View; observation: Observation & Pick<SettledScreen, 'pixelsLater'> } | undefined> {
     const { engine, platform, app } = this.o;
     const observe = (): Promise<Observation> => engine.observe({ foreground: true, ...(pixels ? { pixels: true } : {}) });
-    let observation = await observe();
+    let observation: Observation & Pick<SettledScreen, 'pixelsLater'> = this.seen ?? await observe();
+    this.seen = undefined;
     for (let i = 0; platform === 'android' && i < MAX_PERMISSIONS; i++) {
       const allow = permissionButton(observation.root);
       if (!allow) break;
@@ -287,15 +456,16 @@ class Explorer {
    */
   private async look(depth: number, acted?: { screen: GraphScreen; action: GraphAction; before: View }): Promise<GraphScreen | undefined> {
     const web = this.o.platform === 'web';
-    let view!: View, pixels: Uint8Array | undefined, screen: GraphScreen | undefined;
-    let settled = '';
+    let view!: View, picture: Picture | undefined, screen: GraphScreen | undefined;
+    let stillAs = '';
     for (let read = 0; read < MAX_READS; read++) {
       const got = await this.read(read > 0);
       this.foundNew = false;
       if (!got) { this.view = undefined; return undefined; }
       ({ view } = got);
       this.view = view;
-      pixels = got.observation.pixels;
+      const { pixels, pixelsLater } = got.observation;
+      picture = pixels?.length ? async () => pixels : pixelsLater;
       screen = this.identify(view);
       if (!screen && acted && acted.screen.location === (view.location || undefined)) {
         const { tool } = acted.action;
@@ -307,9 +477,14 @@ class Explorer {
         }
       }
       // 처음 보는 화면은 두 번 읽어 같고 불러오는 중이 아닐 때만 기록한다: 내용이 오기 전에 잡힌 목록은 다시 찾을 수 없는 화면이 된다
-      if (screen || (view.fingerprint === settled && !view.loading)) break;
-      settled = view.fingerprint;
-      if (read + 1 < MAX_READS) await sleep(this.o.settleMs ?? 1000);
+      if (screen || (view.fingerprint === stillAs && !view.loading)) break;
+      stillAs = view.fingerprint;
+      if (read + 1 >= MAX_READS) break;
+      // act 가 되는 엔진은 기기 안에서 더 오래 멎었는지 보고 온다. 불러오는 중이면 바뀌기를 기다린다
+      const settleMs = this.o.settleMs ?? 1000;
+      const settled = this.fast ? await this.settled({ action: 'wait', changeMs: view.loading ? settleMs : 0 }, { steady: true }) : undefined;
+      if (!settled) await sleep(settleMs);
+      else if (!settled.pixelsLater && this.o.saveScreenshot) this.seen = undefined; // 기기가 그림을 못 잡았다(Android 11 미만): 스냅샷으로 다시 읽는다
     }
     if (!screen) {
       screen = acted && this.sibling(view, acted.screen, acted.action);
@@ -324,7 +499,7 @@ class Explorer {
       if (web) screen = this.graph.screens.find((s) => s.location === (view.location || undefined) && s.titles?.includes(view.title) && (likeness(this.signatures.get(s.id)!, view.signature).labels >= LOOK_ALIKE || samePage(this.signatures.get(s.id)!, view.signature)));
       if (screen) this.alias(screen, view);
     }
-    if (!screen) screen = await this.create(view, depth, pixels);
+    if (!screen) screen = this.create(view, depth, picture);
     screen.visits++;
     this.remember(screen, view);
     if (!screen.selections!.some((s) => s.join('\n') === view.selection.join('\n')) && screen.selections!.length < MAX_TITLES) screen.selections!.push(view.selection);
@@ -339,16 +514,22 @@ class Explorer {
     return screen;
   }
 
-  private async create(view: View, depth: number, pixels: Uint8Array | undefined): Promise<GraphScreen> {
+  private create(view: View, depth: number, picture: Picture | undefined): GraphScreen {
     const id = `s${this.graph.screens.length + 1}`;
     if (this.graph.screens.length >= SCREEN_GRAPH_LIMITS.screens) throw new EngineError('device-error', `화면이 ${SCREEN_GRAPH_LIMITS.screens}개를 넘음: 같은 화면을 가르지 못하는 앱`);
-    const screenshot = pixels?.length && this.o.saveScreenshot ? `screens/${id}.png` : undefined;
-    if (screenshot) await this.o.saveScreenshot!(screenshot, pixels!);
+    const { saveScreenshot } = this.o;
+    const screenshot = picture && saveScreenshot ? `screens/${id}.png` : undefined;
     const screen: GraphScreen = {
       id, title: view.title.slice(0, SCREEN_GRAPH_LIMITS.label), titles: [], ...(view.location ? { location: view.location } : {}), ...(view.size ? { size: view.size } : {}), depth, visits: 0,
       ...(screenshot ? { screenshot } : {}), fingerprints: [view.fingerprint], selections: [], ...(view.loading ? { loading: true } : {}), firstSeen: this.graph.history.length,
       elements: recorded(view), actions: [], tried: [],
     };
+    // 그림은 뒤에서 받아 저장한다(다음 조작을 기다리게 하지 않는다). 못 받으면 그림 없는 화면이다
+    if (screenshot) {
+      const saved = picture!().then(async (png) => { if (png?.length) await saveScreenshot!(screenshot, png); else delete screen.screenshot; });
+      saved.catch(() => {}); // 저장 실패는 끝에서 기다릴 때 알린다. 여기서 잡지 않으면 그 전에 프로세스가 죽는다
+      this.pictures.push(saved);
+    }
     this.graph.screens.push(screen);
     this.screens.set(id, screen);
     this.signatures.set(id, view.signature);
@@ -418,16 +599,32 @@ class Explorer {
   }
 
   /** 믿을 수 있는 아는 길로, 해 볼 것이 남은 가장 가까운 화면을 향한 첫 조작 */
-  private towardOpen(start: string): GraphAction | undefined {
-    const queue: Array<{ at: string; first?: GraphAction }> = [{ at: start }];
+  private towardOpen(start: string): GraphAction | undefined { return this.path(start, (id) => id !== start && this.open(this.screens.get(id)!))?.first; }
+
+  private path(start: string, isGoal: (id: string) => boolean): { first: GraphAction; length: number } | undefined {
+    let best = this.forward(start, isGoal);
+    if (!this.fast || this.trail.at(-1) !== start) return best;
+    // 뒤로 k 번 간 곳에서 이어지는 길이 더 짧은가. 뒤로가 짐작과 다른 곳으로 갔던 화면에서는 쓰지 않는다
+    for (let i = this.trail.length - 1, k = 1; i > 0; i--, k++) {
+      const leaving = this.trail[i]!, at = this.trail[i - 1]!;
+      if (this.unreliable.has(pair(leaving, BACK.id)) || (this.out.get(leaving) ?? []).some((m) => m.action === BACK.id && m.to === OUTSIDE_APP)) break;
+      const rest = isGoal(at) ? 0 : this.forward(at, isGoal)?.length;
+      if (rest !== undefined && (!best || k + rest < best.length)) best = { first: BACK, length: k + rest };
+    }
+    return best;
+  }
+
+  /** 누른 이동만으로 가는 가장 짧은 길 */
+  private forward(start: string, isGoal: (id: string) => boolean): { first: GraphAction; length: number } | undefined {
+    const queue: Array<{ at: string; first?: GraphAction; length: number }> = [{ at: start, length: 0 }];
     const seen = new Set([start]);
     for (let q = queue.shift(); q; q = queue.shift()) {
-      if (q.at !== start && this.open(this.screens.get(q.at)!)) return q.first;
+      if (q.first && isGoal(q.at)) return { first: q.first, length: q.length };
       for (const m of this.out.get(q.at) ?? []) {
         // 뒤로는 어떻게 왔는지에 따라 가는 곳이 다르다
         if (seen.has(m.to) || m.to === OUTSIDE_APP || m.action === BACK.id || this.unreliable.has(pair(m.from, m.action))) continue;
         seen.add(m.to);
-        queue.push({ at: m.to, first: q.first ?? this.screens.get(m.from)!.actions.find((a) => a.id === m.action)! });
+        queue.push({ at: m.to, length: q.length + 1, first: q.first ?? this.screens.get(m.from)!.actions.find((a) => a.id === m.action)! });
       }
     }
     return undefined;

@@ -15,6 +15,7 @@ const OPTIONS: readonly OptionSpec[] = [
   { name: 'out', key: 'out', env: 'SINCLAIR_AGENT_GRAPH_OUT', required: true, help: '결과를 둘 새 폴더(graph.json, screens/). 이미 graph.json 이 있으면 덮어쓰지 않고 멈춘다' },
   ...RUN_OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-view', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'steps', key: 'steps', env: 'SINCLAIR_AGENT_GRAPH_STEPS', required: false, help: '조작 수 상한 1~2000 (기본 60). 다 돌면 그 전에 끝난다' },
+  { name: 'pace', key: 'pace', env: 'SINCLAIR_AGENT_GRAPH_PACE', required: false, help: 'fast(기본)|steady — fast 는 조작과 그 뒤의 화면을 한 번에 받고(Android 헬퍼 0.3.0 부터, 못 하는 기기는 예전 방식), 뒤로 가서 길을 잇고, 의심 가는 이동을 끝에 다시 해 본다' },
   { name: 'reset', key: 'reset', env: 'SINCLAIR_AGENT_GRAPH_RESET', required: false, help: 'on|off(기본) — 앱 데이터를 지우고 시작한다. 되돌릴 수 없으니 테스트용 앱에만. 실제 iPhone 은 지울 수 없다' },
   { name: 'chooser', key: 'chooser', env: 'SINCLAIR_AGENT_GRAPH_CHOOSER', required: false, help: 'rule(기본)|model — 다음 조작을 규칙이 고를지, 모델이 고를지. model 은 조작마다 한 번 부르고(비용), 화면 글자만 보내고 그림은 보내지 않는다' },
   { name: 'settings', key: 'settings', env: 'SINCLAIR_AGENT_GRAPH_SETTINGS', required: false, help: '앱 설정 JSON 파일 {"name", "avoid": [누르지 않을 이름], "inputs": {칸 이름: 넣을 글자, "default": 글자}, "hosts": [앱으로 볼 다른 웹 호스트]}. 모두 없어도 된다' },
@@ -89,6 +90,7 @@ export async function graphExplore(argv: string[], env: NodeJS.ProcessEnv, deps:
   const o = parsed.values;
   const engine = oneOf('engine', o.engine, ['mobile', 'web', 'fake']) as RunArgs['engine'];
   const reset = oneOf('reset', o.reset, ['off', 'on']) === 'on';
+  const pace = oneOf('pace', o.pace, ['fast', 'steady']) as 'fast' | 'steady';
   const chooser = oneOf('chooser', o.chooser, ['rule', 'model']);
   parseWebView(o.webView);
   const steps = Number(o.steps ?? 60);
@@ -123,8 +125,8 @@ export async function graphExplore(argv: string[], env: NodeJS.ProcessEnv, deps:
   const save = async (g: ScreenGraph): Promise<void> => { await fs.writeFile(`${file}.tmp`, `${JSON.stringify(g)}\n`, 'utf8'); await fs.rename(`${file}.tmp`, file); kept = true; };
   try {
     await fs.mkdir(path.join(dir, 'screens'), { recursive: true });
-    const { graph, endedBy, detail } = await exploreApp({
-      engine: handle.engine, platform, app, settings, reset, maxSteps: steps, log,
+    const { graph, endedBy, detail, stats } = await exploreApp({
+      engine: handle.engine, platform, app, settings, reset, pace, maxSteps: steps, log,
       ...(name ? { name } : {}), ...(hosts ? { hosts } : {}), ...(choose ? { choose } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}),
       saveScreenshot: (to, png) => fs.writeFile(path.join(dir, to), png),
       // 조작을 하나도 못 하고 멈추면(모델 키 없음, 앱이 안 뜸) 그래프를 두지 않는다: 같은 폴더로 다시 돌릴 수 있게
@@ -133,6 +135,7 @@ export async function graphExplore(argv: string[], env: NodeJS.ProcessEnv, deps:
     await save(graph);
     const why = { done: '갈 수 있는 곳을 다 돎', budget: '조작 수를 다 씀', stopped: '신호로 멈춤', 'system-alert': 'iOS 시스템 알림창에 막힘(사람이 눌러야 한다)' }[endedBy];
     log(`graph-explore: 화면 ${graph.screens.length}개, 이동 ${graph.moves.length}개, 조작 ${graph.steps}번 — ${why}${detail ? `: ${detail}` : ''} → ${dir}`);
+    log(`걸린 시간 ${(stats.ms / 1000).toFixed(0)}초, 조작 한 번에 ${(stats.ms / 1000 / Math.max(1, graph.steps)).toFixed(2)}초 · 앱 띄우기 ${stats.launches}번${stats.settled ? ` · 한 번에 조작하고 보기 ${stats.settled}번, 누르기 전에 화면이 바뀜 ${stats.moved}번, 다시 해 본 이동 ${stats.rechecked}개 가운데 ${stats.corrected}개 고침` : ' · 예전 방식'}`);
     return endedBy === 'stopped' ? EXIT.cancelled : endedBy === 'system-alert' ? EXIT.blocked : EXIT.ok;
   } catch (err) {
     if (err instanceof ModelConfigError) throw err;

@@ -91,6 +91,11 @@ final class AccessibilityInput {
         return dispatch(service, p, TAP_DURATION_MS);
     }
 
+    /** 뒤로. 키를 넣는 것(adb shell input keyevent)보다 빠르다 */
+    static Outcome back(AccessibilityService service) {
+        return service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) ? Outcome.done("global") : Outcome.refused("performGlobalAction(BACK) 이 거부됨");
+    }
+
     static Outcome longPress(AccessibilityService service, float x, float y, long durationMs) throws InterruptedException {
         String cover = coverAt(service, Math.round(x), Math.round(y));
         if (cover != null) return Outcome.covered(cover);
