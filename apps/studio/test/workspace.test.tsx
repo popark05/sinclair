@@ -105,3 +105,16 @@ describe('Inspector 가 보이는 탭', () => {
     expect(inspector()).toBeNull();
   });
 });
+
+describe('기기 패널 접기', () => {
+  it('경계선을 더블클릭해 접으면 다시 여는 버튼이 남고, 누르면 패널이 돌아온다', async () => {
+    render(<Workspace api={api({ state: 'ready' })} />);
+    await screen.findByRole('region', { name: '기기' });
+    expect(screen.queryByRole('button', { name: '기기 패널 열기' })).toBeNull();
+    await act(async () => { fireEvent.doubleClick(screen.getByRole('separator', { name: '기기 패널 크기 조절' })); });
+    expect(screen.queryByRole('region', { name: '기기' })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '기기 패널 열기' })); });
+    expect(screen.getByRole('region', { name: '기기' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '기기 패널 열기' })).toBeNull();
+  });
+});
