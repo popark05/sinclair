@@ -1,7 +1,7 @@
 // 자리와 선. 같은 그래프를 열면 지금 QA Factory 캔버스와 화면 수·이동 수가 같다(spec 0009 의 끝난 것으로 보는 기준).
 import { describe, expect, it } from 'vitest';
 import { OUTSIDE_APP, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
-import { cardHeight, curve, fitView, layoutGraph, linesOf, MAX_ZOOM, MIN_ZOOM, reveal, zoomAt } from '../src/screen-graph/layout.ts';
+import { cardHeight, curve, fitView, layoutGraph, linesOf, MAX_ZOOM, MIN_ZOOM, narrow, reveal, zoomAt } from '../src/screen-graph/layout.ts';
 import { screenName, untried } from '../src/screen-graph/model.ts';
 import { oldGraph, shopGraph } from './graph.ts';
 
@@ -85,6 +85,18 @@ describe('보기', () => {
     const v = zoomAt({ x: 10, y: 20, k: 1 }, 2, 110, 220);
     expect(v).toEqual({ x: -90, y: -180, k: 2 });
     expect(zoomAt(v, 100, 0, 0).k).toBe(MAX_ZOOM);
+  });
+
+  it('상세가 열려 좁아지면: 모두 보이던 카드는 계속 모두 보이고, 일부만 보고 있었거나 가려지지 않으면 그대로', () => {
+    const boxes = new Map([['a', box(0, 0)], ['b', box(320, 0)], ['c', box(640, 0)]]), wide = [1000, 600] as const, less = [660, 600] as const;
+    const all = fitView(boxes, ...wide), v = narrow(all, boxes, wide, less);
+    expect(all.x + 820 * all.k).toBeGreaterThan(660); // 그대로 두면 마지막 카드가 가려진다
+    expect(v.k).toBeLessThan(all.k);
+    expect(v.x + 820 * v.k).toBeLessThanOrEqual(660);
+    const some = { x: -400, y: 0, k: 1 }, small = { x: 0, y: 0, k: 0.5 }, right = { x: 580, y: 0, k: 0.5 };
+    expect(narrow(some, boxes, wide, less)).toBe(some);
+    expect(narrow(small, boxes, wide, less)).toBe(small);
+    expect(narrow(right, boxes, wide, less).k).toBe(0.5); // 줄여 둔 것을 키우지는 않는다
   });
 
   it('밖에 있는 카드만 보이게 옮긴다', () => {

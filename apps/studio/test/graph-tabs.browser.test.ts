@@ -113,6 +113,22 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
       expect(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), `${name}: 옆으로 넘침`).toBeLessThanOrEqual(0);
     };
 
+    /** 상세를 연 채로도 카드가 모두 지도 안에 있어 맨 오른쪽 카드를 바로 누를 수 있고, 닫으면 지도가 처음으로 돌아온다 */
+    const checkDetail = async (name: string): Promise<void> => {
+      const panel = page.getByRole('complementary'), before = await boxes('.sg-card');
+      await page.locator('button.sg-card').first().click();
+      await panel.getByText('이 화면에서 나가는 이동').waitFor();
+      await shot(`${name}-detail`);
+      const [view] = await boxes('.sg-viewport'), cards = await boxes('.sg-card');
+      expect(cards.filter((c) => c.x < view!.x - 1 || c.y < view!.y - 1 || c.x + c.w > view!.x + view!.w + 1 || c.y + c.h > view!.y + view!.h + 1).map((c) => c.id), `${name}: 상세에 가린 카드 ${JSON.stringify([view, cards])}`).toEqual([]);
+      const right = (await boxes('button.sg-card')).reduce((a, b) => (b.x > a.x ? b : a));
+      await page.locator(`button[data-screen="${right.id}"]`).click({ timeout: 5000 });
+      await expect.poll(() => page.locator(`button[data-screen="${right.id}"]`).getAttribute('aria-pressed')).toBe('true');
+      await panel.getByRole('button', { name: '상세 닫기' }).click();
+      await panel.waitFor({ state: 'detached' });
+      expect(await boxes('.sg-card'), `${name}: 닫은 뒤`).toEqual(before);
+    };
+
     await page.getByLabel('시작 URL').fill(shopUrl);
     await tab('탐색');
     await page.getByRole('button', { name: '탐색 시작' }).click();
@@ -125,13 +141,12 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
 
     await page.getByRole('button', { name: '그래프 보기' }).click();
     await checkMap('graph', 3, 3);
-    await page.locator('.sg-card').first().click();
-    await page.getByRole('complementary').getByText('이 화면에서 나가는 이동').waitFor();
-    await shot('graph-detail');
+    await checkDetail('graph');
 
     await page.getByRole('combobox', { name: '탐색한 그래프' }).click();
     await page.getByRole('option', { name: /화면 10개/ }).click();
     await checkMap('graph-shop', read.value.screens.length + 1, 10); // 앱 밖 포함
+    await checkDetail('graph-shop');
     expect(errors).toEqual([]);
   } finally { await browser.close(); await web.close(); shop.kill(); pages.closeAllConnections(); pages.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }, 300_000);
