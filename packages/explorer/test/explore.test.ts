@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
 import { OUTSIDE_APP, parseScreenGraph, type Engine, type ScreenGraph, type SemanticNode, type SettledAction, type SettledOptions, type SettledScreen } from '@sinclair/protocol';
 import { screenTests } from '@sinclair/screen-graph';
-import { exploreApp, type ExploreAppOptions } from '../src/index.ts';
+import { exploreApp, viewOf, type ExploreAppOptions } from '../src/index.ts';
+import { leavesTitle } from '../src/view.ts';
 import { button, ButtonApp, DEMO, OUT, ShopApp, StackApp, text, WebShopApp, type Buttons } from '../src/testing/apps.ts';
 
 const explore = (engine: StackApp, o: Partial<ExploreAppOptions> = {}) => exploreApp({ engine, platform: 'android', app: engine.appId, settleMs: 0, maxSteps: 200, ...o });
@@ -223,6 +224,25 @@ describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
     const r = await explore(new Tabs(), { maxSteps: 60 });
     expect(titles(r).sort()).toEqual(['My library', 'Reader', 'Topic']);
     expect(unreached(r.graph)).toEqual([]);
+  });
+
+  it('의심 가는 이동을 다시 해 보려고 앱을 다시 띄우지는 않는다', async () => {
+    // 목록을 떠난 뒤로는 앞으로만 가는 앱: 돌아가는 길은 앱을 다시 띄우는 것뿐이다
+    class NoBack extends FastApp { override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> { return what.action === 'back' ? { ...(await this.observe({ foreground: true })), outcome: 'done', changed: false } : super.act(what, o); } }
+    const pages = Object.fromEntries(Array.from({ length: 60 }, (_, i) => { const c = String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)); return [`p${i}`, [`Page ${c}`, [[`Next ${c}`, `p${i + 1}`]]]]; })) as Buttons;
+    const app = new NoBack({ home: ['Home', [['List', 'list']]], list: ['List', [['Alpha', 'p0'], ['Beta', null]]], ...pages });
+    app.late = { label: 'Alpha', shows: 'after' };
+    const r = await explore(app, { maxSteps: 60 });
+    expect(named(r.graph)).toContain('List --Beta--> Page AA');
+    expect(r.stats).toMatchObject({ launches: 1, rechecked: 0 });
+  });
+
+  it('늘 있는 버튼이 많아도 떠난 화면의 제목이 없으면 넘어오기를 더 기다리지 않는다', () => {
+    const view = (title: string, ...labels: string[]) => viewOf({ ref: 'r', role: 'root', rect: { x: 0, y: 0, width: 360, height: 720 }, children: [text('t', title, 0), ...labels.map((l, i) => (l.startsWith('=') ? text(`x${i}`, l.slice(1), 60 + 60 * i) : button(`b${i}`, l, 60 + 60 * i)))] }, 'android');
+    const list = view('List', 'Home', 'Search', 'Alpha');
+    expect(leavesTitle(list, view('Alpha page', 'Home', 'Search', 'Copy'))).toBe(false);
+    expect(leavesTitle(list, view('Alpha page', 'Home', 'Search', 'Copy', '=List'))).toBe(true);
+    expect(leavesTitle(list, view('Alpha page', 'Home', '=Alpha page', 'Copy'))).toBe(true);
   });
 
   it('제목이 모두 같아도 버튼이 다른 화면은 따로 둔다', async () => {

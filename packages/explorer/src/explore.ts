@@ -13,7 +13,7 @@ import {
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { kindOfKey, grew, leftOf, likeness, samePage, sameScreenOtherState, viewOf, type View } from './view.ts';
+import { kindOfKey, grew, leavesTitle, leftOf, likeness, samePage, sameScreenOtherState, viewOf, type View } from './view.ts';
 
 const MAX_ACTIONS_PER_SCREEN = 40;
 /** 한 화면에서 잇따라 새것을 못 찾은 조작이 이만큼이면 미뤄 둔다 */
@@ -80,6 +80,8 @@ export interface ExploreStats {
   /** act 로 한 조작 수 */
   settled: number;
   launches: number;
+  /** 화면이 넘어가거나 멎기를 더 기다린 시간 */
+  waitedMs: number;
   /** 누르기 직전에 화면이 바뀌어 누르지 않은 횟수 */
   moved: number;
   /** 다시 해 본 의심 가는 이동과, 그 가운데 고친 것 */
@@ -138,7 +140,7 @@ class Explorer {
   private appKnown = false;
   /** 닫아도 떠 있다고 하는 키보드는 다시 닫지 않는다(뒤로 버튼이라 화면을 떠난다) */
   private keyboardStays = false;
-  private readonly stats: ExploreStats = { ms: 0, settled: 0, launches: 0, moved: 0, rechecked: 0, corrected: 0 };
+  private readonly stats: ExploreStats = { ms: 0, settled: 0, launches: 0, waitedMs: 0, moved: 0, rechecked: 0, corrected: 0 };
   /** 엔진의 act 가 이 기기에서 된 적이 있는가. 그때만 뒤로 길·다시 해 보기를 쓴다 */
   private fast = false;
   /** act 가 돌려준, 아직 보지 않은 화면 */
@@ -287,7 +289,9 @@ class Explorer {
   /** 엔진의 act. 돌려준 화면은 다음 읽기가 쓴다. 못 하는 엔진·조작이면 undefined(아무것도 하지 않았다) */
   private async settled(what: SettledAction, options: SettledOptions = {}): Promise<SettledScreen | undefined> {
     if (this.o.pace === 'steady' || !this.o.engine.act) return undefined;
+    const at = Date.now();
     const got = await this.o.engine.act(what, options);
+    if (what.action === 'wait') this.stats.waitedMs += Date.now() - at;
     if (!got) return undefined;
     this.fast = true;
     if (what.action !== 'wait' && got.outcome === 'done') { this.stats.settled++; this.actedAt = Date.now(); }
@@ -326,15 +330,16 @@ class Explorer {
     return current;
   }
 
-  /** 아는 길로 target 에 간다. 길이 없으면 앱을 다시 띄워 한 번 더. 못 가면 그때 있는 화면 */
+  /**
+   * 아는 길로 target 에 간다. 못 가면 그때 있는 화면. 길이 없어도 앱을 다시 띄우지는 않는다: 실기에서 한 번에 약 5초인데,
+   * 거기서 고쳐지는 이동은 거의 없다(specs/0011)
+   */
   private async goTo(from: GraphScreen, target: GraphScreen, until: number): Promise<GraphScreen> {
-    let current = from, relaunched = false;
+    let current = from;
     for (let walked = 0; current !== target && this.graph.steps < until && walked <= 2 * this.screens.size; walked++) {
       const action = this.path(current.id, (id) => id === target.id)?.first;
-      if (action) { current = await this.step(current, action); continue; }
-      if (relaunched) break;
-      current = await this.launch(false);
-      relaunched = true;
+      if (!action) break;
+      current = await this.step(current, action);
     }
     return current;
   }
@@ -496,8 +501,8 @@ class Explorer {
       picture = pixels?.length ? async () => pixels : pixelsLater;
       // 있던 것이 다 남고 새것만 늘었으면 다음 화면이 겹쳐 오는 중일 수 있다(아는 화면처럼 보여도): 한 번 더 기다렸다 본다
       if (this.fast && read === 0 && acted && acted.action.tool !== 'scroll' && grew(acted.before, view)) {
-        const more = await this.settled({ action: 'wait', changeMs: this.untilArrived() }, { steady: true });
-        if (more) { if (!more.pixelsLater && this.o.saveScreenshot) this.seen = undefined; continue; }
+        const more = await this.settled({ action: 'wait', changeMs: this.untilArrived() });
+        if (more) continue;
       }
       screen = this.identify(view);
       if (!screen && acted && acted.screen.location === (view.location || undefined)) {
@@ -514,9 +519,9 @@ class Explorer {
       stillAs = view.fingerprint;
       if (read + 1 >= MAX_READS) break;
       // act 가 되는 엔진은 기기 안에서 더 오래 멎었는지 보고 온다. 불러오는 중이면 바뀌기를 기다린다.
-      // 화면이 넘어가는 동안(Compose 의 기본 0.7초)에는 두 화면이 함께 트리에 있고 이벤트도 없다: 떠난 화면의 것이 많이 남아 있으면 조작한 지 settleMs 가 될 때까지 기다린다
+      // 화면이 넘어가는 동안(Compose 의 기본 0.7초)에는 두 화면이 함께 트리에 있고 이벤트도 없다: 떠난 화면의 제목과 조작 대상이 많이 남아 있으면 조작한 지 settleMs 가 될 때까지 기다린다
       const settleMs = this.o.settleMs ?? 1000;
-      const changeMs = view.loading ? settleMs : from && leftOf(from.signature, view.signature) >= STILL_LEAVING ? this.untilArrived() : 0;
+      const changeMs = view.loading ? settleMs : from && leavesTitle(from, view) && leftOf(from.signature, view.signature) >= STILL_LEAVING ? this.untilArrived() : 0;
       const settled = this.fast ? await this.settled({ action: 'wait', changeMs }, { steady: true }) : undefined;
       if (!settled) await sleep(settleMs);
       else if (!settled.pixelsLater && this.o.saveScreenshot) this.seen = undefined; // 기기가 그림을 못 잡았다(Android 11 미만): 스냅샷으로 다시 읽는다

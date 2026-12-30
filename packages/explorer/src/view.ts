@@ -228,6 +228,10 @@ export const grew = (before: Pick<View, 'elements'>, after: Pick<View, 'elements
   return before.elements.every((e) => now.has(e.key));
 };
 
+/** 떠난 화면의 제목이 아직 있거나, 새 화면의 제목이 둘인가: 두 화면이 겹쳐 있을 수 있다. 아니면 버튼이 많이 같아도(늘 있는 탭·검색) 다 넘어온 것이다 */
+export const leavesTitle = (before: Pick<View, 'title'>, after: Pick<View, 'elements' | 'title'>): boolean =>
+  after.elements.some((e) => e.label === before.title) || after.elements.filter((e) => !e.does.length && !e.selected && e.label === after.title).length > 1;
+
 /** before 의 조작 대상 가운데 after 에도 있는 몫 */
 export const leftOf = (before: ReadonlySet<string>, after: ReadonlySet<string>): number => (before.size ? shared(before, after) / before.size : 0);
 
