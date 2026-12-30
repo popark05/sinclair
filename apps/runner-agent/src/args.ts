@@ -75,10 +75,10 @@ export const MAX_WEB_SLOTS = 8;
 
 const ENGINES = ['fake', 'mobile', 'web'] as const;
 
-interface OptionSpec { readonly name: string; readonly key: string; readonly env: string; readonly required: boolean; readonly help: string }
+export interface OptionSpec { readonly name: string; readonly key: string; readonly env: string; readonly required: boolean; readonly help: string }
 
 /** 옵션 표로 parseArgs 를 돌리고 플래그 > 환경변수 순으로 값을 모은다. 빈 문자열은 미설정. 필수 누락·모르는 옵션은 AgentConfigError */
-function parseWithTable(options: readonly OptionSpec[], argv: string[], env: NodeJS.ProcessEnv): { help: true; values?: undefined } | { help?: undefined; values: Record<string, string> } {
+export function parseWithTable(options: readonly OptionSpec[], argv: string[], env: NodeJS.ProcessEnv): { help: true; values?: undefined } | { help?: undefined; values: Record<string, string> } {
   let values: Record<string, string | boolean | undefined>;
   try {
     ({ values } = parseArgs({
@@ -103,7 +103,7 @@ function parseWithTable(options: readonly OptionSpec[], argv: string[], env: Nod
   return { values: out };
 }
 
-const helpTable = (options: readonly OptionSpec[]): string => options.map((o) => `  --${o.name.padEnd(14)} <값>  ${o.required ? '(필수) ' : ''}${o.help} [${o.env}]`).join('\n');
+export const helpTable = (options: readonly OptionSpec[]): string => options.map((o) => `  --${o.name.padEnd(14)} <값>  ${o.required ? '(필수) ' : ''}${o.help} [${o.env}]`).join('\n');
 
 const positiveInt = (name: string, text: string | undefined, min = 0, max = Infinity): number | undefined => {
   if (text === undefined) return undefined;

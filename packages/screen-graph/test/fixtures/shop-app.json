@@ -1,0 +1,1199 @@
+{
+ "package": "com.example.shop",
+ "size": [
+  1080,
+  2340
+ ],
+ "start": {
+  "first": "onboarding",
+  "later": "home"
+ },
+ "screens": {
+  "onboarding": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "관심사 고르기",
+     "bounds": [
+      48,
+      200,
+      1032,
+      260
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "마음에 드는 분야를 골라 주세요",
+     "bounds": [
+      48,
+      300,
+      1032,
+      360
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      500,
+      1032,
+      640
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "여행",
+       "bounds": [
+        88,
+        540,
+        992,
+        600
+       ]
+      }
+     ],
+     "sets": "picked"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      680,
+      1032,
+      820
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "요리",
+       "bounds": [
+        88,
+        720,
+        992,
+        780
+       ]
+      }
+     ],
+     "sets": "picked"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      860,
+      1032,
+      1000
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "운동",
+       "bounds": [
+        88,
+        900,
+        992,
+        960
+       ]
+      }
+     ],
+     "sets": "picked"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      2100,
+      1032,
+      2240
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "완료",
+       "bounds": [
+        88,
+        2140,
+        992,
+        2200
+       ]
+      }
+     ],
+     "go": "home",
+     "needs": "picked",
+     "ends_first_run": true
+    }
+   ]
+  },
+  "home": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "오늘의 상품",
+     "bounds": [
+      48,
+      100,
+      1032,
+      160
+     ]
+    },
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "검색",
+     "bounds": [
+      920,
+      60,
+      1040,
+      180
+     ],
+     "clickable": true,
+     "go": "search"
+    },
+    {
+     "cls": "androidx.recyclerview.widget.RecyclerView",
+     "role": "list",
+     "bounds": [
+      0,
+      260,
+      1080,
+      2140
+     ],
+     "scrollable": true,
+     "children": [
+      {
+       "cls": "android.view.View",
+       "role": "button",
+       "id": "com.example.shop:id/card:1",
+       "bounds": [
+        24,
+        300,
+        1056,
+        600
+       ],
+       "clickable": true,
+       "go": "product1",
+       "children": [
+        {
+         "cls": "android.widget.TextView",
+         "role": "text",
+         "text": "린넨 셔츠",
+         "bounds": [
+          48,
+          360,
+          1032,
+          420
+         ]
+        },
+        {
+         "cls": "android.widget.TextView",
+         "role": "text",
+         "text": "29,000원",
+         "bounds": [
+          48,
+          460,
+          1032,
+          520
+         ]
+        }
+       ]
+      },
+      {
+       "cls": "android.view.View",
+       "role": "button",
+       "id": "com.example.shop:id/card:2",
+       "bounds": [
+        24,
+        640,
+        1056,
+        940
+       ],
+       "clickable": true,
+       "go": "product2",
+       "children": [
+        {
+         "cls": "android.widget.TextView",
+         "role": "text",
+         "text": "캔버스 가방",
+         "bounds": [
+          48,
+          700,
+          1032,
+          760
+         ]
+        },
+        {
+         "cls": "android.widget.TextView",
+         "role": "text",
+         "text": "18,000원",
+         "bounds": [
+          48,
+          800,
+          1032,
+          860
+         ]
+        }
+       ]
+      },
+      {
+       "cls": "android.view.View",
+       "role": "button",
+       "id": "com.example.shop:id/card:3",
+       "bounds": [
+        24,
+        980,
+        1056,
+        1280
+       ],
+       "clickable": true,
+       "go": "product3",
+       "children": [
+        {
+         "cls": "android.widget.TextView",
+         "role": "text",
+         "text": "머그컵",
+         "bounds": [
+          48,
+          1040,
+          1032,
+          1100
+         ]
+        },
+        {
+         "cls": "android.widget.TextView",
+         "role": "text",
+         "text": "9,000원",
+         "bounds": [
+          48,
+          1140,
+          1032,
+          1200
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      0,
+      2160,
+      360,
+      2340
+     ],
+     "clickable": false,
+     "selected": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "홈",
+       "bounds": [
+        100,
+        2240,
+        260,
+        2300
+       ]
+      }
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      360,
+      2160,
+      720,
+      2340
+     ],
+     "clickable": true,
+     "selected": false,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "찜",
+       "bounds": [
+        460,
+        2240,
+        620,
+        2300
+       ]
+      }
+     ],
+     "go": "saved"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      720,
+      2160,
+      1080,
+      2340
+     ],
+     "clickable": true,
+     "selected": false,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "내 정보",
+       "bounds": [
+        820,
+        2240,
+        980,
+        2300
+       ]
+      }
+     ],
+     "go": "me"
+    }
+   ]
+  },
+  "saved": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "찜한 상품",
+     "bounds": [
+      48,
+      100,
+      1032,
+      160
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "아직 찜한 상품이 없어요",
+     "bounds": [
+      48,
+      900,
+      1032,
+      960
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      1100,
+      1032,
+      1240
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "상품 보러 가기",
+       "bounds": [
+        88,
+        1140,
+        992,
+        1200
+       ]
+      }
+     ],
+     "go": "home"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      0,
+      2160,
+      360,
+      2340
+     ],
+     "clickable": true,
+     "selected": false,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "홈",
+       "bounds": [
+        100,
+        2240,
+        260,
+        2300
+       ]
+      }
+     ],
+     "go": "home"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      360,
+      2160,
+      720,
+      2340
+     ],
+     "clickable": false,
+     "selected": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "찜",
+       "bounds": [
+        460,
+        2240,
+        620,
+        2300
+       ]
+      }
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      720,
+      2160,
+      1080,
+      2340
+     ],
+     "clickable": true,
+     "selected": false,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "내 정보",
+       "bounds": [
+        820,
+        2240,
+        980,
+        2300
+       ]
+      }
+     ],
+     "go": "me"
+    }
+   ]
+  },
+  "me": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "내 정보",
+     "bounds": [
+      48,
+      100,
+      1032,
+      160
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      300,
+      1032,
+      440
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "알림 설정",
+       "bounds": [
+        88,
+        340,
+        992,
+        400
+       ]
+      }
+     ],
+     "go": "alarms"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      460,
+      1032,
+      600
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "주문 내역",
+       "bounds": [
+        88,
+        500,
+        992,
+        560
+       ]
+      }
+     ],
+     "go": "orders"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      620,
+      1032,
+      760
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "오픈소스 라이선스",
+       "bounds": [
+        88,
+        660,
+        992,
+        720
+       ]
+      }
+     ],
+     "go": "licenses"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      0,
+      2160,
+      360,
+      2340
+     ],
+     "clickable": true,
+     "selected": false,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "홈",
+       "bounds": [
+        100,
+        2240,
+        260,
+        2300
+       ]
+      }
+     ],
+     "go": "home"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      360,
+      2160,
+      720,
+      2340
+     ],
+     "clickable": true,
+     "selected": false,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "찜",
+       "bounds": [
+        460,
+        2240,
+        620,
+        2300
+       ]
+      }
+     ],
+     "go": "saved"
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      720,
+      2160,
+      1080,
+      2340
+     ],
+     "clickable": false,
+     "selected": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "내 정보",
+       "bounds": [
+        820,
+        2240,
+        980,
+        2300
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "alarms": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "뒤로",
+     "bounds": [
+      24,
+      60,
+      144,
+      180
+     ],
+     "clickable": true,
+     "go": "@back"
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "알림 설정",
+     "bounds": [
+      48,
+      220,
+      1032,
+      280
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "새 상품과 할인 소식을 알려 드려요",
+     "bounds": [
+      48,
+      300,
+      1032,
+      360
+     ]
+    },
+    {
+     "cls": "android.widget.Switch",
+     "role": "switch",
+     "id": "com.example.shop:id/alarm_switch",
+     "text": "알림 받기",
+     "bounds": [
+      48,
+      420,
+      1032,
+      560
+     ],
+     "clickable": true,
+     "toggles": "alarm"
+    }
+   ]
+  },
+  "orders": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "뒤로",
+     "bounds": [
+      24,
+      60,
+      144,
+      180
+     ],
+     "clickable": true,
+     "go": "@back"
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "주문 내역",
+     "bounds": [
+      48,
+      220,
+      1032,
+      280
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "최근 주문이 없어요",
+     "bounds": [
+      48,
+      900,
+      1032,
+      960
+     ]
+    }
+   ]
+  },
+  "licenses": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "오픈소스 라이선스",
+     "bounds": [
+      48,
+      900,
+      1032,
+      960
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "이 앱은 여러 공개 소프트웨어로 만들었습니다.",
+     "bounds": [
+      48,
+      1000,
+      1032,
+      1060
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      1200,
+      1032,
+      1340
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "확인",
+       "bounds": [
+        88,
+        1240,
+        992,
+        1300
+       ]
+      }
+     ],
+     "go": "@back"
+    }
+   ]
+  },
+  "search": {
+   "activity": "com.example.shop.SearchActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "뒤로",
+     "bounds": [
+      24,
+      60,
+      144,
+      180
+     ],
+     "clickable": true,
+     "go": "@back"
+    },
+    {
+     "cls": "android.widget.EditText",
+     "role": "textbox",
+     "id": "com.example.shop:id/query",
+     "bounds": [
+      48,
+      220,
+      848,
+      360
+     ],
+     "clickable": true,
+     "editable": true
+    },
+    {
+     "cls": "android.widget.Button",
+     "role": "button",
+     "text": "찾기",
+     "bounds": [
+      870,
+      220,
+      1040,
+      360
+     ],
+     "clickable": true,
+     "go": "results",
+     "needs_text": true
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "최근 검색어가 없어요",
+     "bounds": [
+      48,
+      600,
+      1032,
+      660
+     ]
+    }
+   ]
+  },
+  "results": {
+   "activity": "com.example.shop.SearchActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "뒤로",
+     "bounds": [
+      24,
+      60,
+      144,
+      180
+     ],
+     "clickable": true,
+     "go": "@back"
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "검색 결과",
+     "bounds": [
+      48,
+      220,
+      1032,
+      280
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "머그컵",
+     "bounds": [
+      48,
+      500,
+      1032,
+      560
+     ]
+    },
+    {
+     "cls": "android.view.View",
+     "role": "button",
+     "bounds": [
+      48,
+      700,
+      1032,
+      840
+     ],
+     "clickable": true,
+     "children": [
+      {
+       "cls": "android.widget.TextView",
+       "role": "text",
+       "text": "인기순으로 보기",
+       "bounds": [
+        88,
+        740,
+        992,
+        800
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "product1": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "뒤로",
+     "bounds": [
+      24,
+      60,
+      144,
+      180
+     ],
+     "clickable": true,
+     "go": "@back"
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "린넨 셔츠",
+     "bounds": [
+      48,
+      220,
+      1032,
+      280
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "29,000원",
+     "bounds": [
+      48,
+      300,
+      1032,
+      360
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "무료 배송",
+     "bounds": [
+      48,
+      400,
+      1032,
+      460
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "편안하게 오래 쓸 수 있는 제품입니다. 색상은 세 가지이고 배송은 이틀 걸립니다.",
+     "bounds": [
+      48,
+      480,
+      1032,
+      680
+     ]
+    },
+    {
+     "cls": "android.widget.Button",
+     "role": "button",
+     "id": "com.example.shop:id/add_to_cart",
+     "text": "장바구니에 담기",
+     "bounds": [
+      48,
+      1900,
+      848,
+      2040
+     ],
+     "clickable": true
+    },
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "공유",
+     "bounds": [
+      880,
+      1900,
+      1030,
+      2040
+     ],
+     "clickable": true,
+     "go": "@external"
+    }
+   ]
+  },
+  "product2": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "뒤로",
+     "bounds": [
+      24,
+      60,
+      144,
+      180
+     ],
+     "clickable": true,
+     "go": "@back"
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "캔버스 가방",
+     "bounds": [
+      48,
+      220,
+      1032,
+      280
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "18,000원",
+     "bounds": [
+      48,
+      300,
+      1032,
+      360
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "무료 배송",
+     "bounds": [
+      48,
+      400,
+      1032,
+      460
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "편안하게 오래 쓸 수 있는 제품입니다. 색상은 세 가지이고 배송은 이틀 걸립니다.",
+     "bounds": [
+      48,
+      480,
+      1032,
+      680
+     ]
+    },
+    {
+     "cls": "android.widget.Button",
+     "role": "button",
+     "id": "com.example.shop:id/add_to_cart",
+     "text": "장바구니에 담기",
+     "bounds": [
+      48,
+      1900,
+      848,
+      2040
+     ],
+     "clickable": true
+    },
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "공유",
+     "bounds": [
+      880,
+      1900,
+      1030,
+      2040
+     ],
+     "clickable": true,
+     "go": "@external"
+    }
+   ]
+  },
+  "product3": {
+   "activity": "com.example.shop.MainActivity",
+   "nodes": [
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "뒤로",
+     "bounds": [
+      24,
+      60,
+      144,
+      180
+     ],
+     "clickable": true,
+     "go": "@back"
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "머그컵",
+     "bounds": [
+      48,
+      220,
+      1032,
+      280
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "9,000원",
+     "bounds": [
+      48,
+      300,
+      1032,
+      360
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "무료 배송",
+     "bounds": [
+      48,
+      400,
+      1032,
+      460
+     ]
+    },
+    {
+     "cls": "android.widget.TextView",
+     "role": "text",
+     "text": "편안하게 오래 쓸 수 있는 제품입니다. 색상은 세 가지이고 배송은 이틀 걸립니다.",
+     "bounds": [
+      48,
+      480,
+      1032,
+      680
+     ]
+    },
+    {
+     "cls": "android.widget.Button",
+     "role": "button",
+     "id": "com.example.shop:id/add_to_cart",
+     "text": "장바구니에 담기",
+     "bounds": [
+      48,
+      1900,
+      848,
+      2040
+     ],
+     "clickable": true
+    },
+    {
+     "cls": "android.widget.ImageButton",
+     "role": "button",
+     "desc": "공유",
+     "bounds": [
+      880,
+      1900,
+      1030,
+      2040
+     ],
+     "clickable": true,
+     "go": "@external"
+    }
+   ]
+  }
+ }
+}

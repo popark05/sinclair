@@ -47,6 +47,7 @@ packages/
   engine-mobile/ 러너 엔진 계약의 모바일 구현 (device-layer 위)
   agent/        에이전트 레이어: agent.act 툴 루프, 닫힌 툴 스키마(단일 action spec), StepExecutor(모델) 경계. protocol 에만 기댄다
   runner/       테스트 러너: locator/expect, agent.act/assert, 녹화·재생 캐시, 리포터
+  screen-graph/ 화면 그래프: 옛 QA Factory 그래프 읽기, 화면별 테스트 만들기. protocol 에만 기댄다
   ui/           공유 React 컴포넌트: device-view, trace-viewer, tree-inspector
 apps/
   studio/       Electron 데스크탑 앱 (테스트 작성·디버깅, 라이브 기기 뷰)
@@ -57,7 +58,7 @@ samples/
   android-bugbash/ 결함 심은 샘플 상점 앱(결함판·수정판, 정답 테스트·채점 스크립트). 정답표는 버그 배시 에이전트에게 보여 주지 않는다
 ```
 
-의존 방향은 `protocol ← device-layer ← engine-mobile ← runner ← apps`, 에이전트는 `protocol ← agent ← runner`(엔진 계약에만 기대 디바이스 레이어를 모른다). 역방향 import 금지. apps 끼리는 런타임 import 를 하지 않는다(서로 HTTP 로만 대화). 테스트 전용 `devDependencies`(예: runner-agent 테스트가 control-plane 을 인프로세스로 띄움)만 허용.
+의존 방향은 `protocol ← device-layer ← engine-mobile ← runner ← apps`, 에이전트는 `protocol ← agent ← runner`(엔진 계약에만 기대 디바이스 레이어를 모른다), 화면 그래프는 `protocol ← screen-graph ← apps`. 역방향 import 금지. apps 끼리는 런타임 import 를 하지 않는다(서로 HTTP 로만 대화). 테스트 전용 `devDependencies`(예: runner-agent 테스트가 control-plane 을 인프로세스로 띄움)만 허용.
 
 ## 핵심 설계 결정 (상세는 specs/)
 
