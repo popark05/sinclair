@@ -25,6 +25,7 @@ npx vitest run packages/protocol   # 단일 패키지
 # 실제 Chrome 을 띄우는 테스트는 *.browser.test.ts — vitest 프로젝트 'browser' 로 나머지('unit') 뒤에 돈다(같이 돌면 타이밍 테스트가 기한을 넘음)
 pnpm control-plane -- --help   # 서버 CLI (리포 체크아웃에서 .ts 실행)
 pnpm agent run --help          # 에이전트 CLI
+node apps/runner-agent/bin/sinclair-agent.mjs graph-upload --control-plane <주소> --graph <탐색 결과 폴더>    # Console 의 화면 그래프에 올린다(spec 0009)
 pnpm --filter @sinclair/console dev    # Console 개발 서버(API 는 SINCLAIR_CONSOLE_API, 기본 127.0.0.1:4780 프록시); build → apps/console/dist, control-plane --console-dir 로 서빙
 pnpm bundle                    # dist/ 에 ESM 번들(control-plane·runner-agent·runner + 훅). 설치본은 .scratch/packaging 참고
 pnpm dist:studio               # Studio 설치본 release/studio/Sinclair-Studio-<v>-mac-{arm64,x64}.{dmg,zip}(--dir 은 .app 만). .scratch/studio-packaging 참고
@@ -51,7 +52,7 @@ packages/
   agent/        에이전트 레이어: agent.act 툴 루프, 닫힌 툴 스키마(단일 action spec), StepExecutor(모델) 경계. protocol 에만 기댄다
   runner/       테스트 러너: locator/expect, agent.act/assert, 녹화·재생 캐시, 리포터
   screen-graph/ 화면 그래프: 옛 QA Factory 그래프 읽기, 화면별 테스트 만들기. protocol 에만 기댄다
-  ui/           공유 React 컴포넌트: device-view, trace-viewer, tree-inspector
+  ui/           Console·Studio 가 함께 쓰는 React 컴포넌트(화면 그래프). 데이터를 읽지 않고 받아서 그리기만 하고, 색은 앱이 --sg-* 로 준다. protocol 에만 기댄다
 apps/
   studio/       Electron 데스크탑 앱 (테스트 작성·디버깅, 라이브 기기 뷰)
   console/      웹 대시보드 (Cycle 매트릭스, Verdict, 이력)
@@ -61,7 +62,7 @@ samples/
   android-bugbash/ 결함 심은 샘플 상점 앱(결함판·수정판, 정답 테스트·채점 스크립트). 정답표는 버그 배시 에이전트에게 보여 주지 않는다
 ```
 
-의존 방향은 `protocol ← device-layer ← engine-mobile ← runner ← apps`, 에이전트는 `protocol ← agent ← runner`(엔진 계약에만 기대 디바이스 레이어를 모른다), 화면 그래프는 `protocol ← screen-graph ← apps`. 역방향 import 금지. apps 끼리는 런타임 import 를 하지 않는다(서로 HTTP 로만 대화). 테스트 전용 `devDependencies`(예: runner-agent 테스트가 control-plane 을 인프로세스로 띄움)만 허용.
+의존 방향은 `protocol ← device-layer ← engine-mobile ← runner ← apps`, 에이전트는 `protocol ← agent ← runner`(엔진 계약에만 기대 디바이스 레이어를 모른다), 화면 그래프는 `protocol ← screen-graph ← apps`, 화면 부품은 `protocol ← ui ← console·studio`. 역방향 import 금지. apps 끼리는 런타임 import 를 하지 않는다(서로 HTTP 로만 대화). 테스트 전용 `devDependencies`(예: runner-agent 테스트가 control-plane 을 인프로세스로 띄움)만 허용.
 
 ## 핵심 설계 결정 (상세는 specs/)
 

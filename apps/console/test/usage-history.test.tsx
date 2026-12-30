@@ -5,6 +5,7 @@ import { render, screen, cleanup, within } from '@testing-library/react';
 import type { CycleUsage, HistoryView, CycleViewWithWarnings } from '@sinclair/control-plane';
 import { UsageSection } from '../src/pages/UsageSection.tsx';
 import { HistoryPage } from '../src/pages/HistoryPage.tsx';
+import { STUBS } from './stubs.ts';
 import { CaseView } from '../src/pages/CaseView.tsx';
 import type { Api } from '../src/api.ts';
 
@@ -21,7 +22,7 @@ const history: HistoryView = {
     { testId: '검색', flakyRate: 0, stats: { passed: 2, 'passed-flaky': 0, failed: 0, blocked: 0, skipped: 0, waived: 0 }, cells: [] },
   ],
 };
-const base: Api = { openInStudio: async () => ({ id: 'x' }), launchStudio: () => {}, cycleSummaries: async () => [], cycle: async () => { throw new Error('x'); }, run: async () => { throw new Error('x'); }, fleet: async () => { throw new Error('x'); }, usage: async () => usage, history: async () => history, artifactUrl: () => '', artifactJson: async () => null, issues: async () => [], triage: async (id) => ({ id }), deleteNode: async () => undefined };
+const base: Api = { ...STUBS, openInStudio: async () => ({ id: 'x' }), launchStudio: () => {}, cycleSummaries: async () => [], cycle: async () => { throw new Error('x'); }, run: async () => { throw new Error('x'); }, fleet: async () => { throw new Error('x'); }, usage: async () => usage, history: async () => history, artifactUrl: () => '', artifactJson: async () => null, issues: async () => [], triage: async (id) => ({ id }), deleteNode: async () => undefined };
 
 describe('UsageSection', () => {
   it('합계(호출·입력·출력·캐시 읽기·쓰기·적중률)와 타깃·테스트별 표(호출 많은 순)', async () => {

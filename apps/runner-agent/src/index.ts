@@ -11,3 +11,5 @@ export { resourcesDir, isBundled } from './resources.ts';
 export { runInWorker, type ToWorker, type FromWorker, type WorkerDevice } from './worker.ts';
 export { createHttpCacheStore } from '@sinclair/runner';
 export { exploreOnce, type ExploreDeps } from './explore.ts';
+export { graphTests } from './graph-tests.ts';
+export { graphUpload } from './graph-upload.ts';

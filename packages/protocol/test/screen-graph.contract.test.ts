@@ -1,6 +1,6 @@
 // 화면 그래프 형식(spec 0007): 탐색·테스트 내보내기·그래프 화면이 같은 파일을 읽는다.
 import { describe, expect, it } from 'vitest';
-import { OUTSIDE_APP, parseScreenGraph, SCREEN_GRAPH_SCHEMA, type ScreenGraph } from '../src/index.ts';
+import { GRAPH_ID, hasAnyTag, OUTSIDE_APP, parseScreenGraph, SCREEN_GRAPH_SCHEMA, screenOfTest, screenTestTags, type ScreenGraph } from '../src/index.ts';
 
 const graph = (): ScreenGraph => ({
   schema: SCREEN_GRAPH_SCHEMA, app: { platform: 'android', name: '예시', id: 'com.example.a' }, root: 's1', steps: 3,
@@ -45,4 +45,21 @@ describe('화면 그래프 계약', () => {
   ])('%s 는 거부한다', (_n, edit, want) => { expect(errorsAfter(edit).join('\n')).toMatch(want); });
 
   it.each([null, [], 'x', {}])('객체가 아니거나 빈 것은 거부한다: %j', (v) => { expect(parseScreenGraph(v).ok).toBe(false); });
+});
+
+// 만든 테스트의 결과를 그래프의 화면에 붙이는 약속: 이벤트에는 테스트 이름(testId)만 실리므로 이름의 태그가 그래프와 화면을 함께 말한다(spec 0009)
+describe('화면별 테스트의 태그', () => {
+  it('쓴 태그를 그대로 읽는다', () => {
+    const testId = `화면 홈 ${screenTestTags('0123456789ab', 's1')}`;
+    expect(screenOfTest(testId)).toEqual({ graphId: '0123456789ab', screen: 's1' });
+    expect(screenOfTest(`묶음 > ${testId}`)).toEqual({ graphId: '0123456789ab', screen: 's1' });
+    expect(hasAnyTag(testId, ['screen-s1'])).toBe(true);
+  });
+
+  it.each(['화면 홈', '화면 홈 @screen-s1', '화면 홈 @graph-0123456789ab', '화면 홈 @screen-s1 @graph-xyz', '화면 홈 @screen-../s1 @graph-0123456789ab', '메일 a@screen-s1 b@graph-0123456789ab'])('둘 다 없거나 모양이 다르면 화면별 테스트가 아니다: %s', (t) => { expect(screenOfTest(t)).toBeUndefined(); });
+
+  it('그래프 id 는 폴더 이름으로 쓸 수 있는 모양뿐', () => {
+    expect(GRAPH_ID.test('0123456789ab')).toBe(true);
+    for (const bad of ['', '..', '0123456789AB', '0123456789abc', '0123456789a/']) expect(GRAPH_ID.test(bad), bad).toBe(false);
+  });
 });

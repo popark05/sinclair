@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@sinclair/protocol": "workspace:*"
+    "@sinclair/protocol": "workspace:*",
+    "@sinclair/screen-graph": "workspace:*"
   },
   "devDependencies": {
     "@sinclair/runner": "workspace:*"

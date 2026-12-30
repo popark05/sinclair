@@ -4,8 +4,8 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
-import type { GraphElement, GraphScreen, ScreenGraph } from '@sinclair/protocol';
-import { GENERATED_MARK, readScreenGraph, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
+import { screenOfTest, type GraphElement, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { GENERATED_MARK, graphId, readScreenGraph, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
 import { change, shop, ShopEngine, shopGraphText, type Shop } from './shop.ts';
 
 const graphOf = (text = shopGraphText()): ScreenGraph => { const r = readScreenGraph(text); if (!r.ok) throw new Error(r.errors.join('\n')); return r.value; };
@@ -25,7 +25,7 @@ async function play(app: Shop, options: ScreenTestOptions = {}): Promise<{ engin
   const files = screenTests(g, options).tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
   const engine = new ShopEngine(app);
   const report = await runTests(files, { engine, timeoutMs: 300 });
-  const title = (name: string): string => g.screens.find((s) => name.includes(`@screen-${s.id}`) && !name.includes(`@screen-${s.id}0`))!.title;
+  const title = (name: string): string => g.screens.find((s) => s.id === screenOfTest(name)?.screen)!.title;
   return { engine, passed: report.tests.filter((r) => r.result === 'passed').map((r) => title(r.name)), failed: Object.fromEntries(report.tests.filter((r) => r.result !== 'passed').map((r) => [title(r.name), r.error ?? ''])) };
 }
 
@@ -67,12 +67,20 @@ const graph = (g: Partial<ScreenGraph>): ScreenGraph => ({ schema: 'sg-1', app: 
 const go = (label: string, extra: object = {}) => ({ id: `tap:${label}`, tool: 'tap' as const, label, element: label, find: { text: label, exact: true }, ...extra });
 
 describe('screenTests', () => {
-  it('첫 줄에 만든 표시, 이름에 화면 태그를 단다', () => {
-    const t = screenTests(graphOf()).tests.find((x) => x.title === '주문 내역')!;
+  it('첫 줄에 만든 표시, 이름에 화면과 그래프의 태그를 단다', () => {
+    const g = graphOf();
+    const t = screenTests(g).tests.find((x) => x.title === '주문 내역')!;
     expect(t.code.startsWith(`${GENERATED_MARK}\n`)).toBe(true);
-    expect(t.code).toContain(`@screen-${t.screen}'`);
+    expect(t.code).toContain(`@screen-${t.screen} @graph-${graphId(g)}'`);
     expect(t.file).toBe(`${t.screen}.sinclair.ts`);
     expect(t.steps).toBe(3);
+  });
+
+  it('그래프 id: 필드 순서와 JSON 왕복에는 그대로, 내용이 달라지면 달라진다', () => {
+    const g = graphOf();
+    const shuffled = Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(g)) as ScreenGraph).toReversed()) as unknown as ScreenGraph;
+    expect(graphId(shuffled)).toBe(graphId(g));
+    expect(graphId({ ...g, steps: g.steps + 1 })).not.toBe(graphId(g));
   });
 
   it('처음에는 꺼져 있던 버튼을 누르기 전에, 기록에서 먼저 한 조작을 한다', () => {

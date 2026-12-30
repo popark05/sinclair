@@ -55,7 +55,7 @@ describe('sinclair-agent graph-tests', () => {
   it('도움말의 명령 목록은 표에서 나온다', async () => {
     const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     expect(await main(['--help'], {})).toBe(0);
-    for (const c of ['run', 'explore', 'graph-tests', 'daemon', 'resume']) expect(String(write.mock.calls[0]![0])).toMatch(new RegExp(`^  ${c} `, 'm'));
+    for (const c of ['run', 'explore', 'graph-tests', 'graph-upload', 'daemon', 'resume']) expect(String(write.mock.calls[0]![0])).toMatch(new RegExp(`^  ${c} `, 'm'));
     expect(String(write.mock.calls[0]![0])).not.toContain('__worker');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await main(['constructor'], {})).toBe(3);
