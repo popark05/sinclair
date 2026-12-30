@@ -301,12 +301,18 @@ importers:
       '@sinclair/engine-web':
         specifier: workspace:*
         version: link:../../packages/engine-web
+      '@sinclair/explorer':
+        specifier: workspace:*
+        version: link:../../packages/explorer
       '@sinclair/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
       '@sinclair/runner':
         specifier: workspace:*
         version: link:../../packages/runner
+      '@sinclair/screen-graph':
+        specifier: workspace:*
+        version: link:../../packages/screen-graph
       '@sinclair/ui':
         specifier: workspace:*
         version: link:../../packages/ui

@@ -18,6 +18,8 @@ import { SessionPanel, type JudgeTarget } from './SessionPanel.tsx';
 import { TestsPanel } from './TestsPanel.tsx';
 import { TraceViewer } from './TraceViewer.tsx';
 import { RecordingsPanel } from './RecordingsPanel.tsx';
+import { ExplorePanel } from './ExplorePanel.tsx';
+import { GraphPanel } from './GraphPanel.tsx';
 import type { StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { findNode, locatorCandidates } from '../../shared/locators.ts';
 import { parseLocatorQuery } from '../../shared/expect-judge.ts';
@@ -63,7 +65,10 @@ export function Workspace({ api }: { api: StudioApi }) {
   const [runBusy, setRunBusy] = useState(false);
   // 녹화 재생(recording-edit 04)도 기기를 쓴다: 그동안 스냅샷 폴링을 멈춘다(같은 엔진·기기 줄을 다투지 않게)
   const [replayBusy, setReplayBusy] = useState(false);
-  const deviceBusy = sessionBusy || runBusy || replayBusy;
+  // 탐색(studio-graph)도 기기를 혼자 쓴다
+  const [exploreBusy, setExploreBusy] = useState(false);
+  const [graphRequest, setGraphRequest] = useState<{ id: string; nonce: number }>();
+  const deviceBusy = sessionBusy || runBusy || replayBusy || exploreBusy;
   // Trace Viewer(06): 연 실행과 고른 스텝의 화면·트리 — 트레이스 탭에서는 Inspector 가 이 트리를 보인다(기기 화면은 라이브 그대로)
   const [traceRunId, setTraceRunId] = useState<string | undefined>();
   const [traceView, setTraceView] = useState<StudioSnapshot | undefined>();
@@ -135,6 +140,8 @@ export function Workspace({ api }: { api: StudioApi }) {
                           {api.tests ? <Tab label="테스트" value="tests" /> : null}
                           {api.trace ? <Tab label="트레이스" value="trace" /> : null}
                           {api.recordings ? <Tab label="녹화" value="recordings" /> : null}
+                          {api.graphs ? <Tab label="탐색" value="explore" /> : null}
+                          {api.graphs ? <Tab label="그래프" value="graph" /> : null}
                         </TabList>
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
@@ -151,6 +158,16 @@ export function Workspace({ api }: { api: StudioApi }) {
                           <StackItem size="fill" style={centerTab === 'recordings' ? styles.editorArea : styles.hidden}>
                             <RecordingsPanel api={api} active={centerTab === 'recordings'} deviceId={deviceId} appId={appId} onBusyChange={setReplayBusy} />
                           </StackItem>
+                        ) : null}
+                        {api.graphs ? (
+                          <>
+                            <StackItem size="fill" style={centerTab === 'explore' ? styles.editorArea : styles.hidden}>
+                              <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onOpenGraph={(id) => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); }} />
+                            </StackItem>
+                            <StackItem size="fill" style={centerTab === 'graph' ? styles.editorArea : styles.hidden}>
+                              <GraphPanel api={api} active={centerTab === 'graph'} openRequest={graphRequest} />
+                            </StackItem>
+                          </>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
                           <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(target ? { target } : {})} />
@@ -176,7 +193,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                       </Stack>
                     </LayoutContent>
                   }
-                  end={isNarrow ? undefined : (
+                  end={isNarrow || centerTab === 'graph' ? undefined : ( // 지도는 넓게: 고른 화면의 상세는 지도가 스스로 보인다
                     <>
                       <ResizeHandle direction="horizontal" hasDivider isReversed isAlwaysVisible={false} resizable={endPanel.props} label="Inspector 크기 조절" />
                       {!endPanel.isCollapsed && (

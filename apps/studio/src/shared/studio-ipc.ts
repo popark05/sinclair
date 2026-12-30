@@ -1,6 +1,6 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { AttemptResult, CacheAbout, CacheEntry, DevicePlatform, RunEvent, SemanticNode } from '@sinclair/protocol';
+import type { AttemptResult, CacheAbout, CacheEntry, DevicePlatform, GraphPlatform, RunEvent, ScreenGraph, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
 import type { Trace } from '@sinclair/runner';
 import type { StudioSettings } from './settings.ts';
@@ -40,6 +40,8 @@ export const STUDIO_CHANNELS = {
   testsRename: 'studio:tests-rename',
   /** Trace Viewer(studio-2 06): 트레이스 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽는다) */
   traceOpenDir: 'studio:trace-open-dir',
+  /** 그래프 탭(studio-graph 02): 탐색 결과 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽는다) */
+  graphOpenDir: 'studio:graph-open-dir',
 } as const;
 
 /** 내보낸 코드 상한(파일 저장 요청 검사) */
@@ -82,6 +84,12 @@ export type StudioRequest =
   | { kind: 'trace-load'; runId?: string; traceRoot?: string; dir?: string }
   | { kind: 'trace-file'; handle: string; attemptId: string; file: string }
   | { kind: 'test-run-stop'; runId: string }
+  // 탐색·화면 그래프(studio-graph): graphsDir 는 메인이 userData 에서, 임의 폴더(dir)는 메인의 폴더 선택 대화상자로만 넣는다
+  | { kind: 'explore-start'; deviceId: string; app: string; steps: number; avoid: string[]; graphsDir?: string }
+  | { kind: 'explore-stop'; exploreId: string }
+  | { kind: 'graph-list'; graphsDir?: string }
+  | { kind: 'graph-load'; id?: string; graphsDir?: string; dir?: string }
+  | { kind: 'graph-shot'; handle: string; screen: string }
   // 녹화 편집(recording-edit 03): control-plane 주소는 메인이 설정에서 넣는다
   | { kind: 'recording-list'; app?: string; q?: string; controlPlane?: string }
   | { kind: 'recording-get'; key: string; controlPlane?: string }
@@ -124,7 +132,19 @@ export type TestRunEvent =
   /** 멈춤(studio-2 05): 한 스텝씩(step — 그 스텝 앞) 또는 실패에서(failure — 실패 직후, 시도를 끝내기 전). 기기는 그 순간 그대로 */
   | { type: 'paused'; reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; stepIndex?: number; kind?: string; instruction?: string; error?: string } }
   | { type: 'resumed' };
-export type StudioEvent = { kind: 'session'; sessionId: string; payload: SessionEvent } | { kind: 'test-run'; runId: string; payload: TestRunEvent };
+/** 탐색(studio-graph 01): 로그 한 줄, 조작마다의 수, 끝(다 돎·조작 수를 다 씀·중지·iOS 알림창에 막힘), 오류(그때까지의 그래프가 남았는지) */
+export type ExploreEvent =
+  | { type: 'log'; line: string }
+  | { type: 'progress'; steps: number; screens: number; moves: number }
+  | { type: 'done'; endedBy: 'done' | 'budget' | 'stopped' | 'system-alert'; detail?: string; steps: number; screens: number; moves: number }
+  | { type: 'error'; message: string; saved: boolean };
+/** 탐색 한 번의 조작 수 상한(CLI graph-explore 와 같다) */
+export const MAX_EXPLORE_STEPS = 2000;
+/** 저장된 그래프 한 줄. id 는 폴더 이름 */
+export interface GraphSummaryView { id: string; app: string; platform: GraphPlatform; screens: number; moves: number; steps: number; at: string }
+export interface GraphLoad { handle: string; graph: ScreenGraph }
+export interface GraphShotView { type: 'image/png' | 'image/jpeg'; data: string }
+export type StudioEvent = { kind: 'session'; sessionId: string; payload: SessionEvent } | { kind: 'test-run'; runId: string; payload: TestRunEvent } | { kind: 'explore'; exploreId: string; payload: ExploreEvent };
 export interface JudgeView { pass: boolean; reason: string }
 /** 세션의 판정 하나: 문장(agent.assert, 모델) 또는 요소(expect, 결정적) */
 export type Judgment = (JudgeView & { kind?: 'assert'; statement: string }) | (JudgeView & { kind: 'expect'; query: JudgeQuery; matcher: ExpectMatcher; expected?: string });
@@ -162,7 +182,7 @@ export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다�
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null; navigate: null; 'stream-open': { url: string };
-  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView;
+  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView; 'explore-start': { exploreId: string }; 'explore-stop': null; 'graph-list': GraphSummaryView[]; 'graph-load': GraphLoad; 'graph-shot': GraphShotView | null;
   'recording-list': RecordingSummaryView[]; 'recording-get': { entry: CacheEntry; previous: CacheEntry | undefined; deleted?: true }; 'recording-save': CacheEntry; 'recording-delete': null; 'recording-restore': 'restored' | 'no-previous'; 'recording-replay': RecordingReplayView }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
@@ -204,6 +224,7 @@ export function parseFromWorker(v: unknown): FromWorker | undefined {
   }
   if (v.type === 'event' && isRecord(v.event) && v.event.kind === 'session' && typeof v.event.sessionId === 'string' && isRecord(v.event.payload)) return { type: 'event', event: v.event as unknown as StudioEvent };
   if (v.type === 'event' && isRecord(v.event) && v.event.kind === 'test-run' && typeof v.event.runId === 'string' && isRecord(v.event.payload) && typeof v.event.payload.type === 'string') return { type: 'event', event: v.event as unknown as StudioEvent };
+  if (v.type === 'event' && isRecord(v.event) && v.event.kind === 'explore' && typeof v.event.exploreId === 'string' && isRecord(v.event.payload) && typeof v.event.payload.type === 'string') return { type: 'event', event: v.event as unknown as StudioEvent };
   return undefined;
 }
 
@@ -234,6 +255,16 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'trace-file') {
     const id = (x: unknown): x is string => typeof x === 'string' && /^[\w.-]{1,128}$/.test(x) && !x.startsWith('.');
     return id(v.handle) && id(v.attemptId) && id(v.file) ? { kind: 'trace-file', handle: v.handle, attemptId: v.attemptId, file: v.file } : undefined;
+  }
+  if (v.kind === 'graph-list') return { kind: 'graph-list' };
+  if (v.kind === 'graph-load') return isRunId(v.id) ? { kind: 'graph-load', id: v.id } : undefined;
+  if (v.kind === 'graph-shot') return isRunId(v.handle) && isRunId(v.screen) ? { kind: 'graph-shot', handle: v.handle, screen: v.screen } : undefined;
+  if (v.kind === 'explore-stop') return isRunId(v.exploreId) ? { kind: 'explore-stop', exploreId: v.exploreId } : undefined;
+  if (v.kind === 'explore-start') {
+    // 앱은 꼭 있어야 한다: 없으면 지금 앞에 있는 아무 앱이나 누르고 다닌다
+    const ok = typeof v.deviceId === 'string' && v.deviceId && isStartApp(v.app) && Number.isInteger(v.steps) && (v.steps as number) >= 1 && (v.steps as number) <= MAX_EXPLORE_STEPS
+      && Array.isArray(v.avoid) && v.avoid.length <= 100 && v.avoid.every((a) => typeof a === 'string' && a.trim() !== '' && a.length <= 200);
+    return ok ? { kind: 'explore-start', deviceId: v.deviceId as string, app: v.app as string, steps: v.steps as number, avoid: v.avoid as string[] } : undefined;
   }
   // 녹화 편집(recording-edit 03): 키는 64자 16진수, 항목 본문은 작업 프로세스가 parseCacheEntry 로 다시 검사한다
   const cacheKeyOk = (k: unknown): k is string => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k);
@@ -326,6 +357,16 @@ export interface StudioApi {
     /** 폴더 고르기 대화상자(취소하면 null) */
     openDir(): Promise<TraceLoad | null>;
     file(handle: string, attemptId: string, file: string): Promise<TraceFileView>;
+  };
+  /** 탐색·그래프 탭(studio-graph). 진행·끝은 onEvent 의 explore. 선택 — 없으면 두 탭이 없다 */
+  graphs?: {
+    explore(input: { deviceId: string; app: string; steps: number; avoid: string[] }): Promise<{ exploreId: string }>;
+    stop(exploreId: string): Promise<void>;
+    list(): Promise<GraphSummaryView[]>;
+    load(id: string): Promise<GraphLoad>;
+    /** 폴더 고르기 대화상자(취소하면 null) */
+    openDir(): Promise<GraphLoad | null>;
+    shot(handle: string, screen: string): Promise<GraphShotView | null>;
   };
   /** 테스트 탭(studio-2 03): 테스트 폴더 기준 상대 경로('/' 구분). 선택 — 없으면 테스트 탭이 없다 */
   tests?: {

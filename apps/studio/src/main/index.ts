@@ -65,6 +65,7 @@ ipcMain.handle(STUDIO_CHANNELS.request, async (_e, raw: unknown) => {
   // Cycle 로 실행·상태: control-plane 주소·테스트 폴더는 설정에서(렌더러가 경로·주소를 정하지 못한다)
   // Studio 실행(studio-2 04): 테스트 폴더·control-plane(녹화 캐시)·트레이스 폴더는 설정·userData 에서(렌더러가 정하지 못한다)
   if (req.kind === 'trace-load') return worker.request({ ...req, traceRoot: tracesRoot() } as never);
+  if (req.kind === 'explore-start' || req.kind === 'graph-list' || req.kind === 'graph-load') return worker.request({ ...req, graphsDir: graphsRoot() } as never);
   if (req.kind === 'test-list' || req.kind === 'test-run-start') {
     const s = await settings.get();
     return worker.request({ ...req, testsDir: s.testsDir, ...(req.kind === 'test-run-start' ? { traceDir: tracesRoot(), ...(s.controlPlane ? { controlPlane: s.controlPlane } : {}) } : {}) } as never);
@@ -100,6 +101,14 @@ ipcMain.handle(STUDIO_CHANNELS.traceOpenDir, async () => {
   const r = await dialog.showOpenDialog({ title: '트레이스 폴더 열기', defaultPath: tracesRoot(), properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
   return worker.request({ kind: 'trace-load', dir: r.filePaths[0] } as never);
+});
+
+/** Studio 가 탐색한 화면 그래프의 폴더(studio-graph) */
+const graphsRoot = (): string => path.join(app.getPath('userData'), 'graphs');
+ipcMain.handle(STUDIO_CHANNELS.graphOpenDir, async () => {
+  const r = await dialog.showOpenDialog({ title: '탐색 결과 폴더 열기(graph.json 이 있는 폴더)', defaultPath: graphsRoot(), properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return worker.request({ kind: 'graph-load', dir: r.filePaths[0] } as never);
 });
 
 // 테스트 탭(studio-2 03): 설정의 테스트 폴더 안 *.sinclair.ts 만. 경로 검사는 test-files 가 한다(렌더러 경로를 믿지 않는다)

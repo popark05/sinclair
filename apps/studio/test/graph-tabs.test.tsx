@@ -1,0 +1,178 @@
+// @vitest-environment jsdom
+// 탐색·그래프 탭(studio-graph 03·04): 시작 조건, 진행·중지·끝, 끝난 탐색을 그래프 탭에서 열기, 폴더 열기, 앱마다 기억하는 '누르지 않을 버튼'.
+import './jsdom-polyfills.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readScreenGraph } from '@sinclair/screen-graph';
+import { ExplorePanel, avoidList } from '../src/renderer/src/ExplorePanel.tsx';
+import { GraphPanel } from '../src/renderer/src/GraphPanel.tsx';
+import { Workspace } from '../src/renderer/src/Workspace.tsx';
+import type { ExploreEvent, GraphLoad, GraphSummaryView, StudioApi, StudioEvent } from '../src/shared/studio-ipc.ts';
+import { shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
+
+vi.setConfig({ testTimeout: 20_000 });
+const read = readScreenGraph(shopGraphText());
+if (!read.ok) throw new Error(read.errors.join('; '));
+const graph = read.value;
+const summary = (id: string, app = '예시 상점'): GraphSummaryView => ({ id, app, platform: 'android', screens: graph.screens.length, moves: graph.moves.length, steps: graph.steps, at: '2026-12-30T04:00:00.000Z' });
+
+beforeEach(() => { localStorage.clear(); Object.assign(URL, { createObjectURL: () => 'blob:그림', revokeObjectURL: () => {} }); });
+afterEach(cleanup);
+
+function fake(over: Partial<NonNullable<StudioApi['graphs']>> = {}) {
+  const calls: unknown[] = [];
+  const listeners = new Set<(e: StudioEvent) => void>();
+  const graphs: NonNullable<StudioApi['graphs']> = {
+    explore: async (input) => { calls.push(['explore', input]); return { exploreId: 'e1' }; },
+    stop: async (id) => { calls.push(['stop', id]); },
+    list: async () => [summary('g2'), summary('g1', '다른 앱')],
+    load: async (id) => { calls.push(['load', id]); return { handle: `h-${id}`, graph }; },
+    openDir: async () => ({ handle: 'h-dir', graph }),
+    shot: async (_h, s) => { calls.push(['shot', s]); return { type: 'image/png', data: btoa('x') }; },
+    ...over,
+  };
+  const api = { graphs, onEvent: (cb: (e: StudioEvent) => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; } } as unknown as StudioApi;
+  const emit = (payload: ExploreEvent, exploreId = 'e1') => act(async () => { for (const l of listeners) l({ kind: 'explore', exploreId, payload }); });
+  return { api, calls, emit };
+}
+const explore = (api: StudioApi, over: Partial<Parameters<typeof ExplorePanel>[0]> = {}) => <ExplorePanel api={api} deviceId="D" deviceLabel="기기 (…0001)" appId="com.example.shop" onOpenGraph={() => {}} {...over} />;
+const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+const isOff = (name: string): boolean => { const b = screen.getByRole('button', { name }) as HTMLButtonElement; return b.disabled || b.getAttribute('aria-disabled') === 'true'; };
+
+describe('ExplorePanel', () => {
+  it('기기·앱이 없거나 앱 id 가 틀리거나 데몬이 쓰는 중이면 시작할 수 없고 사유를 보인다', () => {
+    const { api } = fake();
+    const view = render(explore(api, { deviceId: '' }));
+    for (const [props, why] of [[{ deviceId: '' }, /기기를 고르면/], [{ appId: '' }, /앱.*을 넣으면/], [{ appId: 'rm -rf' }, /올바르지 않음/], [{ deviceInUse: true }, /데몬이/]] as const) {
+      view.rerender(explore(api, props));
+      expect(screen.getByLabelText('탐색 대상').textContent).toMatch(why);
+      expect(isOff('탐색 시작')).toBe(true);
+    }
+    view.rerender(explore(api));
+    expect(screen.getByLabelText('탐색 대상').textContent).toBe('기기 (…0001) · com.example.shop');
+    expect(isOff('탐색 시작')).toBe(false);
+  });
+
+  it('시작 → 찾은 수와 한 일 → 중지 → 끝, 그래프 보기', async () => {
+    const { api, calls, emit } = fake();
+    const busy: boolean[] = [], opened: string[] = [];
+    render(explore(api, { onBusyChange: (b) => busy.push(b), onOpenGraph: (id) => opened.push(id) }));
+    fireEvent.change(screen.getByLabelText('누르지 않을 버튼'), { target: { value: ' 로그아웃 \n\n결제하기\n로그아웃' } });
+    await press('탐색 시작');
+    expect(calls).toEqual([['explore', { deviceId: 'D', app: 'com.example.shop', steps: 60, avoid: ['로그아웃', '결제하기'] }]]);
+    const status = () => screen.getByRole('status', { name: '탐색 상태' }).textContent;
+    expect(status()).toBe('앱을 띄우는 중');
+    await emit({ type: 'log', line: '[1] s1 --장바구니--> s2 (장바구니)' });
+    await emit({ type: 'progress', steps: 1, screens: 2, moves: 1 });
+    await emit({ type: 'progress', steps: 9, screens: 9, moves: 9 }, '다른-탐색');
+    expect(status()).toBe('탐색 중 · 화면 2개 · 이동 1개');
+    expect(within(screen.getByRole('list', { name: '한 일' })).getByText(/장바구니--> s2/)).toBeTruthy();
+    await press('중지');
+    expect(calls.at(-1)).toEqual(['stop', 'e1']);
+    expect(status()).toMatch(/^중지하는 중/);
+    expect(isOff('중지')).toBe(true);
+    await emit({ type: 'done', endedBy: 'stopped', steps: 2, screens: 3, moves: 2 });
+    expect(status()).toBe('끝: 화면 3개 · 이동 2개 — 중지함');
+    expect(screen.queryByRole('button', { name: '중지' })).toBeNull();
+    expect(busy).toEqual([false, true, false]);
+    await press('그래프 보기');
+    expect(opened).toEqual(['e1']);
+  });
+
+  it('시작 응답보다 먼저 온 이벤트를 잃지 않는다', async () => {
+    let answer!: (v: { exploreId: string }) => void;
+    const { api, emit } = fake({ explore: () => new Promise((r) => { answer = r; }) });
+    render(explore(api));
+    await press('탐색 시작');
+    await emit({ type: 'progress', steps: 1, screens: 2, moves: 1 });
+    await emit({ type: 'done', endedBy: 'done', steps: 1, screens: 2, moves: 1 });
+    await act(async () => { answer({ exploreId: 'e1' }); });
+    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toBe('끝: 화면 2개 · 이동 1개 — 갈 수 있는 곳을 다 돎');
+  });
+
+  it('시작하지 못하면 사유, 남은 그래프가 없으면 그래프 보기도 없다', async () => {
+    const { api } = fake({ explore: async () => { throw new Error("Error invoking remote method 'studio:request': Error: 세션·테스트 실행이 도는 중 — 끝난 뒤 탐색"); } });
+    render(explore(api));
+    await press('탐색 시작');
+    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toBe('탐색을 멈춤: 세션·테스트 실행이 도는 중 — 끝난 뒤 탐색');
+    expect(screen.queryByRole('button', { name: '그래프 보기' })).toBeNull();
+    expect(isOff('탐색 시작')).toBe(false);
+  });
+
+  it('누르지 않을 버튼은 앱마다 기억한다', () => {
+    const { api } = fake();
+    const view = render(explore(api));
+    const box = () => screen.getByLabelText('누르지 않을 버튼') as HTMLTextAreaElement;
+    fireEvent.change(box(), { target: { value: '로그아웃' } });
+    view.rerender(explore(api, { appId: 'com.example.other' }));
+    expect(box().value).toBe('');
+    view.rerender(explore(api));
+    expect(box().value).toBe('로그아웃');
+    expect(avoidList('a\r\n b \n\na')).toEqual(['a', 'b']);
+  });
+});
+
+describe('GraphPanel', () => {
+  it('목록에서 고르면 지도와 그림, 카드를 누르면 상세', async () => {
+    const { api, calls } = fake();
+    render(<GraphPanel api={api} active />);
+    const combo = await screen.findByRole('combobox', { name: '탐색한 그래프' });
+    await waitFor(() => expect((combo as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => { fireEvent.click(combo); });
+    await act(async () => { fireEvent.click(await screen.findByRole('option', { name: /다른 앱 · 화면 10개/ })); });
+    expect(calls[0]).toEqual(['load', 'g1']);
+    await waitFor(() => expect(calls.filter((c) => (c as string[])[0] === 'shot')).toHaveLength(graph.screens.filter((s) => s.screenshot).length));
+    const orders = graph.screens.find((s) => s.title === '주문 내역')!;
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${orders.id} 주문 내역`) }));
+    expect(screen.getByRole('complementary').textContent).toContain('이 화면에서 나가는 이동');
+  });
+
+  it('폴더 열기: 취소하면 그대로, 못 열면 사유', async () => {
+    const answers: Array<() => Promise<GraphLoad | null>> = [async () => null, async () => { throw new Error('그래프가 없음: /x/graph.json'); }, async () => ({ handle: 'h', graph })];
+    const { api } = fake({ openDir: () => answers.shift()!() });
+    render(<GraphPanel api={api} active />);
+    await press('폴더 열기');
+    expect(screen.getByText('그래프를 고르세요')).toBeTruthy();
+    await press('폴더 열기');
+    expect(screen.getByText('열지 못함: 그래프가 없음: /x/graph.json').closest('[role=alert]')).toBeTruthy();
+    await press('폴더 열기');
+    expect(screen.getByRole('toolbar', { name: '그래프 보기' })).toBeTruthy();
+    expect(screen.queryByText(/^열지 못함/)).toBeNull();
+  });
+
+  it('늦게 온 앞의 답이 나중에 고른 것을 덮지 않는다', async () => {
+    const waiting = new Map<string, (g: GraphLoad) => void>();
+    const { api } = fake({ load: (id) => new Promise((r) => { waiting.set(id, r); }) });
+    const view = render(<GraphPanel api={api} active openRequest={{ id: 'a', nonce: 1 }} />);
+    view.rerender(<GraphPanel api={api} active openRequest={{ id: 'b', nonce: 2 }} />);
+    await act(async () => { waiting.get('b')!({ handle: 'b', graph }); });
+    await act(async () => { waiting.get('a')!({ handle: 'a', graph: { ...graph, screens: graph.screens.slice(0, 1), moves: [] } }); });
+    expect(screen.getByText(/^화면 10개/)).toBeTruthy();
+  });
+});
+
+describe('Workspace 의 두 탭', () => {
+  const rest = { getWorkerStatus: async () => ({ state: 'ready' }), onWorkerStatus: () => () => {}, connection: async () => ({ mode: 'own', detail: '' }), foregroundApp: async () => 'com.example.shop', agentStatus: async () => ({ ready: false }),
+    listDevices: async () => [{ id: 'DEVICE0001', platform: 'android', model: '예시폰', osVersion: '16', state: 'device' }], snapshot: async () => { throw new Error('없음'); } };
+  it('탐색을 끝내고 그래프 보기를 누르면 그래프 탭이 그 그래프를 연다', async () => {
+    const { api, calls, emit } = fake();
+    render(<Workspace api={{ ...rest, ...api } as unknown as StudioApi} />);
+    await screen.findAllByText(/예시폰/);
+    await press('현재 앱');
+    fireEvent.click(screen.getAllByText('탐색')[0]!); // 탭
+    await press('탐색 시작');
+    expect(calls).toContainEqual(['explore', { deviceId: 'DEVICE0001', app: 'com.example.shop', steps: 60, avoid: [] }]);
+    await emit({ type: 'done', endedBy: 'budget', steps: 60, screens: 10, moves: 20 });
+    await press('그래프 보기');
+    expect(calls).toContainEqual(['load', 'e1']);
+    expect(await screen.findByRole('toolbar', { name: '그래프 보기' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Inspector' })).toBeNull(); // 지도는 넓게
+  });
+
+  it('graphs 가 없으면 두 탭이 없다', async () => {
+    render(<Workspace api={{ ...rest, onEvent: () => () => {} } as unknown as StudioApi} />);
+    await screen.findByRole('region', { name: '세션' });
+    expect(screen.queryByRole('region', { name: '탐색' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '그래프' })).toBeNull();
+  });
+});

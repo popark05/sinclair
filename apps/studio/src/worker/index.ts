@@ -19,6 +19,8 @@ import * as runnerModule from '@sinclair/runner';
 import { installRunnerBridge } from './runner-bridge.ts';
 import { createTestRunManager } from './test-runs.ts';
 import { createTraceReader } from './trace-reader.ts';
+import { createExplorationManager } from './explorations.ts';
+import { createGraphReader } from './graph-reader.ts';
 
 // 사용자 테스트 파일의 '@sinclair/runner' 를 이 프로세스의 러너 인스턴스로(test() 레지스트리가 하나여야 runTests 가 그 파일의 테스트를 본다)
 installRunnerBridge(runnerModule as unknown as Record<string, unknown>);
@@ -89,10 +91,17 @@ const traces = createTraceReader();
 let liveServer: Promise<LiveServer> | undefined;
 const live = (): Promise<LiveServer> => (liveServer ??= startLiveServer({ openStream: async (id) => { const c = await devices(); if (!c.openStream) throw new Error('실시간 화면이 없는 연결'); return c.openStream(id, { maxSize: 1280, bitRate: 6_000_000 }); } }));
 const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
+const graphs = createGraphReader();
+const explorations = createExplorationManager({
+  engineFor,
+  platformOf: async (deviceId) => (await (await devices()).listDevices()).find((d) => d.id === deviceId)?.platform, // 웹 기기 포함 목록
+  emit: (exploreId, payload) => send({ type: 'event', event: { kind: 'explore', exploreId, payload } }),
+});
 
 async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest['kind']]> {
   if (req.kind === 'agent-status') return agentStatus();
   if (req.kind === 'session-start' && testRuns.busy()) throw new Error('테스트 실행이 도는 중 — 끝난 뒤 세션');
+  if (req.kind === 'session-start' && explorations.busy()) throw new Error('탐색이 도는 중 — 끝난 뒤 세션');
   if (req.kind === 'session-start') return sessions.start(req.deviceId, req.goal, { ...(req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}), ...(req.testsDir ? { appNotes: createAppNotes(path.join(req.testsDir, APP_NOTES_DIR), req.restartApp ? { defaultApp: req.restartApp } : {}) } : {}) });
   if (req.kind === 'session-stop') { await sessions.stop(req.sessionId); return null; }
   if (req.kind === 'session-assert') return sessions.assert(req.deviceId, req.statement);
@@ -122,7 +131,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     if (req.kind === 'recording-delete') { await deleteRecording({ controlPlane, key: req.key }); return null; }
     if (req.kind === 'recording-restore') return restoreRecording({ controlPlane, key: req.key });
     if (req.kind === 'recording-replay') {
-      if (sessions.busy() || testRuns.busy()) throw new Error('세션·테스트 실행이 도는 중 — 끝난 뒤 재생');
+      if (sessions.busy() || testRuns.busy() || explorations.busy()) throw new Error('세션·테스트 실행·탐색이 도는 중 — 끝난 뒤 재생');
       const { entry } = await openRecording({ controlPlane, key: req.key });
       return replayHere(await engineFor(req.deviceId), entry, { ...(req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}) });
     }
@@ -132,6 +141,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   if (req.kind === 'test-run-start') {
     if (!req.testsDir || !req.traceDir) throw new Error('테스트 폴더·트레이스 폴더 설정이 없음');
     if (sessions.busy()) throw new Error('에이전트 세션이 도는 중 — 끝난 뒤 실행');
+    if (explorations.busy()) throw new Error('탐색이 도는 중 — 끝난 뒤 실행');
     return testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: req.file, traceDir: req.traceDir, ...(req.only ? { only: req.only } : {}), ...(req.stepMode ? { stepMode: true } : {}), ...(req.pauseOnFailure ? { pauseOnFailure: true } : {}), ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) });
   }
   if (req.kind === 'test-run-stop') { testRuns.stop(req.runId); return null; }
@@ -142,6 +152,20 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   }
   if (req.kind === 'trace-file') return traces.file(req.handle, req.attemptId, req.file);
   if (req.kind === 'test-run-resume') { testRuns.resume(req.runId, req.mode); return null; }
+  // 탐색·화면 그래프(studio-graph)
+  if (req.kind === 'explore-start') {
+    if (!req.graphsDir) throw new Error('그래프 폴더가 없음');
+    if (sessions.busy() || testRuns.busy()) throw new Error('세션·테스트 실행이 도는 중 — 끝난 뒤 탐색');
+    return explorations.start({ deviceId: req.deviceId, app: req.app, steps: req.steps, avoid: req.avoid, graphsDir: req.graphsDir });
+  }
+  if (req.kind === 'explore-stop') { explorations.stop(req.exploreId); return null; }
+  if (req.kind === 'graph-list') return req.graphsDir ? graphs.list(req.graphsDir) : [];
+  if (req.kind === 'graph-load') {
+    const dir = req.dir ?? (req.id && req.graphsDir ? path.join(req.graphsDir, req.id) : undefined);
+    if (!dir) throw new Error('그래프 위치가 없음');
+    return graphs.load(dir);
+  }
+  if (req.kind === 'graph-shot') return graphs.shot(req.handle, req.screen);
   const c = await devices();
   if (req.kind === 'connection') return c.connection;
   switch (req.kind) {

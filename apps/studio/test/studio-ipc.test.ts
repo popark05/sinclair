@@ -104,4 +104,19 @@ describe('studio IPC 계약', () => {
     expect(parseStudioRequest({ kind: 'trace-file', handle: 'h1', attemptId: 'a-1', file: '000.png' })).toEqual({ kind: 'trace-file', handle: 'h1', attemptId: 'a-1', file: '000.png' });
     for (const bad of [{ kind: 'trace-load', dir: '/etc' }, { kind: 'trace-load', runId: '../x' }, { kind: 'trace-file', handle: 'h', attemptId: 'a', file: '../x.png' }]) expect(parseStudioRequest(bad)).toBeUndefined();
   });
+
+  it('탐색·그래프(studio-graph): 앱은 꼭 있어야 하고, 렌더러가 보낸 폴더는 버린다', () => {
+    const start = { kind: 'explore-start', deviceId: 'D', app: 'com.example.shop', steps: 60, avoid: ['로그아웃'] };
+    expect(parseStudioRequest({ ...start, graphsDir: '/etc' })).toEqual(start);
+    expect(parseStudioRequest({ ...start, app: 'https://shop.example.com/' })).toMatchObject({ app: 'https://shop.example.com/' });
+    for (const bad of [{ app: undefined }, { app: '' }, { app: 'com.app;reboot' }, { app: 'file:///etc/passwd' }, { deviceId: '' }, { steps: 0 }, { steps: 2001 }, { steps: 1.5 }, { steps: '60' }, { avoid: undefined }, { avoid: [''] }, { avoid: [3] }, { avoid: Array(101).fill('x') }]) expect(parseStudioRequest({ ...start, ...bad }), JSON.stringify(bad)).toBeUndefined();
+    expect(parseStudioRequest({ kind: 'explore-stop', exploreId: '20261230-130000-ab12cd' })).toEqual({ kind: 'explore-stop', exploreId: '20261230-130000-ab12cd' });
+    expect(parseStudioRequest({ kind: 'graph-list', graphsDir: '/' })).toEqual({ kind: 'graph-list' });
+    expect(parseStudioRequest({ kind: 'graph-load', id: 'g-1', dir: '/etc', graphsDir: '/' })).toEqual({ kind: 'graph-load', id: 'g-1' });
+    expect(parseStudioRequest({ kind: 'graph-shot', handle: 'h-1', screen: 's1' })).toEqual({ kind: 'graph-shot', handle: 'h-1', screen: 's1' });
+    for (const bad of [{ kind: 'explore-stop' }, { kind: 'graph-load', dir: '/etc' }, { kind: 'graph-load', id: '../x' }, { kind: 'graph-shot', handle: 'h', screen: '../x' }]) expect(parseStudioRequest(bad), JSON.stringify(bad)).toBeUndefined();
+    const ev = { type: 'event', event: { kind: 'explore', exploreId: 'e', payload: { type: 'progress', steps: 1, screens: 1, moves: 0 } } };
+    expect(parseFromWorker(ev)).toEqual(ev);
+    expect(parseFromWorker({ type: 'event', event: { kind: 'explore', payload: {} } })).toBeUndefined();
+  });
 });

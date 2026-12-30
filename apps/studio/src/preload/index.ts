@@ -1,6 +1,6 @@
 // preload(CJS, 샌드박스): 렌더러에 StudioApi 만 노출한다. ipcRenderer 자체는 넘기지 않는다.
 import { contextBridge, ipcRenderer } from 'electron';
-import { STUDIO_CHANNELS, type ConnectionInfo, type StudioApi, type StudioDevice, type StudioSnapshot, type WorkerStatus, type AgentStatus, type JudgeView, type StudioEvent, type TraceLoad, type TraceFileView } from '../shared/studio-ipc.ts';
+import { STUDIO_CHANNELS, type ConnectionInfo, type StudioApi, type StudioDevice, type StudioSnapshot, type WorkerStatus, type AgentStatus, type JudgeView, type StudioEvent, type TraceLoad, type TraceFileView, type GraphLoad, type GraphShotView, type GraphSummaryView } from '../shared/studio-ipc.ts';
 import type { UpdateStatus } from '../shared/update.ts';
 
 const api: StudioApi = {
@@ -67,6 +67,14 @@ const api: StudioApi = {
     load: (runId) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'trace-load', runId }) as Promise<TraceLoad>,
     openDir: () => ipcRenderer.invoke(STUDIO_CHANNELS.traceOpenDir) as Promise<TraceLoad | null>,
     file: (handle, attemptId, file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'trace-file', handle, attemptId, file }) as Promise<TraceFileView>,
+  },
+  graphs: {
+    explore: (input) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'explore-start', ...input }) as Promise<{ exploreId: string }>,
+    stop: async (exploreId) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'explore-stop', exploreId }); },
+    list: () => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-list' }) as Promise<GraphSummaryView[]>,
+    load: (id) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-load', id }) as Promise<GraphLoad>,
+    openDir: () => ipcRenderer.invoke(STUDIO_CHANNELS.graphOpenDir) as Promise<GraphLoad | null>,
+    shot: (handle, screen) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-shot', handle, screen }) as Promise<GraphShotView | null>,
   },
   testRun: {
     list: (file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'test-list', file }) as Promise<Array<{ name: string; skip: boolean }>>,
