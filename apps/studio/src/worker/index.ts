@@ -2,7 +2,7 @@
 // Electron 의 Node(BoringSSL)가 아니라 순정 Node 라 TLS·사내망 CA·네이티브 모듈(node-usb) 경로가 runner-agent 와 같다.
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
-import { createAndroidBackend, createDeviceServer, createIosBackend, defaultDiscoveryFile, devicectlApps, devicectlCrashes, devicectlLocked, iosLauncherFromEnv } from '@sinclair/device-layer';
+import { createAndroidBackend, createDeviceServer, createIosBackend, defaultDiscoveryFile, devicectlApps, devicectlCrashes, devicectlLocked, iosLauncherFromEnv, iosSimulatorsFromEnv } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
 import { agentFromEnv, APP_NOTES_DIR, createAppNotes, claudeOptionsFromEnv, probeClaude, DEFAULT_AGENT_MODEL } from '@sinclair/agent';
 import type { Engine } from '@sinclair/protocol';
@@ -40,9 +40,9 @@ const devices = (): Promise<ReturnType<typeof withWebDevice>> => (connection ??=
   openOwn: async () => {
     const apk = helperApk();
     const backend = createAndroidBackend({ dadb: { includeEmulators: true }, ...(apk ? { helperApkPath: apk } : {}) });
-    // iOS(ios-backend 05): macOS 에서만. 러너 빌드는 SINCLAIR_IOS_XCTESTRUN 또는 리포 빌드 산출물
+    // iOS(ios-backend 05·08): macOS 에서만, 켜져 있는 시뮬레이터도(Android 에뮬레이터처럼). 러너 빌드는 SINCLAIR_IOS_XCTESTRUN 또는 리포 빌드 산출물
     const apps = devicectlApps();
-    const ios = process.platform === 'darwin' ? createIosBackend({ launcher: iosLauncherFromEnv(process.env).launcher, appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked(), crashes: devicectlCrashes() }) : undefined;
+    const ios = process.platform === 'darwin' ? createIosBackend({ launcher: iosLauncherFromEnv(process.env).launcher, simulators: iosSimulatorsFromEnv(process.env), appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked(), crashes: devicectlCrashes() }) : undefined;
     const server = createDeviceServer([backend, ...(ios ? [ios] : [])]);
     return { rpc: rpcOverDispatcher(server), openStream: (id, o) => server.openStream!(id, o), close: async () => { await backend.close(); await ios?.close(); } };
   },

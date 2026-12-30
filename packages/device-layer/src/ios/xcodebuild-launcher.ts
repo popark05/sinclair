@@ -48,9 +48,9 @@ export function killLiveRunners(): number {
 
 export function xcodebuildLauncher(opts: XcodebuildLauncherOptions): IosRunnerLauncher {
   return {
-    async start(udid, token, hooks) {
+    async start(udid, token, hooks, port = IOS_RUNNER_PORT) {
       const child = spawn(opts.xcodebuild ?? 'xcodebuild', xcodebuildArgs(opts.xctestrun, udid), {
-        env: { ...process.env, TEST_RUNNER_SINCLAIR_TOKEN: token, TEST_RUNNER_SINCLAIR_PORT: String(IOS_RUNNER_PORT) },
+        env: { ...process.env, TEST_RUNNER_SINCLAIR_TOKEN: token, TEST_RUNNER_SINCLAIR_PORT: String(port) },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       liveRunners.add(child);

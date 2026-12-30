@@ -2,16 +2,23 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import * as path from 'node:path';
-import { noLauncher, type IosRunnerLauncher } from './ios-backend.ts';
+import { missingLauncher, noLauncher, type IosRunnerLauncher } from './ios-backend.ts';
+import { simctlSimulators, type IosSimulators } from './simulators.ts';
 import { xcodebuildLauncher } from './xcodebuild-launcher.ts';
 
 /** 리포 체크아웃의 러너 빌드 산출물 폴더 */
 export const REPO_IOS_RUNNER_PRODUCTS = path.resolve(import.meta.dirname, '../../ios-runner/build/Build/Products');
 
 export function resolveXctestrun(env: NodeJS.ProcessEnv, productsDir: string = REPO_IOS_RUNNER_PRODUCTS): string | undefined {
-  if (env.SINCLAIR_IOS_XCTESTRUN) return env.SINCLAIR_IOS_XCTESTRUN;
+  return env.SINCLAIR_IOS_XCTESTRUN || newestBuild(productsDir, 'iphoneos');
+}
+/** 시뮬레이터용 러너 빌드(build.sh --simulator). 실기기용과 다른 파일이다 */
+export function resolveSimulatorXctestrun(env: NodeJS.ProcessEnv, productsDir: string = REPO_IOS_RUNNER_PRODUCTS): string | undefined {
+  return env.SINCLAIR_IOS_SIM_XCTESTRUN || newestBuild(productsDir, 'iphonesimulator');
+}
+function newestBuild(productsDir: string, platform: 'iphoneos' | 'iphonesimulator'): string | undefined {
   if (!existsSync(productsDir)) return undefined;
-  const found = readdirSync(productsDir).filter((f) => f.endsWith('.xctestrun') && f.includes('iphoneos')).map((f) => path.join(productsDir, f));
+  const found = readdirSync(productsDir).filter((f) => f.endsWith('.xctestrun') && f.includes(platform)).map((f) => path.join(productsDir, f));
   return found.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
 }
 
@@ -47,4 +54,11 @@ export function iosLauncherFromEnv(env: NodeJS.ProcessEnv, opts: { productsDir?:
     return { launcher: { async start() { throw new Error(msg); } }, xctestrun, expiresAt };
   }
   return { launcher: xcodebuildLauncher({ xctestrun, ...(opts.log ? { log: opts.log } : {}) }), xctestrun, ...(expiresAt ? { expiresAt } : {}) };
+}
+
+const NO_SIMULATOR_BUILD = '시뮬레이터용 iOS 러너 빌드가 없음 — packages/device-layer/ios-runner/build.sh --simulator 로 빌드하거나 SINCLAIR_IOS_SIM_XCTESTRUN 에 .xctestrun 경로를 지정';
+/** 켜져 있는 시뮬레이터를 쓸 준비. 빌드가 없으면 목록에는 보이되 빌드 안내가 붙는다. 서명이 없어 만료도 없다 */
+export function iosSimulatorsFromEnv(env: NodeJS.ProcessEnv, opts: { productsDir?: string; log?: (line: string) => void; only?: string } = {}): IosSimulators {
+  const xctestrun = resolveSimulatorXctestrun(env, opts.productsDir);
+  return simctlSimulators({ launcher: xctestrun ? xcodebuildLauncher({ xctestrun, ...(opts.log ? { log: opts.log } : {}) }) : missingLauncher(NO_SIMULATOR_BUILD), ...(opts.only ? { only: opts.only } : {}) });
 }

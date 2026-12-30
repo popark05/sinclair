@@ -19,6 +19,15 @@ Xcode 와 XcodeGen(`brew install xcodegen`)이 필요합니다. `.xcodeproj` 는
 
 실기기는 개발자 모드를 켜고 이 Mac 을 신뢰해야 합니다. 개인(무료) 팀 서명은 7일마다 다시 빌드해야 하고, 처음 설치 뒤 iPhone 설정 → 일반 → VPN 및 기기 관리에서 개발자 앱을 신뢰합니다.
 
+### 시뮬레이터
+
+`./build.sh --simulator` 로 한 번 빌드해 두면 켜져 있는 시뮬레이터가 iPhone 과 같은 기기 목록에 "iPhone 17 (시뮬레이터)" 처럼 나옵니다. 빌드는 실기기용과 따로 찾습니다(`SINCLAIR_IOS_SIM_XCTESTRUN`, 없으면 이 폴더의 산출물). 켜고 끄는 것은 Simulator 앱이나 `xcrun simctl boot` 로 합니다.
+
+- Studio 는 늘 보여 줍니다. `sinclair-agent run`·`daemon` 은 실기기로 확인할 Run 을 시뮬레이터가 받지 않게 `--ios-simulators on` 일 때만, 또는 `--device <시뮬레이터 UDID>` 로 고른 것만 씁니다.
+- 실제 iPhone 과 달리 `app.reset` 이 됩니다: 앱을 떠 두고 지운 뒤 다시 설치합니다(데이터·설정·권한이 처음으로, 키체인은 남음). 시스템 앱은 안 됩니다. 위치·마이크·연락처·캘린더·사진 권한은 미리 허용·거부할 수 있습니다.
+- 실시간 화면은 없습니다(Studio 는 화면 사진으로 봅니다). 볼륨 버튼도 없습니다.
+- 러너는 이 Mac 의 빈 포트를 그대로 엽니다. 요청마다 실행할 때 만든 토큰이 있어야 하지만, 같은 네트워크에서 포트 자체는 보입니다. macOS 방화벽이 연결 허용을 물을 수 있습니다.
+
 ## 확인
 
 ```bash

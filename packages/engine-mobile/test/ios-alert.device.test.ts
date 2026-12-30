@@ -2,16 +2,17 @@
 /**
  * 실기기(opt-in): 실제 iPhone 에서 시스템 알림창이 트리에 보이고, 가려진 앱은 누르지도 입력하지도 않으며, 창의 버튼은 눌린다.
  *   SINCLAIR_IOS_XCTESTRUN=<경로> SINCLAIR_IOS_RUNNER_APP=dev.sinclair.<이름>.runner npx vitest run packages/engine-mobile/test/ios-alert.device.test.ts
+ * 시뮬레이터: SINCLAIR_TEST_SIMULATOR=1 (러너는 ios-runner/build.sh --simulator)
  * 러너의 호스트 앱이 알림 권한을 요청한다. iOS 는 앱마다 한 번만 물으므로 다시 돌리려면 그 앱을 지운다(다음 실행이 다시 깐다):
  *   xcrun devicectl device uninstall app --device <udid> dev.sinclair.<이름>.runner
  * 창에 답하지 않은 채 앱을 지우면 다음 요청이 뜨지 않으니(iOS 18) 답하고 지운다.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createDeviceServer, createIosBackend, iosLauncherFromEnv } from '@sinclair/device-layer';
+import { createDeviceServer, type createIosBackend } from '@sinclair/device-layer';
 import { systemAlertOf, type Engine } from '@sinclair/protocol';
 import { createMobileEngine, rpcOverDispatcher } from '../src/index.ts';
+import { openIos, runnerApp as app } from './open-ios.ts';
 
-const app = process.env.SINCLAIR_IOS_RUNNER_APP;
 const START_MS = 180_000;
 const APPEAR_MS = 10_000;
 
@@ -23,8 +24,9 @@ describe.skipIf(!app)('실기 iPhone 시스템 알림창', () => {
   const alertNow = async () => systemAlertOf((await engine.observe()).root);
 
   beforeAll(async () => {
-    backend = createIosBackend({ launcher: iosLauncherFromEnv(process.env).launcher });
-    deviceId = (await backend.listDevices())[0]!.id;
+    const ios = await openIos();
+    backend = ios.backend;
+    deviceId = ios.deviceId;
     engine = createMobileEngine(rpcOverDispatcher(createDeviceServer([backend])), { deviceId, appId: app! });
     await engine.session!.restart();
   }, START_MS);
