@@ -2,8 +2,9 @@
 // 계약(Android 헬퍼와 같은 모양): GET /ping·/dump·/snapshot·/app/foreground, POST /action·/app. 러너는 포인트, 호스트는 픽셀 — 여기서 배율로 바꾼다.
 // 앱 위에 시스템 알림창이 떠 있으면 /dump·/snapshot 이 alert 로 따로 주고, type·key 는 409 로 거부한다.
 import * as http from 'node:http';
-import type { Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import type { Point, SemanticNode, SnapshotResult, SystemUi } from '@sinclair/protocol';
 import { toSemanticTree, type IosElement } from './ios-tree.ts';
+import { iosSystemUi } from './system-bars.ts';
 
 export interface IosRunnerPing { ok: boolean; version: string; iosVersion: string; model: string; screen: { width: number; height: number }; scale: number }
 export const IOS_RUNNER_PORT = 22087;
@@ -29,6 +30,11 @@ export class IosRunnerClient {
     const scale = await this.ensureScale();
     const r = await this.request('GET', `/dump${bundleId ? `?bundleId=${encodeURIComponent(bundleId)}` : ''}`) as { root: IosElement; alert?: IosElement };
     return toSemanticTree(r.root, scale, r.alert);
+  }
+  /** 막대의 자리와 키보드(spec 0006). 키보드는 앱 트리에 원소로 있다 */
+  async systemUi(): Promise<SystemUi | undefined> {
+    const scale = await this.ensureScale();
+    return iosSystemUi((await this.request('GET', '/dump') as { root: IosElement }).root, scale);
   }
   async snapshot(): Promise<Omit<SnapshotResult, 'capturedAt'>> {
     const scale = await this.ensureScale();

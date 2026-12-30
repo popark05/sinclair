@@ -13,6 +13,7 @@ import { HELPER_PACKAGE, HELPER_SERVICE, HELPER_VERSION, HelperHttpError, Helper
 import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
 import { holdUsb, type UsbHold, type UsbHoldOptions } from './usb-hold.ts';
+import { readSystemBars } from './system-bars.ts';
 import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException } from '../adb/errors.ts';
 import type { UsbBackend } from '../adb/transport/usb-discovery.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
@@ -488,6 +489,10 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     const sh = async (cmd: string) => (await dadbFor(id).shell(cmd)).output;
     return parseForegroundApp(await sh('dumpsys activity activities | grep -m1 -E "topResumedActivity=|mResumedActivity:"')) ?? parseForegroundApp(await sh('dumpsys window | grep -m1 mCurrentFocus='));
   };
+  const keyboardShown = async (id: string): Promise<boolean | undefined> => {
+    const m = /\bmInputShown=(true|false)\b/.exec(await run(id, 'dumpsys input_method'));
+    return m ? m[1] === 'true' : undefined;
+  };
   const runVoid = (deviceId: string, command: string) => run(deviceId, command).then(() => undefined);
   const stopApp = async (id: string, appId: string): Promise<void> => {
     await runVoid(id, `am force-stop ${shellQuote(appId)}`);
@@ -610,10 +615,12 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     },
     button: (id, name) => input(id, `keyevent ${BUTTON_KEYCODES[name]}`),
     // 화면 키보드: InputMethodManagerService 의 mInputShown. 그 줄이 없는 기기·버전이면 모른다(undefined) — 에이전트는 그러면 키보드를 내리지 않는다
-    keyboardShown: async (id) => {
-      const out = await run(id, 'dumpsys input_method');
-      const m = /\bmInputShown=(true|false)\b/.exec(out);
-      return m ? m[1] === 'true' : undefined;
+    keyboardShown: (id) => keyboardShown(id),
+    systemUi: async (id) => {
+      const found = await readSystemBars(async (cmd) => (await dadbFor(id).shell(cmd)).output);
+      if (!found) return undefined;
+      const shown = await keyboardShown(id).catch(() => undefined);
+      return { platform: 'android', ...found, ...(shown === undefined ? {} : { keyboardShown: shown }) };
     },
     // 앞 화면 앱: resumed 액티비티(안드로이드 10+ topResumedActivity, 그 전 mResumedActivity), 없으면 포커스 창. 출력이 커서 grep 으로 줄만
     foregroundApp: (id) => foreground(id),

@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { decodePng, encodePng } from '@sinclair/agent';
-import type { Engine, Observation, ObserveOptions, SemanticNode } from '@sinclair/protocol';
+import type { Engine, Observation, ObserveOptions, SemanticNode, SystemUi } from '@sinclair/protocol';
 import { FakeEngine } from '@sinclair/protocol/testing';
 import { AssertionError, createScreen, expect, runTests, type ScreenshotOptions, type ScreenshotWrite } from '../src/index.ts';
 import type { ScreenshotContext } from '../src/screenshot.ts';
@@ -23,16 +23,19 @@ const CLOCK: Box = { ref: '@2', role: 'text', text: '12:00', rect: { x: 40, y: 5
 class PaintEngine extends FakeEngine {
   boxes: Box[];
   observed = 0;
+  /** 휴대폰 흉내: 막대의 자리와 키보드. root 는 창(대화상자)이 떠 트리 루트가 화면보다 작을 때 */
+  system: SystemUi | undefined;
+  windowRect = { x: 0, y: 0, width: WIDTH, height: HEIGHT };
   onObserve: ((n: number, o?: ObserveOptions) => void) | undefined;
   constructor(boxes: Box[], private readonly scale = 1) { super({ root: { ref: '@0', role: 'root' } }); this.boxes = boxes; }
   private tree(): SemanticNode {
-    return { ref: '@0', role: 'root', name: '문서 제목', rect: { x: 0, y: 0, width: WIDTH, height: HEIGHT }, children: this.boxes.map((b) => ({ ref: b.ref, role: b.role ?? 'text', ...(b.text ? { text: b.text } : {}), ...(b.value ? { value: b.value } : {}), ...(b.secure ? { states: { secure: true } } : {}), rect: b.rect })) };
+    return { ref: '@0', role: 'root', name: '문서 제목', rect: this.windowRect, children: this.boxes.map((b) => ({ ref: b.ref, role: b.role ?? 'text', ...(b.text ? { text: b.text } : {}), ...(b.value ? { value: b.value } : {}), ...(b.secure ? { states: { secure: true } } : {}), rect: b.rect })) };
   }
   override async observe(o?: ObserveOptions): Promise<Observation> {
     this.onObserve?.(++this.observed, o);
     this.setRoot(this.tree());
     const base = await super.observe(o);
-    return o?.pixels ? { ...base, pixels: this.paint(), atomic: false } : base;
+    return o?.pixels ? { ...base, pixels: this.paint(), atomic: false, ...(o.system && this.system ? { system: this.system } : {}) } : base;
   }
   paint(): Uint8Array {
     const w = WIDTH * this.scale, h = HEIGHT * this.scale, rgb = new Uint8Array(w * h * 3).fill(255);
@@ -87,6 +90,15 @@ describe('toHaveScreenshot 판정', () => {
     vexpect(pixel(r.artifacts['1-diff']!, 6, 6)).toEqual([255, 0, 0]);
   });
 
+  it('옅은 바탕색만 바뀌어도 잡는다: 회색 버튼 → 연분홍(실기 iPhone 에서 허용치 0.2 로는 놓쳤다)', async () => {
+    const gray: Box = { ...BUTTON, color: [233, 233, 234] };
+    await approve([gray]);
+    await run(new PaintEngine([gray]), 'none').check('home');
+    const pink = () => run(new PaintEngine([{ ...gray, color: [245, 208, 208] }]), 'none');
+    vexpect((await failure(pink().check('home'))).message).toContain('200픽셀');
+    await pink().check('home', { threshold: 0.1 }); // 이만큼만 낮춰서는 놓친다
+  });
+
   it('늦게 그려지는 화면은 기한 안에서 기다렸다 통과한다', async () => {
     await approve([BUTTON]);
     const engine = new PaintEngine([]);
@@ -130,13 +142,11 @@ describe('toHaveScreenshot 판정', () => {
     vexpect(engine.observed).toBe(0);
   });
 
-  it('.not 과 휴대폰, 러너 밖의 expect 는 unsupported-action', async () => {
+  it('.not 과 러너 밖의 expect 는 unsupported-action', async () => {
     const engine = new PaintEngine([BUTTON]);
     const r = run(engine, 'missing');
     vexpect(await failure(expect(r.screen.getByRole('button'), { screenshot: r.context }).not.toHaveScreenshot('home'))).toMatchObject({ code: 'unsupported-action' });
     vexpect(await failure(expect(r.screen).toHaveScreenshot('home'))).toMatchObject({ code: 'unsupported-action' });
-    const mobile = new Proxy({} as Engine, { get: (_, p) => (p === 'name' ? 'mobile' : Reflect.get(engine, p, engine)) });
-    vexpect(await failure(run(mobile, 'missing').check('home'))).toMatchObject({ code: 'unsupported-action' });
   });
 });
 
@@ -207,6 +217,18 @@ describe('덮기', () => {
     vexpect(e.message).toContain('찾지 못한 mask');
   });
 
+  it('요소 위에 떠 있는 도구 막대는 덮어야 빠진다: 덮으면 막대가 바뀌어도 통과하고 요소의 변화는 잡는다(iOS 27 Safari)', async () => {
+    const view: Box = { ref: '@5', role: 'button', rect: { x: 0, y: 0, width: WIDTH, height: HEIGHT }, color: [255, 255, 255] };
+    const back = (color: Rgb): Box => ({ ref: '@6', role: 'text', text: '뒤로', rect: { x: 4, y: 32, width: 6, height: 4 }, color });
+    const content = (color: Rgb): Box => ({ ref: '@7', text: '담기', rect: { x: 10, y: 10, width: 10, height: 5 }, color });
+    const bar = { maskRegions: [{ x: 0, y: 30, width: WIDTH, height: 10 }] };
+    const shown = (toolbar: Rgb, body: Rgb = BLUE) => run(new PaintEngine([view, content(body), back(toolbar)]), 'none');
+    await failure(run(new PaintEngine([view, content(BLUE), back([200, 200, 203])]), 'missing').checkButton('page', bar));
+    await shown([40, 40, 40]).checkButton('page', bar);
+    vexpect((await failure(shown([40, 40, 40], GREEN).checkButton('page', bar))).message).toContain('50픽셀');
+    vexpect((await failure(shown([40, 40, 40]).checkButton('page'))).message).toContain('기준과 다름');
+  });
+
   it('비밀번호 칸과 비밀값이 보이는 요소는 시키지 않아도 덮는다', async () => {
     const password: Box = { ref: '@3', role: 'textbox', secure: true, rect: { x: 5, y: 20, width: 20, height: 8 }, color: RED };
     const id: Box = { ref: '@4', role: 'textbox', value: 'qa-user-1', rect: { x: 30, y: 20, width: 20, height: 8 }, color: RED };
@@ -235,6 +257,62 @@ describe('덮기', () => {
     const png = fs.readFileSync(baseline('login'));
     vexpect(pixel(png, 31, 21)).toEqual([...MASK]);
     vexpect(pixel(png, 6, 21)).toEqual([255, 255, 255]);
+  });
+});
+
+describe('휴대폰', () => {
+  const BAR = { x: 0, y: 0, width: WIDTH, height: 4 }, HANDLE = { x: 0, y: 37, width: WIDTH, height: 3 };
+  const time = (color: Rgb): Box => ({ ref: '@8', text: '9:41', rect: { x: 2, y: 1, width: 8, height: 2 }, color });
+  const phone = (boxes: Box[], over: Partial<SystemUi> = {}, scale = 1) => {
+    const e = new PaintEngine(boxes, scale);
+    e.system = { platform: 'android', screen: { width: WIDTH, height: HEIGHT }, bars: [BAR, HANDLE], keyboardShown: false, ...over };
+    return e;
+  };
+  const file = (platform = 'android', size = `${WIDTH}x${HEIGHT}`) => path.join(dir, 'a.sinclair.ts-screenshots', `home.${platform}-${size}.png`);
+
+  it(`시계가 바뀌어도 20번 이어서 통과하고, 버튼 색 하나를 바꾸면 20번 모두 실패한다`, async () => {
+    await failure(run(phone([time(RED), BUTTON]), 'missing').check('home'));
+    vexpect(pixel(fs.readFileSync(file()), 3, 1)).toEqual([...MASK]);
+    vexpect(pixel(fs.readFileSync(file()), 30, 38)).toEqual([...MASK]);
+    for (let i = 0; i < 20; i++) {
+      const minute = time([i * 10, 90, 200 - i]);
+      await run(phone([minute, BUTTON]), 'none').check('home');
+      vexpect((await failure(run(phone([minute, { ...BUTTON, color: GREEN }]), 'none').check('home', { timeoutMs: 0 }))).message).toContain('200픽셀');
+    }
+  });
+
+  it('기준은 엔진 이름이 아니라 플랫폼과 해상도로 나눈다', async () => {
+    await failure(run(phone([BUTTON], { platform: 'ios' }), 'missing').check('home'));
+    await failure(run(phone([BUTTON], {}, 2), 'missing').check('home'));
+    vexpect([file('ios'), file('android', `${WIDTH * 2}x${HEIGHT * 2}`)].map((f) => fs.existsSync(f))).toEqual([true, true]);
+    const e = await failure(run(phone([BUTTON]), 'none').check('home'));
+    vexpect(e.message).toContain(`home.ios-${WIDTH}x${HEIGHT}.png`);
+  });
+
+  it('키보드가 떠 있으면 찍지 않고, 내려가면 통과한다', async () => {
+    const up = phone([BUTTON], { keyboardShown: true });
+    vexpect((await failure(run(up, 'missing').check('home'))).message).toContain('키보드를 내린 뒤');
+    vexpect(fs.existsSync(file())).toBe(false);
+    await failure(run(phone([BUTTON]), 'missing').check('home'));
+    const later = phone([BUTTON], { keyboardShown: true });
+    later.onObserve = (n) => { if (n === 3) later.system = { ...later.system!, keyboardShown: false }; };
+    await run(later, 'none').check('home', { timeoutMs: 3_000 });
+  });
+
+  it('대화상자가 떠 트리 루트가 화면보다 작아도 요소의 자리를 화면 크기로 잰다', async () => {
+    const e = phone([BUTTON]);
+    e.windowRect = { x: 5, y: 5, width: 30, height: 20 };
+    await failure(run(e, 'missing').checkButton('home'));
+    const png = decodePng(fs.readFileSync(file()))!;
+    vexpect(png).toMatchObject({ width: 20, height: 10 });
+    vexpect([...png.data.subarray(0, 3)]).toEqual([...BLUE]);
+  });
+
+  it('그림과 화면의 방향이 다르거나 온통 까만 그림은 기준으로 삼지 않는다', async () => {
+    vexpect((await failure(run(phone([BUTTON], { screen: { width: HEIGHT, height: WIDTH } }), 'missing').check('home'))).message).toContain('방향이 다름');
+    const black: Box = { ref: '@9', rect: { x: 0, y: 0, width: WIDTH, height: HEIGHT }, color: [0, 0, 0] };
+    vexpect((await failure(run(phone([black]), 'missing').check('home'))).message).toContain('보안 화면');
+    vexpect(fs.existsSync(path.dirname(file()))).toBe(false);
   });
 });
 

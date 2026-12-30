@@ -67,6 +67,7 @@ describe('createIosBackend', () => {
     const { backend, runner } = await setup();
     expect(await backend.dumpUi(UDID)).toMatchObject({ role: 'root', children: [{ role: 'button', name: '설정', testId: 'settings', rect: { x: 30, y: 30 } }] });
     expect(await backend.snapshot(UDID)).toMatchObject({ atomic: false, screenshot: { base64: Buffer.from('PNG!').toString('base64') } });
+    expect(await backend.systemUi!(UDID)).toEqual({ platform: 'ios', screen: { width: 1242, height: 2688 }, bars: [{ x: 0, y: 0, width: 1242, height: 144 }, { x: 0, y: 2625, width: 1242, height: 63 }], keyboardShown: false });
     await backend.tap(UDID, { x: 300, y: 600 });
     await backend.text(UDID, 'qa');
     await backend.keys(UDID, ['KEYCODE_ENTER']);

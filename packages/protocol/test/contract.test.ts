@@ -140,6 +140,8 @@ describe('device.snapshot 계약 (스크린샷·트리 원자 캡처)', () => {
     expect(DEVICE_RPC_METHODS).toContain('device.snapshot');
     // 화면 키보드 표시 여부(agent 의 키보드 Incident 복구가 근거로 쓴다). 결과 { shown: boolean | null }, null 은 모름
     expect(DEVICE_RPC_METHODS).toContain('device.io.keyboard');
+    // 상태 표시줄·내비게이션 막대의 자리(스크린샷 비교가 덮는다, spec 0006). 결과 { system: SystemUi | null }, null 은 모름
+    expect(DEVICE_RPC_METHODS).toContain('device.screen.system');
     const atomic: SnapshotResult = {
       screenshot: { format: 'png', base64: 'iVBORw0KGgo=' },
       root: { ref: '@e0', role: 'group' },
@@ -176,6 +178,8 @@ describe('Engine.observe 옵션 계약', () => {
     expect(await engine.observe({ pixels: true, still: true })).toEqual(await engine.observe({ pixels: true }));
     expect(await engine.observe({ still: true })).not.toHaveProperty('pixels');
     expect(engine.stillCalls).toBe(1);
+    // 막대가 그림에 없는 엔진은 system 을 달라고 해도 싣지 않는다
+    expect(await engine.observe({ pixels: true, system: true })).not.toHaveProperty('system');
   });
 
   it('foreground 를 요청했을 때만 앞 화면 앱·키보드를 주고, 모르는 것은 뺀다(screen-vision 05: 그림을 보내도 되는 화면인지 정한다)', async () => {

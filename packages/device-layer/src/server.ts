@@ -79,6 +79,11 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
     const shown = b.keyboardShown ? await b.keyboardShown(id) : undefined;
     return { shown: shown ?? null };
   });
+  d.register('device.screen.system', async (p) => {
+    const id = str(p, 'deviceId');
+    const b = await find(id);
+    return { system: (b.systemUi ? await b.systemUi(id) : undefined) ?? null };
+  });
   d.register('device.apps.foreground', async (p) => {
     const id = str(p, 'deviceId');
     const b = await find(id);

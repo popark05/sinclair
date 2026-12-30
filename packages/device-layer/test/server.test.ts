@@ -148,6 +148,17 @@ describe('device.apps.clear · device.apps.permissions', () => {
   });
 });
 
+describe('device.screen.system', () => {
+  it('백엔드가 알면 { system }, 모르면(구현 없음·undefined) { system: null }', async () => {
+    const b = new FakeBackend();
+    const d = createDeviceServer([b]);
+    expect((await d.handle(req('device.screen.system', { deviceId: 'FAKE1' }))).result).toEqual({ system: null });
+    const system = { platform: 'android' as const, screen: { width: 100, height: 200 }, bars: [] };
+    Object.assign(b, { systemUi: async () => system });
+    expect((await d.handle(req('device.screen.system', { deviceId: 'FAKE1' }))).result).toEqual({ system });
+  });
+});
+
 describe('device.io.keyboard', () => {
   it('백엔드가 알면 { shown }, 모르면(구현 없음·undefined) { shown: null }', async () => {
     const b = new FakeBackend();

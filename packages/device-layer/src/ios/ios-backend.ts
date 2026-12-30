@@ -274,6 +274,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     async info(udid) { return toInfo(udid, await find(udid)); },
     async screenshot(udid) { const s = await repeatable(udid, (r) => r.snapshot()); return Buffer.from(s.screenshot.base64, 'base64'); },
     async dumpUi(udid): Promise<SemanticNode> { return repeatable(udid, (r) => r.dump()); },
+    async systemUi(udid) { return repeatable(udid, (r) => r.systemUi()); },
     async snapshot(udid): Promise<SnapshotResult> { const capturedAt = new Date().toISOString(); return { ...(await repeatable(udid, (r) => r.snapshot())), capturedAt }; },
     async tap(udid, p: Point) { await (await runner(udid)).tap(p); },
     async longPress(udid, p: Point, durationMs: number) { await (await runner(udid)).longPress(p, durationMs); },

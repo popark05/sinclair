@@ -10,7 +10,7 @@ import { summarize } from './summary.ts';
 export interface Region { x: number; y: number; width: number; height: number }
 
 export interface ScreenshotOptions {
-  /** 픽셀 하나의 색이 얼마나 달라도 같다고 볼지 0~1(기본 0.2) */
+  /** 픽셀 하나의 색이 얼마나 달라도 같다고 볼지 0~1(기본 0.05) */
   threshold?: number;
   /** 달라도 되는 픽셀 수(기본 0). maxDiffPixelRatio 도 주면 더 엄격한 쪽 */
   maxDiffPixels?: number;
@@ -18,7 +18,7 @@ export interface ScreenshotOptions {
   maxDiffPixelRatio?: number;
   /** 덮고 견줄 요소들(시각·광고처럼 매번 바뀌는 곳). 맞는 것을 모두 덮고, 화면에 없으면 덮지 않는다 */
   mask?: readonly Locator[];
-  /** 덮고 견줄 영역들. 단위는 요소의 rect 와 같다(웹은 뷰포트 CSS px). 요소를 견줘도 화면 기준이다 */
+  /** 덮고 견줄 영역들. 단위는 요소의 rect 와 같다(웹은 뷰포트 CSS px, 휴대폰은 기기 픽셀). 요소를 견줘도 화면 기준이다 */
   maskRegions?: readonly Region[];
   /** 기다리는 상한 ms(기본 15초) */
   timeoutMs?: number;
@@ -41,7 +41,8 @@ export interface ScreenshotContext {
 
 export const SCREENSHOT_TIMEOUT_MS = 15_000;
 const POLL_MS = 100;
-const THRESHOLD = 0.2;
+/** 0.2(흔한 기본값)와 0.1 은 옅은 바탕색 변화를 놓친다: 실기 iPhone 의 버튼 #e9e9ea → #f5d0d0 는 0.095 에서야 다르다. 되풀이해 찍은 페이지 그림은 픽셀까지 같아 이만큼 낮춰도 된다 */
+const THRESHOLD = 0.05;
 /** 덮는 색: 화면에 드문 자홍 — 덮은 자리임을 사람이 바로 알게 */
 const MASK_COLOR = [255, 0, 255] as const;
 
@@ -105,7 +106,7 @@ const boxKey = (r: Region | undefined): string => (r ? `${r.x},${r.y},${r.width}
 /** 트리에서 찾은 자리들: 견줄 요소 하나와 덮을 곳 */
 interface Places { target?: Region; missing?: string; covers: Region[] }
 
-function placesIn(root: SemanticNode, ctx: ScreenshotContext, locator: Locator | undefined, o: ScreenshotOptions): Places {
+function placesIn(root: SemanticNode, screen: Region, ctx: ScreenshotContext, locator: Locator | undefined, o: ScreenshotOptions): Places {
   const covers: Region[] = [];
   for (const m of o.mask ?? []) for (const n of nodesInTree(root, m)) if (n.rect) covers.push(n.rect);
   for (const n of flatten(root)) {
@@ -119,33 +120,52 @@ function placesIn(root: SemanticNode, ctx: ScreenshotContext, locator: Locator |
   if (!locator) return { covers };
   const nodes = nodesInTree(root, locator);
   if (nodes.length > 1) throw new EngineError('ambiguous', `${locator.describe()} 에 맞는 노드가 ${nodes.length}개: ${summarize(nodes)}. nth/first/testId/exact 로 좁히세요`, { candidates: nodes.length });
-  const rect = nodes[0]?.rect, screen = root.rect!;
+  const rect = nodes[0]?.rect;
   if (!nodes[0]) return { covers, missing: '화면에 없음' };
   if (!rect || rect.width <= 0 || rect.height <= 0) return { covers, missing: '화면에 자리가 없음' };
   const inside = rect.x >= screen.x && rect.y >= screen.y && rect.x + rect.width <= screen.x + screen.width && rect.y + rect.height <= screen.y + screen.height;
   return inside ? { covers, target: rect } : { covers, missing: '일부가 화면 밖에 있음 — 먼저 scrollIntoView 로 보이게 한다' };
 }
 
-type Capture = { ok: true; picture: Picture; screen: { width: number; height: number } } | { ok: false; why: string };
+type Capture = { ok: true; picture: Picture; platform: string; screen: { width: number; height: number } } | { ok: false; why: string };
+
+/** 덮은 곳 말고는 모두 까만가: Android 는 보안 화면(FLAG_SECURE)을 까맣게 찍는다. 그런 그림은 앱이 어떻게 바뀌어도 같다 */
+function allBlack(p: Picture): boolean {
+  let seen = false;
+  for (let i = 0; i < p.data.length; i += 4) {
+    const r = p.data[i]!, g = p.data[i + 1]!, b = p.data[i + 2]!;
+    if (r === MASK_COLOR[0] && g === MASK_COLOR[1] && b === MASK_COLOR[2]) continue;
+    if (r || g || b) return false;
+    seen = true;
+  }
+  return seen;
+}
 
 /** 화면 한 장: 멈춘 그림을 찍고, 덮을 곳을 칠하고, 요소면 잘라 낸다 */
 async function capture(ctx: ScreenshotContext, locator: Locator | undefined, o: ScreenshotOptions): Promise<Capture> {
-  const seen = await ctx.engine.observe({ pixels: true, still: true });
+  const seen = await ctx.engine.observe({ pixels: true, still: true, system: true });
   const bitmap = seen.pixels ? decodePng(seen.pixels) : undefined;
   if (!bitmap) throw new EngineError('device-error', '화면 그림을 읽지 못함(8비트 PNG 만 견줄 수 있다) — 견주지 않은 것을 통과로 넘기지 않는다');
-  if (!seen.root.rect?.width) throw new EngineError('device-error', '화면 크기를 몰라 그림에서 요소의 자리를 찾을 수 없음');
-  const places = placesIn(seen.root, ctx, locator, o);
+  const { system } = seen;
+  // 휴대폰은 창(대화상자)이 뜨면 트리 루트가 화면보다 작다: 기기가 알려 준 화면 크기로 잰다
+  const area: Region | undefined = system ? { x: 0, y: 0, ...system.screen } : seen.root.rect;
+  if (!area?.width) throw new EngineError('device-error', '화면 크기를 몰라 그림에서 요소의 자리를 찾을 수 없음');
+  const scale = bitmap.width / area.width;
+  if (system && Math.abs(bitmap.height - area.height * scale) > 2) return { ok: false, why: `그림(${bitmap.width}x${bitmap.height})과 화면(${area.width}x${area.height})의 방향이 다름 — 화면이 도는 중이거나 눕힌 화면을 지원하지 않는 기기` };
+  // 키보드는 추천 단어·대소문자 상태가 매번 다르고, 추천 단어에 입력한 글자가 보인다
+  if (system?.keyboardShown) return { ok: false, why: '화면 키보드가 떠 있음 — 키보드를 내린 뒤 견준다' };
+  const places = placesIn(seen.root, area, ctx, locator, o);
   if (seen.atomic !== true) {
     // 트리와 그림이 같은 순간이 아니다: 그림 앞뒤의 자리가 같을 때만 믿는다(옮겨 간 비밀번호 칸이 덮이지 않은 채 남지 않게)
-    const after = placesIn((await ctx.engine.observe()).root, ctx, locator, o);
+    const after = placesIn((await ctx.engine.observe()).root, area, ctx, locator, o);
     const key = (p: Places) => [boxKey(p.target), ...p.covers.map(boxKey)].join('|');
     if (key(places) !== key(after)) return { ok: false, why: '찍는 사이 요소가 움직임' };
   }
   if (locator && !places.target) return { ok: false, why: `${locator.describe()} 가 ${places.missing}` };
   const full = toPicture(bitmap);
-  const scale = bitmap.width / seen.root.rect.width;
-  for (const r of [...places.covers, ...(o.maskRegions ?? [])]) cover(full, r, scale);
-  return { ok: true, picture: places.target ? crop(full, places.target, scale) : full, screen: { width: bitmap.width, height: bitmap.height } };
+  for (const r of [...(system?.bars ?? []), ...places.covers, ...(o.maskRegions ?? [])]) cover(full, r, scale);
+  if (system && allBlack(full)) return { ok: false, why: '화면 그림이 온통 까맣다 — 캡처를 막은 보안 화면이거나 화면이 꺼져 있다' };
+  return { ok: true, picture: places.target ? crop(full, places.target, scale) : full, platform: system?.platform ?? ctx.engine.name, screen: { width: bitmap.width, height: bitmap.height } };
 }
 
 function checkOptions(name: string, o: ScreenshotOptions): void {
@@ -163,8 +183,6 @@ function checkOptions(name: string, o: ScreenshotOptions): void {
 export async function matchScreenshot(ctx: ScreenshotContext, locator: Locator | undefined, name: string, o: ScreenshotOptions = {}): Promise<void> {
   checkOptions(name, o);
   const { store, engine } = ctx;
-  // 휴대폰은 상태 표시줄(시계·배터리)이 매번 달라 아직 견주지 않는다(spec 0006 의 2단계)
-  if (engine.name === 'mobile') throw new EngineError('unsupported-action', 'toHaveScreenshot 은 아직 웹에서만 된다(휴대폰의 상태 표시줄 처리 전)');
   const what = `${locator ? locator.describe() : '화면'} 의 스크린샷 ${JSON.stringify(name)}`;
   const shot = ctx.nextShot();
   const keep = (role: ShotRole, p: Picture | undefined) => (p ? ctx.artifact(shot, role, toPng(p)) : undefined);
@@ -178,7 +196,7 @@ export async function matchScreenshot(ctx: ScreenshotContext, locator: Locator |
     const c = await capture(ctx, locator, o);
     if (!c.ok) { why = c.why; previous = undefined; } else {
       why = '';
-      const file = store.file({ testFile: ctx.testFile, name, platform: engine.name, ...c.screen });
+      const file = store.file({ testFile: ctx.testFile, name, platform: c.platform, ...c.screen });
       if (baseline?.file !== file) {
         const bytes = await store.read(file);
         const bitmap = bytes && decodePng(bytes);
