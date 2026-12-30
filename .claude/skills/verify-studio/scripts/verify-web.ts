@@ -105,6 +105,8 @@ async function main(): Promise<void> {
   // 실시간 화면(live-stream 05): 웹 기기는 CDP screencast → 작업 프로세스 로컬 스트림 → 렌더러 canvas. 트리는 따로(Inspector)
   const screen = win.getByRole('img', { name: /^실시간 화면 Chromium/ });
   await screen.waitFor({ timeout: 30_000 });
+  const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
+  await tab('테스트'); // Inspector 는 테스트 탭에서만 보인다(고른 노드는 탭을 옮겨도 남는다)
   await win.waitForFunction(() => document.querySelector('section[aria-label="Inspector"]')?.textContent?.includes('로그인'), undefined, { timeout: 30_000 });
   /** canvas 가 실제로 그렸는지: 크기와 칠해진 픽셀 수, 내용 지문 */
   const paint = () => screen.evaluate((el: HTMLCanvasElement) => {
@@ -160,6 +162,8 @@ async function main(): Promise<void> {
   const t = await candidates.innerText();
   check('트리 검색 → 노드 선택 → 역할+이름 locator', /getByRole\('button', \{ name: '로그인'/.test(t), t.split('\n')[0]);
 
+  await tab('세션');
+
   // ───────────── 에이전트 세션: 처음부터 = 그 URL 을 새 탭으로 ─────────────
   const ready = win.getByText(/^모델 /);
   await ready.waitFor({ timeout: 30_000 });
@@ -179,9 +183,11 @@ async function main(): Promise<void> {
   const judged = win.getByRole('list', { name: '판정' }).getByRole('listitem').first();
   await judged.waitFor({ timeout: REAL ? 60_000 : 20_000 });
   check('지금 화면 판정 = 참', (await judged.innerText()).startsWith('참'), (await judged.innerText()).split('\n')[0]);
+  await tab('테스트');
   await win.getByText('화면 트리', { exact: true }).first().click();
   await win.getByPlaceholder('역할·이름·testId').fill('환영');
   await win.locator('section[aria-label="Inspector"]').getByText(/heading "환영합니다"/).first().click();
+  await tab('세션');
   await win.getByRole('button', { name: '요소 판정' }).click();
   const elementItem = win.getByRole('list', { name: '판정' }).getByRole('listitem').nth(1);
   await elementItem.waitFor({ timeout: 15_000 });

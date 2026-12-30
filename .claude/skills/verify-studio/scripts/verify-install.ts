@@ -100,6 +100,7 @@ async function main(): Promise<void> {
   await address.fill(page);
   await address.press('Enter');
   const webScreen = win.getByRole('img', { name: /^기기 화면 Chromium/ });
+  await win.getByText('테스트', { exact: true }).first().click(); // 트리(Inspector)는 테스트 탭에서만 보인다
   const webOk = await win.waitForFunction(() => document.querySelector('section[aria-label="Inspector"]')?.textContent?.includes('로그인'), undefined, { timeout: 30_000 }).then(() => true, () => false);
   const webSize = webOk ? await webScreen.evaluate((el: HTMLImageElement) => `${el.naturalWidth}×${el.naturalHeight}`) : '';
   check('웹 기기: 설치본 작업 프로세스가 Chromium 을 띄워 주소 칸의 페이지를 스냅샷·트리로(동봉 playwright-core)', webOk && webSize === '1280×800', webSize || '스냅샷 없음');

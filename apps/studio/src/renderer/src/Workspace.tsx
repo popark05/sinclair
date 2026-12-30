@@ -1,5 +1,5 @@
 // Studio 작업 화면(studio 01): astryx `ide` 템플릿의 틀(크기 조절·접기 패널, 하단 드로어, 반대편 패널)을 그대로 두고
-// 내용만 Studio 4영역으로 — 왼쪽 기기(고정), 가운데 탭(세션), 오른쪽 Inspector, 아래 로그 드로어. 각 영역의 기능은 다음 티켓(02~06).
+// 내용만 Studio 4영역으로 — 왼쪽 기기(고정), 가운데 탭, 오른쪽 Inspector(테스트 탭과 스텝을 고른 트레이스 탭에서만), 아래 로그 드로어. 각 영역의 기능은 다음 티켓(02~06).
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Layout, LayoutContent, LayoutPanel, Stack, StackItem } from '@astryxdesign/core/Layout';
 import { ResizeHandle, useResizable } from '@astryxdesign/core/Resizable';
@@ -110,6 +110,10 @@ export function Workspace({ api }: { api: StudioApi }) {
   const endPanel = useResizable({ defaultSize: 360, minSize: 220, maxSize: 560, collapsible: true, collapsedSize: 50 });
   const bottomPanel = useResizable({ defaultSize: 220, minSize: 80, maxSize: Infinity, direction: 'vertical', collapsible: true, collapsedSize: 40 });
   const isNarrow = useMediaQuery('(max-width: 768px)');
+  // Inspector(화면 트리·속성)는 테스트를 쓸 때 요소를 고르는 곳이라 테스트 탭에서만 보인다. 트레이스 탭은 기록된 트리를 볼 다른 곳이 없어,
+  // 트리가 남은 스텝을 골랐을 때만 그 트리를 보인다(못 찾은 이유 확인). 나머지 탭은 그 폭을 쓴다
+  const inspected = centerTab === 'trace' ? traceView : screen.snapshot;
+  const showInspector = !isNarrow && (centerTab === 'tests' || (centerTab === 'trace' && !!traceView));
 
   // AppShell 이 뷰포트(100dvh)를 채우고, 그 안의 ide 레이아웃이 height fill 로 남은 높이를 채운다(루트에 높이가 없으면 내용만큼만 자란다)
   return (
@@ -196,12 +200,12 @@ export function Workspace({ api }: { api: StudioApi }) {
                       </Stack>
                     </LayoutContent>
                   }
-                  end={isNarrow || centerTab === 'graph' ? undefined : ( // 지도는 넓게: 고른 화면의 상세는 지도가 스스로 보인다
+                  end={!showInspector ? undefined : (
                     <>
                       <ResizeHandle direction="horizontal" hasDivider isReversed isAlwaysVisible={false} resizable={endPanel.props} label="Inspector 크기 조절" />
                       {!endPanel.isCollapsed && (
                         <LayoutPanel width={endPanel.size} hasDivider={false} padding={4}>
-                          <Inspector snapshot={centerTab === 'trace' && traceView ? traceView : screen.snapshot} selectedRef={selectedRef} onSelect={setSelectedRef} />
+                          <Inspector snapshot={inspected} selectedRef={selectedRef} onSelect={setSelectedRef} />
                         </LayoutPanel>
                       )}
                     </>

@@ -213,7 +213,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
             <Button label="요소 판정" size="sm" variant="secondary" isDisabled={!deviceId || running || !!deviceInUse} onClick={() => void judgeElement()} />
           </Stack>
         </Stack>
-      ) : <Text type="supporting" color="secondary">Inspector 나 기기 화면에서 노드를 고르면 요소 판정(모델 없이 보인다·글자·값·체크 검사)을 더할 수 있음</Text>}
+      ) : <Text type="supporting" color="secondary">기기 화면에서 누르거나 테스트 탭의 화면 트리에서 노드를 고르면 요소 판정(모델 없이 보인다·글자·값·체크 검사)을 더할 수 있음</Text>}
       <List aria-label="판정">
         {(record?.judgments ?? []).map((j, i) => <ListItem key={i} label={judgmentText(j)} description={j.reason} />)}
       </List>
