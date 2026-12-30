@@ -200,6 +200,9 @@ importers:
       '@sinclair/control-plane':
         specifier: workspace:*
         version: link:../control-plane
+      '@sinclair/engine-web':
+        specifier: workspace:*
+        version: link:../../packages/engine-web
       '@sinclair/runner-agent':
         specifier: workspace:*
         version: link:../runner-agent

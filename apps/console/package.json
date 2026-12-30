@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@sinclair/control-plane": "workspace:*",
+    "@sinclair/engine-web": "workspace:*",
     "@sinclair/runner-agent": "workspace:*",
     "@sinclair/screen-graph": "workspace:*",
     "@testing-library/react": "16.3.0",

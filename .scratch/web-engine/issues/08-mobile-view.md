@@ -6,6 +6,6 @@
 
 **Blocked by:** 없음
 
-**Status:** 구현, 좌표 계산만 확인(2026-12-30). 실제 Chrome 에서는 아직 돌리지 않았다: `mobile.browser.test.ts` 와 계약 스위트가 GitHub Actions 에서 돈다
+**Status:** 구현. 실제 Chrome 에서 `mobile.browser.test.ts` 와 계약 스위트가 통과(2026-12-30, GitHub Actions)
 
 스펙: specs/0004-web-engine.md

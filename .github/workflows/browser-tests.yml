@@ -52,3 +52,12 @@ jobs:
       - run: npm install --global pnpm@12.14.0 && pnpm install --frozen-lockfile --ignore-scripts
       - run: google-chrome --version
       - run: pnpm exec vitest run --project browser --reporter verbose --exclude '**/screenshot.browser.test.ts'
+        env:
+          SINCLAIR_SHOT_KEEP: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: console-graph
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7

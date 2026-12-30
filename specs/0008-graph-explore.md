@@ -1,6 +1,6 @@
 # 0008. 앱을 돌며 화면 그래프 만들기 (graph-explore)
 
-- 상태: 구현. 가짜 앱에서만 확인(2026-12-30). 실제 기기와 실제 브라우저에서는 아직 돌리지 않았다
+- 상태: 구현. 가짜 앱과, 샘플 웹 상점을 연 실제 Chrome(데스크톱·휴대폰 크기)에서 확인(2026-12-30). 실제 기기에서는 아직 돌리지 않았다
 - 관련: specs/0007-screen-graph.md(그래프 형식·화면별 테스트), specs/0002-engine-contract.md, specs/0004-web-engine.md(휴대폰 흉내), 티켓 `.scratch/screen-graph/issues/02-explore.md`
 
 QA Factory 의 탐색기(Python)를 Sinclair 의 엔진 계약 위에서 다시 쓴 것. 규칙은 같고, 다른 곳은 아래 "QA Factory 와 다른 점" 에 적는다.
