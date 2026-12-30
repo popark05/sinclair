@@ -69,14 +69,14 @@ export function createTestRunManager(deps: TestRunDeps) {
           },
           ...(input.pauseOnFailure ? { onFailure: async (f) => {
             if (state.stop) return;
-            await pause(runId, state, { type: 'paused', reason: 'failure', at: { testId: f.testId, attemptNo: f.attemptNo, error: f.error.slice(0, ERROR_MAX), ...(f.stepIndex !== undefined ? { stepIndex: f.stepIndex } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(f.instruction ? { instruction: f.instruction } : {}) } });
+            await pause(runId, state, { type: 'paused', reason: 'failure', at: { testId: f.testId, attemptNo: f.attemptNo, error: f.error.slice(0, ERROR_MAX), ...(f.line !== undefined ? { line: f.line } : {}), ...(f.stepIndex !== undefined ? { stepIndex: f.stepIndex } : {}), ...(f.kind ? { kind: f.kind } : {}), ...(f.instruction ? { instruction: f.instruction } : {}) } });
           } } : {}),
         },
       };
       void runTests([file], options).then((report) => {
         deps.emit(runId, {
           type: 'done', cancelled: report.cancelled !== undefined, summary: report.summary, traceDir: path.join(input.traceDir, runId),
-          tests: report.tests.map((t) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}) })),
+          tests: report.tests.map((t) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.line !== undefined ? { line: t.line } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}) })),
           ...(report.warnings?.length ? { warnings: report.warnings } : {}),
         });
       }, (err: unknown) => { deps.emit(runId, { type: 'error', message: err instanceof Error ? err.message : String(err) }); })

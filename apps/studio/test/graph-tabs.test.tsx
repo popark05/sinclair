@@ -212,7 +212,8 @@ describe('Workspace 의 두 탭', () => {
     await act(async () => { push({ kind: 'session', sessionId: 'S1', payload: { type: 'done', result: { ok: false, reason: "'주문 내역' 화면에 도착하지 못함", turns: 0, modelCalls: 0 } } }); });
     expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/실패했어요.*'주문 내역' 화면에 도착하지 못함/);
     await press('시작할 화면 빼기');
-    expect(screen.getByRole('checkbox', { name: '앱 처음부터 시작' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^옵션 · 앱 처음부터 시작/ }));
+    expect(await screen.findByRole('checkbox', { name: '앱 처음부터 시작' })).toBeTruthy();
     expect(calls).toContainEqual(['load', 'e1']);
   });
 

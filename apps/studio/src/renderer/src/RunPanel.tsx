@@ -37,16 +37,16 @@ export function RunPanel({ state, onOpenTrace, onOpenSettings }: { state: TestRu
         {state.done?.traceDir && state.runId && onOpenTrace ? <Button label="트레이스 보기" size="sm" variant="secondary" onClick={() => onOpenTrace(state.runId!)} /> : null}
       </Stack>
       {state.error ? <ProblemBanner problem={{ title: '테스트를 실행하지 못했어요', error: state.error }} onOpenSettings={onOpenSettings} /> : null}
-      <List aria-label="실행 단계">
-        {state.rows.map((r) => r.header
-          ? <ListItem key={r.key} label={`${r.testId}${r.attemptNo && r.attemptNo > 1 ? ` (${r.attemptNo}번째 시도)` : ''}`} />
-          : <ListItem key={r.key} startContent={<OutcomeIcon outcome={r.failed ? 'fail' : 'ok'} />} label={r.instruction} endContent={<Text type="supporting" color="secondary">{secs(r.durationMs)}</Text>} />)}
-      </List>
       {state.done?.tests.length ? (
         <List aria-label="실행 결과">
           {state.done.tests.map((t) => <ListItem key={t.name} startContent={<OutcomeIcon outcome={outcomeOf(t.result)} />} label={`${t.name} · ${RESULT_LABEL[t.result] ?? t.result}${t.errorCode ? ` · ${errorCodeText(t.errorCode)}` : ''}`} description={t.error ?? ''} />)}
         </List>
       ) : null}
+      <List aria-label="실행 단계">
+        {state.rows.map((r) => r.header
+          ? <ListItem key={r.key} label={`${r.testId}${r.attemptNo && r.attemptNo > 1 ? ` (${r.attemptNo}번째 시도)` : ''}`} />
+          : <ListItem key={r.key} startContent={<OutcomeIcon outcome={r.failed ? 'fail' : 'ok'} />} label={r.instruction} endContent={<Text type="supporting" color="secondary">{secs(r.durationMs)}</Text>} />)}
+      </List>
     </Stack>
   );
 }

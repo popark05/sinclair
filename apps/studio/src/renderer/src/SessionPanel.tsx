@@ -12,16 +12,17 @@ import { Text } from '@astryxdesign/core/Text';
 import { Selector } from '@astryxdesign/core/Selector';
 import { isStartApp, SECRET_NAME_RE, type AgentStatus, type Judgment, type SessionResult, type StudioApi, type TurnView } from '../../shared/studio-ipc.ts';
 import { EXPECT_MATCHERS, expectCode, locatorCode, type ExpectMatcher, type JudgeQuery } from '../../shared/expect-judge.ts';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { OutcomeIcon, secondsText, useElapsed, type Activity } from './activity.tsx';
-import { ProblemBanner, type Problem } from './problem.tsx';
+import { explain, ProblemBanner, type Problem } from './problem.tsx';
 import { stepText } from './step-text.ts';
 import { useCommands } from './useCommands.ts';
 import { ExportPanel } from './ExportPanel.tsx';
 import type { SessionStart } from './GraphPanel.tsx';
 
-export interface SessionRecord { goal: string; turns: TurnView[]; /** 단계마다 걸린 ms(화면에 보이는 용도) */ took?: number[]; /** 전체 걸린 초 */ seconds?: number; result?: SessionResult; judgments: Judgment[] }
+export interface SessionRecord { goal: string; turns: TurnView[]; /** 단계마다 걸린 ms(화면에 보이는 용도) */ took?: number[]; /** 전체 걸린 초 */ seconds?: number; startedAt?: number; result?: SessionResult; judgments: Judgment[] }
 /** 요소 판정의 대상(Inspector·화면에서 고른 노드의, 그 화면에서 하나로 정해지는 첫 locator 후보) */
 export interface JudgeTarget { query: JudgeQuery; code: string; text?: string; value?: string }
 
@@ -32,13 +33,16 @@ const styles: Record<string, CSSProperties> = {
   // 높이를 채우지 않는다: 채우면 아래 칸(코드 내보내기 등)이 길어질 때 단계 목록이 0px 로 눌렸다. 넘치면 탭이 스크롤한다
   panel: { padding: 'var(--spacing-4)' },
   row: { alignItems: 'center' },
+  options: { paddingTop: 'var(--spacing-2)' },
 };
 
 /** 끝난 세션의 띠: 됐는지, 왜인지, 얼마나 들었는지 */
 export function resultView(r: SessionResult, seconds?: number): { status: 'success' | 'warning' | 'error'; title: string; why: string; cost: string } {
   const cost = [`${r.turns}단계`, ...(seconds !== undefined ? [secondsText(seconds)] : []), `AI 호출 ${r.modelCalls}회`, ...(r.inputTokens !== undefined ? [`입력 ${r.inputTokens.toLocaleString('en-US')}토큰`] : [])].join(' · ');
   if (r.blocked) return { status: 'warning', title: '막혀서 멈췄어요', why: `${r.blocked.reason}${r.blocked.secret ? ` · 비밀값 ${r.blocked.secret} 을(를) 넣고 다시 실행해 주세요` : ''}`, cost };
-  return r.ok ? { status: 'success', title: '성공했어요', why: r.summary ?? '', cost } : { status: 'error', title: '실패했어요', why: r.reason ?? '', cost };
+  if (r.ok) return { status: 'success', title: '성공했어요', why: r.summary ?? '', cost };
+  if (r.reason?.includes('중지됨')) return { status: 'warning', title: '중지했어요', why: '', cost };
+  return { status: 'error', title: '실패했어요', why: r.reason ? explain(r.reason).why : '', cost };
 }
 
 export interface SessionPanelProps {
@@ -63,9 +67,11 @@ export interface SessionPanelProps {
   /** 보이는 탭인가(메뉴·단축키) */
   active?: boolean;
   onOpenSettings?: () => void;
+  /** 저장한 테스트를 테스트 탭에서 연다 */
+  onOpenTest?: (file: string) => void;
 }
 
-export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, onOpenSettings }: SessionPanelProps) {
+export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, onOpenSettings, onOpenTest }: SessionPanelProps) {
   const [matcher, setMatcher] = useState<ExpectMatcher>('visible');
   const [expected, setExpected] = useState('');
   // 대상이 바뀌면 값 칸을 그 노드의 글자·값으로 채운다(글자·값 검사의 출발점)
@@ -74,6 +80,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   const [goal, setGoal] = useState('');
   // 비밀값(agent-secrets 03): 값은 이 화면의 메모리에만(저장하지 않는다), 목록에는 이름만. 실행할 때 작업 프로세스로 넘긴다
   const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
   const [openedFrom, setOpenedFrom] = useState('');
@@ -112,14 +119,12 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       return next;
     });
     if (p.type === 'turn') { turnAt.current = at; onTurn?.(); }
-    if (p.type === 'done' && p.result.blocked?.secret) setSecretName(p.result.blocked.secret);
+    if (p.type === 'done' && p.result.blocked?.secret) { setSecretName(p.result.blocked.secret); setOptionsOpen(true); }
     if (p.type === 'done') { current.current = undefined; setSessionId(undefined); }
   }), [api, onRecord, onTurn]);
 
   const running = sessionId !== undefined;
   const elapsed = useElapsed(running);
-  /** 코드 내보내기를 펼쳤는가. 끝나자마자 펼치면 한 일과 결과를 밀어낸다 */
-  const [codeOpen, setCodeOpen] = useState(false);
   const lastTurn = record?.turns.at(-1);
   const result = record?.result ? resultView(record.result, record.seconds) : undefined;
   const doing = walk ? `시작할 화면으로 가고 있어요(${walk.step}/${walk.total}) · ${walk.label}` : lastTurn ? `${record!.turns.length}단계: ${stepText(lastTurn)}` : '화면을 살펴보고 있어요';
@@ -142,11 +147,10 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   const run = async (): Promise<void> => {
     setProblem(undefined);
     const missing = [...goal.matchAll(/\{\{secret:([A-Z][A-Z0-9_]*)\}\}/g)].map((m) => m[1]!).filter((n) => !(n in secrets));
-    if (missing.length) { setProblem({ title: `비밀값 ${[...new Set(missing)].join(', ')} 의 값을 넣어 주세요` }); return; }
+    if (missing.length) { setOptionsOpen(true); setProblem({ title: `비밀값 ${[...new Set(missing)].join(', ')} 의 값을 넣어 주세요` }); return; }
     try {
-      setCodeOpen(false);
       startedAt.current = turnAt.current = Date.now();
-      setRecord({ goal: goal.trim(), turns: [], judgments: [] });
+      setRecord({ goal: goal.trim(), turns: [], judgments: [], startedAt: startedAt.current });
       const used = Object.fromEntries(Object.entries(secrets).filter(([n]) => goal.includes(`{{secret:${n}}}`)));
       const opts = { ...(restartApp ? { restartApp } : {}), ...(startFrom ? { from: { handle: startFrom.handle, screen: startFrom.screen, ...(startFrom.avoid.length ? { avoid: startFrom.avoid } : {}) } } : {}), ...(Object.keys(used).length ? { secrets: used } : {}) };
       const { sessionId: id } = await api.startSession(deviceId, goal.trim(), Object.keys(opts).length ? opts : undefined);
@@ -188,25 +192,31 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
           </StackItem>
           <Button label="빼기" aria-label="시작할 화면 빼기" size="sm" variant="ghost" isDisabled={running} onClick={() => onClearStart?.()} />
         </Stack>
-      ) : <CheckboxInput
-        label="앱 처음부터 시작"
-        description={canRestart ? `${appId} 앱을 끄고 다시 켠 뒤 시작해요. 저장한 테스트도 같은 화면에서 시작해요` : '지금 보이는 화면에서 시작해요. 처음부터 시작하려면 위에 앱 id(웹은 시작 주소)를 넣어 주세요'}
-        value={canRestart && fresh}
-        onChange={(v) => setFresh(v)}
-        isDisabled={!canRestart || running}
-      />}
-      <Stack as="section" aria-label="비밀값 칸" direction="vertical" gap={1}>
-        <Stack direction="horizontal" gap={2}>
-          <TextInput label="비밀값 이름" isLabelHidden size="sm" placeholder="비밀값 이름 (예: SIMPLE_PIN)" value={secretName} onChange={(v) => setSecretName(v.toUpperCase())} />
-          <TextInput label="비밀값 값" isLabelHidden size="sm" type="password" placeholder="값 (저장하지 않아요)" value={secretValue} onChange={(v) => setSecretValue(v)} />
-          <Button label="비밀값 추가" size="sm" variant="secondary" isDisabled={!secretName.trim() || !secretValue || running} onClick={addSecret} />
+      ) : null}
+      {/* 가끔 바꾸는 것은 접어 두고, 지금 값은 줄에 보인다. 비밀값을 넣어야 하면 스스로 펼친다 */}
+      <Collapsible isOpen={optionsOpen} onOpenChange={setOptionsOpen} trigger={<Text type="supporting">{`옵션 · ${[...(startFrom ? [] : [canRestart && fresh ? '앱 처음부터 시작' : '지금 화면에서 시작']), Object.keys(secrets).length ? `비밀값 ${Object.keys(secrets).length}개` : '비밀값 없음'].join(' · ')}`}</Text>}>
+        <Stack direction="vertical" gap={3} style={styles.options}>
+          {startFrom ? null : <CheckboxInput
+            label="앱 처음부터 시작"
+            description={canRestart ? `${appId} 앱을 끄고 다시 켠 뒤 시작해요. 저장한 테스트도 같은 화면에서 시작해요` : '지금 보이는 화면에서 시작해요. 처음부터 시작하려면 위에 앱 id(웹은 시작 주소)를 넣어 주세요'}
+            value={canRestart && fresh}
+            onChange={(v) => setFresh(v)}
+            isDisabled={!canRestart || running}
+          />}
+          <Stack as="section" aria-label="비밀값 칸" direction="vertical" gap={1}>
+            <Stack direction="horizontal" gap={2}>
+              <TextInput label="비밀값 이름" isLabelHidden size="sm" placeholder="비밀값 이름 (예: SIMPLE_PIN)" value={secretName} onChange={(v) => setSecretName(v.toUpperCase())} />
+              <TextInput label="비밀값 값" isLabelHidden size="sm" type="password" placeholder="값 (저장하지 않아요)" value={secretValue} onChange={(v) => setSecretValue(v)} />
+              <Button label="비밀값 추가" size="sm" variant="secondary" isDisabled={!secretName.trim() || !secretValue || running} onClick={addSecret} />
+            </Stack>
+            {Object.keys(secrets).length ? (
+              <List aria-label="비밀값">
+                {Object.keys(secrets).map((n) => <ListItem key={n} label={`${n} · ••••`} endContent={<Button label="지우기" aria-label={`${n} 지우기`} size="sm" variant="ghost" isDisabled={running} onClick={() => setSecrets((s) => { const { [n]: _drop, ...rest } = s; return rest; })} />} />)}
+              </List>
+            ) : <Text type="supporting" color="secondary">앱에서 묻는 PIN이나 비밀번호를 넣어 두세요. 값은 저장하지 않고, AI와 기록에는 이름만 보내요</Text>}
+          </Stack>
         </Stack>
-        {Object.keys(secrets).length ? (
-          <List aria-label="비밀값">
-            {Object.keys(secrets).map((n) => <ListItem key={n} label={`${n} · ••••`} endContent={<Button label="지우기" aria-label={`${n} 지우기`} size="sm" variant="ghost" isDisabled={running} onClick={() => setSecrets((s) => { const { [n]: _drop, ...rest } = s; return rest; })} />} />)}
-          </List>
-        ) : <Text type="supporting" color="secondary">앱에서 묻는 PIN이나 비밀번호를 넣어 두세요. 값은 저장하지 않고, AI와 기록에는 이름만 보내요</Text>}
-      </Stack>
+      </Collapsible>
       <Stack direction="horizontal" gap={2} style={styles.row}>
         {running
           ? <Button label="중지" variant="destructive" size="sm" onClick={() => void api.stopSession(sessionId)} />
@@ -217,10 +227,10 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       {record && result ? (
         <Stack as="output" aria-label="세션 결과" direction="vertical" gap={2}>
           <Banner status={result.status} title={result.title} description={<Stack direction="vertical" gap={1}>{result.why ? <Text>{result.why}</Text> : null}<Text type="supporting" color="secondary">{result.cost}</Text></Stack>}
-            endContent={record.result!.ok && !running ? <Button label={codeOpen ? '코드 닫기' : '코드 보기'} size="sm" variant="secondary" aria-expanded={codeOpen} onClick={() => setCodeOpen((o) => !o)} /> : undefined} />
+          />
         </Stack>
       ) : null}
-      {codeOpen && record?.result?.ok && !running ? <ExportPanel api={api} onOpenSettings={onOpenSettings} record={record} {...(appId ? { appId } : {})} deviceId={deviceId} {...(deviceLabel ? { deviceLabel } : {})} /> : null}
+      {record?.result?.ok && !running ? <ExportPanel key={record.startedAt} api={api} onOpenTest={onOpenTest} onOpenSettings={onOpenSettings} record={record} {...(appId ? { appId } : {})} deviceId={deviceId} {...(deviceLabel ? { deviceLabel } : {})} /> : null}
       {status && !status.ready ? <ProblemBanner status="warning" problem={{ title: 'AI가 연결되지 않아 세션을 실행할 수 없어요', error: status.reason ?? '까닭을 알 수 없어요' }} onRetry={checkAgent} onOpenSettings={onOpenSettings} /> : null}
       {problem ? <ProblemBanner status={problem.error === undefined ? 'warning' : 'error'} problem={problem} onOpenSettings={onOpenSettings} onDismiss={() => setProblem(undefined)} /> : null}
       {record && (record.turns.length || running) ? (

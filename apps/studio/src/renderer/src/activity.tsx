@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { StatusDot, type StatusDotVariant } from '@astryxdesign/core/StatusDot';
-import { CheckCircleIcon, ExclamationTriangleIcon, MinusCircleIcon, PauseCircleIcon, XCircleIcon } from '@heroicons/react/24/solid';
+import { CheckCircleIcon, EllipsisHorizontalCircleIcon, ExclamationTriangleIcon, MinusCircleIcon, PauseCircleIcon, XCircleIcon } from '@heroicons/react/24/solid';
 
 export type ActivityState = 'running' | 'paused' | 'ok' | 'fail';
 /** 탭 하나가 하는 일. text 는 상태 줄에 그대로 보인다 */
@@ -18,7 +18,7 @@ export function ActivityDot({ state }: { state: ActivityState }) {
 }
 
 const OUTCOME = {
-  ok: [CheckCircleIcon, 'success'], fail: [XCircleIcon, 'error'], blocked: [ExclamationTriangleIcon, 'warning'], paused: [PauseCircleIcon, 'warning'], skipped: [MinusCircleIcon, 'secondary'],
+  ok: [CheckCircleIcon, 'success'], fail: [XCircleIcon, 'error'], blocked: [ExclamationTriangleIcon, 'warning'], paused: [PauseCircleIcon, 'warning'], skipped: [MinusCircleIcon, 'secondary'], none: [EllipsisHorizontalCircleIcon, 'disabled'],
 } as const;
 export type Outcome = keyof typeof OUTCOME;
 export function OutcomeIcon({ outcome }: { outcome: Outcome | 'running' }) {

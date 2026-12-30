@@ -13,6 +13,8 @@ describe('explain', () => {
     ['Claude API 자격 증명이 없음: ANTHROPIC_API_KEY(또는 …)를 설정', /키가 없어요/, 'settings'],
     ['Claude API 가 자격 증명을 거부함(401): ANTHROPIC_API_KEY 를 확인', /키가 맞지 않아요/, 'settings'],
     ['세션·테스트 실행이 도는 중 — 끝난 뒤 탐색', /다른 일이 실행되고 있어요/, undefined],
+    ['턴 한도 20 안에 목표를 이루지 못함', /^20단계 안에/, undefined],
+    ['시간 한도 600000ms 에 닿음', /600초/, undefined],
     ['설정이 올바르지 않음: controlPlane: http(s) 주소여야 함', /http:\/\/ 나 https:\/\//, undefined],
   ] as const)('%s', (raw, why, fix) => { const e = explain(raw); expect(e.why).toMatch(why); expect(e.fix).toBe(fix); });
   it('모르는 오류는 원문 그대로', () => { expect(explain(new Error('이상한 일'))).toEqual({ why: '이상한 일' }); });

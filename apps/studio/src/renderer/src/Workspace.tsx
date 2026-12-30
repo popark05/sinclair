@@ -76,6 +76,7 @@ export function Workspace({ api }: { api: StudioApi }) {
   const [centerTab, setCenterTab] = useState<TabId>('session');
   const { reports, log, dotOf, current } = useActivities(centerTab);
   // 알림의 '설정 열기': 설정 창은 툴바가 갖고 있다
+  const [testRequest, setTestRequest] = useState<{ file: string; nonce: number }>();
   const [settingsRequest, setSettingsRequest] = useState(0);
   const openSettings = useCallback(() => setSettingsRequest((n) => n + 1), []);
   const [logOpen, setLogOpen] = useState(false);
@@ -174,7 +175,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
                           <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
-                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onActivity={reports.tests} onOpenSettings={openSettings} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
+                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onActivity={reports.tests} openRequest={testRequest} onOpenSettings={openSettings} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
                           </StackItem>
                         ) : null}
                         {api.trace ? (
@@ -198,7 +199,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                           </>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
-                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onActivity={reports.session} onOpenSettings={openSettings} active={centerTab === 'session'} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
+                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onActivity={reports.session} onOpenTest={(file) => { setTestRequest({ file, nonce: Date.now() }); go('tests'); }} onOpenSettings={openSettings} active={centerTab === 'session'} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
                         </StackItem>
                       </Stack>
                     </LayoutContent>

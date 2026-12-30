@@ -39,7 +39,7 @@ export const envSecretStore = (env: Record<string, string | undefined> = process
 /** 디버그 게이트가 받는 스텝(studio-2 01) */
 export interface DebugStepInfo { testId: string; attemptNo: number; stepIndex: number; kind: StepEvent['kind']; instruction: string }
 /** 실패 훅: 실패한 스텝(스텝 밖의 오류면 없음)과 오류 메시지(가림 적용) */
-export type DebugFailureInfo = { testId: string; attemptNo: number; error: string } & Partial<Pick<DebugStepInfo, 'stepIndex' | 'kind' | 'instruction'>>;
+export type DebugFailureInfo = { testId: string; attemptNo: number; error: string; /** 테스트 파일의 몇 번째 줄 */ line?: number } & Partial<Pick<DebugStepInfo, 'stepIndex' | 'kind' | 'instruction'>>;
 /** 디버그 훅이 던지면 그 자리에서 run 을 끝낸다(Studio 의 [중지]): 스텝 앞이면 그 시도는 skipped(stopped), 실패 훅이면 failed 그대로. 남은 재시도·테스트는 skipped, run 은 cancelled */
 export class DebugStop extends Error {
   override name = 'DebugStop';
@@ -111,6 +111,8 @@ export interface TestResult {
   error?: string;
   /** 실패 시 EngineError 코드 또는 'assertion' */
   errorCode?: string;
+  /** 실패한 자리: 테스트 파일의 몇 번째 줄(1부터). 알 수 없으면 없다 */
+  line?: number;
   /** 실패한 시도 동안 앱이 죽었거나 응답이 없던 사유(error 에도 덧붙는다) */
   appCrash?: string;
   /** 결과에 영향 없는 경고(아티팩트 저장 실패 등) */
@@ -168,6 +170,13 @@ class LoadError extends Error { override name = 'LoadError'; }
 export const TEST_TIMEOUT_CODE = 'test-timeout';
 class TestTimeoutError extends Error { override name = 'TestTimeoutError'; }
 export const MAX_RETRIES = 5;
+
+/** 오류가 난 테스트 파일의 줄. 던진 곳은 러너 안이라, 스택에서 그 파일이 처음 나오는 자리(테스트가 부른 줄)를 쓴다 */
+export function failedLine(error: Error, file: string): number | undefined {
+  const at = error.stack?.split('\n').find((l) => l.includes(`${pathToFileURL(path.resolve(file)).href}?`) || l.includes(`${path.resolve(file)}:`));
+  const n = at && /:(\d+):\d+\)?$/.exec(at.trim())?.[1];
+  return n ? Number(n) : undefined;
+}
 
 /** 모델 실행기 설정 오류(키 없음·잘못된 키·실행기 없음)의 errorCode. 결과는 blocked */
 export const AGENT_CONFIG_CODE = 'agent-config';
@@ -401,9 +410,10 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
         artifacts.push({ kind: 'trace', key: traceArtifactKey(attemptId, 'trace.json') });
       }
       emit({ ...base(), type: 'attempt.finished', attemptId, result, ...(errorCode ? { errorCode } : {}), ...(appCrash ? { appCrash } : {}), artifacts });
+      const line = error && (result === 'failed' || result === 'blocked') ? failedLine(error, file) : undefined;
       return {
         name: tc.name, file, result, attempts: attemptNo, durationMs: Date.now() - started, steps, artifacts,
-        ...(error ? { error: hide(error.message) + (appCrash ? `\n${appCrash}` : '') } : {}), ...(errorCode ? { errorCode } : {}), ...(appCrash ? { appCrash } : {}), ...(attemptWarnings.length ? { warnings: attemptWarnings.map(hide) } : {}), ...(cache ? { cache } : {}),
+        ...(error ? { error: hide(error.message) + (appCrash ? `\n${appCrash}` : '') } : {}), ...(errorCode ? { errorCode } : {}), ...(line !== undefined ? { line } : {}), ...(appCrash ? { appCrash } : {}), ...(attemptWarnings.length ? { warnings: attemptWarnings.map(hide) } : {}), ...(cache ? { cache } : {}),
       };
     };
 
@@ -719,8 +729,9 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       await traceIdle(); // 실패한 스텝의 화면 캡처가 끝난 뒤에 멈추고·아티팩트를 남긴다(엔진 호출이 섞이지 않게)
       if (error instanceof DebugStop) { halt(); return end(finish('skipped', error, await settleCache())); }
       // 실패에서 멈춤(Studio): 기기가 실패한 그 화면일 때(아티팩트·restart 전). 여기서 중지하면 결과는 failed 그대로, 남은 것은 돌지 않는다
+      const line = failedLine(error, file);
       if (options.debug?.onFailure) {
-        try { await options.debug.onFailure({ testId: tc.name, attemptNo, error: hide(error.message), ...(lastFailed ?? {}) }); } catch (stop) { if (stop instanceof DebugStop) halt(); else attemptWarnings.push(`디버그 실패 훅 오류: ${errorMessage(stop)}`); }
+        try { await options.debug.onFailure({ testId: tc.name, attemptNo, error: hide(error.message), ...(line !== undefined ? { line } : {}), ...(lastFailed ?? {}) }); } catch (stop) { if (stop instanceof DebugStop) halt(); else attemptWarnings.push(`디버그 실패 훅 오류: ${errorMessage(stop)}`); }
       }
       // 기기가 없거나 모델 실행기 설정이 틀렸으면 테스트 판정이 아니다(재시도해도 같다)
       const deviceGone = error instanceof EngineError && error.code === 'device-unavailable';

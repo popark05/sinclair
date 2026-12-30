@@ -132,14 +132,14 @@ export type SessionEvent = { type: 'walk'; /** 가는 길의 몇 번째 조작(1
 export interface TraceLoad { handle: string; attempts: Array<{ attemptId: string; trace: Trace }>; problems: string[] }
 export type TraceFileView = { kind: 'png'; data: string } | { kind: 'tree'; root: SemanticNode };
 /** Studio 실행의 테스트 하나 결과 */
-export interface TestRunResultView { name: string; result: AttemptResult; attempts: number; durationMs: number; errorCode?: string; error?: string }
+export interface TestRunResultView { name: string; result: AttemptResult; attempts: number; durationMs: number; errorCode?: string; error?: string; /** 실패한 자리: 테스트 파일의 줄 */ line?: number }
 /** Studio 실행 이벤트: 러너 이벤트 그대로, 끝(결과·트레이스 폴더), 시작 뒤 오류 */
 export type TestRunEvent =
   | { type: 'event'; event: RunEvent }
   | { type: 'done'; tests: TestRunResultView[]; summary: Record<AttemptResult, number>; cancelled: boolean; /** 이 실행의 트레이스 폴더(<traceDir>/<runId>) */ traceDir?: string; warnings?: string[] }
   | { type: 'error'; message: string }
   /** 멈춤(studio-2 05): 한 스텝씩(step — 그 스텝 앞) 또는 실패에서(failure — 실패 직후, 시도를 끝내기 전). 기기는 그 순간 그대로 */
-  | { type: 'paused'; reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; stepIndex?: number; kind?: string; instruction?: string; error?: string } }
+  | { type: 'paused'; reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; stepIndex?: number; kind?: string; instruction?: string; error?: string; /** 실패한 자리: 테스트 파일의 줄 */ line?: number } }
   | { type: 'resumed' };
 /** 탐색(studio-graph 01): 로그 한 줄, 조작마다의 수, 끝(다 돎·조작 수를 다 씀·중지·iOS 알림창에 막힘), 오류(그때까지의 그래프가 남았는지) */
 export type ExploreEvent =

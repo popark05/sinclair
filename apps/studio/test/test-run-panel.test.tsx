@@ -2,11 +2,11 @@
 // Studio 실행(studio-2 04): 테스트 탭에서 지금 기기로 파일·테스트 하나를 돌린다. 저장 안 된 내용은 먼저 저장, 스텝이 실시간으로, 끝나면 결과, 중지.
 // 실행 중에는 onBusyChange(true) — Workspace 가 화면 폴링을 멈춘다(같은 기기 줄을 다투지 않게).
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testing-library/react';
 import type { StudioApi, StudioEvent } from '../src/shared/studio-ipc.ts';
 
 vi.mock('../src/renderer/src/CodeEditor.tsx', () => ({
-  CodeEditor: ({ value, onChange, path }: { value: string; onChange(v: string): void; path: string }) => <textarea aria-label={`편집기 ${path}`} value={value} onChange={(e) => onChange(e.target.value)} />,
+  CodeEditor: ({ value, onChange, path, marks }: { value: string; onChange(v: string): void; path: string; marks?: Array<{ line: number; text: string; tone: string }> }) => <><textarea aria-label={`편집기 ${path}`} value={value} onChange={(e) => onChange(e.target.value)} /><output data-testid="표시">{(marks ?? []).map((m) => `${m.line}|${m.tone}|${m.text}`).join('\n')}</output></>,
 }));
 const { TestsPanel } = await import('../src/renderer/src/TestsPanel.tsx');
 
@@ -46,7 +46,7 @@ describe('TestsPanel · 실행', () => {
     const { calls, ev, base, busy, traces } = setup();
     await openFile();
     fireEvent.change(screen.getByLabelText('편집기 a.sinclair.ts'), { target: { value: '// 고침' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '파일 실행' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '모두 실행' })); });
     expect(calls).toEqual([['write', 'a.sinclair.ts', '// 고침'], ['start', { deviceId: 'D1', file: 'a.sinclair.ts', pauseOnFailure: true }]]);
     expect(busy.at(-1)).toBe(true);
     ev({ type: 'event', event: { ...base, eventId: 'e1', type: 'attempt.started', attemptId: 'a1', testId: '로그인', attemptNo: 1 } });
@@ -66,19 +66,41 @@ describe('TestsPanel · 실행', () => {
   it('이 테스트만: 파일의 테스트를 골라 only 로; 실행 중에는 중지 버튼, 다른 runId 이벤트는 무시', async () => {
     const { calls, ev } = setup();
     await openFile();
-    await act(async () => { fireEvent.click(await screen.findByRole('combobox', { name: '실행할 테스트' })); });
-    await act(async () => { fireEvent.click(await screen.findByRole('option', { name: '검색' })); });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '이 테스트 실행' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: '검색' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '고른 테스트 실행' })); });
     expect(calls).toContainEqual(['start', { deviceId: 'D1', file: 'a.sinclair.ts', only: ['검색'], pauseOnFailure: true }]);
     ev({ type: 'done', tests: [], summary: { passed: 0, failed: 0, blocked: 0, skipped: 0 }, cancelled: false }, 'other');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '중지' })); });
     expect(calls).toContainEqual(['stop', 'r1']);
   });
 
+  it('결과가 목록의 테스트에 남고 실패한 줄이 편집기에 표시된다. 실패만 보기, 하나만 다시 돌리면 그것만 바뀐다', async () => {
+    const { ev } = setup();
+    await openFile();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '모두 실행' })); });
+    const row = (name: string) => within(screen.getByRole('list', { name: '테스트 파일' })).queryByText(name)?.closest('li')?.textContent;
+    ev({ type: 'paused', reason: 'failure', at: { testId: '검색', attemptNo: 1, error: '없음\n자세한 것', line: 7 } });
+    expect(screen.getByTestId('표시').textContent).toBe('7|warning|여기서 멈췄어요: 없음');
+    const summary = { passed: 1, failed: 1, blocked: 0, skipped: 0 };
+    ev({ type: 'done', tests: [{ name: '로그인', result: 'passed', attempts: 1, durationMs: 1 }, { name: '검색', result: 'failed', attempts: 1, durationMs: 1, errorCode: 'assertion', error: '없음\n자세한 것', line: 7 }], summary, cancelled: false });
+    expect(row('로그인')).toMatch(/통과/);
+    expect(row('검색')).toMatch(/실패/);
+    expect(screen.getByTestId('표시').textContent).toBe('7|error|실패: 없음');
+    fireEvent.click(screen.getByRole('checkbox', { name: '실패만 보기' }));
+    expect(row('로그인')).toBeUndefined();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '검색' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '고른 테스트 실행' })); });
+    ev({ type: 'done', tests: [{ name: '검색', result: 'passed', attempts: 1, durationMs: 1 }], summary: { ...summary, failed: 0 }, cancelled: false });
+    expect(row('로그인')).toMatch(/통과/);
+    expect(row('검색')).toMatch(/통과/);
+    expect(screen.getByTestId('표시').textContent).toBe('');
+    expect(screen.queryByRole('checkbox', { name: '실패만 보기' })).toBeNull();
+  });
+
   it('기기가 없으면 실행할 수 없다', async () => {
     setup('');
     await openFile();
-    expect((screen.getByRole('button', { name: '파일 실행' }) as HTMLButtonElement).disabled || screen.getByRole('button', { name: '파일 실행' }).getAttribute('aria-disabled') === 'true').toBe(true);
+    expect((screen.getByRole('button', { name: '모두 실행' }) as HTMLButtonElement).disabled || screen.getByRole('button', { name: '모두 실행' }).getAttribute('aria-disabled') === 'true').toBe(true);
     await waitFor(() => expect(screen.getByText(/기기를 고르면/)).toBeTruthy());
   });
 
@@ -86,9 +108,11 @@ describe('TestsPanel · 실행', () => {
   it('한 스텝씩을 켜고 실행, 멈추면 어디서·왜와 다음 스텝·계속·중지, 멈춘 동안 busy 가 풀린다', async () => {
     const { calls, ev, busy } = setup();
     await openFile();
-    fireEvent.click(screen.getByLabelText('한 단계씩'));
-    fireEvent.click(screen.getByLabelText('실패에서 멈춤')); // 끔
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '파일 실행' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '실행 옵션' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: /한 단계씩/ })); });
+    if (!screen.queryByRole('menuitemcheckbox', { name: /실패에서 멈춤/ })) await act(async () => { fireEvent.click(screen.getByRole('button', { name: '실행 옵션' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: /실패에서 멈춤/ })); }); // 끔
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '모두 실행' })); });
     expect(calls).toContainEqual(['start', { deviceId: 'D1', file: 'a.sinclair.ts', stepMode: true }]);
     ev({ type: 'paused', reason: 'step', at: { testId: '로그인', attemptNo: 1, stepIndex: 0, kind: 'locator', instruction: 'tap { testId="open_cart" }' } });
     expect(screen.getByRole('status', { name: '멈춤' }).textContent).toMatch(/다음 단계 앞에서 멈췄어요.*로그인.*tap \{ testId="open_cart" \}/);

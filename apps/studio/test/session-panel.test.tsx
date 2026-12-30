@@ -36,6 +36,8 @@ function setupWith(over: Partial<StudioApi>, props: Record<string, unknown> = {}
   return { rerenderWith: (more: Record<string, unknown>) => view.rerender(<SessionPanel api={api} deviceId="SER1" {...props} {...more} />) };
 }
 
+const openOptions = async () => { fireEvent.click(await screen.findByRole('button', { name: /^옵션/ })); };
+
 describe('SessionPanel', () => {
   it('목표를 넣고 실행 → 턴이 쌓이고 끝나면 결과', async () => {
     const { calls, push } = setup();
@@ -52,6 +54,7 @@ describe('SessionPanel', () => {
 
   it('앱 id 가 있으면 "앱 처음부터 시작" 이 기본으로 켜져 그 앱을 다시 띄우고 시작한다', async () => {
     const { calls } = setup({}, 'SER1', 'com.app');
+    await openOptions();
     const box = await screen.findByRole('checkbox', { name: '앱 처음부터 시작' });
     expect((box as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByRole('textbox', { name: '목표' }), { target: { value: '로그인' } });
@@ -61,6 +64,7 @@ describe('SessionPanel', () => {
 
   it('앱 id 가 없으면 "앱 처음부터 시작" 은 꺼지고 비활성', async () => {
     setup();
+    await openOptions();
     const box = await screen.findByRole('checkbox', { name: '앱 처음부터 시작' });
     expect((box as HTMLInputElement).checked).toBe(false);
     expect(box.getAttribute('aria-disabled')).toBe('true'); // astryx 는 비활성도 초점을 받게 aria-disabled 를 쓴다
@@ -99,6 +103,7 @@ describe('SessionPanel', () => {
   it('비밀값(agent-secrets 03): 넣으면 목표에 자리표시를 덧붙이고 목록에는 이름만, 실행에 값을 넘긴다; blocked 면 사유와 이름을 채워 둔다', async () => {
     const { calls, push } = setup();
     fireEvent.change(await screen.findByRole('textbox', { name: '목표' }), { target: { value: '차량 문을 연다' } });
+    await openOptions();
     fireEvent.change(screen.getByRole('textbox', { name: '비밀값 이름' }), { target: { value: 'SIMPLE_PIN' } });
     fireEvent.change(screen.getByLabelText('비밀값 값'), { target: { value: '2580' } });
     await act(async () => { screen.getByRole('button', { name: '비밀값 추가' }).click(); });
@@ -146,9 +151,20 @@ describe('SessionPanel', () => {
     expect(within(screen.getByRole('list', { name: '한 일' })).getByText('다음에 할 일을 정하고 있어요')).toBeTruthy();
     await push({ type: 'done', result: { ok: true, summary: '결과가 보인다', turns: 1, modelCalls: 1 } });
     expect(seen.at(-1)).toEqual({ state: 'ok', text: '성공했어요 · 결과가 보인다' });
-    expect(screen.queryByRole('region', { name: '코드로 내보내기' })).toBeNull();
-    await act(async () => { screen.getByRole('button', { name: '코드 보기' }).click(); });
-    expect(await screen.findByRole('region', { name: '코드로 내보내기' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '내보낼 코드' })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '다른 방법' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: '코드 보기' })); });
+    expect(await screen.findByRole('region', { name: '내보낼 코드' })).toBeTruthy();
+  });
+
+  it('옵션은 접혀 있고 지금 값을 줄에 보인다. 목표에 값 없는 비밀값이 있으면 실행하지 않고 펼친다', async () => {
+    const { calls } = setup({}, 'SER1', 'com.app');
+    const options = await screen.findByRole('button', { name: /^옵션 · 앱 처음부터 시작 · 비밀값 없음/ });
+    expect(options.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.change(screen.getByRole('textbox', { name: '목표' }), { target: { value: '{{secret:PIN}} 을 넣는다' } });
+    await act(async () => { screen.getByRole('button', { name: '실행' }).click(); });
+    expect(calls).toEqual([]);
+    expect(options.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('앱 메뉴의 실행·중지는 보이는 탭에서만 받는다', async () => {
@@ -166,11 +182,13 @@ describe('SessionPanel', () => {
   });
 
   it('실행 중에는 중지 버튼', async () => {
-    const { calls } = setup();
+    const { calls, push } = setup();
     fireEvent.change(await screen.findByRole('textbox', { name: '목표' }), { target: { value: '오래' } });
     await act(async () => { screen.getByRole('button', { name: '실행' }).click(); });
     await act(async () => { screen.getByRole('button', { name: '중지' }).click(); });
     expect(calls).toEqual(['start SER1 오래', 'stop s1']);
+    await push({ type: 'done', result: { ok: false, reason: '중지됨', turns: 1, modelCalls: 1 } });
+    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/중지했어요/); // 사람이 멈춘 것은 실패가 아니다
   });
 
   it('판정 추가: 지금 화면에 대한 참·거짓과 근거', async () => {

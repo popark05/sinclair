@@ -167,6 +167,7 @@ async function main(): Promise<void> {
   // ───────────── 에이전트 세션: 처음부터 = 그 URL 을 새 탭으로 ─────────────
   const ready = win.getByText(/^AI 연결됨/);
   await ready.waitFor({ timeout: 30_000 });
+  await win.getByRole('button', { name: /^옵션/ }).click();
   const fresh = win.getByRole('checkbox', { name: '앱 처음부터 시작' });
   check('"앱 처음부터 시작" 이 기본으로 켜짐(시작 URL)', await fresh.isChecked());
   await win.getByLabel('목표').fill(goal);
@@ -195,19 +196,20 @@ async function main(): Promise<void> {
   check('요소 판정 = 통과(제목 노드 · 보인다, 모델 없음)', /^맞아요 · expect\(screen\.getBy\w+\(.*\)\)\.toBeVisible\(\)$/.test(elementText), elementText);
 
   // ───────────── 내보내기 ─────────────
-  await win.getByRole('button', { name: '코드 보기' }).click();
+  const more = async (name: string): Promise<void> => { await win.getByRole('button', { name: '다른 방법' }).click(); await win.getByRole('menuitem', { name }).click(); };
+  await more('코드 보기');
   const exportPanel = win.locator('section[aria-label="코드로 내보내기"]').or(win.getByRole('region', { name: '코드로 내보내기' })).first();
   await exportPanel.waitFor({ timeout: 10_000 });
   const testName = `Studio 웹 검증 ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
   await exportPanel.getByPlaceholder('테스트 이름').fill(testName);
   const copy = async (): Promise<string> => {
-    await exportPanel.getByRole('button', { name: '복사' }).click();
-    await exportPanel.getByText('복사했어요').waitFor({ timeout: 5_000 });
+    await more('코드 복사');
+    await exportPanel.getByText('코드를 복사했어요').waitFor({ timeout: 5_000 });
     return studio.evaluate(({ clipboard }) => clipboard.readText()) as Promise<string>;
   };
   const naturalCode = await copy();
   check('자연어 내보내기(app.restart(URL) + act + assert)', naturalCode.includes(`await app.restart('${url}')`) && naturalCode.includes('await agent.act(') && naturalCode.includes('await agent.assert('), `${naturalCode.split('\n').length}줄`);
-  await exportPanel.getByRole('button', { name: '녹화로 저장' }).click();
+  await more('녹화로 저장');
   const saved = exportPanel.getByText(/녹화로 저장했어요|녹화로 저장하지 못했어요/);
   await saved.waitFor({ timeout: 15_000 });
   check('녹화 캐시에 저장(웹 키: 엔진 web·origin)', (await saved.innerText()).startsWith('녹화로 저장했어요'), await saved.innerText());
@@ -220,7 +222,7 @@ async function main(): Promise<void> {
 
   await exportPanel.getByText('AI 문장', { exact: true }).click();
   await exportPanel.getByPlaceholder('테스트 이름').fill(`${testName} · Cycle`);
-  await exportPanel.getByRole('button', { name: '서버에서 실행' }).click();
+  await more('서버에서 실행');
   const registered = exportPanel.getByText(/서버에 올렸어요: studio-\S+|서버에서 실행하지 못했어요/);
   await registered.waitFor({ timeout: 20_000 });
   const cycleId = /서버에 올렸어요: (studio-\S+)/.exec(await registered.innerText())?.[1];
@@ -265,7 +267,7 @@ async function main(): Promise<void> {
   await win.getByText('테스트', { exact: true }).first().click();
   await win.getByRole('button', { name: tabFile }).click();
   await win.locator('.monaco-editor').waitFor({ timeout: 30_000 });
-  await win.getByRole('button', { name: '파일 실행' }).click();
+  await win.getByRole('button', { name: '모두 실행' }).click();
   const paused = win.getByRole('status', { name: '멈춤' });
   await paused.waitFor({ timeout: 60_000 });
   const pausedText = await paused.innerText();

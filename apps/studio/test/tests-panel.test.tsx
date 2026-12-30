@@ -29,10 +29,12 @@ function setup(initial: Record<string, string> = { 'login.sinclair.ts': '// logi
   return { files, calls, rerender: (a: boolean) => view.rerender(<TestsPanel api={{ tests } as unknown as StudioApi} active={a} />) };
 }
 
+const openRename = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: '실행 옵션' })); }); await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: '이름 바꾸기' })); }); };
+
 describe('TestsPanel', () => {
   it('폴더와 파일 목록, 고르면 편집기에 연다', async () => {
     setup();
-    expect(await screen.findByText('/home/qa/Sinclair/tests')).toBeTruthy();
+    expect(await screen.findAllByText('/home/qa/Sinclair/tests')).toHaveLength(2) /* 줄과, 다 보이는 풍선 도움말 */;
     fireEvent.click(await screen.findByRole('button', { name: 'shop/cart.sinclair.ts' }));
     expect(((await screen.findByLabelText('편집기 shop/cart.sinclair.ts')) as HTMLTextAreaElement).value).toBe('// cart');
   });
@@ -65,10 +67,12 @@ describe('TestsPanel', () => {
   it('새 파일: 이름(확장자 자동)으로 만들고 연다; 이름 바꾸기', async () => {
     const { calls } = setup();
     await screen.findByRole('button', { name: 'login.sinclair.ts' });
-    fireEvent.change(screen.getByLabelText('새 파일 이름'), { target: { value: 'search' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '새 파일' })); });
+    fireEvent.click(screen.getByRole('button', { name: '새 파일' }));
+    fireEvent.change(await screen.findByLabelText('새 파일 이름'), { target: { value: 'search' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '만들기' })); });
     expect(calls).toContainEqual(['create', 'search.sinclair.ts']);
     expect(await screen.findByLabelText('편집기 search.sinclair.ts')).toBeTruthy();
+    await openRename();
     fireEvent.change(screen.getByLabelText('새 이름'), { target: { value: 'find/search' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '이름 바꾸기' })); });
     expect(calls).toContainEqual(['rename', 'search.sinclair.ts', 'find/search.sinclair.ts']);
@@ -78,8 +82,9 @@ describe('TestsPanel', () => {
   it('오류(이미 있음 등)는 사유를 보인다', async () => {
     setup();
     await screen.findByRole('button', { name: 'login.sinclair.ts' });
-    fireEvent.change(screen.getByLabelText('새 파일 이름'), { target: { value: 'login' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '새 파일' })); });
+    fireEvent.click(screen.getByRole('button', { name: '새 파일' }));
+    fireEvent.change(await screen.findByLabelText('새 파일 이름'), { target: { value: 'login' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '만들기' })); });
     expect((await screen.findAllByRole('alert')).some((a) => /파일을 만들지 못했어요.*이미 있/.test(a.textContent ?? ''))).toBe(true);
   });
 
@@ -104,6 +109,7 @@ describe('TestsPanel', () => {
     render(<TestsPanel api={{ tests } as unknown as StudioApi} />);
     fireEvent.click(await screen.findByRole('button', { name: 'a.sinclair.ts' }));
     await screen.findByLabelText('편집기 a.sinclair.ts');
+    await openRename();
     fireEvent.change(screen.getByLabelText('새 이름'), { target: { value: 'b' } });
     fireEvent.click(screen.getByRole('button', { name: '이름 바꾸기' }));
     fireEvent.change(screen.getByLabelText('편집기 a.sinclair.ts'), { target: { value: '// 바꾸는 동안 고침' } });
