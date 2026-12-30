@@ -100,7 +100,9 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     const tab = async (name: string): Promise<void> => { await page.getByText(name, { exact: true }).first().click(); };
     /** 그림이 다 왔고, 카드가 서로 겹치지 않고 지도 안에 있다 */
     const checkMap = async (name: string, cards: number, shots: number): Promise<void> => {
-      await page.waitForFunction(`(() => { const all = [...document.querySelectorAll('.sg-card img')]; return all.length === ${shots} && all.every((i) => i.complete && i.naturalWidth > 0); })()`, undefined, { timeout: 30_000 });
+// waitForFunction 은 eval 이라 렌더러의 CSP 에 막힌다. CSP 는 그대로 두고 되풀이해 묻는다
+      const ready = `(() => { const all = [...document.querySelectorAll('.sg-card img')]; return all.length === ${shots} && all.every((i) => i.complete && i.naturalWidth > 0); })()`;
+      await expect.poll(() => page.evaluate(ready), { message: `${name}: 그림 ${shots}장`, timeout: 30_000 }).toBe(true);
       await shot(name);
       const [view] = await boxes('.sg-viewport'), all = await boxes('.sg-card');
       expect(view!.w, `${name}: 지도 폭`).toBeGreaterThan(700);
