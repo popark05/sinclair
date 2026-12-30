@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { STUDIO_CHANNELS, type ConnectionInfo, type StudioApi, type StudioDevice, type StudioSnapshot, type WorkerStatus, type AgentStatus, type JudgeView, type StudioEvent, type TraceLoad, type TraceFileView, type GraphLoad, type GraphShotView, type GraphSummaryView } from '../shared/studio-ipc.ts';
 import type { UpdateStatus } from '../shared/update.ts';
+import type { StudioCommand } from '../shared/commands.ts';
 
 const api: StudioApi = {
   getWorkerStatus: () => ipcRenderer.invoke(STUDIO_CHANNELS.workerStatus) as Promise<WorkerStatus>,
@@ -43,6 +44,11 @@ const api: StudioApi = {
     const listener = (_e: unknown, id: string) => cb(id);
     ipcRenderer.on(STUDIO_CHANNELS.openLink, listener);
     return () => { ipcRenderer.removeListener(STUDIO_CHANNELS.openLink, listener); };
+  },
+  onCommand: (cb) => {
+    const listener = (_e: unknown, c: StudioCommand) => cb(c);
+    ipcRenderer.on(STUDIO_CHANNELS.command, listener);
+    return () => { ipcRenderer.removeListener(STUDIO_CHANNELS.command, listener); };
   },
   openConsole: (url) => ipcRenderer.invoke(STUDIO_CHANNELS.openConsole, url),
   getSettings: () => ipcRenderer.invoke(STUDIO_CHANNELS.getSettings),

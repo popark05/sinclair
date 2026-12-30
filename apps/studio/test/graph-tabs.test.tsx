@@ -4,7 +4,7 @@ import './jsdom-polyfills.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readScreenGraph } from '@sinclair/screen-graph';
-import { ExplorePanel, avoidList } from '../src/renderer/src/ExplorePanel.tsx';
+import { ExplorePanel, avoidList, DEFAULT_AVOID } from '../src/renderer/src/ExplorePanel.tsx';
 import { GraphPanel } from '../src/renderer/src/GraphPanel.tsx';
 import { Workspace } from '../src/renderer/src/Workspace.tsx';
 import type { ExploreEvent, GraphLoad, GraphSummaryView, StudioApi, StudioEvent } from '../src/shared/studio-ipc.ts';
@@ -79,6 +79,17 @@ describe('ExplorePanel', () => {
     expect(opened).toEqual(['e1']);
   });
 
+  it('누르지 않을 버튼을 비우고 시작하면 한 번 더 묻는다', async () => {
+    const { api, calls } = fake();
+    render(explore(api));
+    fireEvent.change(screen.getByLabelText('누르지 않을 버튼'), { target: { value: ' ' } });
+    await press('탐색 시작');
+    expect(calls).toEqual([]);
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/누르지 않을 버튼이 비어 있어요/);
+    await press('그래도 시작');
+    expect(calls).toEqual([['explore', { deviceId: 'D', app: 'com.example.shop', steps: 60, avoid: [] }]]);
+  });
+
   it('시작 응답보다 먼저 온 이벤트를 잃지 않는다', async () => {
     let answer!: (v: { exploreId: string }) => void;
     const { api, emit } = fake({ explore: () => new Promise((r) => { answer = r; }) });
@@ -105,7 +116,7 @@ describe('ExplorePanel', () => {
     const box = () => screen.getByLabelText('누르지 않을 버튼') as HTMLTextAreaElement;
     fireEvent.change(box(), { target: { value: '로그아웃' } });
     view.rerender(explore(api, { appId: 'com.example.other' }));
-    expect(box().value).toBe('');
+    expect(box().value).toBe(DEFAULT_AVOID); // 처음 여는 앱은 흔한 위험 버튼이 실제 값으로
     view.rerender(explore(api));
     expect(box().value).toBe('로그아웃');
     expect(avoidList('a\r\n b \n\na')).toEqual(['a', 'b']);
@@ -161,7 +172,7 @@ describe('Workspace 의 두 탭', () => {
     await press('현재 앱');
     fireEvent.click(screen.getAllByText('탐색')[0]!); // 탭
     await press('탐색 시작');
-    expect(calls).toContainEqual(['explore', { deviceId: 'DEVICE0001', app: 'com.example.shop', steps: 60, avoid: [] }]);
+    expect(calls).toContainEqual(['explore', { deviceId: 'DEVICE0001', app: 'com.example.shop', steps: 60, avoid: avoidList(DEFAULT_AVOID) }]);
     await emit({ type: 'done', endedBy: 'budget', steps: 60, screens: 10, moves: 20 });
     await press('그래프 보기');
     expect(calls).toContainEqual(['load', 'e1']);
@@ -197,9 +208,9 @@ describe('Workspace 의 두 탭', () => {
     await press('실행');
     expect(started).toEqual([['DEVICE0001', '최근 주문을 본다', { from: { handle: 'h-e1', screen: orders.id, avoid: ['로그아웃'] } }]]);
     await act(async () => { push({ kind: 'session', sessionId: 'S1', payload: { type: 'walk', step: 1, total: 2, label: '내 정보' } }); });
-    expect(screen.getByText('화면으로 가는 중 1/2 · 내 정보')).toBeTruthy();
+    expect(screen.getAllByText(/시작할 화면으로 가고 있어요\(1\/2\) · 내 정보/).length).toBeTruthy();
     await act(async () => { push({ kind: 'session', sessionId: 'S1', payload: { type: 'done', result: { ok: false, reason: "'주문 내역' 화면에 도착하지 못함", turns: 0, modelCalls: 0 } } }); });
-    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/^실패 — '주문 내역' 화면에 도착하지 못함/);
+    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/실패했어요.*'주문 내역' 화면에 도착하지 못함/);
     await press('시작할 화면 빼기');
     expect(screen.getByRole('checkbox', { name: '앱 처음부터 시작' })).toBeTruthy();
     expect(calls).toContainEqual(['load', 'e1']);

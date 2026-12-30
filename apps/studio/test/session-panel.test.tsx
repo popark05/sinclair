@@ -42,12 +42,12 @@ describe('SessionPanel', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: '목표' }), { target: { value: '로그인해줘' } });
     await act(async () => { screen.getByRole('button', { name: '실행' }).click(); });
     expect(calls).toEqual(['start SER1 로그인해줘']);
-    await push({ type: 'turn', index: 0, turn: { tool: 'tap', target: '@e4', result: 'ok' } });
-    await push({ type: 'turn', index: 1, turn: { tool: 'tap', target: '@e9', result: 'rejected', guard: 'gone', detail: '사라짐' } });
+    await push({ type: 'turn', index: 0, turn: { tool: 'tap', target: '@e4', role: 'button', label: '로그인', result: 'ok' } });
+    await push({ type: 'turn', index: 1, turn: { tool: 'tap', target: '@e9', role: 'button', label: '확인', result: 'rejected', guard: 'gone', detail: '사라짐' } });
     await push({ type: 'done', result: { ok: true, summary: '환영합니다', turns: 2, modelCalls: 2 } });
-    const turns = screen.getByRole('list', { name: '턴' });
-    expect(within(turns).getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringMatching(/1.*tap @e4/), expect.stringMatching(/2.*tap @e9.*안전망: 사라짐/)]);
-    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/성공.*환영합니다.*모델 2회/);
+    const turns = screen.getByRole('list', { name: '한 일' });
+    expect(within(turns).getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringMatching(/1\. ‘로그인’ 버튼을 눌렀어요/), expect.stringMatching(/2\. ‘확인’ 버튼을 누르지 못했어요: 누르기 전에 화면에서 사라졌어요/)]);
+    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/성공했어요.*환영합니다.*2단계.*AI 호출 2회/);
   });
 
   it('앱 id 가 있으면 "앱 처음부터 시작" 이 기본으로 켜져 그 앱을 다시 띄우고 시작한다', async () => {
@@ -109,7 +109,7 @@ describe('SessionPanel', () => {
     await act(async () => { screen.getByRole('button', { name: '실행' }).click(); });
     expect(calls).toEqual(['start SER1 차량 문을 연다\n비밀값 SIMPLE_PIN: {{secret:SIMPLE_PIN}} secrets=SIMPLE_PIN']);
     await push({ type: 'done', result: { ok: false, turns: 1, modelCalls: 1, reason: '막힘: 본인인증 화면', blocked: { reason: '본인인증 화면', secret: 'AUTH_CODE' } } });
-    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/막힘.*본인인증 화면.*AUTH_CODE/);
+    expect(screen.getByRole('status', { name: '세션 결과' }).textContent).toMatch(/막혀서 멈췄어요.*본인인증 화면.*AUTH_CODE/);
     expect((screen.getByRole('textbox', { name: '비밀값 이름' }) as HTMLInputElement).value).toBe('AUTH_CODE');
   });
 
@@ -133,6 +133,36 @@ describe('SessionPanel', () => {
     rerenderWith({ goalRequest: { goal: '로그인한다', label: 'Console · 로그인 @smoke', nonce: 1 } });
     expect(((await screen.findByRole('textbox', { name: '목표' })) as HTMLTextAreaElement).value).toBe('로그인한다');
     expect(screen.getByText(/Console 에서 열림 · Console · 로그인 @smoke/)).toBeTruthy();
+  });
+
+  it('도는 동안 지금 단계를, 끝나면 결과를 알리고(탭의 점·상태 줄), 코드는 눌러야 펼친다', async () => {
+    const seen: unknown[] = [];
+    const { push } = setup({}, 'SER1', undefined, { onActivity: (a: unknown) => seen.push(a) } as never);
+    fireEvent.change(await screen.findByRole('textbox', { name: '목표' }), { target: { value: '검색' } });
+    await act(async () => { screen.getByRole('button', { name: '실행' }).click(); });
+    expect(seen.at(-1)).toEqual({ state: 'running', text: '화면을 살펴보고 있어요' });
+    await push({ type: 'turn', index: 0, turn: { tool: 'tap', role: 'button', label: '검색', result: 'ok' } });
+    expect(seen.at(-1)).toEqual({ state: 'running', text: '1단계: ‘검색’ 버튼을 눌렀어요' });
+    expect(within(screen.getByRole('list', { name: '한 일' })).getByText('다음에 할 일을 정하고 있어요')).toBeTruthy();
+    await push({ type: 'done', result: { ok: true, summary: '결과가 보인다', turns: 1, modelCalls: 1 } });
+    expect(seen.at(-1)).toEqual({ state: 'ok', text: '성공했어요 · 결과가 보인다' });
+    expect(screen.queryByRole('region', { name: '코드로 내보내기' })).toBeNull();
+    await act(async () => { screen.getByRole('button', { name: '코드 보기' }).click(); });
+    expect(await screen.findByRole('region', { name: '코드로 내보내기' })).toBeTruthy();
+  });
+
+  it('앱 메뉴의 실행·중지는 보이는 탭에서만 받는다', async () => {
+    let command!: (c: string) => void;
+    const calls: string[] = [];
+    const over = { onCommand: (cb: (c: string) => void) => { command = cb; return () => {}; }, startSession: async () => { calls.push('start'); return { sessionId: 's1' }; }, stopSession: async () => { calls.push('stop'); } } as never;
+    const { rerenderWith } = setupWith(over, { active: false });
+    fireEvent.change(await screen.findByRole('textbox', { name: '목표' }), { target: { value: '검색' } });
+    await act(async () => { command('run'); });
+    expect(calls).toEqual([]);
+    rerenderWith({ active: true });
+    await act(async () => { command('run'); });
+    await act(async () => { command('stop'); });
+    expect(calls).toEqual(['start', 'stop']);
   });
 
   it('실행 중에는 중지 버튼', async () => {

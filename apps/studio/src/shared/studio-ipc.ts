@@ -5,6 +5,7 @@ import type { ActRecording } from '@sinclair/agent';
 import type { Trace } from '@sinclair/runner';
 import type { StudioSettings } from './settings.ts';
 import type { UpdateStatus } from './update.ts';
+import type { StudioCommand } from './commands.ts';
 
 /** Console 이 남긴 열기 요청(control-plane /studio/open-requests) */
 export interface OpenRequestView { id: string; deviceId: string; goal?: string; app?: string; from?: { cycleId?: string; testId?: string; targetId?: string }; createdAt: string }
@@ -18,6 +19,8 @@ export const STUDIO_CHANNELS = {
   request: 'studio:request',
   /** 작업 프로세스가 밀어 보내는 이벤트(세션 턴·끝) */
   event: 'studio:event',
+  /** 앱 메뉴·단축키의 명령(메인 → 렌더러) */
+  command: 'studio:command',
   /** 내보낸 테스트를 파일로(메인의 저장 대화상자 — 작업 프로세스를 거치지 않는다) */
   saveTestFile: 'studio:save-test-file',
   /** Studio 설정 읽기·쓰기(메인 프로세스, studio-console 03) */
@@ -106,7 +109,7 @@ export interface RecordingReplayView { outcome: 'replayed' | 'missed' | 'diverge
 /** 에이전트를 쓸 수 있는가(자격 증명·API 연결 — 과금 없는 점검). 못 쓰면 사유 */
 export interface AgentStatus { ready: boolean; model?: string; reason?: string }
 /** 세션 턴 하나(타임라인 한 줄). 모델이 쓴 입력 글자는 싣지 않는다 */
-export interface TurnView { tool?: string; target?: string; result: 'ok' | 'rejected' | 'error'; detail?: string; guard?: 'gone' | 'ambiguous' | 'covered'; retargeted?: string;
+export interface TurnView { tool?: string; target?: string; /** 대상의 역할과 보이는 이름(사람 말로 쓴 단계). 입력칸은 이름·안내 글자만, 든 값은 싣지 않는다 */ role?: string; label?: string; result: 'ok' | 'rejected' | 'error'; detail?: string; guard?: 'gone' | 'ambiguous' | 'covered'; retargeted?: string;
   /** 그 턴에 모델이 본 화면에서 대상이 정확히 하나로 정해지는 locator 코드(결정적 내보내기) */
   locator?: string }
 /** 세션이 끝났을 때 */
@@ -355,6 +358,8 @@ export interface StudioApi {
   openAck(id: string): Promise<void>;
   /** sinclair://open 링크가 열릴 때마다(요청 id). 선택 — 없으면 폴링만. 돌려준 함수로 구독 해제(studio-packaging 03) */
   onOpenLink?(cb: (requestId: string) => void): () => void;
+  /** 앱 메뉴·단축키의 명령. 선택 — 없으면 버튼으로만 */
+  onCommand?(cb: (c: StudioCommand) => void): () => void;
   getSettings(): Promise<StudioSettings>;
   /** Studio 실행(studio-2 04): 지금 기기에서 테스트 파일(또는 그 안의 테스트들)을 돌린다. 진행·끝은 onEvent 의 test-run. 선택 — 없으면 실행 버튼이 없다 */
   testRun?: {

@@ -55,7 +55,7 @@ describe('TestsPanel · 실행', () => {
     const steps = screen.getByRole('list', { name: '실행 스텝' });
     expect(steps.textContent).toMatch(/로그인[\s\S]*tap \{ role="button" \}[\s\S]*0\.8초[\s\S]*expect … → 실패: 없음/);
     ev({ type: 'done', tests: [{ name: '로그인', result: 'failed', attempts: 1, durationMs: 6000, errorCode: 'assertion', error: '없음' }], summary: { passed: 0, failed: 1, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/ud/traces/r1' });
-    expect(screen.getByRole('status', { name: '실행 상태' }).textContent).toMatch(/끝.*실패 1/);
+    expect(screen.getByRole('status', { name: '실행 상태' }).textContent).toMatch(/끝났어요.*실패 1/);
     expect(screen.getByRole('list', { name: '실행 결과' }).textContent).toMatch(/로그인.*실패.*assertion/);
     expect(busy.at(-1)).toBe(false);
     // 06: 끝난 실행의 트레이스를 트레이스 탭에서
@@ -91,9 +91,9 @@ describe('TestsPanel · 실행', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '파일 실행' })); });
     expect(calls).toContainEqual(['start', { deviceId: 'D1', file: 'a.sinclair.ts', stepMode: true }]);
     ev({ type: 'paused', reason: 'step', at: { testId: '로그인', attemptNo: 1, stepIndex: 0, kind: 'locator', instruction: 'tap { testId="open_cart" }' } });
-    expect(screen.getByRole('status', { name: '멈춤' }).textContent).toMatch(/다음 스텝 앞.*로그인.*tap \{ testId="open_cart" \}/);
+    expect(screen.getByRole('status', { name: '멈춤' }).textContent).toMatch(/다음 단계 앞에서 멈췄어요.*로그인.*tap \{ testId="open_cart" \}/);
     expect(busy.at(-1)).toBe(false);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '다음 스텝' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '다음 단계' })); });
     expect(calls).toContainEqual(['resume', 'r1', 'step']);
     ev({ type: 'resumed' });
     expect(screen.queryByRole('status', { name: '멈춤' })).toBeNull();

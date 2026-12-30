@@ -10,7 +10,10 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useTestRun } from './useTestRun.ts';
-import { RunPanel } from './RunPanel.tsx';
+import { Banner } from '@astryxdesign/core/Banner';
+import { OutcomeIcon, type Activity, type ActivityState } from './activity.tsx';
+import { useCommands } from './useCommands.ts';
+import { RunPanel, statusText } from './RunPanel.tsx';
 import { ipcErrorMessage as message } from './labels.ts';
 import type { StudioApi } from '../../shared/studio-ipc.ts';
 // Monaco 는 크다(TS 워커 12MB): 파일을 처음 열 때 불러온다
@@ -27,11 +30,12 @@ test('새 테스트', async ({ app, screen, expect, agent }) => {
 `;
 /** 사람이 친 이름 → 테스트 파일 경로(확장자 붙임, 앞뒤 공백·슬래시 정리) */
 export const toTestPath = (name: string): string => { const n = name.trim().replace(/^\/+|\/+$/g, ''); return n.endsWith(SUFFIX) ? n : `${n}${SUFFIX}`; };
-/** 멈춤 안내: 어디서(테스트·스텝)·왜(다음 스텝 앞 / 실패와 사유) — 그동안 기기 화면·Inspector 는 그 순간 */
+/** 멈춤 안내: 어디서(테스트·단계)와 실패 사유. 왜 멈췄는지는 제목이 말한다 */
 export const pausedText = (p: { reason: 'step' | 'failure'; at: { testId: string; attemptNo: number; instruction?: string; error?: string } }): string =>
-  `⏸ ${p.reason === 'step' ? '다음 스텝 앞' : '실패'} · ${p.at.testId}${p.at.attemptNo > 1 ? ` (시도 ${p.at.attemptNo})` : ''}${p.at.instruction ? ` · ${p.at.instruction}` : ''}${p.at.error ? ` — ${p.at.error}` : ''} · 기기 화면·Inspector 로 지금 화면을 볼 수 있음`;
+  `‘${p.at.testId}’${p.at.attemptNo > 1 ? ` ${p.at.attemptNo}번째 시도` : ''}${p.at.instruction ? ` · ${p.at.instruction}` : ''}${p.at.error ? ` · ${p.at.error}` : ''}`;
+export const pausedTitle = (reason: 'step' | 'failure'): string => (reason === 'step' ? '다음 단계 앞에서 멈췄어요' : '실패한 자리에서 멈췄어요');
 
-export function TestsPanel({ api, deviceId = '', onBusyChange, onOpenTrace, active }: { api: StudioApi; /** 탭이 보이는가 — 다시 보일 때 목록을 새로 읽는다(그 사이 'Cycle 로 실행'·밖에서 만든 파일) */ active?: boolean; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void; /** 끝난 실행의 트레이스 열기(06) */ onOpenTrace?: (runId: string) => void }) {
+export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpenTrace, active }: { api: StudioApi; /** 탭이 보이는가 — 다시 보일 때 목록을 새로 읽는다(그 사이 'Cycle 로 실행'·밖에서 만든 파일) */ active?: boolean; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void; /** 탭의 점과 아래 상태 줄 */ onActivity?: (a: Activity | undefined) => void; /** 끝난 실행의 트레이스 열기(06) */ onOpenTrace?: (runId: string) => void }) {
   const tests = api.tests!;
   const [dir, setDir] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -74,6 +78,12 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onOpenTrace, acti
     if (dirty) await saveNow();
     await run.start({ deviceId, file: open.file, ...(only ? { only } : {}), ...(stepMode ? { stepMode: true } : {}), ...(pauseOnFailure ? { pauseOnFailure: true } : {}) });
   });
+  // 탭의 점과 아래 상태 줄
+  const { running, paused, done, error: runError } = run.state;
+  const activityText = paused ? `${pausedTitle(paused.reason)} · ${paused.at.testId}` : statusText(run.state);
+  const activityState: ActivityState | undefined = running ? (paused ? 'paused' : 'running') : runError || done?.summary.failed || done?.summary.blocked ? 'fail' : done ? 'ok' : undefined;
+  useEffect(() => { onActivity?.(activityState ? { state: activityState, text: activityText } : undefined); }, [activityState, activityText, onActivity]);
+  useCommands(api, active !== false, { save: () => { if (dirty) void save(); }, run: () => { if (paused) void run.resume('continue'); else if (!running) void startRun(pick ? [pick] : undefined); }, stop: () => { if (running) void run.stop(); } });
   const create = (): Promise<void> => attempt(async () => { const file = toTestPath(newName); await tests.create(file, NEW_TEST_TEMPLATE); setNewName(''); await refresh(); await openFile(file); });
   const rename = (): Promise<void> => attempt(async () => {
     if (!open) return;
@@ -122,13 +132,12 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onOpenTrace, acti
                   <Button label="이 테스트 실행" size="sm" variant="secondary" isDisabled={!deviceId || !pick || run.state.running} onClick={() => void startRun([pick])} />
                 </Stack>
                 {run.state.paused ? (
-                  <Stack direction="vertical" gap={1}>
-                    <Text role="status" aria-label="멈춤" type="supporting" maxLines={3}>{pausedText(run.state.paused)}</Text>
-                    <Stack direction="horizontal" gap={1}>
-                      <Button label="다음 스텝" size="sm" variant="secondary" onClick={() => void run.resume('step')} />
+                  <Banner role="status" aria-label="멈춤" status="warning" icon={<OutcomeIcon outcome="paused" />} title={pausedTitle(run.state.paused.reason)}
+                    description={<Stack direction="vertical" gap={1}><Text maxLines={3}>{pausedText(run.state.paused)}</Text><Text type="supporting" color="secondary">기기 화면과 화면 트리에서 멈춘 순간을 볼 수 있어요</Text></Stack>}
+                    endContent={<Stack direction="horizontal" gap={1}>
+                      <Button label="다음 단계" size="sm" variant="secondary" onClick={() => void run.resume('step')} />
                       <Button label="계속" size="sm" variant="primary" onClick={() => void run.resume('continue')} />
-                    </Stack>
-                  </Stack>
+                    </Stack>} />
                 ) : null}
               </Stack>
             ) : null}

@@ -11,6 +11,7 @@ import type { CacheEntry, CacheTarget } from '@sinclair/protocol';
 import type { RecordingSummaryView, StudioApi } from '../../shared/studio-ipc.ts';
 import { describeTarget, removeAction, removeAnchor, setTarget, setText } from '../../shared/recording-edit.ts';
 import { ipcErrorMessage as message } from './labels.ts';
+import type { Activity } from './activity.tsx';
 
 const styles: Record<string, CSSProperties> = {
   panel: { padding: 'var(--spacing-4)', height: '100%', minHeight: 0 },
@@ -23,7 +24,7 @@ const BY_KEY = 'sinclair.recordings.by';
 const appFilterOf = (app: string): string => { try { const u = new URL(app); return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : app; } catch { return app; } };
 const when = (iso: string): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' }); };
 
-export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange }: { api: StudioApi; active: boolean; deviceId: string; appId: string; onBusyChange?: (busy: boolean) => void }) {
+export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange, onActivity }: { api: StudioApi; active: boolean; deviceId: string; appId: string; onBusyChange?: (busy: boolean) => void; /** 탭의 점과 아래 상태 줄(재생만) */ onActivity?: (a: Activity | undefined) => void }) {
   const rec = api.recordings!;
   const [q, setQ] = useState('');
   const [items, setItems] = useState<RecordingSummaryView[]>();
@@ -64,7 +65,9 @@ export function RecordingsPanel({ api, active, deviceId, appId, onBusyChange }: 
     return `저장함 — 노드들이 다음 실행부터 고친 녹화로 재생한다(앞 모습으로 되돌릴 수 있음)`;
   });
   const replay = (): Promise<void> => run('재생', async () => {
-    const r = await rec.replay(deviceId, open!.key, appId ? { restartApp: appId } : undefined);
+    onActivity?.({ state: 'running', text: '녹화를 재생하고 있어요' });
+    const r = await rec.replay(deviceId, open!.key, appId ? { restartApp: appId } : undefined).catch((e: unknown) => { onActivity?.({ state: 'fail', text: `재생하지 못했어요 · ${message(e)}` }); throw e; });
+    onActivity?.(r.outcome === 'replayed' ? { state: 'ok', text: '녹화대로 끝까지 재생했어요' } : { state: 'fail', text: `재생이 ${r.executed}/${r.total} 단계에서 멈췄어요` });
     return r.outcome === 'replayed' ? `재생 ${r.executed}/${r.total} — 녹화대로 끝까지 됨` : `재생 ${r.executed}/${r.total} 에서 멈춤: ${r.reason ?? r.outcome}`;
   });
   const remove = (): Promise<void> => run('지우기', async () => {

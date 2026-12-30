@@ -174,7 +174,7 @@ async function main(): Promise<void> {
   const out = win.locator('output[aria-label="세션 결과"]').or(win.getByRole('status', { name: '세션 결과' })).first();
   await out.waitFor({ timeout: REAL ? 180_000 : 60_000 });
   const resultText = await out.innerText();
-  const turns = await win.getByRole('list', { name: '턴' }).getByRole('listitem').allInnerTexts();
+  const turns = await win.getByRole('list', { name: '한 일' }).getByRole('listitem').allInnerTexts();
   check('세션 성공(턴 타임라인 + 결과)', resultText.startsWith('성공'), `${resultText.replace(/\s+/g, ' ').slice(0, 100)} | 턴: ${turns.map((s) => s.split('\n')[0]).join(' / ')}`);
   await shot('02-session');
 
@@ -195,6 +195,7 @@ async function main(): Promise<void> {
   check('요소 판정 = 통과(제목 노드 · 보인다, 모델 없음)', /^통과 · expect\(screen\.getBy\w+\(.*\)\)\.toBeVisible\(\)$/.test(elementText), elementText);
 
   // ───────────── 내보내기 ─────────────
+  await win.getByRole('button', { name: '코드 보기' }).click();
   const exportPanel = win.locator('section[aria-label="코드로 내보내기"]').or(win.getByRole('region', { name: '코드로 내보내기' })).first();
   await exportPanel.waitFor({ timeout: 10_000 });
   const testName = `Studio 웹 검증 ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
@@ -268,11 +269,11 @@ async function main(): Promise<void> {
   const paused = win.getByRole('status', { name: '멈춤' });
   await paused.waitFor({ timeout: 60_000 });
   const pausedText = await paused.innerText();
-  check('웹 기기로 실행 → 실패에서 멈춤(어디서·사유)', /실패 · Studio 웹 실행 · 실패/.test(pausedText) && /0xBADC0DE/.test(pausedText), pausedText.replace(/\s+/g, ' ').slice(0, 120));
+  check('웹 기기로 실행 → 실패에서 멈춤(어디서·사유)', /실패한 자리에서 멈췄어요[\s\S]*Studio 웹 실행 · 실패/.test(pausedText) && /0xBADC0DE/.test(pausedText), pausedText.replace(/\s+/g, ' ').slice(0, 120));
   await win.getByRole('button', { name: '계속', exact: true }).click();
-  const runStatus = win.getByRole('status', { name: '실행 상태' }).filter({ hasText: '끝' });
+  const runStatus = win.getByRole('status', { name: '실행 상태' }).filter({ hasText: '끝났어요' });
   await runStatus.waitFor({ timeout: 60_000 });
-  check('계속 → 끝: 통과 1 · 실패 1', /끝: 통과 1 · 실패 1/.test(await runStatus.innerText()), await runStatus.innerText());
+  check('계속 → 끝: 통과 1 · 실패 1', /끝났어요: 통과 1 · 실패 1/.test(await runStatus.innerText()), await runStatus.innerText());
   await win.getByRole('button', { name: '트레이스 보기' }).click();
   const timeline = win.getByRole('list', { name: '타임라인' });
   await timeline.waitFor({ timeout: 15_000 });

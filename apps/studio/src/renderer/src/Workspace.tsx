@@ -1,14 +1,16 @@
 // Studio 작업 화면(studio 01): astryx `ide` 템플릿의 틀(크기 조절·접기 패널, 하단 드로어, 반대편 패널)을 그대로 두고
-// 내용만 Studio 4영역으로 — 왼쪽 기기(고정), 가운데 탭, 오른쪽 Inspector(테스트 탭과 스텝을 고른 트레이스 탭에서만), 아래 로그 드로어. 각 영역의 기능은 다음 티켓(02~06).
+// 내용만 Studio 4영역으로 — 왼쪽 기기(고정), 가운데 탭, 오른쪽 Inspector(테스트 탭과 스텝을 고른 트레이스 탭에서만), 맨 아래 한 줄 상태와 펼쳐 보는 로그.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Layout, LayoutContent, LayoutPanel, Stack, StackItem } from '@astryxdesign/core/Layout';
 import { ResizeHandle, useResizable } from '@astryxdesign/core/Resizable';
-import { Text } from '@astryxdesign/core/Text';
 import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { List, ListItem } from '@astryxdesign/core/List';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import type { StudioApi, WorkerStatus } from '../../shared/studio-ipc.ts';
+import { TAB_IDS, TAB_LABEL, type TabId } from '../../shared/commands.ts';
+import { ActivityDot, type Activity } from './activity.tsx';
+import { LOG_MAX, LogView, StatusBar, type LogEntry } from './StatusBar.tsx';
+import { useCommands } from './useCommands.ts';
 import { Toolbar } from './Toolbar.tsx';
 import { DevicePanel } from './DevicePanel.tsx';
 import { snapshotIntervalFor, useDeviceInUse, useOpenRequests, useSnapshot, useWindowActivity } from './useSnapshot.ts';
@@ -26,11 +28,10 @@ import { parseLocatorQuery } from '../../shared/expect-judge.ts';
 
 const styles: Record<string, CSSProperties> = {
   contentFill: { height: '100%' },
-  terminalWrapper: { minHeight: 0, overflow: 'auto', display: 'grid' },
   tabListPadding: { paddingTop: 'var(--spacing-2)' },
   editorArea: { overflow: 'auto', minHeight: 0 },
   hidden: { display: 'none' },
-  terminalPanel: { flexShrink: 0, overflow: 'hidden' },
+  footer: { flexShrink: 0 },
 };
 
 /** 작업 프로세스 상태를 읽고 바뀔 때마다 갱신 */
@@ -45,16 +46,39 @@ function useWorkerStatus(api: StudioApi): WorkerStatus {
   return status;
 }
 
-export function workerStatusText(s: WorkerStatus): string {
-  if (s.state === 'starting') return '띄우는 중';
-  if (s.state === 'ready') return `준비됨 · Node ${s.node ?? '?'} · pid ${s.pid ?? '?'}`;
-  return `종료됨${s.error ? ` · ${s.error}` : ''}`;
+/** 탭마다 하는 일(탭의 점, 아래 상태 줄)과 있었던 일(로그). 끝난 일의 점은 그 탭을 열면 사라진다 */
+function useActivities(openTab: TabId) {
+  const [activities, setActivities] = useState<Partial<Record<TabId, Activity>>>({});
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const reports = useMemo(() => {
+    const last: Partial<Record<TabId, string | undefined>> = {};
+    const reportOf = (tab: TabId) => (a: Activity | undefined): void => {
+      setActivities((s) => ({ ...s, [tab]: a }));
+      const key = a && `${a.state} ${a.text}`;
+      if (a && key !== last[tab]) setLog((l) => [...l, { n: (l.at(-1)?.n ?? 0) + 1, at: new Date().toTimeString().slice(0, 8), tab, activity: a }].slice(-LOG_MAX));
+      last[tab] = key;
+    };
+    return { session: reportOf('session'), tests: reportOf('tests'), recordings: reportOf('recordings'), explore: reportOf('explore') };
+  }, []);
+  const [seen, setSeen] = useState<Partial<Record<TabId, Activity>>>({});
+  const shown = activities[openTab];
+  useEffect(() => { if (shown) setSeen((s) => ({ ...s, [openTab]: shown })); }, [openTab, shown]);
+  const isLive = (a: Activity | undefined): boolean => a?.state === 'running' || a?.state === 'paused';
+  const dotOf = (tab: TabId): Activity | undefined => { const a = activities[tab]; return isLive(a) || (a && seen[tab] !== a) ? a : undefined; };
+  // 상태 줄: 멈춘 일(사람을 기다린다), 도는 일, 아직 안 본 끝난 일 순서
+  const all = TAB_IDS.flatMap((tab) => { const activity = dotOf(tab); return activity ? [{ tab, activity }] : []; });
+  const current = all.find((x) => x.activity.state === 'paused') ?? all.find((x) => x.activity.state === 'running') ?? all[0];
+  return { reports, log, dotOf, current };
 }
 
 export function Workspace({ api }: { api: StudioApi }) {
   const worker = useWorkerStatus(api);
-  const [centerTab, setCenterTab] = useState('session');
-  const [drawerTab, setDrawerTab] = useState('log');
+  const [centerTab, setCenterTab] = useState<TabId>('session');
+  const { reports, log, dotOf, current } = useActivities(centerTab);
+  const [logOpen, setLogOpen] = useState(false);
+  const tabShown: Record<TabId, boolean> = { session: true, tests: !!api.tests, trace: !!api.trace, recordings: !!api.recordings, explore: !!api.graphs, graph: !!api.graphs };
+  const go = (t: TabId): void => { if (tabShown[t]) setCenterTab(t); };
+  useCommands(api, true, Object.fromEntries(TAB_IDS.map((t) => [`tab:${t}`, () => go(t)])));
   // 고른 기기·앱(기기 화면·세션이 쓴다). 화면 폴링은 여기서 한 번 — Device 패널과 Inspector 가 같은 스냅샷을 본다
   const [deviceId, setDeviceId] = useState('');
   const [deviceLabel, setDeviceLabel] = useState('');
@@ -108,7 +132,6 @@ export function Workspace({ api }: { api: StudioApi }) {
   // 기기 화면은 세로로 길어 기본 폭을 넉넉히(폰 비율), Inspector 는 트리·속성이 읽힐 만큼
   const startPanel = useResizable({ defaultSize: 360, minSize: 240, maxSize: 560, collapsible: true, collapsedSize: 50 });
   const endPanel = useResizable({ defaultSize: 360, minSize: 220, maxSize: 560, collapsible: true, collapsedSize: 50 });
-  const bottomPanel = useResizable({ defaultSize: 220, minSize: 80, maxSize: Infinity, direction: 'vertical', collapsible: true, collapsedSize: 40 });
   const isNarrow = useMediaQuery('(max-width: 768px)');
   // Inspector(화면 트리·속성)는 테스트를 쓸 때 요소를 고르는 곳이라 테스트 탭에서만 보인다. 트레이스 탭은 기록된 트리를 볼 다른 곳이 없어,
   // 트리가 남은 스텝을 골랐을 때만 그 트리를 보인다(못 찾은 이유 확인). 나머지 탭은 그 폭을 쓴다
@@ -142,18 +165,13 @@ export function Workspace({ api }: { api: StudioApi }) {
                   content={
                     <LayoutContent padding={0}>
                       <Stack direction="vertical" style={styles.contentFill}>
-                        <TabList value={centerTab} onChange={setCenterTab} size="sm" style={styles.tabListPadding}>
-                          <Tab label="세션" value="session" />
-                          {api.tests ? <Tab label="테스트" value="tests" /> : null}
-                          {api.trace ? <Tab label="트레이스" value="trace" /> : null}
-                          {api.recordings ? <Tab label="녹화" value="recordings" /> : null}
-                          {api.graphs ? <Tab label="탐색" value="explore" /> : null}
-                          {api.graphs ? <Tab label="그래프" value="graph" /> : null}
+                        <TabList value={centerTab} onChange={(t) => go(t as TabId)} size="sm" style={styles.tabListPadding}>
+                          {TAB_IDS.filter((t) => tabShown[t]).map((t) => { const a = dotOf(t); return <Tab key={t} label={TAB_LABEL[t]} value={t} {...(a ? { endContent: <ActivityDot state={a.state} /> } : {})} />; })}
                         </TabList>
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
                           <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
-                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
+                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onActivity={reports.tests} onOpenTrace={(r) => { setTraceRunId(r); setCenterTab('trace'); }} />
                           </StackItem>
                         ) : null}
                         {api.trace ? (
@@ -163,13 +181,13 @@ export function Workspace({ api }: { api: StudioApi }) {
                         ) : null}
                         {api.recordings ? (
                           <StackItem size="fill" style={centerTab === 'recordings' ? styles.editorArea : styles.hidden}>
-                            <RecordingsPanel api={api} active={centerTab === 'recordings'} deviceId={deviceId} appId={appId} onBusyChange={setReplayBusy} />
+                            <RecordingsPanel api={api} active={centerTab === 'recordings'} deviceId={deviceId} appId={appId} onBusyChange={setReplayBusy} onActivity={reports.recordings} />
                           </StackItem>
                         ) : null}
                         {api.graphs ? (
                           <>
                             <StackItem size="fill" style={centerTab === 'explore' ? styles.editorArea : styles.hidden}>
-                              <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onOpenGraph={(id) => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); }} />
+                              <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onActivity={reports.explore} active={centerTab === 'explore'} onOpenGraph={(id) => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); }} />
                             </StackItem>
                             <StackItem size="fill" style={centerTab === 'graph' ? styles.editorArea : styles.hidden}>
                               <GraphPanel api={api} active={centerTab === 'graph'} openRequest={graphRequest} onStartSession={(s) => { setSessionStart(s); setCenterTab('session'); }} />
@@ -177,26 +195,8 @@ export function Workspace({ api }: { api: StudioApi }) {
                           </>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
-                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
+                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onActivity={reports.session} active={centerTab === 'session'} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
                         </StackItem>
-                        <ResizeHandle direction="vertical" hasDivider isReversed isAlwaysVisible={false} resizable={bottomPanel.props} label="로그 드로어 크기 조절" />
-                        {!bottomPanel.isCollapsed && (
-                          <Stack as="section" aria-label="로그" direction="vertical" height={bottomPanel.size} style={styles.terminalPanel}>
-                            <TabList value={drawerTab} onChange={setDrawerTab} size="sm" hasDivider={false} style={styles.tabListPadding}>
-                              <Tab label="로그" value="log" />
-                              <Tab label="스텝" value="steps" />
-                              <Tab label="에이전트 턴" value="turns" />
-                            </TabList>
-                            <StackItem size="fill" style={styles.terminalWrapper}>
-                              <List>
-                                <ListItem
-                                  label="작업 프로세스"
-                                  endContent={<Text type="supporting" color={worker.state === 'exited' ? 'secondary' : 'primary'} maxLines={1}>{workerStatusText(worker)}</Text>}
-                                />
-                              </List>
-                            </StackItem>
-                          </Stack>
-                        )}
                       </Stack>
                     </LayoutContent>
                   }
@@ -215,6 +215,12 @@ export function Workspace({ api }: { api: StudioApi }) {
             }
           />
         </LayoutContent>
+      }
+      footer={
+        <Stack direction="vertical" style={styles.footer}>
+          {logOpen ? <LogView entries={log} worker={worker} /> : null}
+          <StatusBar deviceLabel={deviceLabel} worker={worker} current={current} activeTab={centerTab} onGo={go} isLogOpen={logOpen} onToggleLog={() => setLogOpen((o) => !o)} />
+        </Stack>
       }
     />
     </AppShell>

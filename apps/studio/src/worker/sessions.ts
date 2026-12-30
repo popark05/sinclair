@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { runAct, judgeAssert, SecretBox, type AppNotes, type AgentTurn, type PiiFilter, type StepExecutor, type VisionOptions } from '@sinclair/agent';
 import type { Engine, SemanticNode } from '@sinclair/protocol';
-import { uniqueLocator } from '../shared/locators.ts';
+import { findNode, uniqueLocator } from '../shared/locators.ts';
 import { createScreen, expect as expectOn, type Locator, type Screen } from '@sinclair/runner';
 import { EXPECT_MATCHERS, type ExpectMatcher, type JudgeQuery } from '../shared/expect-judge.ts';
 import { walkToScreen, type GraphStart, type WalkOptions } from './screen-walk.ts';
@@ -20,15 +20,27 @@ export interface SessionDeps {
   walk?: Pick<WalkOptions, 'waitMs' | 'passMs'>;
 }
 
+/** 대상의 이름: 접근성 이름, 없으면 안내 글자나 안에 적힌 글자. 입력칸에 든 값은 쓰지 않는다 */
+function labelOf(n: SemanticNode): string | undefined {
+  if (n.name) return n.name;
+  if (n.placeholder) return n.placeholder;
+  if (n.states?.secure || n.value !== undefined || n.role === 'textbox' || n.role === 'searchbox') return undefined;
+  return n.text ?? (n.children ?? []).map(labelOf).find(Boolean);
+}
+
 const REF = /^@[\w:.-]{1,40}$/;
 /** 타임라인 한 줄: 툴 이름과 대상 ref 만(입력 글자는 싣지 않는다 — 비밀값·개인정보일 수 있다) */
 export function toTurnView(t: AgentTurn, observed?: SemanticNode): TurnView {
   const ref = (t.call?.input as { ref?: unknown } | undefined)?.ref;
   // 모델이 고른 대상(모델이 본 화면의 ref)이 그 화면에서 정확히 하나로 정해지는 locator. 안전망이 옮겼어도 같은 대상이다
   const locator = t.result === 'ok' && observed && typeof ref === 'string' && REF.test(ref) ? uniqueLocator(observed, ref) : undefined;
+  const node = observed && typeof ref === 'string' && REF.test(ref) ? findNode(observed, ref) : undefined;
+  const label = node && labelOf(node);
   return {
     ...(t.call ? { tool: t.call.name } : {}),
     ...(typeof ref === 'string' && REF.test(ref) ? { target: ref } : {}),
+    ...(node ? { role: node.role } : {}),
+    ...(label ? { label: label.slice(0, 80) } : {}),
     result: t.result,
     ...(t.detail ? { detail: t.detail.slice(0, 300) } : {}),
     ...(t.guard ? { guard: t.guard } : {}),

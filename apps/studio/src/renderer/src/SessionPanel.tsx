@@ -12,32 +12,32 @@ import { Text } from '@astryxdesign/core/Text';
 import { Selector } from '@astryxdesign/core/Selector';
 import { isStartApp, SECRET_NAME_RE, type AgentStatus, type Judgment, type SessionResult, type StudioApi, type TurnView } from '../../shared/studio-ipc.ts';
 import { EXPECT_MATCHERS, expectCode, locatorCode, type ExpectMatcher, type JudgeQuery } from '../../shared/expect-judge.ts';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { OutcomeIcon, secondsText, useElapsed, type Activity } from './activity.tsx';
+import { stepText } from './step-text.ts';
+import { useCommands } from './useCommands.ts';
 import { ExportPanel } from './ExportPanel.tsx';
 import type { SessionStart } from './GraphPanel.tsx';
 
-export interface SessionRecord { goal: string; turns: TurnView[]; result?: SessionResult; judgments: Judgment[] }
+export interface SessionRecord { goal: string; turns: TurnView[]; /** 단계마다 걸린 ms(화면에 보이는 용도) */ took?: number[]; /** 전체 걸린 초 */ seconds?: number; result?: SessionResult; judgments: Judgment[] }
 /** 요소 판정의 대상(Inspector·화면에서 고른 노드의, 그 화면에서 하나로 정해지는 첫 locator 후보) */
 export interface JudgeTarget { query: JudgeQuery; code: string; text?: string; value?: string }
 
 /** 판정 목록 한 줄 */
 export const judgmentText = (j: Judgment): string => (j.kind === 'expect' ? `${j.pass ? '통과' : '실패'} · ${expectCode(locatorCode(j.query), j.matcher, j.expected)}` : `${j.pass ? '참' : '거짓'} · ${j.statement}`);
 
-const GUARD = { gone: '사라짐', ambiguous: '애매함', covered: '덮임' } as const;
 const styles: Record<string, CSSProperties> = {
-  panel: { padding: 'var(--spacing-4)', height: '100%' },
-  scroll: { minHeight: 0, overflow: 'auto' },
+  // 높이를 채우지 않는다: 채우면 아래 칸(코드 내보내기 등)이 길어질 때 단계 목록이 0px 로 눌렸다. 넘치면 탭이 스크롤한다
+  panel: { padding: 'var(--spacing-4)' },
+  row: { alignItems: 'center' },
 };
 
-export function turnText(t: TurnView, index: number): string {
-  const head = `${index + 1}. ${t.tool ?? '(툴 없음)'}${t.target ? ` ${t.target}` : ''}${t.retargeted ? ` → ${t.retargeted}` : ''}`;
-  if (t.guard) return `${head} — 안전망: ${GUARD[t.guard]}`;
-  return t.result === 'ok' ? head : `${head} — ${t.result === 'rejected' ? '거부' : '오류'}`;
-}
-
-export function resultText(r: SessionResult): string {
-  if (r.blocked) return `막힘 — ${r.blocked.reason}${r.blocked.secret ? ` · 비밀값 ${r.blocked.secret} 이 필요: 아래 비밀값 칸에 값을 넣고 다시 실행` : ''} · ${r.turns}턴 · 모델 ${r.modelCalls}회`;
-  const usage = r.inputTokens !== undefined ? ` · 입력 ${r.inputTokens.toLocaleString('en-US')} 토큰` : '';
-  return r.ok ? `성공 — ${r.summary ?? ''} · ${r.turns}턴 · 모델 ${r.modelCalls}회${usage}` : `실패 — ${r.reason ?? ''} · ${r.turns}턴 · 모델 ${r.modelCalls}회${usage}`;
+/** 끝난 세션의 띠: 됐는지, 왜인지, 얼마나 들었는지 */
+export function resultView(r: SessionResult, seconds?: number): { status: 'success' | 'warning' | 'error'; title: string; why: string; cost: string } {
+  const cost = [`${r.turns}단계`, ...(seconds !== undefined ? [secondsText(seconds)] : []), `AI 호출 ${r.modelCalls}회`, ...(r.inputTokens !== undefined ? [`입력 ${r.inputTokens.toLocaleString('en-US')}토큰`] : [])].join(' · ');
+  if (r.blocked) return { status: 'warning', title: '막혀서 멈췄어요', why: `${r.blocked.reason}${r.blocked.secret ? ` · 비밀값 ${r.blocked.secret} 이 필요해요. 아래 비밀값 칸에 넣고 다시 실행해 주세요` : ''}`, cost };
+  return r.ok ? { status: 'success', title: '성공했어요', why: r.summary ?? '', cost } : { status: 'error', title: '실패했어요', why: r.reason ?? '', cost };
 }
 
 export interface SessionPanelProps {
@@ -57,9 +57,13 @@ export interface SessionPanelProps {
   /** 그래프 탭에서 고른 화면(studio-graph 06): 실행하면 그 화면까지 간 뒤 목표를 시작한다 */
   startFrom?: SessionStart;
   onClearStart?: () => void;
+  /** 탭의 점과 아래 상태 줄 */
+  onActivity?: (a: Activity | undefined) => void;
+  /** 보이는 탭인가(메뉴·단축키) */
+  active?: boolean;
 }
 
-export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart }: SessionPanelProps) {
+export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active }: SessionPanelProps) {
   const [matcher, setMatcher] = useState<ExpectMatcher>('visible');
   const [expected, setExpected] = useState('');
   // 대상이 바뀌면 값 칸을 그 노드의 글자·값으로 채운다(글자·값 검사의 출발점)
@@ -83,6 +87,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   /** 앱 처음부터 시작(studio 08): 내보낸 테스트는 app.restart 로 처음 화면에서 시작하므로 세션도 같은 화면에서 */
   const [fresh, setFresh] = useState(true);
   const current = useRef<string>(undefined);
+  const startedAt = useRef(0), turnAt = useRef(0);
   /** 고른 화면으로 가는 중: 몇 번째 조작인지 */
   const [walk, setWalk] = useState<{ step: number; total: number; label: string }>();
   // 고른 화면이 바뀌면 앞 세션의 출처 문구는 맞지 않다
@@ -94,18 +99,29 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
     const p = e.payload;
     if (p.type === 'walk') { setWalk(p); return; }
     setWalk(undefined);
+    const at = Date.now(), took = at - turnAt.current, seconds = Math.round((at - startedAt.current) / 1000);
     setRecord((r) => {
       if (!r) return r;
-      const next = p.type === 'turn' ? { ...r, turns: [...r.turns.slice(0, p.index), p.turn] } : { ...r, result: p.result };
+      const next = p.type === 'turn'
+        ? { ...r, turns: [...r.turns.slice(0, p.index), p.turn], took: [...(r.took ?? []).slice(0, p.index), took] }
+        : { ...r, result: p.result, seconds };
       if (p.type === 'done') onRecord?.(next);
       return next;
     });
-    if (p.type === 'turn') onTurn?.();
+    if (p.type === 'turn') { turnAt.current = at; onTurn?.(); }
     if (p.type === 'done' && p.result.blocked?.secret) setSecretName(p.result.blocked.secret);
     if (p.type === 'done') { current.current = undefined; setSessionId(undefined); }
   }), [api, onRecord, onTurn]);
 
   const running = sessionId !== undefined;
+  const elapsed = useElapsed(running);
+  /** 코드 내보내기를 펼쳤는가. 끝나자마자 펼치면 한 일과 결과를 밀어낸다 */
+  const [codeOpen, setCodeOpen] = useState(false);
+  const lastTurn = record?.turns.at(-1);
+  const result = record?.result ? resultView(record.result, record.seconds) : undefined;
+  const doing = walk ? `시작할 화면으로 가고 있어요(${walk.step}/${walk.total}) · ${walk.label}` : lastTurn ? `${record!.turns.length}단계: ${stepText(lastTurn)}` : '화면을 살펴보고 있어요';
+  useEffect(() => { onActivity?.(running ? { state: 'running', text: doing } : result ? { state: result.status === 'success' ? 'ok' : 'fail', text: result.why ? `${result.title} · ${result.why}` : result.title } : undefined); },
+    [running, doing, result?.title, result?.why, onActivity]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onBusyChange?.(running); }, [running, onBusyChange]);
   const canRestart = !!appId && isStartApp(appId);
   const restartApp = !startFrom && canRestart && fresh ? appId : undefined;
@@ -125,6 +141,8 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
     const missing = [...goal.matchAll(/\{\{secret:([A-Z][A-Z0-9_]*)\}\}/g)].map((m) => m[1]!).filter((n) => !(n in secrets));
     if (missing.length) { setProblem(`비밀값 ${[...new Set(missing)].join(', ')} 의 값을 넣어 주세요(아래 비밀값 칸)`); return; }
     try {
+      setCodeOpen(false);
+      startedAt.current = turnAt.current = Date.now();
       setRecord({ goal: goal.trim(), turns: [], judgments: [] });
       const used = Object.fromEntries(Object.entries(secrets).filter(([n]) => goal.includes(`{{secret:${n}}}`)));
       const opts = { ...(restartApp ? { restartApp } : {}), ...(startFrom ? { from: { handle: startFrom.handle, screen: startFrom.screen, ...(startFrom.avoid.length ? { avoid: startFrom.avoid } : {}) } } : {}), ...(Object.keys(used).length ? { secrets: used } : {}) };
@@ -133,6 +151,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       setSessionId(id);
     } catch (err) { setProblem(err instanceof Error ? err.message : String(err)); }
   };
+  useCommands(api, active !== false, { run: () => { if (canRun) void run(); }, stop: () => { if (sessionId) void api.stopSession(sessionId); } });
   const judge = async (): Promise<void> => {
     const st = statement.trim();
     if (!st || !deviceId) return;
@@ -185,19 +204,30 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
           </List>
         ) : <Text type="supporting" color="secondary">앱 중간 PIN·비밀번호는 비밀값으로 — 값은 이 창의 메모리에만 있고 모델·기록·내보낸 코드에는 이름만 간다</Text>}
       </Stack>
-      <Stack direction="horizontal" gap={2}>
+      <Stack direction="horizontal" gap={2} style={styles.row}>
         {running
           ? <Button label="중지" variant="destructive" size="sm" onClick={() => void api.stopSession(sessionId)} />
           : <Button label="실행" variant="primary" size="sm" isDisabled={!canRun} onClick={() => void run()} />}
-        <Text type="supporting" color="secondary" maxLines={2}>{running ? (walk ? `화면으로 가는 중 ${walk.step}/${walk.total} · ${walk.label}` : '실행 중…') : why ?? (status?.model ? `모델 ${status.model}` : '')}</Text>
+        {running ? <Spinner size="sm" aria-label="실행 중" /> : null}
+        <Text type="supporting" color={running ? 'primary' : 'secondary'} maxLines={2} hasTabularNumbers>{running ? `${secondsText(elapsed)} · ${doing}` : why ?? (status?.model ? `모델 ${status.model}` : '')}</Text>
       </Stack>
-      {record?.result ? <Stack as="output" aria-label="세션 결과" direction="vertical"><Text color={record.result.ok ? 'primary' : 'secondary'}>{resultText(record.result)}</Text></Stack> : null}
+      {record && result ? (
+        <Stack as="output" aria-label="세션 결과" direction="vertical" gap={2}>
+          <Banner status={result.status} title={result.title} description={<Stack direction="vertical" gap={1}>{result.why ? <Text>{result.why}</Text> : null}<Text type="supporting" color="secondary">{result.cost}</Text></Stack>}
+            endContent={record.result!.ok && !running ? <Button label={codeOpen ? '코드 닫기' : '코드 보기'} size="sm" variant="secondary" aria-expanded={codeOpen} onClick={() => setCodeOpen((o) => !o)} /> : undefined} />
+        </Stack>
+      ) : null}
+      {codeOpen && record?.result?.ok && !running ? <ExportPanel api={api} record={record} {...(appId ? { appId } : {})} deviceId={deviceId} {...(deviceLabel ? { deviceLabel } : {})} /> : null}
       {problem ? <Text type="supporting" color="secondary">{problem}</Text> : null}
-      <StackItem size="fill" style={styles.scroll}>
-        <List aria-label="턴">
-          {(record?.turns ?? []).map((t, i) => <ListItem key={i} label={turnText(t, i)} {...(t.detail && t.result !== 'ok' ? { description: t.detail } : {})} />)}
+      {record && (record.turns.length || running) ? (
+        <List aria-label="한 일" density="compact">
+          {record.turns.map((t, i) => (
+            <ListItem key={i} startContent={<OutcomeIcon outcome={t.result === 'ok' ? 'ok' : 'blocked'} />} label={`${i + 1}. ${stepText(t)}`} {...(t.detail && t.result !== 'ok' && !t.guard ? { description: t.detail } : {})}
+              endContent={record.took?.[i] !== undefined ? <Text type="supporting" color="secondary" hasTabularNumbers>{`${(record.took[i]! / 1000).toFixed(1)}초`}</Text> : undefined} />
+          ))}
+          {running ? <ListItem startContent={<OutcomeIcon outcome="running" />} label={walk ? '시작할 화면으로 가고 있어요' : '다음에 할 일을 정하고 있어요'} /> : null}
         </List>
-      </StackItem>
+      ) : null}
       <Stack direction="horizontal" gap={2}>
         <StackItem size="fill">
           <TextInput label="판정 문장" isLabelHidden size="sm" width="100%" placeholder="지금 화면에서 참이어야 할 문장 — 예: 검색 결과 목록이 열려 있다" value={statement} onChange={(v) => setStatement(v)} />
@@ -217,7 +247,6 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       <List aria-label="판정">
         {(record?.judgments ?? []).map((j, i) => <ListItem key={i} label={judgmentText(j)} description={j.reason} />)}
       </List>
-      {record?.result?.ok && !running ? <ExportPanel api={api} record={record} {...(appId ? { appId } : {})} deviceId={deviceId} {...(deviceLabel ? { deviceLabel } : {})} /> : null}
     </Stack>
   );
 }

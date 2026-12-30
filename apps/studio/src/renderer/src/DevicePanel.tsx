@@ -13,6 +13,7 @@ import { WEB_DEVICE_ID, type StudioApi, type StudioKey, type StudioSnapshot } fr
 import { fitRect, toDevicePoint, type Point } from './device-coords.ts';
 import { HIGHLIGHT_BOX } from './highlight.ts';
 import { findNode, nodeAt } from './inspector-model.ts';
+import { useCommands } from './useCommands.ts';
 import { liveDeps, startLivePlayer, type LivePlayerOptions } from './live-player.ts';
 
 /** 이만큼 덜 움직였으면 탭(손 떨림), 넘으면 스와이프 */
@@ -21,13 +22,14 @@ const TAP_SLOP_PX = 10;
 const TEXT_FLUSH_MS = 300;
 /** 주소 칸의 글자 → 이동할 주소: 스킴이 없으면 https:// 를 붙인다(브라우저 주소창처럼) */
 export const addressOf = (text: string): string => { const t = text.trim(); return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`; };
-const KEY_MAP: Record<string, StudioKey> = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Escape: 'escape', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+/** Tab 은 넣지 않는다: 키보드만 쓰는 사람이 기기 화면에서 빠져나오지 못했다. 기기로 보내는 Tab 은 Ctrl+Tab(앱 메뉴 '실행') */
+const KEY_MAP: Record<string, StudioKey> = { Enter: 'enter', Backspace: 'backspace', Escape: 'escape', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
 const styles: Record<string, CSSProperties> = {
   panel: { padding: 'var(--spacing-4)', height: '100%' },
   // 너비도 채운다: 가로 화면(웹 1280×800)은 너비가 한계라, 줄어든 틀이면 그림이 패널의 일부로만 그려졌다(세로 폰은 높이가 한계라 안 보였다)
   frame: { position: 'relative', flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch' },
-  screen: { width: '100%', height: '100%', objectFit: 'contain', touchAction: 'none', cursor: 'pointer', outlineOffset: 2, borderRadius: 'var(--radius-2)', display: 'block' },
+  screen: { width: '100%', height: '100%', objectFit: 'contain', touchAction: 'none', cursor: 'pointer', outlineOffset: 2, display: 'block' },
   highlight: HIGHLIGHT_BOX,
 };
 
@@ -176,8 +178,10 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
     buffer.current = '';
     if (text) void send(() => api.text(deviceId, text));
   };
+  const sendTab = (): void => { flushText(); void send(() => api.key(deviceId, 'tab')); };
+  useCommands(api, !!deviceId, { 'device-tab': sendTab });
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
-    const key = KEY_MAP[e.key];
+    const key = e.key === 'Tab' && e.ctrlKey ? 'tab' : KEY_MAP[e.key];
     if (key) { e.preventDefault(); flushText(); void send(() => api.key(deviceId, key)); return; }
     if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();

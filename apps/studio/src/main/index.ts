@@ -1,10 +1,11 @@
 // Studio 메인 프로세스: 창 하나와 작업 프로세스 하나(ADR 0005). 기기·러너·에이전트는 작업 프로세스가 맡고, 메인은 중계만 한다.
-import { app, BrowserWindow, dialog, ipcMain, net, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { MAX_EXPORT_BYTES, parseStudioRequest, STUDIO_CHANNELS } from '../shared/studio-ipc.ts';
+import { menuTemplate } from './menu.ts';
 import { createWorkerHost } from './worker-host.ts';
 import { workerLaunch } from './worker-launch.ts';
 import { ENV_FILE_DEFAULT, workerEnv } from './env-file.ts';
@@ -173,6 +174,7 @@ function createWindow(): void {
 app.whenReady().then(() => {
   // 설치본은 Info.plist 의 icon.icns, 개발 모드는 Dock 에 같은 그림(apps/studio/build/icon.png)
   if (!app.isPackaged && process.platform === 'darwin') { const icon = path.join(import.meta.dirname, '../../build/icon.png'); if (existsSync(icon)) app.dock?.setIcon(icon); }
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ mac: process.platform === 'darwin', dev: !app.isPackaged, appName: 'Sinclair Studio', send: (c) => win?.webContents.send(STUDIO_CHANNELS.command, c) })));
   createWindow();
   setTimeout(() => { void updater.check(); setInterval(() => { void updater.check(); }, UPDATE_CHECK_INTERVAL_MS).unref(); }, UPDATE_FIRST_CHECK_MS).unref();
   if (pendingLink) deliverLink(`${STUDIO_URL_SCHEME}://open?request=${pendingLink}`);

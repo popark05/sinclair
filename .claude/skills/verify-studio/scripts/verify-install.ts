@@ -85,7 +85,8 @@ async function main(): Promise<void> {
   const win = await studio.firstWindow();
   const info = await studio.evaluate(({ app }) => ({ packaged: app.isPackaged, resources: process.resourcesPath }));
   check('설치본으로 뜸(app.isPackaged, 리포 밖 Resources)', info.packaged && info.resources.startsWith(tmp) && !info.resources.startsWith(repo), info.resources.replace(tmp, '<tmp>'));
-  const ready = win.getByText(/준비됨 · Node/);
+  await win.getByRole('button', { name: '로그 보기' }).click();
+  const ready = win.getByText(/준비됐어요 · Node/);
   await ready.waitFor({ timeout: 30_000 });
   const readyText = await ready.innerText();
   check('작업 프로세스가 동봉 Node 로 준비됨(PATH 에 node 없음)', readyText.includes(`Node v${nodeVersion}`), `${readyText.replace(/pid \d+/, 'pid …')}, 기동 ${Date.now() - t0}ms`);

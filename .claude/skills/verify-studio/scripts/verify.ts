@@ -265,7 +265,7 @@ async function main(): Promise<void> {
   const out = win.getByRole('status', { name: '세션 결과' }).or(win.locator('output[aria-label="세션 결과"]'));
   await out.first().waitFor({ timeout: DEVICE ? 180_000 : 30_000 });
   const resultText = await out.first().innerText();
-  const turnItems = await win.getByRole('list', { name: '턴' }).getByRole('listitem').allInnerTexts();
+  const turnItems = await win.getByRole('list', { name: '한 일' }).getByRole('listitem').allInnerTexts();
   check('세션 성공(턴 타임라인 + 결과)', resultText.startsWith('성공'), `${resultText.replace(/\s+/g, ' ').slice(0, 120)} | 턴: ${turnItems.map((s) => s.split('\n')[0]).join(' / ')}`);
   await shot('02-session');
 
@@ -294,6 +294,7 @@ async function main(): Promise<void> {
   check('요소 판정 = 통과(고른 노드 · 보인다, 모델 없음)', /^통과 · expect\(screen\.getBy\w+\(.*\)\)\.toBeVisible\(\)$/.test(elementText) && (fakeApi?.judgeCalls ?? 0) === fakeJudgeBefore, elementText);
 
   // ───────────── 내보내기 ─────────────
+  await win.getByRole('button', { name: '코드 보기' }).click();
   const exportPanel = win.getByRole('region', { name: '코드로 내보내기' }).or(win.locator('section[aria-label="코드로 내보내기"]')).first();
   await exportPanel.waitFor({ timeout: 10_000 });
   check('처음부터 시작한 세션이라 내보내기 경고 없음', await exportPanel.getByText(/앱 처음 화면에서 시작하지 않은 세션/).count() === 0);
@@ -354,11 +355,11 @@ async function main(): Promise<void> {
   await win.getByRole('button', { name: tabFile }).click();
   await win.locator('.monaco-editor').waitFor({ timeout: 30_000 });
   await win.locator('.monaco-editor .view-lines').click();
-  await win.keyboard.press('Meta+ArrowDown'); // 문서 끝(mac Monaco)
+  await win.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End'); // 문서 끝(Monaco)
   await win.keyboard.press('Enter');
   await win.keyboard.type('// verify-studio 가 고침');
   await win.getByText('저장 안 됨').waitFor({ timeout: 5_000 });
-  await win.keyboard.press('Meta+s');
+  await win.keyboard.press('ControlOrMeta+s');
   await win.waitForFunction(() => !document.body.innerText.includes('저장 안 됨'), undefined, { timeout: 5_000 });
   check('테스트 탭: 파일을 Monaco 로 열고 고쳐 ⌘S 저장', fs.readFileSync(path.join(studioTests, tabFile), 'utf8').includes('// verify-studio 가 고침'));
   await win.getByRole('button', { name: '파일 실행' }).click();
@@ -370,13 +371,13 @@ async function main(): Promise<void> {
   await win.getByPlaceholder('역할·이름·testId').fill('');
   await sleep(500);
   const inspectorItems = await win.getByRole('treeitem').count().catch(() => 0);
-  check('실행 → 실패에서 멈춤(어디서·사유), 멈춘 동안 Inspector 가 지금 트리', /실패 · Studio 실행 · 실패/.test(pausedText) && /0xBADC0DE/.test(pausedText) && inspectorItems > 0, `${pausedText.replace(/\s+/g, ' ').slice(0, 120)} · 트리 ${inspectorItems}`);
+  check('실행 → 실패에서 멈춤(어디서·사유), 멈춘 동안 Inspector 가 지금 트리', /실패한 자리에서 멈췄어요[\s\S]*Studio 실행 · 실패/.test(pausedText) && /0xBADC0DE/.test(pausedText) && inspectorItems > 0, `${pausedText.replace(/\s+/g, ' ').slice(0, 120)} · 트리 ${inspectorItems}`);
   await shot('05-tests-paused');
   await win.getByRole('button', { name: '계속', exact: true }).click();
-  const runStatus = win.getByRole('status', { name: '실행 상태' }).filter({ hasText: '끝' });
+  const runStatus = win.getByRole('status', { name: '실행 상태' }).filter({ hasText: '끝났어요' });
   await runStatus.waitFor({ timeout: 60_000 });
   const runText = await runStatus.innerText();
-  check('계속 → 끝: 통과 1 · 실패 1, 스텝이 실행 패널에', /끝: 통과 1 · 실패 1/.test(runText) && (await win.getByRole('list', { name: '실행 스텝' }).innerText()).includes('0xBADC0DE'), runText);
+  check('계속 → 끝: 통과 1 · 실패 1, 스텝이 실행 패널에', /끝났어요: 통과 1 · 실패 1/.test(runText) && (await win.getByRole('list', { name: '실행 스텝' }).innerText()).includes('0xBADC0DE'), runText);
   await win.getByRole('button', { name: '트레이스 보기' }).click();
   const timeline = win.getByRole('list', { name: '타임라인' });
   await timeline.waitFor({ timeout: 15_000 });
