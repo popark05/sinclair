@@ -221,6 +221,16 @@ export function sameScreenOtherState(before: Pick<View, 'signature' | 'title'>, 
   return before.signature.size + after.signature.size - 2 * both <= MAX_STATE_DIFFERENCE || (resizes && samePage(before.signature, after.signature));
 }
 
+/** before 에 있던 요소가 모두 남고 더 늘었는가 */
+export const grew = (before: Pick<View, 'elements'>, after: Pick<View, 'elements'>): boolean => {
+  if (after.elements.length <= before.elements.length) return false;
+  const now = new Set(after.elements.map((e) => e.key));
+  return before.elements.every((e) => now.has(e.key));
+};
+
+/** before 의 조작 대상 가운데 after 에도 있는 몫 */
+export const leftOf = (before: ReadonlySet<string>, after: ReadonlySet<string>): number => (before.size ? shared(before, after) / before.size : 0);
+
 export function likeness(a: ReadonlySet<string>, b: ReadonlySet<string>): { labels: number; shape: number } {
   const both = shared(a, b), all = a.size + b.size - both;
   const kinds = (s: ReadonlySet<string>): Map<string, number> => { const m = new Map<string, number>(); for (const x of s) { const k = x.replace(/\|[^|]*$/, ''); m.set(k, (m.get(k) ?? 0) + 1); } return m; };

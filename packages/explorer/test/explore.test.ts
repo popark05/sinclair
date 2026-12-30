@@ -129,6 +129,78 @@ describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
     expect(short.graph.steps).toBe(12);
   });
 
+  // 여기부터 넷은 실기에서 가는 길이 없는 화면이 생긴 까닭들이다: 시작 화면에서 오는 이동이 없으면 그 화면의 테스트를 만들지 못한다
+  const unreached = (g: ScreenGraph): string[] => screenTests(g).skipped.map((s) => JSON.stringify(s));
+
+  it('다시 해 보니 그 사이 앱이 달라져 둘 다 거기로 가지 않으면, 적은 이동을 지우지 않는다', async () => {
+    class Once extends FastApp { n = 0; override go(to: string | null | undefined): void { super.go(to === 'a' && this.n++ > 0 ? 'help' : to); } }
+    const r = await explore(new Once({ ...small, list: ['List', [['Beta', null], ['Alpha', 'a']]] }), { maxSteps: 40 });
+    expect(r.stats).toMatchObject({ rechecked: 1, corrected: 0 });
+    expect(named(r.graph)).toContain('List --Alpha--> Alpha page');
+  });
+
+  it('두 화면이 겹쳐 있는 넘어가는 동안의 모습은 기록하지도, 떠난 화면으로 보지도 않는다', async () => {
+    /** 새 화면으로 간 직후에는 떠난 화면의 것이 그대로 남아 있고, 기다려야 사라진다(Compose 의 화면 전환) */
+    class Fades extends FastApp {
+      waits: number[] = [];
+      private leaving: SemanticNode[] = [];
+      override tree(): SemanticNode { const t = super.tree(); return { ...t, children: [...(this.leaving ?? []), ...t.children!] }; }
+      override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> {
+        const from = this.at, before = this.leaving.length ? [] : super.tree().children!;
+        if (what.action === 'wait') { this.waits.push(what.changeMs ?? 0); if (what.changeMs) this.leaving = []; this.setRoot(this.tree()); }
+        const seen = await super.act(what, o);
+        if (what.action === 'wait' || !this.at || this.at === from) return seen;
+        this.leaving = before.map((n) => ({ ...n, ref: `old-${n.ref}` }));
+        this.setRoot(this.tree());
+        return { ...seen, ...(await this.observe({ foreground: true })) };
+      }
+    }
+    const engine = new Fades(small);
+    const r = await explore(engine, { maxSteps: 40, settleMs: 1000 });
+    expect(titles(r).sort()).toEqual(['Alpha page', 'Help', 'Home', 'List']);
+    expect(r.graph.screens.every((s) => s.elements.filter((e) => e.key.startsWith('|text')).length === 1)).toBe(true);
+    expect(unreached(r.graph)).toEqual([]);
+    expect(Math.max(...engine.waits)).toBeLessThanOrEqual(1000);
+  });
+
+  it('이 화면의 다른 모습으로 본 뒤에 늦은 화면이 떠도, 앞에서 누른 것의 이동으로 적는다', async () => {
+    /** 처음 Alpha 를 누르면 목록이 조금 달라지기만 하고, 다음에 누르기 직전에 Alpha page 가 뜬다 */
+    class Hint extends FastApp {
+      hint = false; armed = true;
+      override nodes(s: string): SemanticNode[] { return [...super.nodes(s), ...(this.hint && s === 'list' ? [button('hint', 'Opening', 600)] : [])]; }
+      override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> {
+        const node = 'ref' in what ? this.tree().children!.find((n) => n.ref === what.ref) : undefined;
+        if (this.armed && node?.text === 'Alpha') { this.armed = false; this.hint = true; this.setRoot(this.tree()); return { ...(await this.observe({ foreground: true })), outcome: 'done', changed: true }; }
+        if (this.hint && what.action !== 'wait') { this.hint = false; this.go('a'); this.setRoot(this.tree()); return { ...(await this.observe({ foreground: true })), outcome: 'moved', changed: true }; }
+        return super.act(what, o);
+      }
+    }
+    const r = await explore(new Hint(small), { maxSteps: 40 });
+    expect(r.stats.moved).toBe(1);
+    expect(r.graph.moves.find((m) => r.graph.screens.find((s) => s.id === m.to)?.title === 'Alpha page')).toMatchObject({ action: expect.stringContaining('Alpha') });
+    expect(unreached(r.graph)).toEqual([]);
+  });
+
+  it('다시 띄우거나 뒤로 가거나 또 눌러서 온 곳은 내용이 달라졌어도 같은 화면이다. 제목이나 고른 탭이 다르면 아니다', async () => {
+    /** 고른 주제에 따라 첫 화면과 보관함의 버튼이 거의 다 달라지는 앱 */
+    class Reader extends FastApp {
+      picked = false;
+      override nodes(s: string): SemanticNode[] {
+        const tabs = ['home', 'saved'].map((k, i) => button(`tab-${k}`, k === 'home' ? 'For you' : 'Saved', 640, { rect: { x: i * 180, y: 640, width: 180, height: 60 }, ...(s === k ? { states: { selected: true } } : {}) }));
+        const rows = (words: string[]): SemanticNode[] => words.map((w, i) => button(`r-${w}`, w, 120 + 60 * i));
+        if (s === 'saved') return [text('t', 'Library', 0), ...rows(this.picked ? ['Remove', 'Sort', 'Share all', 'Export'] : ['Browse']), ...tabs];
+        if (s === 'about') return [text('t', 'About', 0), ...rows(['Follow'])];
+        return [text('t', 'Reader', 0), ...rows(this.picked ? ['About', 'Science', 'History', 'Travel', 'Cooking'] : ['About', 'Pick one', 'Skip']), ...tabs];
+      }
+      override tapped({ ref }: SemanticNode): void { if (ref.startsWith('tab-')) this.stack = [ref.slice(4)]; else if (ref === 'r-About') this.stack.push('about'); else if (ref === 'r-Follow') this.picked = true; }
+    }
+    const r = await explore(new Reader(), { maxSteps: 60 });
+    expect(titles(r).sort()).toEqual(['About', 'Library', 'Reader']);
+    // 달라진 뒤에 나온 버튼도 해 볼 것에 더한다
+    expect(r.graph.screens[0]!.actions.map((x) => x.label)).toEqual(expect.arrayContaining(['Skip', 'Cooking']));
+    expect(unreached(r.graph)).toEqual([]);
+  });
+
   it('저절로 바뀌는 화면이라 한 번 멈췄으면, 다음에는 누를 것이 그 자리에 있는지만 본다', async () => {
     class Ticks extends FastApp {
       stopped = false;
