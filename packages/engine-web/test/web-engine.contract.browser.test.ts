@@ -23,6 +23,7 @@ const scenario: ContractScenario = {
 
 if (findBrowser(process.env)) {
   engineContractSuite('engine-web(Chromium, 로그인 페이지)', { makeEngine: () => createWebEngine({ startUrl: url, settleChangeMs: 100, settleQuietMs: 100 }), scenario, navTimeoutMs: 3_000 }); // 계약 스위트는 안 바뀌는 화면에 모든 액션을 해 본다: 대기를 짧게(engine-mobile 과 같다)
+  engineContractSuite('engine-web(휴대폰 흉내, 로그인 페이지)', { makeEngine: () => createWebEngine({ startUrl: url, mobile: true, settleChangeMs: 100, settleQuietMs: 100 }), scenario, navTimeoutMs: 3_000 });
 } else {
   describe.skip('engine-web: 브라우저 없음(Chrome 이나 Playwright Chromium 을 설치하면 돈다)', () => { it('skip', () => {}); });
 }

@@ -30,10 +30,20 @@ const DROP = new Set(['InlineTextBox', 'ListMarker', 'LineBreak']);
 /** 자식 글자를 이름으로 삼는 역할 — 그 아래 StaticText 는 따로 내지 않는다 */
 const EDITABLE = new Set(['textbox', 'searchbox', 'combobox']);
 
+/** CDP Page.getLayoutMetrics 에서 쓰는 것(CSS px) */
+export interface LayoutMetrics { cssLayoutViewport: { clientWidth: number }; cssVisualViewport: { pageX: number; pageY: number; scale: number } }
+/** 스냅샷의 문서 좌표 → 지금 보이는 화면(뷰포트) 좌표: (값 / unit - 시작) × zoom */
+export interface SeenArea { x: number; y: number; unit: number; zoom: number }
+/** 휴대폰 흉내에서 보이는 자리. 스냅샷은 Chrome 버전에 따라 CSS px 이거나 기기 픽셀(배율을 곱한 값)이라, 문서 상자의 폭으로 어느 쪽인지 안다 */
+export function seenArea(doc: DomDoc, m: LayoutMetrics, scale: number): SeenArea {
+  const drawn = (doc.layout.bounds[0]?.[2] ?? 0) / (m.cssLayoutViewport.clientWidth || 1);
+  return { x: m.cssVisualViewport.pageX, y: m.cssVisualViewport.pageY, zoom: m.cssVisualViewport.scale || 1, unit: Math.abs(drawn - scale) < Math.abs(drawn - 1) ? scale : 1 };
+}
+
 export interface BuiltTree { root: SemanticNode; refs: Map<string, number> }
 
 /** viewport: 루트의 rect(모바일 루트 = 화면 크기와 같은 뜻 — 화면 좌표 hit-test 가 루트부터 본다) */
-export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: string, viewport?: { width: number; height: number }): BuiltTree {
+export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: string, viewport?: { width: number; height: number }, seen?: SeenArea): BuiltTree {
   const byId = new Map(ax.map((n) => [n.nodeId, n]));
   const attrs = new Map<number, Record<string, string>>();
   doc.nodes.backendNodeId.forEach((b, i) => {
@@ -42,7 +52,8 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
     for (let k = 0; k + 1 < a.length; k += 2) o[strings[a[k]!]!] = strings[a[k + 1]!]!;
     attrs.set(b, o);
   });
-  const sx = doc.scrollOffsetX ?? 0, sy = doc.scrollOffsetY ?? 0;
+  const area = seen ?? { x: doc.scrollOffsetX ?? 0, y: doc.scrollOffsetY ?? 0, unit: 1, zoom: 1 };
+  const px = (v: number, from = 0): number => Math.round((v / area.unit - from) * area.zoom);
   const bounds = new Map<number, number[]>();
   doc.layout.nodeIndex.forEach((ni, i) => { const b = doc.nodes.backendNodeId[ni]; if (b !== undefined) bounds.set(b, doc.layout.bounds[i]!); });
   const backendOf = new Map<SemanticNode, number>();
@@ -112,7 +123,7 @@ export function buildTree(ax: AxNode[], doc: DomDoc, strings: string[], title: s
   }
   function rectOfBackend(backend: number): Pick<SemanticNode, 'rect'> {
     const b = bounds.get(backend);
-    return b ? { rect: { x: Math.round(b[0]! - sx), y: Math.round(b[1]! - sy), width: Math.round(b[2]!), height: Math.round(b[3]!) } } : {};
+    return b ? { rect: { x: px(b[0]!, area.x), y: px(b[1]!, area.y), width: px(b[2]!), height: px(b[3]!) } } : {};
   }
 
   const top = ax.find((n) => !n.parentId);

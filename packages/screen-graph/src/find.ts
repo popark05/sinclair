@@ -12,7 +12,7 @@ export const flatTree = (elements: readonly GraphElement[]): SemanticNode => ({
 });
 
 /** 요소의 정체로 만들 수 있는 질의, 오래 가는 것부터. 숫자가 든 id 는 항목 번호일 수 있어(newsCard:138) 글자 뒤로 미룬다 */
-function queriesOf(e: GraphElement): GraphQuery[] {
+export function queriesOf(e: Pick<GraphElement, 'role' | 'name' | 'text' | 'testId' | 'placeholder' | 'states'>): GraphQuery[] {
   const byId = e.testId ? [{ testId: e.testId }] : [];
   const numbered = /\d/.test(e.testId?.split('/').pop() ?? '');
   return [

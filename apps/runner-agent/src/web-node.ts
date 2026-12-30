@@ -4,7 +4,7 @@
 // engine-web(→ playwright-core)은 웹을 쓸 때만 불러온다: 번들에서 playwright-core 는 external(설치본 node_modules)이라 fake·mobile 실행이 그것에 기대지 않게.
 const loadWeb = () => import('@sinclair/engine-web');
 import type { NodeDevice } from '@sinclair/protocol';
-import type { RunArgs } from './args.ts';
+import { parseWebView, type RunArgs } from './args.ts';
 import type { EngineHandle } from './engines.ts';
 
 const SLOT = /(^|:)web-chromium-\d+$/;
@@ -47,8 +47,8 @@ export const webSlots = (agentId: string, count: number, browser: BrowserInfo): 
 export async function webEngineHandle(args: RunArgs, log: (line: string) => void): Promise<EngineHandle> {
   const url = webStartUrl(args);
   const { createWebEngine } = await loadWeb();
-  const engine = await createWebEngine({ ...(url ? { startUrl: url } : {}), env: process.env });
+  const engine = await createWebEngine({ ...(url ? { startUrl: url } : {}), ...parseWebView(args.webView), env: process.env });
   const label = `${engine.browserLabel} ${engine.browserVersion}`;
-  log(`브라우저 ${label}${url ? `, 시작 URL ${url}` : ''}`);
+  log(`브라우저 ${label}${args.webView ? `, 화면 ${args.webView}` : ''}${url ? `, 시작 URL ${url}` : ''}`);
   return { engine, deviceId: args.device ?? 'web-chromium-1', deviceLabel: label, dispose: async () => { await engine.dispose?.(); } };
 }

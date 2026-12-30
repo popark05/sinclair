@@ -1,0 +1,325 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { runTests } from '@sinclair/runner';
+import { OUTSIDE_APP, parseScreenGraph, type Engine, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
+import { screenTests } from '@sinclair/screen-graph';
+import { exploreApp, type ExploreAppOptions } from '../src/index.ts';
+import { button, ButtonApp, DEMO, OUT, ShopApp, StackApp, text, WebShopApp, type Buttons } from '../src/testing/apps.ts';
+
+const explore = (engine: StackApp, o: Partial<ExploreAppOptions> = {}) => exploreApp({ engine, platform: 'android', app: engine.appId, settleMs: 0, maxSteps: 200, ...o });
+const titles = (r: { graph: { screens: Array<{ title: string }> } }): string[] => r.graph.screens.map((s) => s.title);
+
+describe('QA Factory 의 가짜 앱', () => {
+  it('화면을 모두 찾고, 더 해 볼 것이 없으면 스스로 끝난다', async () => {
+    const r = await explore(new ButtonApp());
+    expect(titles(r).sort()).toEqual(Object.values(DEMO).map(([t]) => t).sort());
+    expect(r.endedBy).toBe('done');
+    expect(r.graph.steps).toBeLessThan(200);
+    expect(r.graph.screens.every((s) => s.tried.length === s.actions.length)).toBe(true);
+  });
+
+  it('이동과 앱 밖으로 나간 것을 남기고, 형식 검사를 통과한다', async () => {
+    const { graph } = await explore(new ButtonApp());
+    expect(parseScreenGraph(JSON.parse(JSON.stringify(graph)))).toMatchObject({ ok: true });
+    const id = (t: string): string => graph.screens.find((s) => s.title === t)!.id;
+    const moves = graph.moves.map((m) => [m.from, m.to, graph.screens.find((s) => s.id === m.from)!.actions.find((a) => a.id === m.action)!.label]);
+    expect(moves).toContainEqual([id('For you'), id('Settings'), 'Settings']);
+    expect(moves).toContainEqual([id('Settings'), OUTSIDE_APP, 'Privacy policy']);
+    expect(graph.moves.every((m) => m.from !== m.to)).toBe(true);
+    expect(graph.screens.find((s) => s.id === graph.root)).toMatchObject({ title: 'For you', depth: 0 });
+    expect(graph.screens.find((s) => s.title === 'Open source licenses')!.depth).toBe(2);
+  });
+
+  // 오른쪽은 QA Factory(d30cc02)가 같은 앱에서 같은 조작 수로 찾은 화면 수
+  it.each([[5, 4], [8, 6], [10, 6], [12, 6], [15, 7], [20, 8], [28, 8]])('조작 %i번에 %i개보다 적지 않게 찾는다', async (maxSteps, python) => {
+    const r = await explore(new ButtonApp(), { maxSteps });
+    expect(r.graph.steps).toBe(maxSteps);
+    expect(r.graph.screens.length).toBeGreaterThanOrEqual(python);
+  });
+});
+
+/** 그래프로 만든 화면별 테스트를 같은 앱에서 돌린다. 사용자의 테스트 폴더처럼 리포 밖에 두고, `@sinclair/runner` 는 node_modules 링크로 준다 */
+async function runScreenTests(graph: ScreenGraph, engine: Engine): Promise<{ made: number; failed: unknown[] }> {
+  const { tests, skipped } = screenTests(graph);
+  expect(skipped).toEqual([]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-explorer-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'node_modules/@sinclair'), { recursive: true });
+    fs.symlinkSync(fileURLToPath(new URL('../../runner', import.meta.url)), path.join(dir, 'node_modules/@sinclair/runner'), 'dir');
+    const files = tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
+    const report = await runTests(files, { engine, timeoutMs: 300 });
+    return { made: tests.length, failed: report.tests.filter((t) => t.result !== 'passed').map((t) => [t.name, t.error]) };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+describe('예시 상점', () => {
+  const shop = (o: Partial<ExploreAppOptions> = {}) => explore(new ShopApp(), { reset: true, settings: { inputs: { default: '머그컵' } }, ...o });
+
+  it.each([[10, 4], [15, 6], [20, 7], [30, 8], [35, 9], [40, 10], [52, 10], [80, 10]])('조작 %i번에 QA Factory 의 %i개보다 적지 않게 찾는다', async (maxSteps, python) => {
+    expect((await shop({ maxSteps })).graph.screens.length).toBeGreaterThanOrEqual(python);
+  });
+
+  it('상품 상세 셋은 한 화면이다', async () => {
+    const { graph } = await shop();
+    expect(graph.screens.find((s) => s.title === '린넨 셔츠')!.titles).toEqual(['린넨 셔츠', '캔버스 가방', '머그컵']);
+  });
+
+  it('돌아서 만든 그래프로 만든 테스트가 같은 앱에서 모두 통과한다', async () => {
+    const { graph } = await shop();
+    expect(await runScreenTests(graph, new ShopApp())).toEqual({ made: 10, failed: [] });
+  });
+
+  it('요소마다 그 화면에서 하나로 정해지는 질의를 남긴다', async () => {
+    const { graph } = await shop();
+    const home = graph.screens.find((s) => s.title === '오늘의 상품')!;
+    expect(home.elements.filter((e) => e.does?.includes('tap')).every((e) => e.find)).toBe(true);
+    expect(home.actions.find((a) => a.label === '린넨 셔츠')!.find).toEqual({ text: '린넨 셔츠', exact: true });
+  });
+});
+
+describe('조작 수를 아끼는 규칙', () => {
+  const options = Array.from({ length: 8 }, (_, i): [string, null] => [`Option ${String.fromCharCode(65 + i)}`, null]);
+
+  it('선택지만 가득한 화면은 미뤄 두고 깊은 화면으로 간다', async () => {
+    const app: Buttons = { home: ['Home', [['Settings', 'settings'], ['Deep', 'd1']]], settings: ['Settings', options], d1: ['Level one', [['Next', 'd2']]], d2: ['Level two', [['Further', 'd3']]], d3: ['Level three', []] };
+    const r = await explore(new ButtonApp(app), { maxSteps: 10 });
+    expect(titles(r)).toContain('Level three');
+    const settings = r.graph.screens.find((s) => s.title === 'Settings')!;
+    expect(settings.actions.length).toBeGreaterThan(settings.tried.length);
+  });
+
+  it('다른 곳에 남은 것이 없으면 미뤄 둔 화면을 마저 한다', async () => {
+    const r = await explore(new ButtonApp({ home: ['Home', [['Settings', 'settings']]], settings: ['Settings', options] }), { maxSteps: 100 });
+    expect(r.endedBy).toBe('done');
+    expect(r.graph.screens.every((s) => s.tried.length === s.actions.length)).toBe(true);
+  });
+
+  it('같은 모양을 더 누르기 전에 다른 모양을 누른다(하나 고르고 완료)', async () => {
+    class Onboarding extends StackApp {
+      picked = new Set<string>();
+      topics = ['Headlines', 'UI', 'Compose', 'Architecture', 'View', 'Testing'];
+      constructor() { super('welcome'); }
+      nodes(s: string): SemanticNode[] {
+        if (s === 'feed') return [text('t', 'Feed', 0), button('a', 'Article', 60)];
+        return [text('t', 'Welcome', 0), ...this.topics.map((t, i) => button(`p${i}`, t, 60 + 30 * i, { rect: { x: 0, y: 60 + 30 * i, width: 100, height: 20 } })), button('done', 'Done', 400, this.picked.size ? {} : { states: { disabled: true } })];
+      }
+      tapped({ ref }: SemanticNode): void { if (ref === 'done') this.stack.push('feed'); else if (ref.startsWith('p')) this.picked.add(ref); }
+    }
+    expect(titles(await explore(new Onboarding(), { maxSteps: 2 }))).toContain('Feed');
+  });
+
+  it('avoid 에 적은 것은 누르지도, 할 수 있는 조작으로 적지도 않는다', async () => {
+    const { graph } = await explore(new ButtonApp(), { settings: { avoid: ['privacy POLICY'] } });
+    expect(graph.screens.flatMap((s) => s.actions).some((a) => a.label === 'Privacy policy')).toBe(false);
+  });
+
+  it('기록과 다른 곳으로 간 이동은 다음에 길로 쓰지 않는다', async () => {
+    // 처음에는 A 를 열고 그 뒤로는 늘 B 를 연다(마지막에 본 것을 다시 여는 탭)
+    class Tab extends ButtonApp { n = 0; override go(to: string | null | undefined): void { super.go(to === 'a' && this.n++ > 0 ? 'b' : to); } }
+    const r = await explore(new Tab({ home: ['Home', [['Go', 'a']]], a: ['Screen A', options.slice(0, 6)], b: ['Screen B', []] }), { maxSteps: 60 });
+    expect(r.endedBy).toBe('done'); // A 에 남은 것이 있어도 헛걸음을 되풀이하지 않고 끝난다
+    expect(titles(r)).toEqual(['Home', 'Screen A', 'Screen B']);
+  });
+});
+
+describe('같은 화면인가', () => {
+  it('이름이 바뀌는 켜고 끄기는 한 화면이고, 제목이 다르면 따로다', async () => {
+    class Follow extends StackApp {
+      following = false;
+      constructor() { super('topic'); }
+      nodes(s: string): SemanticNode[] { return s === 'topic' ? [text('t', 'Compose', 0), button('f', this.following ? 'Following' : 'Follow', 50), button('a', 'About', 120)] : [text('t', 'About', 0), button('l', 'Licenses', 50), button('x', 'About', 120)]; }
+      tapped({ ref }: SemanticNode): void { if (ref === 'f') this.following = !this.following; else if (ref === 'a') this.stack.push('about'); }
+    }
+    const r = await explore(new Follow(), { maxSteps: 30 });
+    expect(titles(r).sort()).toEqual(['About', 'Compose']);
+    const topic = r.graph.screens.find((s) => s.title === 'Compose')!;
+    expect(topic.actions.map((a) => a.label)).toEqual(expect.arrayContaining(['Follow', 'Following']));
+    expect(topic.fingerprints).toHaveLength(2);
+  });
+
+  it('민 목록은 같은 화면이고, 새로 나온 항목은 해 볼 것에 더한다', async () => {
+    class Feed extends StackApp {
+      card = 'First';
+      constructor() { super('feed'); }
+      nodes(): SemanticNode[] { return [{ ref: 'list', role: 'list', rect: { x: 0, y: 0, width: 360, height: 700 }, children: [button('c', this.card, 10)] }]; }
+      tapped(): void {}
+      override async perform(...a: Parameters<StackApp['perform']>): Promise<void> { await super.perform(...a); if (a[1] === 'scroll') { this.card = 'Second'; this.setRoot(this.tree()); } }
+    }
+    const r = await explore(new Feed(), { maxSteps: 6 });
+    expect(r.graph.screens).toHaveLength(1);
+    expect(r.graph.screens[0]!.actions.map((a) => a.label)).toEqual(expect.arrayContaining(['First', 'Second']));
+  });
+
+  const shared: Array<[string, null]> = [['Share', null], ['Rename', null], ['Flavor Profile', null], ['Recipe', null]];
+  it('제목이 항목 이름인 상세 화면들은 하나로 묶고, 모양이 다른 화면은 가른다', async () => {
+    const r = await explore(new ButtonApp({
+      home: ['Donuts', [['Classic', 'classic'], ['Custard', 'custard'], ['Sales', 'sales']]],
+      classic: ['The Classic', [...shared, ['Dough, Plain', null], ['Topping, Sprinkles', null]]],
+      custard: ['Custard', [...shared, ['Dough, Lemonade', null], ['Topping, Lemon Lines', null]]],
+      sales: ['Sales History', [['Month', null], ['Year', null], ['Share', null]]],
+    }, 'home', false), { maxSteps: 60 });
+    expect(titles(r)).toEqual(['Donuts', 'The Classic', 'Sales History']);
+    expect(r.graph.screens[1]!.titles).toEqual(['The Classic', 'Custard']);
+  });
+
+  it('조작 대상이 같아도 제목과 고른 탭이 둘 다 다르면 다른 화면이다', async () => {
+    class Tabs extends StackApp {
+      constructor() { super('home'); }
+      nodes(s: string): SemanticNode[] { return [text('t', s === 'home' ? 'Now in Android' : 'Saved', 0), ...['home', 'saved'].map((k, i) => button(k, k, 600, { rect: { x: i * 180, y: 600, width: 180, height: 60 }, ...(s === k ? { states: { selected: true } } : {}) }))]; }
+      tapped({ ref }: SemanticNode): void { this.stack = [ref]; }
+    }
+    expect(titles(await explore(new Tabs()))).toEqual(['Now in Android', 'Saved']);
+  });
+
+  it('불러오는 중에 잡힌 모습은 기록하지 않는다. 끝나지 않으면 그 순간으로만 적는다', async () => {
+    class Slow extends ButtonApp {
+      reads = 0;
+      constructor(readonly spins: number) { super({ home: ['Home', [['Feed', 'feed']]], feed: ['Feed', [['Article', null]]] }); }
+      override go(to: string | null | undefined): void { super.go(to); this.reads = 0; }
+      override async observe(o?: Parameters<ButtonApp['observe']>[0]) {
+        const seen = await super.observe(o);
+        if (this.at !== 'feed' || this.reads++ >= this.spins) return seen;
+        return { ...seen, root: { ...seen.root, children: [text('title', 'Feed', 40), { ref: 'p', role: 'slider', rect: { x: 100, y: 300, width: 100, height: 100 } }] } };
+      }
+    }
+    const once = await explore(new Slow(1), { maxSteps: 20 });
+    expect(titles(once)).toEqual(['Home', 'Feed']);
+    expect(once.graph.screens[1]!.actions.map((a) => a.label)).toContain('Article');
+    expect(once.graph.screens[1]!.loading).toBeUndefined();
+    const forever = await explore(new Slow(Infinity), { maxSteps: 4 });
+    expect(forever.graph.screens[1]).toMatchObject({ title: 'Feed', loading: true });
+  });
+});
+
+describe('입력과 창', () => {
+  class Search extends StackApp {
+    value = '';
+    constructor(readonly secure = false) { super('search'); }
+    nodes(s: string): SemanticNode[] {
+      if (s === 'topic') return [text('t', 'Compose 소개', 0)];
+      return [text('t', '검색', 0), { ref: 'q', role: 'textbox', testId: 'searchField', placeholder: '무엇을 찾나요', rect: { x: 0, y: 60, width: 300, height: 40 }, ...(this.value ? { value: this.value } : {}), ...(this.secure ? { states: { secure: true } } : {}) }, ...(this.value === 'Compose' ? [button('r', '결과 보기', 120)] : [])];
+    }
+    tapped({ ref }: SemanticNode): void { if (ref === 'r') this.stack.push('topic'); }
+    override async perform(...a: Parameters<StackApp['perform']>): Promise<void> {
+      await super.perform(...a);
+      if (a[1] === 'type') this.value += a[2]; else if (a[1] === 'clear') this.value = ''; else return;
+      this.keyboardShown = false;
+      this.setRoot(this.tree());
+    }
+  }
+
+  it('칸마다 정한 글자를 한 번 넣고, 그래야 나오는 화면까지 간다. 칸에 담긴 글자는 기록하지 않는다', async () => {
+    const engine = new Search();
+    const r = await explore(engine, { settings: { inputs: { default: 'x', SEARCH: 'Compose' } } });
+    expect(titles(r)).toContain('Compose 소개');
+    expect(engine.performed.filter((p) => p.action === 'type')).toHaveLength(1);
+    expect(engine.performed.some((p) => p.action === 'press' && p.arg === 'Enter')).toBe(true);
+    expect(r.graph.screens[0]!.elements.find((e) => e.role === 'textbox')).toEqual({ key: 'searchField|textbox|무엇을 찾나요', role: 'textbox', testId: 'searchField', placeholder: '무엇을 찾나요', rect: { x: 0, y: 60, width: 300, height: 40 }, does: ['type'], find: { testId: 'searchField' } });
+  });
+
+  it('비밀번호 칸에는 넣지 않는다', async () => {
+    const engine = new Search(true);
+    const r = await explore(engine, { settings: { inputs: { default: 'hunter2' } } });
+    expect(engine.performed.some((p) => p.action === 'type')).toBe(false);
+    expect(JSON.stringify(r.graph)).not.toContain('hunter2');
+  });
+
+  it('Android 권한 창은 "앱 사용 중에만 허용" 을 누르고 화면으로 적지 않는다', async () => {
+    class Asks extends ButtonApp {
+      asked = false;
+      override tree(): SemanticNode {
+        if (this.asked || this.at !== 'settings') return super.tree();
+        const b = (id: string, name: string, y: number): SemanticNode => button(id, name, y, { testId: `com.android.permissioncontroller:id/${id}` });
+        return { ref: '@', role: 'root', children: [b('permission_deny_button', '허용 안함', 0), b('permission_allow_one_time_button', '이번만 허용', 60), b('permission_allow_foreground_only_button', '앱 사용 중에만 허용', 120)] };
+      }
+      override tapped(n: SemanticNode): void { if (n.ref.startsWith('permission_')) this.asked = true; else super.tapped(n); }
+    }
+    const engine = new Asks();
+    const r = await explore(engine);
+    expect(engine.performed.filter((p) => p.ref.startsWith('permission_')).map((p) => p.ref)).toEqual(['permission_allow_foreground_only_button']);
+    expect(titles(r).sort()).toEqual(Object.values(DEMO).map(([t]) => t).sort());
+  });
+
+  it('iOS 시스템 알림창은 누르지 않고, 거기까지의 그래프를 남기고 멈춘다', async () => {
+    class Alerts extends ButtonApp {
+      override tree(): SemanticNode {
+        const t = super.tree();
+        return this.at === 'search' ? { ...t, children: [{ ref: 'alert', role: 'dialog', testId: 'system-alert', name: '알림을 보내려고 합니다', children: [button('no', '허용 안 함', 0), button('yes', '허용', 60)] }, ...t.children!] } : t;
+      }
+    }
+    const engine = new Alerts();
+    const saved: number[] = [];
+    const r = await explore(engine, { platform: 'ios', saveGraph: async (g) => { saved.push(g.screens.length); } });
+    expect(r).toMatchObject({ endedBy: 'system-alert', detail: expect.stringContaining('허용 안 함') });
+    expect(engine.performed.some((p) => p.ref === 'yes' || p.ref === 'no')).toBe(false);
+    expect(saved.at(-1)).toBe(r.graph.screens.length);
+    expect(parseScreenGraph(r.graph).ok).toBe(true);
+  });
+
+  it('떠 있는 화면 키보드는 한 번만 닫는다. 닫아도 떠 있다고 하면 다시 누르지 않는다(뒤로 버튼이라 화면을 떠난다)', async () => {
+    class Stuck extends ButtonApp { dismissed = 0; constructor() { super(); this.keyboardShown = true; this.keyboard.dismiss = async () => { this.dismissed++; }; } }
+    const engine = new Stuck();
+    await explore(engine, { maxSteps: 10 });
+    expect(engine.dismissed).toBe(1);
+  });
+
+  it('기기가 조작을 거절하면 다시 보고 계속하고, 기기가 사라지면 거기까지 남기고 오류로 끝난다', async () => {
+    const { EngineError } = await import('@sinclair/protocol');
+    class Flaky extends ButtonApp {
+      constructor(readonly code: 'not-actionable' | 'device-unavailable') { super(); }
+      override async perform(...a: Parameters<StackApp['perform']>): Promise<void> { if (this.at === 'home' && a[0] === 'b2') throw new EngineError(this.code, '안 됨'); await super.perform(...a); }
+    }
+    const refused = await explore(new Flaky('not-actionable'));
+    expect(titles(refused)).not.toContain('Search');
+    expect(titles(refused)).toContain('Settings');
+    let last = 0;
+    await expect(explore(new Flaky('device-unavailable'), { saveGraph: async (g) => { last = g.screens.length; } })).rejects.toThrow('안 됨');
+    expect(last).toBeGreaterThan(1);
+  });
+
+  it('새 화면의 그림은 한 장씩, 멈추라고 하면 하던 조작까지만', async () => {
+    const shots: string[] = [];
+    const stop = new AbortController();
+    const r = await explore(new ButtonApp(), { signal: stop.signal, saveScreenshot: async (p, png) => { shots.push(p); expect(png.length).toBeGreaterThan(0); if (shots.length === 3) stop.abort(); } });
+    expect(r.endedBy).toBe('stopped');
+    expect(shots).toEqual(['screens/s1.png', 'screens/s2.png', 'screens/s3.png']);
+    expect(r.graph.screens.map((s) => s.screenshot)).toEqual(shots);
+  });
+
+  it('앱을 벗어나 돌아오지 못하면 다시 띄운다', async () => {
+    class Leaves extends ButtonApp { constructor() { super({ home: ['Home', [['Away', OUT], ['Other', 'other']]], other: ['Other', []] }); Object.assign(this.session, { back: async () => { if (!this.outside) { this.stack.pop(); this.setRoot(this.tree()); } } }); } }
+    const engine = new Leaves();
+    const r = await explore(engine);
+    expect(titles(r)).toEqual(['Home', 'Other']);
+    expect(r.graph.history.filter((h) => 'launch' in h).length).toBe(engine.launches);
+  });
+});
+
+describe('샘플 웹 상점(흉내)', () => {
+  const shop = (o: Partial<ExploreAppOptions> = {}) => explore(new WebShopApp(), { platform: 'web', reset: true, maxSteps: 150, ...o });
+  it('세 화면을 찾고 끝까지 돈다. 담은 것이 달라도 장바구니는 한 화면이다', async () => {
+    const r = await shop();
+    expect(r.endedBy).toBe('done');
+    expect(r.graph.screens.map((s) => [s.title, s.location])).toEqual([['상품 목록', '/fixed/'], ['장바구니', '/fixed/#/cart'], ['주문 완료', '/fixed/#/done']]);
+    // 빈 장바구니에서 처음 봤어도, 담은 뒤에 나온 조작까지 해 본다
+    const cart = r.graph.screens[1]!;
+    expect(cart.actions.map((a) => a.label)).toEqual(expect.arrayContaining(['사과 더하기', '사과 삭제', '결제하기']));
+    expect(cart.tried.length).toBe(cart.actions.length);
+  });
+  it('담은 것이 있어야 갈 수 있는 화면도, 그래프로 만든 테스트가 처음 갔을 때처럼 담고 간다', async () => {
+    expect(await runScreenTests((await shop()).graph, new WebShopApp())).toEqual({ made: 3, failed: [] });
+  });
+  it('다른 사이트로 나가면 앱 밖이다. 앱의 다른 호스트로 적은 곳은 아니다', async () => {
+    class Leaves extends WebShopApp {
+      override nodes(at: string): SemanticNode[] { return at === 'help' ? [{ ref: 'h', role: 'heading', name: '도움말', rect: { x: 0, y: 0, width: 100, height: 40 } }] : [...super.nodes(at), button('help', '도움말', 650, { role: 'link', name: '도움말' })]; }
+      override tapped(n: SemanticNode): void { if (n.ref === 'help') this.stack.push('help'); else super.tapped(n); }
+      override async observe(o?: Parameters<WebShopApp['observe']>[0]) { const s = await super.observe(o); return this.at === 'help' ? { ...s, location: 'https://help.example.com/a', ...(o?.foreground ? { foreground: { app: 'https://help.example.com' } } : {}) } : s; }
+    }
+    const run = (o: Partial<ExploreAppOptions>) => explore(new Leaves(), { platform: 'web', maxSteps: 150, ...o });
+    expect(titles(await run({}))).not.toContain('도움말');
+    expect(titles(await run({ hosts: ['help.example.com'] }))).toContain('도움말');
+  });
+});
