@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
-import { OUTSIDE_APP, parseScreenGraph, type SemanticNode } from '@sinclair/protocol';
+import { OUTSIDE_APP, parseScreenGraph, type Engine, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
 import { screenTests } from '@sinclair/screen-graph';
 import { exploreApp, type ExploreAppOptions } from '../src/index.ts';
 import { button, ButtonApp, DEMO, OUT, ShopApp, StackApp, text, WebShopApp, type Buttons } from '../src/testing/apps.ts';
@@ -41,6 +41,20 @@ describe('QA Factory 의 가짜 앱', () => {
   });
 });
 
+/** 그래프로 만든 화면별 테스트를 같은 앱에서 돌린다. 사용자의 테스트 폴더처럼 리포 밖에 두고, `@sinclair/runner` 는 node_modules 링크로 준다 */
+async function runScreenTests(graph: ScreenGraph, engine: Engine): Promise<{ made: number; failed: unknown[] }> {
+  const { tests, skipped } = screenTests(graph);
+  expect(skipped).toEqual([]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-explorer-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'node_modules/@sinclair'), { recursive: true });
+    fs.symlinkSync(fileURLToPath(new URL('../../runner', import.meta.url)), path.join(dir, 'node_modules/@sinclair/runner'), 'dir');
+    const files = tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
+    const report = await runTests(files, { engine, timeoutMs: 300 });
+    return { made: tests.length, failed: report.tests.filter((t) => t.result !== 'passed').map((t) => [t.name, t.error]) };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 describe('예시 상점', () => {
   const shop = (o: Partial<ExploreAppOptions> = {}) => explore(new ShopApp(), { reset: true, settings: { inputs: { default: '머그컵' } }, ...o });
 
@@ -55,18 +69,7 @@ describe('예시 상점', () => {
 
   it('돌아서 만든 그래프로 만든 테스트가 같은 앱에서 모두 통과한다', async () => {
     const { graph } = await shop();
-    const made = screenTests(graph);
-    expect(made.skipped).toEqual([]);
-    expect(made.tests).toHaveLength(10);
-    // 사용자의 테스트 폴더처럼 리포 밖에 두고, `@sinclair/runner` 는 node_modules 링크로 준다
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-explorer-'));
-    try {
-      fs.mkdirSync(path.join(dir, 'node_modules/@sinclair'), { recursive: true });
-      fs.symlinkSync(fileURLToPath(new URL('../../runner', import.meta.url)), path.join(dir, 'node_modules/@sinclair/runner'), 'dir');
-      const files = made.tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
-      const report = await runTests(files, { engine: new ShopApp(), timeoutMs: 300 });
-      expect(report.tests.filter((t) => t.result !== 'passed').map((t) => [t.name, t.error])).toEqual([]);
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    expect(await runScreenTests(graph, new ShopApp())).toEqual({ made: 10, failed: [] });
   });
 
   it('요소마다 그 화면에서 하나로 정해지는 질의를 남긴다', async () => {
@@ -300,11 +303,14 @@ describe('샘플 웹 상점(흉내)', () => {
   it('세 화면을 찾고 끝까지 돈다. 담은 것이 달라도 장바구니는 한 화면이다', async () => {
     const r = await shop();
     expect(r.endedBy).toBe('done');
-    expect(r.graph.screens.map((s) => [s.title, s.location])).toEqual([['상품 목록', '/fixed/#/'], ['장바구니', '/fixed/#/cart'], ['주문 완료', '/fixed/#/done']]);
+    expect(r.graph.screens.map((s) => [s.title, s.location])).toEqual([['상품 목록', '/fixed/'], ['장바구니', '/fixed/#/cart'], ['주문 완료', '/fixed/#/done']]);
     // 빈 장바구니에서 처음 봤어도, 담은 뒤에 나온 조작까지 해 본다
     const cart = r.graph.screens[1]!;
     expect(cart.actions.map((a) => a.label)).toEqual(expect.arrayContaining(['사과 더하기', '사과 삭제', '결제하기']));
     expect(cart.tried.length).toBe(cart.actions.length);
+  });
+  it('담은 것이 있어야 갈 수 있는 화면도, 그래프로 만든 테스트가 처음 갔을 때처럼 담고 간다', async () => {
+    expect(await runScreenTests((await shop()).graph, new WebShopApp())).toEqual({ made: 3, failed: [] });
   });
   it('다른 사이트로 나가면 앱 밖이다. 앱의 다른 호스트로 적은 곳은 아니다', async () => {
     class Leaves extends WebShopApp {

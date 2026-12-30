@@ -92,7 +92,7 @@ function checksOf(screen: GraphScreen): GraphQuery[] {
 
 /**
  * 이동의 조작을 하기 전에 그 화면에서 해 둘 것(기록에서). 대상이 처음 본 화면에 없거나 꺼져 있었으면 처음 그 이동을 했을 때 먼저 한 조작 모두,
- * 아니면 글자 넣기만(늘 켜져 있는 '찾기' 버튼도 글자를 넣어야 넘어간다) — 넣지 않고도 간 적이 있으면 없음
+ * 처음 간 이동이고 갈 화면의 모습이 올 때마다 달랐으면 그때 먼저 한 조작 모두, 아니면 글자 넣기만(늘 켜져 있는 '찾기' 버튼도 글자를 넣어야 넘어간다) — 넣지 않고도 간 적이 있으면 없음
  */
 function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll: boolean } {
   const { from, to, action } = hop.move;
@@ -113,6 +113,11 @@ function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll
     const first = visits[0] ?? [];
     return { before: usable(first, ['tap', 'type']), scroll: first.some((a) => a.tool === 'scroll') || (!target && hop.screen.elements.some((e) => e.does?.includes('scroll'))) };
   }
+  // 확인하는 것은 처음 본 모습이다. 올 때마다 모습이 다른 화면(담은 것이 보이는 장바구니)은, 이 이동으로 처음 갔을 때 먼저 한 조작까지 해야 그 모습이 된다
+  const there = graph.screens.find((s) => s.id === to);
+  const first = graph.history.findIndex((e) => e.arrived === to);
+  const came = graph.history[first];
+  if (visits[0] && there && there.fingerprints.length > 1 && came && !('launch' in came) && came.from === from && came.action === action) return { before: usable(visits[0], ['tap', 'type']), scroll: false };
   const typed = visits.map((v) => usable(v, ['type']));
   return { before: typed.some((t) => !t.length) ? [] : (typed[0] ?? []), scroll: false };
 }

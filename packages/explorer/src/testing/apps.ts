@@ -137,6 +137,6 @@ export class WebShopApp extends StackApp {
   }
   override async observe(o?: ObserveOptions): Promise<Observation> {
     const seen = await super.observe(o);
-    return { ...seen, location: this.at ? `http://127.0.0.1:4810/fixed/${this.at === '/' ? '#/' : `#${this.at}`}` : 'about:blank', ...(o?.foreground ? { foreground: { ...(this.at ? { app: 'http://127.0.0.1:4810' } : {}), keyboardShown: false } } : {}) };
+    return { ...seen, location: this.at ? `http://127.0.0.1:4810/fixed/${this.at === '/' && this.stack.length === 1 ? '' : `#${this.at}`}` : 'about:blank', ...(o?.foreground ? { foreground: { ...(this.at ? { app: 'http://127.0.0.1:4810' } : {}), keyboardShown: false } } : {}) };
   }
 }
