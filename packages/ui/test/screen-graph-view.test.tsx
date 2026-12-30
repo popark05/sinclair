@@ -82,6 +82,31 @@ describe('화면 그래프', () => {
     expect(spy.mock.calls.map((c) => c[0])).toEqual([undefined, titled('내 정보').id, undefined, titled('내 정보').id, undefined]);
   });
 
+  it('상세를 열면 가려지던 카드까지 모두 보이게 줄고, 닫으면 돌아온다. 그 사이 지도를 옮겼으면 그대로', () => {
+    // jsdom 은 배치를 하지 않는다: 지도는 1000x800, 상세가 열리면 지도 몫만 660
+    const size = (el: Element, w: number) => (el.classList.contains('sg-viewport') && document.querySelector('.sg-panel') ? 660 : w);
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return size(this, 1000); }), height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(800);
+    try {
+      render(<Host />);
+      const world = () => (document.querySelector('.sg-world') as HTMLElement).style.transform;
+      const rightmost = () => { const [, x, k] = /translate\((.+?)px.*scale\((.+)\)/.exec(world())!.map(Number); return Math.max(...[...document.querySelectorAll<HTMLElement>('.sg-card')].map((c) => x! + (Number(/translate\((.+?)px/.exec(c.style.transform)![1]) + 180) * k!)); };
+      const all = world();
+      expect(rightmost()).toBeGreaterThan(660);
+      fireEvent.click(card('내 정보'));
+      expect(rightmost()).toBeLessThanOrEqual(660);
+      const small = world();
+      fireEvent.click(card('주문 내역')); // 상세를 연 채 다른 카드를 눌러도 지도는 움직이지 않는다
+      expect(world()).toBe(small);
+      fireEvent.keyDown(panel(), { key: 'Escape' });
+      expect(world()).toBe(all);
+      fireEvent.click(card('내 정보'));
+      fireEvent.keyDown(document.querySelector('.sg-viewport')!, { key: 'ArrowUp' });
+      const moved = world();
+      fireEvent.keyDown(panel(), { key: 'Escape' });
+      expect(world()).toBe(moved);
+    } finally { width.mockRestore(); height.mockRestore(); }
+  });
+
   it('카드를 끌면 자리와 선이 따라 움직이고, 끌기는 누른 것이 아니다', () => {
     vi.useFakeTimers();
     const spy = vi.fn();

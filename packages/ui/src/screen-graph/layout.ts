@@ -4,6 +4,8 @@ import { leavesApp, movesOf, type DrawnMove } from './model.ts';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface View { x: number; y: number; k: number }
+/** 지도가 보이는 자리의 폭과 높이 */
+export type Room = readonly [width: number, height: number];
 export type Boxes = ReadonlyMap<string, Box>;
 
 export const CARD_W = 180;
@@ -75,12 +77,12 @@ export function linesOf(graph: ScreenGraph, boxes: Boxes, opts: { showBack: bool
 }
 
 const clamp = (k: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
-/** 모두 보이게. 화면이 적어도 1.2배보다 키우지 않는다 */
-export function fitView(boxes: Boxes, width: number, height: number, pad = 48): View {
+/** 모두 보이게. 화면이 적어도 max 배보다 키우지 않는다 */
+export function fitView(boxes: Boxes, width: number, height: number, pad = 48, max = 1.2): View {
   const all = [...boxes.values()];
   const left = Math.min(0, ...all.map((b) => b.x)), top = Math.min(0, ...all.map((b) => b.y));
   const w = Math.max(1, ...all.map((b) => b.x + b.w - left)), h = Math.max(1, ...all.map((b) => b.y + b.h - top));
-  const k = clamp(Math.min(1.2, (width - pad * 2) / w, (height - pad * 2) / h));
+  const k = clamp(Math.min(max, (width - pad * 2) / w, (height - pad * 2) / h));
   return { k, x: Math.max(pad, (width - w * k) / 2) - left * k, y: pad - top * k };
 }
 /** (mx, my) 아래의 것이 그대로 있게 키우고 줄인다 */
@@ -93,4 +95,9 @@ export function reveal(v: View, b: Box, width: number, height: number, pad = 24)
   const shift = (at: number, size: number, room: number): number => (at < pad ? pad - at : at + size > room - pad ? Math.max(pad - at, room - pad - at - size) : 0);
   const dx = shift(v.x + b.x * v.k, b.w * v.k, width), dy = shift(v.y + b.y * v.k, b.h * v.k, height);
   return dx || dy ? { ...v, x: v.x + dx, y: v.y + dy } : v;
+}
+const showsAll = (v: View, boxes: Boxes, [width, height]: Room): boolean => [...boxes.values()].every((b) => v.x + b.x * v.k >= 0 && v.y + b.y * v.k >= 0 && v.x + (b.x + b.w) * v.k <= width && v.y + (b.y + b.h) * v.k <= height);
+/** 상세가 열려 자리가 좁아졌을 때. 모두 보이던 카드가 가려지면 줄여서 계속 모두 보이게 하고, 이미 일부만 보고 있었으면 그대로 둔다 */
+export function narrow(v: View, boxes: Boxes, before: Room, now: Room): View {
+  return showsAll(v, boxes, before) && !showsAll(v, boxes, now) ? fitView(boxes, ...now, 48, Math.min(1.2, v.k)) : v;
 }

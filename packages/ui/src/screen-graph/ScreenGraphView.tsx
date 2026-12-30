@@ -1,7 +1,7 @@
 // 화면 그래프: 왼쪽은 화면 카드와 이동 선(끌기·확대), 오른쪽은 고른 화면의 상세. 그래프·그림 주소·표시는 모두 앱이 준다.
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { OUTSIDE_APP, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
-import { fitView, layoutGraph, linesOf, reveal, shotHeight, zoomAt, type Box, type View } from './layout.ts';
+import { fitView, layoutGraph, linesOf, narrow, reveal, shotHeight, zoomAt, type Box, type Room, type View } from './layout.ts';
 import { actionLabel, cardLabel, IMPACT_LABEL, OUTSIDE_NAME, screenName, short, untried, type ScreenMark } from './model.ts';
 import { ScreenPanel } from './ScreenPanel.tsx';
 
@@ -30,12 +30,31 @@ export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelec
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean }>(undefined);
   const arrow = `sg-${useId().replace(/\W/g, '')}`;
-  const room = (): [number, number] => [viewport.current?.clientWidth ?? 0, viewport.current?.clientHeight ?? 0];
+  const room = (): Room => [viewport.current?.clientWidth ?? 0, viewport.current?.clientHeight ?? 0];
 
   const tidy = useCallback(() => { const next = layoutGraph(graph); setBoxes(next); setView(fitView(next, ...room())); }, [graph]);
   useLayoutEffect(tidy, [tidy]);
-  // 상세가 열려 좁아졌거나, 이동 목록·링크로 고른 화면이면 보이는 곳으로
-  useLayoutEffect(() => { const box = selected && boxes.get(selected); if (box) setView((v) => reveal(v, box, ...room())); /* 카드를 끌 때는 따라가지 않는다 */ }, [selected, graph]);
+  const chosen = graph.screens.find((s) => s.id === selected);
+  const last = useRef<{ graph: ScreenGraph; open: boolean }>(undefined);
+  /** 상세가 열릴 때 줄였으면 그 전과 후. 닫을 때 그대로면 되돌린다 */
+  const shrunk = useRef<{ from: View; to: View }>(undefined);
+  useLayoutEffect(() => {
+    const open = chosen !== undefined, was = last.current?.graph === graph ? last.current.open : undefined; // 그래프가 바뀌었으면 방금 자리를 새로 잡았다
+    last.current = { graph, open };
+    if (was === false && open) {
+      const main = viewport.current!.parentElement!; // 상세가 없을 때 지도가 차지하던 자리
+      const to = narrow(view, boxes, [main.clientWidth, main.clientHeight], room());
+      if (to !== view) { shrunk.current = { from: view, to }; setView(to); }
+    } else if (!open || was === undefined) {
+      const s = shrunk.current;
+      shrunk.current = undefined;
+      if (s && was && s.to === view) setView(s.from);
+    }
+    // 이동 목록·링크로 고른 화면이면 보이는 곳으로
+    const box = selected && boxes.get(selected);
+    if (box) setView((v) => reveal(v, box, ...room()));
+    /* 카드를 끌 때는 따라가지 않는다 */
+  }, [selected, graph]);
   // React 의 onWheel 은 passive 라 페이지가 함께 스크롤된다
   useEffect(() => {
     const el = viewport.current!;
@@ -95,7 +114,6 @@ export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelec
   };
 
   const lines = useMemo(() => linesOf(graph, boxes, { showBack, selected }), [graph, boxes, showBack, selected]);
-  const chosen = graph.screens.find((s) => s.id === selected);
   const outside = boxes.get(OUTSIDE_APP);
   return (
     <div className="sg" ref={root} onKeyDown={(e) => { if (e.key === 'Escape' && selected) close(); }}>

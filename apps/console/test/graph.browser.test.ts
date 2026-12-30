@@ -68,6 +68,7 @@ it.skipIf(!choice)('카드가 겹치지 않고 모두 한 화면에 들어오고
       await shot('failed');
       const [card] = await boxes(`[data-screen="${orders.id}"]`), [panel] = await boxes('.sg-panel'), [now] = await boxes('.sg-viewport');
       expect(overlap(card!, now!), `${name}: 고른 카드가 보이지 않음 ${JSON.stringify([card, now])}`).toBe(true);
+      expect((await boxes('.sg-card')).filter((c) => c.x < now!.x - 1 || c.y < now!.y - 1 || c.x + c.w > now!.x + now!.w + 1 || c.y + c.h > now!.y + now!.h + 1).map((c) => c.id), `${name}: 상세에 가린 카드`).toEqual([]);
       expect(overlap(card!, panel!) && card!.x > now!.x + now!.w, name).toBe(false);
       expect(await page.evaluate('document.documentElement.scrollWidth - innerWidth'), `${name}: 옆으로 넘침`).toBeLessThanOrEqual(0);
       expect(errors, name).toEqual([]);
