@@ -2,6 +2,7 @@
 // marks: 실패한 줄을 붉게 칠하고 그 줄 아래에 까닭을 적는다. reveal: 고른 테스트의 줄로 옮긴다.
 import { useEffect, useRef, useState } from 'react';
 import { Editor, type OnMount } from '@monaco-editor/react';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import './monaco-setup.ts';
 import './code-editor.css';
 
@@ -10,6 +11,7 @@ export interface LineMark { line: number; text: string; tone: 'error' | 'warning
 
 export function CodeEditor({ path, value, onChange, onSave, onRun, marks, reveal }: { path: string; value: string; onChange(v: string): void; onSave(): void; onRun?: () => void; marks?: LineMark[]; /** nonce 가 바뀔 때마다 그 줄로 */ reveal?: { line: number; nonce: number } | undefined }) {
   // 단축키는 마운트 때 한 번 등록된다 — 그때의 onSave(옛 내용을 쥔 함수)를 부르지 않게 늘 최신을 ref 로(실기 스모크에서 ⌘S 가 옛 내용을 저장했다)
+  const isDark = useMediaQuery('(prefers-color-scheme: dark)'); // 앱이 어두울 때 편집기만 하얗게 남지 않게
   const now = useRef({ onSave, onRun });
   now.current = { onSave, onRun };
   const [editor, setEditor] = useState<Monaco>();
@@ -43,7 +45,7 @@ export function CodeEditor({ path, value, onChange, onSave, onRun, marks, reveal
   }, [editor, path, key]);
   useEffect(() => { if (editor && reveal) editor.revealLineInCenter(reveal.line); }, [editor, reveal?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Editor
+    <Editor theme={isDark ? 'vs-dark' : 'light'}
       path={`file:///tests/${path}`}
       language="typescript"
       value={value}

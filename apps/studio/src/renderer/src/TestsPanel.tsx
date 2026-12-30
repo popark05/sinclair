@@ -26,7 +26,7 @@ import type { StudioApi, TestRunResultView } from '../../shared/studio-ipc.ts';
 const CodeEditor = lazy(() => import('./CodeEditor.tsx').then((m) => ({ default: m.CodeEditor })));
 
 /** 파일 목록 칸 폭(토큰으로) */
-const styles = { fileColumn: { width: 'calc(var(--spacing-8) * 8)' }, runArea: { maxHeight: '40%' }, row: { alignItems: 'center' }, testRow: { paddingInlineStart: 'var(--spacing-4)' } } as const;
+const styles = { fileColumn: { width: 'calc(var(--spacing-8) * 8)' }, editorColumn: { minWidth: 'calc(var(--spacing-8) * 12)' }, runArea: { maxHeight: '40%' }, row: { alignItems: 'center' }, testRow: { paddingInlineStart: 'var(--spacing-4)' } } as const;
 const SUFFIX = '.sinclair.ts';
 export const NEW_TEST_TEMPLATE = `import { test } from '@sinclair/runner';
 
@@ -185,7 +185,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
           ) : <Text type="supporting" color="secondary">아직 테스트 파일이 없어요</Text>}
         </Stack>
       </StackItem>
-      <StackItem size="fill">
+      <StackItem size="fill" style={styles.editorColumn}>
         {open ? (
           <Stack direction="vertical" gap={1} height="100%">
             {/* 파일 이름·저장·실행을 한 줄에. 가끔 쓰는 것(단계별 실행, 이름 바꾸기)은 '실행 옵션' 안에 */}

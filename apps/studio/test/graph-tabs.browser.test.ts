@@ -137,14 +137,16 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
       expect(await boxes('.sg-card'), `${name}: 닫은 뒤`).toEqual(before);
     };
 
-    await page.getByLabel('시작 URL').fill(shopUrl);
+    await page.getByLabel('시작 주소').fill(shopUrl);
     await tab('탐색');
+    expect(await page.getByRole('textbox', { name: '누르지 않을 버튼' }).inputValue()).toMatch(/결제하기/); // 미리 적혀 있어 그대로 시작하면 결제하지 않는다
+    await page.getByRole('textbox', { name: '누르지 않을 버튼' }).fill('로그아웃'); // 예시 상점이라 주문 완료까지 간다
     await page.getByRole('button', { name: '탐색 시작' }).click();
     const status = page.getByRole('status', { name: '탐색 상태' });
-    await status.filter({ hasText: '탐색 중' }).waitFor({ timeout: 60_000 });
+    await status.filter({ hasText: '탐색하고 있어요' }).waitFor({ timeout: 60_000 });
     await shot('exploring');
-    await status.filter({ hasText: /^(끝|탐색을 멈춤)/ }).waitFor({ timeout: 180_000 });
-    expect(await status.textContent(), lines.join('\n')).toMatch(/^끝: 화면 3개 · 이동 \d+개 — 갈 수 있는 곳을 다 돎$/); // 상품 목록, 장바구니, 주문 완료
+    await status.filter({ hasText: /저장했어요|다 돌았어요|눌렀어요|중지했어요|못했어요/ }).waitFor({ timeout: 180_000 });
+    expect(await status.textContent(), lines.join('\n')).toMatch(/^갈 수 있는 곳을 다 돌았어요 · 화면 3개 · 이동 \d+개$/); // 상품 목록, 장바구니, 주문 완료
     await shot('explored');
 
     await page.getByRole('button', { name: '그래프 보기' }).click();
@@ -161,7 +163,7 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     const ended = page.getByRole('status', { name: '세션 결과' });
     await ended.waitFor({ timeout: 60_000 });
     await shot('session-done');
-    expect(await ended.textContent()).toMatch(/^성공 — 장바구니를 봤음/);
+    expect(await ended.textContent()).toMatch(/^성공했어요장바구니를 봤음/);
     expect(await web.currentUrl()).toMatch(/cart/);
     expect(executor.requests).toHaveLength(1);
     expect(executor.requests[0]!.observation).toContain('장바구니');

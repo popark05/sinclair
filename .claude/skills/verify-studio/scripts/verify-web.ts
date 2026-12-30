@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   check('기기 목록에 웹 기기(Chromium, 기기 없어도)', true, (await nav.getByText(/^Chromium/).first().innerText()).trim());
 
   // 주소 칸 → 로그인 페이지
-  const address = win.getByRole('textbox', { name: '주소' });
+  const address = win.getByRole('textbox', { name: '주소', exact: true });
   await address.fill(url);
   await address.press('Enter');
   // 실시간 화면(live-stream 05): 웹 기기는 CDP screencast → 작업 프로세스 로컬 스트림 → 렌더러 canvas. 트리는 따로(Inspector)
