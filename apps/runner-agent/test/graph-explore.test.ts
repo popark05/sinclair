@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ModelConfigError, type JudgeRequest, type StepExecutor } from '@sinclair/agent';
-import { EngineError, parseScreenGraph, type ScreenGraph } from '@sinclair/protocol';
+import { EngineError, parseScreenGraph, type ScreenGraph, type SettledAction, type SettledScreen } from '@sinclair/protocol';
 import { ButtonApp } from '@sinclair/explorer/testing';
 import type { RunArgs } from '../src/args.ts';
 import type { EngineHandle } from '../src/engines.ts';
@@ -49,6 +49,25 @@ describe('sinclair-agent graph-explore', () => {
     expect(g.app.name).toBe('예시 앱');
     expect(g.screens.flatMap((s) => s.actions.map((a) => a.label)).join()).not.toContain('Settings');
     expect(r.app.sessionCalls[0]).toBe('reset');
+  });
+
+  it('--pace fast(기본)는 엔진의 act 를 쓰고 steady 는 쓰지 않는다. 끝에 조작 한 번의 시간을 알린다', async () => {
+    class Acts extends ButtonApp {
+      acts = 0;
+      async act(what: SettledAction): Promise<SettledScreen> {
+        this.acts++;
+        const before = JSON.stringify(this.tree());
+        if (what.action === 'tap') await this.perform(what.ref, 'tap'); else if (what.action === 'back') await this.session.back();
+        return { ...(await this.observe({ foreground: true })), outcome: 'done', changed: JSON.stringify(this.tree()) !== before };
+      }
+    }
+    const fast = new Acts();
+    expect(await go(APP, { app: fast })).toMatchObject({ code: 0, log: expect.stringMatching(/조작 한 번에 [\d.]+초 · 앱 띄우기 \d+번 · 한 번에 조작하고 보기 \d+번/) });
+    expect(fast.acts).toBeGreaterThan(0);
+    fs.rmSync(out, { recursive: true });
+    const steady = new Acts();
+    expect((await go([...APP, '--pace', 'steady'], { app: steady })).log).toContain('예전 방식');
+    expect(steady.acts).toBe(0);
   });
 
   it('이미 결과가 있는 폴더는 덮어쓰지 않는다', async () => {
@@ -106,7 +125,7 @@ describe('sinclair-agent graph-explore', () => {
     const file = (name: string, text: string): string => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
     const bad = [
       [], ['--engine', 'mobile'], ['--app', 'a', '--ios-app', 'b'], ['--engine', 'web'], ['--engine', 'web', '--app', 'com.example.app'], ['--engine', 'web', '--app', 'http://127.0.0.1/', '--web-view', 'phone'],
-      [...APP, '--steps', '0'], [...APP, '--steps', 'many'], [...APP, '--reset', 'yes'], [...APP, '--chooser', 'coin'],
+      [...APP, '--steps', '0'], [...APP, '--steps', 'many'], [...APP, '--reset', 'yes'], [...APP, '--chooser', 'coin'], [...APP, '--pace', 'fastest'],
       [...APP, '--settings', path.join(dir, 'none.json')], [...APP, '--settings', file('a.json', '[]')], [...APP, '--settings', file('b.json', '{"avoids":["Pay"]}')], [...APP, '--settings', file('c.json', '{"avoid":"Pay"}')],
     ];
     for (const args of bad) expect([args, await main(['graph-explore', '--out', out, ...args], {})]).toEqual([args, 3]);

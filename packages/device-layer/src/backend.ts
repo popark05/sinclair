@@ -1,5 +1,5 @@
 // 플랫폼 백엔드 인터페이스. Android/iOS/페이크가 이 계약을 구현하고, JSON-RPC 서버는 이것만 안다.
-import type { AppPermissions, DeviceButton, DeviceInfo, DeviceLogsResult, Point, SemanticNode, SnapshotResult, StreamFrame, SystemUi } from '@sinclair/protocol';
+import type { ActParams, ActResult, AppPermissions, DeviceButton, DeviceInfo, DeviceLogsResult, Point, SemanticNode, SnapshotResult, StreamFrame, SystemUi } from '@sinclair/protocol';
 
 /** 실시간 화면(live-stream 01): 프레임이 오는 동안 돈다. close 는 기기 쪽 서버까지 정리한다(멱등) */
 export interface DeviceStream { frames: AsyncIterable<StreamFrame>; close(): Promise<void> }
@@ -26,6 +26,10 @@ export interface DeviceBackend {
   text(deviceId: string, text: string): Promise<void>;
   keys(deviceId: string, keys: string[]): Promise<void>;
   button(deviceId: string, name: DeviceButton): Promise<void>;
+  /** 조작하고 화면이 잠잠해진 뒤의 화면까지 한 번에(선택). 다시 시도하지 않는다: 두 번 누를 수 있다. 못 하는 기기·옛 헬퍼는 methodNotFound */
+  act?(deviceId: string, params: Omit<ActParams, 'deviceId'>): Promise<ActResult>;
+  /** act 가 잡아 둔 그림(선택). 없으면 undefined */
+  capture?(deviceId: string, id: number): Promise<Uint8Array | undefined>;
   /** 화면 키보드가 떠 있는가(선택). 알 수 없으면 undefined */
   keyboardShown?(deviceId: string): Promise<boolean | undefined>;
   /** 앞 화면(resumed) 앱의 패키지(선택). 알 수 없으면 undefined — 화면 트리에 resource-id 가 없는 앱도 알 수 있게 */

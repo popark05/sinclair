@@ -1,5 +1,6 @@
 // 여러 플랫폼 백엔드를 하나로(ios-backend 05): 목록은 합치고, 기기 호출은 그 기기를 가진 백엔드로. 데몬·Studio 가 Android·iOS 를 함께 쓴다.
 import { describe, it, expect } from 'vitest';
+import { RPC_ERRORS } from '../src/index.ts';
 import { routeBackends } from '../src/route-backends.ts';
 import { FakeBackend } from './fake-backend.ts';
 import type { DeviceBackend } from '../src/backend.ts';
@@ -22,6 +23,8 @@ describe('routeBackends', () => {
     expect(await r.foregroundApp!('IPHONE1')).toBe('com.apple.Preferences');
     expect(await r.foregroundApp!('ANDROID1')).toBeUndefined(); // 그 백엔드에 없는 선택 메서드
     expect(await r.screenState!('IPHONE1')).toEqual({});
+    await expect(r.act!('IPHONE1', { act: { kind: 'back' }, changeMs: 1, quietMs: 1, totalMs: 1 })).rejects.toMatchObject({ code: RPC_ERRORS.methodNotFound }); // 부르는 쪽이 예전 방식으로 한다
+    expect(await r.capture!('IPHONE1', 1)).toBeUndefined();
   });
 
   it('한 백엔드의 목록이 실패해도 다른 백엔드 기기는 보인다; 모르는 기기는 기기 없음', async () => {

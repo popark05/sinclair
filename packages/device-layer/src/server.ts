@@ -1,5 +1,5 @@
 // 백엔드들을 디스패처에 연결한다. 메서드 파라미터 검증은 여기서 한다.
-import { APP_PERMISSIONS, APP_PERMISSION_STATES, DEVICE_BUTTONS, type AppPermissions, type DeviceButton, type DeviceInfo, type Point, type ScreenshotResult } from '@sinclair/protocol';
+import { APP_PERMISSIONS, APP_PERMISSION_STATES, DEVICE_BUTTONS, type ActTarget, type AppPermissions, type DeviceAct, type DeviceButton, type DeviceInfo, type Point, type ScreenshotResult } from '@sinclair/protocol';
 import type { DeviceBackend } from './backend.ts';
 import { RpcDispatcher, RpcError, RPC_ERRORS } from './rpc.ts';
 
@@ -32,6 +32,17 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
   };
   // 좌표 키: 접두사가 없으면 x/y, 있으면 fromX/fromY 처럼 camelCase (durationMs 와 같은 규칙).
   const point = (p: Record<string, unknown>, prefix = ''): Point => ({ x: num(p, prefix ? `${prefix}X` : 'x'), y: num(p, prefix ? `${prefix}Y` : 'y') });
+
+  const deviceAct = (v: unknown): DeviceAct => {
+    const a = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+    if (a['kind'] === 'back' || a['kind'] === 'wait') return { kind: a['kind'] };
+    if (a['kind'] === 'swipe') return { kind: 'swipe', fromX: num(a, 'fromX'), fromY: num(a, 'fromY'), toX: num(a, 'toX'), toY: num(a, 'toY'), durationMs: num(a, 'durationMs', 300) };
+    const e = (typeof a['expect'] === 'object' && a['expect'] !== null ? a['expect'] : {}) as Record<string, unknown>;
+    const r = (typeof e['rect'] === 'object' && e['rect'] !== null ? e['rect'] : {}) as Record<string, unknown>;
+    if (a['kind'] !== 'tap') throw new RpcError(RPC_ERRORS.invalidParams, 'act.kind 는 tap|swipe|back|wait 중 하나여야 합니다');
+    const word = (k: 'name' | 'text' | 'testId'): Partial<ActTarget> => (typeof e[k] === 'string' ? { [k]: e[k] } : {});
+    return { kind: 'tap', expect: { role: str(e, 'role'), ...word('name'), ...word('text'), ...word('testId'), rect: { x: num(r, 'x'), y: num(r, 'y'), width: num(r, 'width'), height: num(r, 'height') } } };
+  };
 
   d.register('server.info', async () => ({ version: SERVER_VERSION, platforms: backends.map((b) => b.platform) }));
   const mark = (info: DeviceInfo): DeviceInfo => (opts.inUse?.(info.id) ? { ...info, inUse: true } : info);
@@ -78,6 +89,18 @@ export function createDeviceServer(backends: DeviceBackend[], opts: DeviceServer
     const b = await find(id);
     const shown = b.keyboardShown ? await b.keyboardShown(id) : undefined;
     return { shown: shown ?? null };
+  });
+  d.register('device.io.act', async (p) => {
+    const id = str(p, 'deviceId');
+    const b = await find(id);
+    if (!b.act) throw new RpcError(RPC_ERRORS.methodNotFound, `이 기기(${b.platform})는 조작과 화면을 한 번에 줄 수 없음`);
+    return b.act(id, { act: deviceAct(p['act']), changeMs: num(p, 'changeMs'), quietMs: num(p, 'quietMs'), totalMs: num(p, 'totalMs'), ...(p['capture'] === true ? { capture: true } : {}), ...(p['loose'] === true ? { loose: true } : {}) });
+  });
+  d.register('device.capture', async (p) => {
+    const id = str(p, 'deviceId');
+    const b = await find(id);
+    const png = b.capture ? await b.capture(id, num(p, 'id')) : undefined;
+    return png ? { format: 'png', base64: Buffer.from(png).toString('base64') } satisfies ScreenshotResult : null;
   });
   d.register('device.screen.system', async (p) => {
     const id = str(p, 'deviceId');

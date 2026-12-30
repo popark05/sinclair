@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { createDeviceServer, serveHttp, RPC_ERRORS } from '../src/index.ts';
 import { FakeBackend } from './fake-backend.ts';
+import type { DeviceBackend } from '../src/backend.ts';
+
+type ActParamsOf = Parameters<NonNullable<DeviceBackend['act']>>[1];
 
 const req = (method: string, params?: Record<string, unknown>, id = 1) => ({ jsonrpc: '2.0', id, method, params });
 
@@ -63,6 +66,47 @@ describe('디바이스 JSON-RPC 서버', () => {
       const ok = await fetch(url, { method: 'POST', body, headers: { authorization: `Bearer ${srv.token}` } });
       expect(((await ok.json()) as any).result.platforms).toEqual(['android']);
     } finally { await srv.close(); }
+  });
+});
+
+describe('device.io.act·device.capture (spec 0011)', () => {
+  const rect = { x: 0, y: 10, width: 100, height: 40 };
+  const act = { kind: 'tap', expect: { role: 'button', name: '담기', rect } };
+  const limits = { changeMs: 1000, quietMs: 150, totalMs: 4000 };
+  const able = () => {
+    const b = new FakeBackend(), got: ActParamsOf[] = [];
+    return { got, d: createDeviceServer([Object.assign(b, { act: async (_: string, p: ActParamsOf) => { got.push(p); return { outcome: 'done' as const }; }, capture: async (_: string, id: number) => (id === 1 ? new Uint8Array([1, 2]) : undefined) })]) };
+  };
+
+  it('정한 필드만 골라 넘기고, 못 하는 기기는 -32601', async () => {
+    const { d, got } = able();
+    expect((await d.handle(req('device.io.act', { deviceId: 'FAKE1', act: { ...act, extra: 1 }, ...limits, loose: true, capture: 'yes' }))).result).toEqual({ outcome: 'done' });
+    await d.handle(req('device.io.act', { deviceId: 'FAKE1', act: { kind: 'back' }, ...limits }));
+    await d.handle(req('device.io.act', { deviceId: 'FAKE1', act: { kind: 'swipe', fromX: 0, fromY: 9, toX: 0, toY: 1, durationMs: 300 }, ...limits, capture: true }));
+    expect(got).toEqual([{ act, ...limits, loose: true }, { act: { kind: 'back' }, ...limits }, { act: { kind: 'swipe', fromX: 0, fromY: 9, toX: 0, toY: 1, durationMs: 300 }, ...limits, capture: true }]);
+    expect((await createDeviceServer([new FakeBackend()]).handle(req('device.io.act', { deviceId: 'FAKE1', act, ...limits }))).error?.code).toBe(RPC_ERRORS.methodNotFound);
+  });
+
+  it('누를 것의 자리나 기다릴 시간이 빠지면 기기에 보내지 않고 -32602', async () => {
+    const { d, got } = able();
+    for (const bad of [{ act: { kind: 'press' }, ...limits }, { act: { kind: 'tap' }, ...limits }, { act: { kind: 'tap', expect: { role: 'button', name: '담기' } }, ...limits }, { ...limits }, { act }]) {
+      expect((await d.handle(req('device.io.act', { deviceId: 'FAKE1', ...bad }))).error?.code).toBe(RPC_ERRORS.invalidParams);
+    }
+    expect(got).toEqual([]);
+  });
+
+  it('그림은 base64 PNG, 없으면 null. 기기의 줄에 서지 않아 받는 동안 다음 조작이 기다리지 않는다', async () => {
+    const { d } = able();
+    expect((await d.handle(req('device.capture', { deviceId: 'FAKE1', id: 1 }))).result).toEqual({ format: 'png', base64: 'AQI=' });
+    expect((await d.handle(req('device.capture', { deviceId: 'FAKE1', id: 2 }))).result).toBeNull();
+    const b = new FakeBackend();
+    let give!: () => void;
+    const slow = createDeviceServer([Object.assign(b, { capture: () => new Promise<Uint8Array>((ok) => { give = () => ok(new Uint8Array([1])); }) })]);
+    const picture = slow.handle(req('device.capture', { deviceId: 'FAKE1', id: 1 }));
+    await slow.handle(req('device.io.tap', { deviceId: 'FAKE1', x: 1, y: 1 }, 2));
+    expect(b.calls).toEqual(['tap 1,1']);
+    give();
+    expect((await picture).result).toMatchObject({ format: 'png' });
   });
 });
 

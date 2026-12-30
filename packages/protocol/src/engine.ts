@@ -109,6 +109,24 @@ export interface LocatorQuery {
   exact?: boolean;
 }
 
+/** `act` 가 하는 일. back·wait 는 대상이 없다 */
+export type SettledAction = { action: 'tap' | 'scroll'; ref: string } | { action: 'back' } | { action: 'wait'; /** 이만큼은 바뀌기를 기다린다(불러오는 중인 화면). 기본 0 */ changeMs?: number };
+export interface SettledOptions {
+  /** 처음 보는 화면처럼 확실히 멎은 것을 보아야 할 때: 더 오래 잠잠한지 보고 그림도 잡는다 */
+  steady?: boolean;
+  /** 저절로 계속 바뀌는 화면: 달라졌어도 대상이 그 자리에 있으면 한다 */
+  loose?: boolean;
+}
+export interface SettledScreen extends Observation {
+  /** moved: 마지막으로 본 뒤 화면이 바뀌어 하지 않았다. 관찰은 지금 화면 */
+  outcome: 'done' | 'moved';
+  changed: boolean;
+  /** 조작 뒤 처음 달라지기까지 ms(기기가 잰 것) */
+  changedAfterMs?: number;
+  /** steady 일 때: 이 화면의 그림. 부를 때 받아 오며 다음 조작을 막지 않는다. 없거나 못 받으면 undefined */
+  pixelsLater?: () => Promise<Uint8Array | undefined>;
+}
+
 export interface Engine {
   readonly name: string;
   readonly spiVersion: number;
@@ -117,6 +135,11 @@ export interface Engine {
   locate(query: LocatorQuery): Promise<SemanticNode[]>;
   perform(ref: string, action: NodeAction, arg?: string): Promise<void>;
   readonly actions: readonly NodeAction[];
+  /**
+   * 조작하고, 화면이 잠잠해지면 그 화면까지 한 번에 돌려준다(선택, specs/0011). `perform` 뒤 `observe` 와 같은 일을 기기 안에서 해 빠르다.
+   * 하지 못하면(옛 헬퍼·다른 플랫폼·이 노드) 아무것도 하지 않고 undefined — 부르는 쪽이 perform·observe 로 한다. 전제를 어기면 perform 처럼 던진다.
+   */
+  act?(what: SettledAction, options?: SettledOptions): Promise<SettledScreen | undefined>;
   // 선택 capability
   performAt?(x: number, y: number, action: 'tap' | 'long_press' | 'drag_to', to?: { x: number; y: number }): Promise<void>;
   keyboard?: {

@@ -451,7 +451,7 @@ describe('AndroidBackend 헬퍼 온보딩과 device.dump.ui', () => {
   });
 
   it('헬퍼 요청 기한: 스냅샷(스크린샷+트리, 실기 약 2초·경합 시 6초 이상)은 15초, 나머지는 5초', () => {
-    expect(helperRequestTimeoutMs('/snapshot')).toBe(15_000);
+    for (const slow of ['/snapshot', '/act', '/capture']) expect(helperRequestTimeoutMs(slow)).toBe(15_000);
     expect(helperRequestTimeoutMs('/dump')).toBe(5_000);
     expect(helperRequestTimeoutMs('/ping')).toBe(5_000);
   });
@@ -744,6 +744,46 @@ describe('AndroidBackend 입력 경로 선택 (접근성 제스처 우선, shell
     await expect(backend.tap('PHONE1', { x: 1, y: 2 })).rejects.toMatchObject({ code: RPC_ERRORS.invalidParams, message: expect.stringContaining('com.other.bubble') });
     expect(events).toEqual([]);
     expect(phone.shellCommands.filter((c) => c.startsWith('input'))).toEqual([]);
+  });
+
+  describe('조작과 화면을 한 번에(/act, spec 0011)', () => {
+    const tap = { act: { kind: 'tap' as const, expect: { role: 'button', name: '로그인', rect: { x: 10, y: 20, width: 100, height: 40 } } }, changeMs: 1000, quietMs: 150, totalMs: 4000 };
+
+    it('누를 것과 기다릴 시간을 보내고, 그 뒤의 화면·앞 화면 앱·키보드를 받는다', async () => {
+      const { phone, backend } = await inputSetup();
+      expect(await backend.act!('PHONE1', { ...tap, capture: true })).toMatchObject({ outcome: 'done', changed: true, app: 'com.shop', keyboardShown: false, root: { ref: '@e0' } });
+      expect(phone.helper.acts).toEqual([{ ...tap.act, changeMs: 1000, quietMs: 150, totalMs: 4000, capture: true }]);
+      phone.helper.moved = true;
+      expect((await backend.act!('PHONE1', tap)).outcome).toBe('moved');
+    });
+
+    it('옛 헬퍼는 methodNotFound, 거부는 refused, 덮은 창은 tap 처럼 거부. 어느 것도 shell 로 누르지 않는다', async () => {
+      const { phone, backend } = await inputSetup();
+      phone.helper.old = true;
+      await expect(backend.act!('PHONE1', tap)).rejects.toMatchObject({ code: RPC_ERRORS.methodNotFound });
+      phone.helper.old = false;
+      phone.helper.refuseGestures = true;
+      expect(await backend.act!('PHONE1', tap)).toEqual({ outcome: 'refused', detail: expect.stringContaining('취소됨') });
+      phone.helper.refuseGestures = false;
+      phone.helper.coveredBy = 'com.other.bubble';
+      await expect(backend.act!('PHONE1', tap)).rejects.toMatchObject({ code: RPC_ERRORS.invalidParams, message: expect.stringContaining('com.other.bubble') });
+      expect(phone.helper.acts).toEqual([]);
+      expect(phone.shellCommands.filter((c) => c.startsWith('input'))).toEqual([]);
+    });
+
+    it('답을 못 받아도 다시 보내지 않는다: 이미 눌렸을 수 있다', async () => {
+      const { phone, backend } = await inputSetup();
+      phone.helper.dropActReply = true;
+      await expect(backend.act!('PHONE1', tap)).rejects.toThrow();
+      expect(phone.helper.acts).toHaveLength(1);
+    });
+
+    it('잡아 둔 그림은 번호로 받고, 밀려난 것은 undefined', async () => {
+      const { phone, backend } = await inputSetup();
+      phone.helper.captures.set(3, Buffer.from('PNG').toString('base64'));
+      expect(Buffer.from((await backend.capture!('PHONE1', 3))!).toString()).toBe('PNG');
+      expect(await backend.capture!('PHONE1', 4)).toBeUndefined();
+    });
   });
 
   it('포커스된 입력 필드가 없으면 헬퍼가 409 를 주고 ASCII 텍스트는 shell 로 떨어진다', async () => {

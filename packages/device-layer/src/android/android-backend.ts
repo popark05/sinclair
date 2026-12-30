@@ -2,7 +2,7 @@
 // 상태 판정 패턴은 EverMock의 direct-adb-adapter를 따른다.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { DeviceButton, HelperInfo, SemanticNode, SnapshotResult } from '@sinclair/protocol';
+import type { ActParams, ActResult, DeviceButton, HelperInfo, SemanticNode, SnapshotResult } from '@sinclair/protocol';
 import { withoutHold } from '../backend.ts';
 import type { DeviceBackend, ScreenState, DeviceInfo, DeviceStream, DeviceStreamOptions } from '../backend.ts';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
@@ -547,6 +547,32 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     reportInput({ deviceId, action, route: 'shell', fallback });
   }
 
+  /**
+   * 조작하고 화면이 잠잠해진 뒤의 화면(헬퍼 /act). 실패해도 다시 보내지 않는다: 눌렸는데 답만 못 받았을 수 있다.
+   * 거부(409: 제스처를 받지 않음)는 refused 로 알려 부르는 쪽이 shell 대체가 있는 보통 길로 하게 하고, 덮은 창(423)은 tap 과 같이 거부한다.
+   */
+  async function act(deviceId: string, params: Omit<ActParams, 'deviceId'>): Promise<ActResult> {
+    const entry = await tracked(deviceId);
+    await entry.probe;
+    if (entry.helper?.state !== 'ready') await ensureHelper(entry);
+    if (entry.helper?.state !== 'ready' || !entry.session) throw new RpcError(RPC_ERRORS.helperUnavailable, `헬퍼 사용 불가(${entry.helper?.state}): ${entry.helper?.detail ?? ''}`);
+    try { return await entry.session.act(params); } catch (e) {
+      if (!(e instanceof HelperHttpError)) throw e;
+      if (e.status === 404 || e.status === 405) throw new RpcError(RPC_ERRORS.methodNotFound, '설치된 헬퍼가 /act 를 모름(옛 버전)');
+      if (e.status === 423) throw new RpcError(RPC_ERRORS.invalidParams, `누를 자리를 ${e.detail}. 누르지 않았다`);
+      if (e.status === 409) return { outcome: 'refused', detail: e.detail };
+      throw e;
+    }
+  }
+  async function capture(deviceId: string, id: number): Promise<Uint8Array | undefined> {
+    const session = entries.get(deviceId)?.session;
+    if (!session) return undefined;
+    try { return Buffer.from((await session.capture(id)).base64, 'base64'); } catch (e) {
+      if (e instanceof HelperHttpError && e.status === 404) return undefined; // 밀려난 그림
+      throw e;
+    }
+  }
+
   /** am/monkey 는 실패해도 종료 코드 0 으로 "Error: ..." 만 출력하는 경우가 있어 출력으로도 판정한다. */
   async function runActivityManager(deviceId: string, command: string): Promise<void> {
     // 종료 코드보다 출력을 먼저 본다: 같은 오류에 옛 Android 는 0, Android 17 은 1 로 끝난다
@@ -613,6 +639,8 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
       if (bad !== undefined) throw new RpcError(RPC_ERRORS.invalidParams, `허용되지 않는 키 이름: ${bad} (KEYCODE_* 또는 숫자 키코드만)`);
       return input(id, `keyevent ${keys.join(' ')}`);
     },
+    act,
+    capture,
     button: (id, name) => input(id, `keyevent ${BUTTON_KEYCODES[name]}`),
     // 화면 키보드: InputMethodManagerService 의 mInputShown. 그 줄이 없는 기기·버전이면 모른다(undefined) — 에이전트는 그러면 키보드를 내리지 않는다
     keyboardShown: (id) => keyboardShown(id),

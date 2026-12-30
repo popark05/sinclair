@@ -2,9 +2,9 @@
 // 설계: specs/0002-engine-contract.md, 티켓 .scratch/runner-locator/issues/02-*.md
 import {
   CHECKABLE_ROLES, describeSystemAlert, EngineError, findNodeByRef, isChecked, isInSystemAlert, locateInTree, NODE_ACTIONS, parseScrollArg, redactTree, SCROLLABLE_ROLES, systemAlertOf,
-  type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SnapshotResult,
+  type ScrollDirection, type DeviceButton, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode, type SettledAction, type SettledOptions, type SettledScreen, type SnapshotResult,
 } from '@sinclair/protocol';
-import type { DeviceLogsResult, DeviceRpcParams, ForegroundAppResult, KeyboardResult, SystemUi, SystemUiResult } from '@sinclair/protocol';
+import type { ActResult, DeviceAct, DeviceLogsResult, DeviceRpcParams, ForegroundAppResult, KeyboardResult, ScreenshotResult, SystemUi, SystemUiResult } from '@sinclair/protocol';
 import { RPC_ERRORS } from '@sinclair/device-layer';
 import { DeviceRpcError, DeviceRpcTransportError, type DeviceRpc } from './rpc.ts';
 
@@ -47,6 +47,14 @@ const DEFAULT_BLANK_WAIT_MS = 6_000;
 const BLANK_FRAME_WAIT_MS = 1_500;
 /** 화면 위쪽 이만큼은 머리글로 본다(높이 비율) */
 const HEADER_FRACTION = 0.15;
+/**
+ * act(헬퍼가 화면 이벤트로 기다림): 이만큼 이벤트가 없으면 잠잠한 것. Compose 는 내용이 바뀐 이벤트를 100ms 쯤 모아 보내서 그보다 길어야 전환 중간을 끝으로 보지 않는다.
+ * 처음 보는 화면은 더 오래 본다. 실기에서 잰 값이 아니다 — 재 보고 맞춘다(.scratch/screen-graph/issues/06-fast-explore.md)
+ */
+const QUIET_MS = 150;
+const STEADY_QUIET_MS = 250;
+/** 본문이 빈 화면을 기다릴 때 한 번에 맡기는 시간. 헬퍼 한 번의 상한(4.5초)보다 짧게 */
+const BLANK_STEP_MS = 1_000;
 const DEFAULT_LONG_PRESS_MS = 800;
 /** 스와이프 한 번의 시간. 너무 빠르면 플링(관성)으로, 너무 느리면 드래그로 해석된다. adb shell input swipe 의 관례값 */
 const DEFAULT_SWIPE_MS = 300;
@@ -588,6 +596,104 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
     return code;
   };
 
+  /** 스크롤 한 번의 손가락 자리: 밀 곳은 넓은 스크롤 영역, 떠 있는 요소를 피해서 */
+  function scrollGesture(node: SemanticNode, parsed: { direction: ScrollDirection; slow: boolean }): { from: { x: number; y: number }; to: { x: number; y: number } } {
+    const v = SCROLL_VECTORS[parsed.direction];
+    const pane = lastRoot ? scrollTargetOf(lastRoot, node, v.dy !== 0) : node;
+    const r = pane.rect!, c = center(pane);
+    const fraction = parsed.slow ? SLOW_SCROLL_FRACTION : SCROLL_FRACTION;
+    const dx = Math.round(r.width * fraction) * v.dx, dy = Math.round(r.height * fraction) * v.dy;
+    let y = c.y, half = dy;
+    if (dy !== 0 && lastRoot) {
+      const open = openSpan(lastRoot, pane, c.x);
+      half = Math.sign(dy) * Math.min(Math.abs(dy), Math.floor((open.bottom - open.top) / 2));
+      y = Math.round(Math.min(open.bottom - Math.abs(half), Math.max(open.top + Math.abs(half), c.y)));
+    }
+    return { from: { x: c.x - dx, y: y - half }, to: { x: c.x + dx, y: y + half } };
+  }
+
+  // ---- 한 번에 조작하고 보기(act, specs/0011) ----
+
+  /** 이 기기가 device.io.act 를 모르면 다시 묻지 않는다 */
+  let actUnknown = false;
+  const codeOf = (e: unknown): unknown => (e instanceof EngineError ? e.details?.rpcCode : undefined);
+
+  async function askAct(act: DeviceAct, limits: { changeMs: number; quietMs: number; totalMs: number; capture?: boolean; loose?: boolean }): Promise<ActResult | undefined> {
+    if (actUnknown) return undefined;
+    screenReads++;
+    try { return (await call('device.io.act', { deviceId, act, ...limits })) as ActResult; } catch (e) {
+      if (codeOf(e) !== RPC_ERRORS.methodNotFound) throw e;
+      actUnknown = true;
+      return undefined;
+    }
+  }
+
+  /** 조작 뒤 본문이 비어 있으면 내용이 뜰 때까지(settleAfter 의 waitsBlank 와 같은 상한) */
+  async function fillBlank(first: ActResult): Promise<ActResult> {
+    const start = Date.now();
+    let r = first;
+    for (let blank = first.root && blankBody(first.root); blank; blank = r.root && blankBody(r.root)) {
+      if (!first.changed || blankForGood) return r;
+      const left = (blank === 'cover' ? 2 * blankWaitMs : blank === 'loading' ? blankWaitMs : Math.min(blankWaitMs, BLANK_FRAME_WAIT_MS)) - (Date.now() - start);
+      if (left <= 0) { blankForGood = true; return r; }
+      const next = await askAct({ kind: 'wait' }, { changeMs: Math.min(left, BLANK_STEP_MS), quietMs: QUIET_MS, totalMs: stabilityTimeoutMs });
+      if (!next?.root) return r;
+      r = { ...next, changed: true, ...(first.changedAfterMs !== undefined ? { changedAfterMs: first.changedAfterMs } : {}) };
+    }
+    blankForGood = false;
+    return r;
+  }
+
+  async function settledAct(what: SettledAction, opts: SettledOptions): Promise<SettledScreen | undefined> {
+    let act: DeviceAct;
+    if (what.action === 'tap' || what.action === 'scroll') {
+      const node = lastRoot && findNodeByRef(lastRoot, what.ref);
+      if (!node?.rect || !lastRoot) return undefined;
+      assertUncovered(lastRoot, node);
+      if (node.states?.disabled) throw new EngineError('not-actionable', `비활성 노드: ${what.ref}`, { ref: what.ref });
+      if (offScreen(lastRoot, node)) return undefined; // 먼저 화면 안으로 옮기는 것은 perform 이 한다
+      if (what.action === 'tap') {
+        center(node); // 크기 없는 노드를 거른다
+        const { role, name, text, testId, rect } = node;
+        act = { kind: 'tap', expect: { role, ...(name !== undefined ? { name } : {}), ...(text !== undefined ? { text } : {}), ...(testId !== undefined ? { testId } : {}), rect } };
+      } else {
+        const { from, to } = scrollGesture(node, { direction: 'down', slow: false });
+        act = { kind: 'swipe', fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, durationMs: swipeMs };
+      }
+    } else {
+      if (lastRoot) assertUncovered(lastRoot);
+      act = { kind: what.action };
+    }
+    const waiting = what.action === 'wait';
+    const known = lastRoot && screenSignature(lastRoot);
+    let r: ActResult | undefined;
+    try {
+      r = await askAct(act, {
+        changeMs: waiting ? what.changeMs ?? 0 : settleChangeMs, quietMs: opts.steady ? STEADY_QUIET_MS : QUIET_MS, totalMs: stabilityTimeoutMs,
+        ...(opts.steady ? { capture: true } : {}), ...(opts.loose ? { loose: true } : {}),
+      });
+    } catch (e) {
+      // 덮은 창(invalidParams → not-actionable)·없는 기기는 perform 처럼 던진다. 답을 받지 못한 것은 눌렸을 수 있어 다시 하지 않고 화면만 다시 본다
+      if (!(e instanceof EngineError) || e.code !== 'device-error') throw e;
+      if (waiting) return undefined;
+      const seen = await engine.observe({ foreground: true });
+      return { ...seen, outcome: 'done', changed: screenSignature(seen.root) !== known };
+    }
+    if (!r || r.outcome === 'refused') return undefined;
+    if (r.outcome === 'done' && !waiting) r = await fillBlank(r);
+    if (!r.root) return undefined;
+    remember(r.root);
+    lastRoot = r.root;
+    lastRootAt = Date.now();
+    const id = r.captureId;
+    return {
+      outcome: r.outcome === 'moved' ? 'moved' : 'done', changed: r.changed === true, ...(r.changedAfterMs !== undefined ? { changedAfterMs: r.changedAfterMs } : {}), root: redactTree(r.root),
+      foreground: r.app === undefined && r.keyboardShown === undefined ? await foreground() : { ...(r.app !== undefined ? { app: r.app } : {}), ...(r.keyboardShown !== undefined ? { keyboardShown: r.keyboardShown } : {}) },
+      // call 을 거치지 않는다: 그림을 받는 것은 기기의 화면을 바꾸지 않아 '방금 읽은 화면' 을 무르게 할 일이 아니다
+      ...(id !== undefined ? { pixelsLater: async () => { const p = (await rpc.call('device.capture', { deviceId, id }).catch(() => null)) as ScreenshotResult | null; return p ? Buffer.from(p.base64, 'base64') : undefined; } } : {}),
+    };
+  }
+
   const engine: Engine = {
     name: 'mobile',
     spiVersion: 1,
@@ -600,6 +706,7 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
       screenReads++;
       const snap = (await call('device.snapshot', { deviceId })) as SnapshotResult;
       remember(snap.root);
+      lastRoot = snap.root; // act 가 이 화면의 ref 로 부른다
       return { root: redactTree(snap.root), pixels: Buffer.from(snap.screenshot.base64, 'base64'), atomic: snap.atomic, ...(opts.foreground ? { foreground: await foreground() } : {}), ...(opts.system ? { system: await systemUi() } : {}) };
     },
 
@@ -652,25 +759,20 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         case 'scroll': {
           const parsed = parseScrollArg(arg);
           if (!parsed) throw new EngineError('not-actionable', `scroll 방향은 up/down/left/right 중 하나: ${arg}`, { ref, arg });
-          const v = SCROLL_VECTORS[parsed.direction];
-          const pane = lastRoot ? scrollTargetOf(lastRoot, node, v.dy !== 0) : node;
-          const r = pane.rect!, c = center(pane);
-          const fraction = parsed.slow ? SLOW_SCROLL_FRACTION : SCROLL_FRACTION;
-          const dx = Math.round(r.width * fraction) * v.dx, dy = Math.round(r.height * fraction) * v.dy;
           const before = lastRoot;
-          let y = c.y, half = dy;
-          if (dy !== 0 && before) {
-            const open = openSpan(before, pane, c.x);
-            half = Math.sign(dy) * Math.min(Math.abs(dy), Math.floor((open.bottom - open.top) / 2));
-            y = Math.round(Math.min(open.bottom - Math.abs(half), Math.max(open.top + Math.abs(half), c.y)));
-          }
-          await swipeBetween({ x: c.x - dx, y: y - half }, { x: c.x + dx, y: y + half }, parsed.slow ? HELD_SWIPE : undefined);
+          const { from, to } = scrollGesture(node, parsed);
+          await swipeBetween(from, to, parsed.slow ? HELD_SWIPE : undefined);
           await settleAfter(before, { changeMs: settleChangeMs, totalMs: stabilityTimeoutMs, quietMs: 0, places: parsed.slow });
           return;
         }
         default:
           throw new EngineError('unsupported-action', `engine-mobile 은 ${action} 을 지원하지 않는다`, { action });
       }
+    },
+
+    async act(what, opts = {}) {
+      assertOpen();
+      return settledAct(what, opts);
     },
 
     async performAt(x, y, action, to) {

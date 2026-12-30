@@ -17,6 +17,8 @@ export const DEVICE_RPC_METHODS = [
   'device.io.keys',
   'device.io.button',
   'device.io.keyboard',
+  'device.io.act',
+  'device.capture',
   'device.screen.system',
   'device.apps.launch',
   'device.apps.terminate',
@@ -121,6 +123,46 @@ export interface UrlParams extends DeviceParams { url: string }
 /** sinceMs: 지금부터 얼마 전까지(ms). 시각이 아니라 길이로 준다: 기기와 호스트의 시계가 달라도 구간이 어긋나지 않게 */
 export interface LogsParams extends DeviceParams { appId: string; sinceMs: number }
 
+/** 누르려는 바로 그것. 기기가 누르기 직전에 다시 읽은 화면에 이것이 이 자리에 없으면 누르지 않는다 */
+export type ActTarget = Pick<SemanticNode, 'role' | 'name' | 'text' | 'testId'> & { rect: NonNullable<SemanticNode['rect']> };
+export type DeviceAct =
+  | { kind: 'tap'; expect: ActTarget }
+  | { kind: 'swipe'; fromX: number; fromY: number; toX: number; toY: number; durationMs: number }
+  | { kind: 'back' }
+  /** 아무것도 하지 않고 기다리기만 */
+  | { kind: 'wait' };
+/** 조작하고 화면이 잠잠해진 뒤의 화면까지 한 번에(specs/0011). 기기 안에서 화면 변화 이벤트로 기다린다. 못 하는 기기는 methodNotFound */
+export interface ActParams extends DeviceParams {
+  act: DeviceAct;
+  /** 화면이 바뀌기를 기다리는 상한 */
+  changeMs: number;
+  /** 이만큼 화면 이벤트가 없으면 잠잠한 것으로 본다 */
+  quietMs: number;
+  /** 전체 상한 */
+  totalMs: number;
+  /** 잠잠해진 순간의 그림도 잡아 둔다. 압축은 뒤에서 하고 `device.capture` 로 받는다 */
+  capture?: boolean;
+  /** true 면 마지막으로 준 화면과 달라졌어도, 누를 것이 그 자리에 그대로 있으면 누른다(저절로 계속 바뀌는 화면) */
+  loose?: boolean;
+}
+export interface ActResult {
+  /** done: 했다. moved: 마지막으로 준 뒤 화면이 바뀌어 **하지 않았다**(root 는 지금 화면). refused: 기기가 입력을 받지 않아 하지 않았다(root 없음) */
+  outcome: 'done' | 'moved' | 'refused';
+  root?: SemanticNode;
+  /** 앞 화면 앱·화면 키보드. 모르면 뺀다 */
+  app?: string;
+  keyboardShown?: boolean;
+  /** 화면(뼈대·글자·상태)이 달라졌는가 */
+  changed?: boolean;
+  /** 조작이 끝난 뒤 처음 달라지기까지 ms */
+  changedAfterMs?: number;
+  /** `device.capture` 로 받을 그림의 번호. 못 찍었으면 뺀다 */
+  captureId?: number;
+  /** refused 의 까닭 */
+  detail?: string;
+}
+export interface CaptureParams extends DeviceParams { id: number }
+
 /** 메서드 → 파라미터. 목록에 있지만 아직 파라미터가 정해지지 않은 메서드는 포함하지 않는다. */
 export interface DeviceRpcParams {
   'server.info': Record<string, never>;
@@ -136,6 +178,8 @@ export interface DeviceRpcParams {
   'device.io.keys': KeysParams;
   'device.io.button': ButtonParams;
   'device.io.keyboard': DeviceParams;
+  'device.io.act': ActParams;
+  'device.capture': CaptureParams;
   'device.screen.system': DeviceParams;
   'device.apps.launch': AppParams;
   'device.apps.terminate': AppParams;
