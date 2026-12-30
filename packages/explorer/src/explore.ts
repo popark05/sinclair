@@ -8,7 +8,7 @@
 // 엔진이 act 를 주면(specs/0011) 조작과 그 뒤의 화면을 한 번에 받는다. 이때는 앱을 다시 띄우는 대신 뒤로도 길로 쓰고,
 // 늦게 뜬 화면을 다음 조작이 연 것으로 적었을 수 있는 이동은 끝에 다시 해 본다.
 import {
-  EngineError, OUTSIDE_APP, SCREEN_GRAPH_LIMITS, SCREEN_GRAPH_SCHEMA, describeSystemAlert, systemAlertOf,
+  EngineError, OUTSIDE_APP, SCREEN_GRAPH_LIMITS, SCREEN_GRAPH_SCHEMA, describeSystemAlert, isBackLabel, systemAlertOf,
   type Engine, type GraphAction, type GraphMove, type GraphPlatform, type GraphScreen, type Observation, type ScreenGraph, type SemanticNode,
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
@@ -118,6 +118,10 @@ class Explorer {
   private readonly graph: ScreenGraph;
   private readonly screens = new Map<string, GraphScreen>();
   private readonly out = new Map<string, GraphMove[]>();
+  /** 화면 → 골라져 있던 탭들 */
+  private readonly tabs = new Map<string, Set<string>>();
+  /** 탭 → 그 탭에서 마지막에 본 화면 */
+  private readonly lastIn = new Map<string, string>();
   /** 화면 → 처음 본 조작 대상들 */
   private readonly signatures = new Map<string, ReadonlySet<string>>();
   private readonly log: (line: string) => void;
@@ -254,7 +258,7 @@ class Explorer {
       this.move(current.id, OUTSIDE_APP, action.id);
       this.log(`[${n}] ${current.id} --${action.label}--> 앱 밖`);
       // 뒤로 나갔으면 뒤로 돌아올 수 없다
-      return this.fast && action.id === BACK.id ? this.launch(false) : this.returnToApp();
+      return this.fast && action.id === BACK.id ? this.reopen([current.id]) : this.returnToApp();
     }
     if (arrived.id !== current.id) this.move(current.id, arrived.id, action.id);
     this.follow(action, arrived.id);
@@ -389,7 +393,21 @@ class Explorer {
     try { if (!await this.settled({ action: 'back' }, { loose: true })) await this.o.engine.session!.back(); } catch (err) { if (!isRefusal(err)) throw err; }
     const screen = await this.look(99);
     event.arrived = screen?.id ?? OUTSIDE_APP;
+    if (!screen) return this.fast ? this.reopen(this.trail) : this.launch(false);
+    this.follow(BACK, screen.id);
+    return screen;
+  }
+
+  /** 앱 밖에서 앱을 끝내지 않고 앞으로 부른다: 끝냈다 띄우는 것(약 5초)보다 빠르고 보던 화면이 남는다. 그래도 밖이면 다시 띄운다 */
+  private async reopen(places: readonly string[]): Promise<GraphScreen> {
+    const event = { from: OUTSIDE_APP, action: BACK.id, arrived: '' };
+    this.last = undefined;
+    this.seen = undefined;
+    await this.o.engine.session!.open(this.o.app);
+    const screen = await this.look(99, undefined, [...places].reverse());
     if (!screen) return this.launch(false);
+    event.arrived = screen.id;
+    this.graph.history.push(event);
     this.follow(BACK, screen.id);
     return screen;
   }
@@ -504,7 +522,13 @@ class Explorer {
       else if (!settled.pixelsLater && this.o.saveScreenshot) this.seen = undefined; // 기기가 그림을 못 잡았다(Android 11 미만): 스냅샷으로 다시 읽는다
     }
     if (!screen && !web) {
-      screen = places.flatMap((id) => this.screens.get(id ?? '') ?? []).find((s) => this.isSamePlace(view, s, acted?.screen));
+      const known = (ids: ReadonlyArray<string | undefined>): GraphScreen[] => ids.flatMap((id) => this.screens.get(id ?? '') ?? []);
+      // 탭은 그 탭에서 마지막에 본 화면이나, 어느 화면에서든 전에 그 탭으로 간 곳을 연다. 그 사이 담거나 팔로우해서 달라졌어도 같은 곳이다
+      const tab = acted?.action.tool === 'tap' && tabOf(view) === acted.action.label ? [this.lastIn.get(tabOf(view)), ...this.graph.moves.filter((m) => m.action === acted.action.id).map((m) => m.to)] : [];
+      const back = acted && (acted.action.id === BACK.id || isBackLabel(acted.action.label)) ? this.graph.moves.filter((m) => m.to === acted.screen.id).map((m) => m.from) : [];
+      // 이름 없는 화살표도 지나온 화면으로 간다. 어느 버튼이 그것인지는 모르니 꽤 닮아야 한다
+      screen = known([...places, ...tab, ...back]).find((s) => this.isSamePlace(view, s, acted?.screen))
+        ?? (acted?.action.tool === 'tap' ? known([...this.trail].reverse()).find((s) => s !== acted.screen && this.isSamePlace(view, s, acted.screen, LOOK_ALIKE)) : undefined);
       if (screen) this.alias(screen, view);
     }
     if (!screen) {
@@ -523,6 +547,8 @@ class Explorer {
     if (!screen) screen = this.create(view, depth, picture);
     screen.visits++;
     this.remember(screen, view);
+    this.tabs.set(screen.id, (this.tabs.get(screen.id) ?? new Set()).add(tabOf(view)));
+    this.lastIn.set(tabOf(view), screen.id);
     if (!screen.selections!.some((s) => s.join('\n') === view.selection.join('\n')) && screen.selections!.length < MAX_TITLES) screen.selections!.push(view.selection);
     screen.depth = Math.min(screen.depth, depth);
     // 볼 때마다 내용이 다를 수 있다(민 목록): 처음 보는 조작을 더한다
@@ -565,11 +591,11 @@ class Explorer {
    * 다시 띄우거나, 뒤로 가거나, 전에 누른 것을 또 눌러서 온 화면이 짐작한 곳인가. 그 사이 한 조작으로 내용이 달라져도(고른 주제가 첫 화면에 나온다) 같은 곳이다.
    * 따로 적으면 가는 이동이 없는 화면이 하나 더 생긴다
    */
-  private isSamePlace(view: View, to: GraphScreen, from: GraphScreen | undefined): boolean {
-    if (view.loading || !to.titles!.includes(view.title) || !to.selections!.some((s) => s.join('\n') === view.selection.join('\n'))) return false;
+  private isSamePlace(view: View, to: GraphScreen, from: GraphScreen | undefined, alike = 0): boolean {
+    if (view.loading || !to.titles!.includes(view.title) || !this.tabs.get(to.id)?.has(tabOf(view))) return false;
     // 떠난 화면도 제목이 같으면(창만 닫힌 것일 수 있다) 더 닮은 쪽이다
     const like = (s: GraphScreen): number => likeness(this.signatures.get(s.id)!, view.signature).labels;
-    return !from?.titles!.includes(view.title) || like(to) > like(from);
+    return like(to) >= alike && (!from?.titles!.includes(view.title) || like(to) > like(from));
   }
 
   private alias(screen: GraphScreen, view: View): void { if (!screen.fingerprints.includes(view.fingerprint)) screen.fingerprints.push(view.fingerprint); }
@@ -665,6 +691,9 @@ class Explorer {
     return undefined;
   }
 }
+
+/** 고른 탭. 켜 둔 체크박스(북마크)는 내용이다 */
+const tabOf = (v: View): string => v.elements.filter((e) => e.selected && !e.node.states?.checked).map((e) => e.label).sort().join('\n');
 
 /** 그 화면에서 그 조작만 안 되는 것. 기기·엔진이 멈춘 것은 아니다 */
 const isRefusal = (err: unknown): boolean => err instanceof EngineError && ['not-found', 'not-actionable', 'unsupported-action'].includes(err.code);

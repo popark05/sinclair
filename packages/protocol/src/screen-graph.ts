@@ -6,6 +6,10 @@ import { testTags } from './tags.ts';
 export const SCREEN_GRAPH_SCHEMA = 'sg-1';
 /** 앱을 벗어난 곳(브라우저·공유 창·홈 화면)을 가리키는 이동의 도착지. 화면 목록에는 없다 */
 export const OUTSIDE_APP = 'outside';
+
+const BACK_LABELS: ReadonlySet<string> = new Set(['back', 'navigate up', 'go back', '뒤로', '뒤로 가기', '위로 이동', '이전']);
+/** 화면 안의 '뒤로' 버튼인가: 온 곳으로 돌아가므로 어디로 갈지는 어떻게 왔는지에 달렸다 */
+export const isBackLabel = (label: string): boolean => BACK_LABELS.has(label.trim().toLowerCase());
 export const SCREEN_GRAPH_LIMITS = { screens: 2000, moves: 20_000, history: 50_000, elements: 1000, actions: 200, label: 1000 } as const;
 /** 화면 id: 파일 이름·테스트 태그(@screen-<id>)로 그대로 쓴다 */
 export const SCREEN_ID = /^[A-Za-z0-9_-]{1,64}$/;
