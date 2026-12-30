@@ -240,6 +240,9 @@ importers:
       '@sinclair/engine-web':
         specifier: workspace:*
         version: link:../../packages/engine-web
+      '@sinclair/explorer':
+        specifier: workspace:*
+        version: link:../../packages/explorer
       '@sinclair/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -374,6 +377,19 @@ importers:
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
+
+  packages/explorer:
+    dependencies:
+      '@sinclair/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@sinclair/screen-graph':
+        specifier: workspace:*
+        version: link:../screen-graph
+    devDependencies:
+      '@sinclair/runner':
+        specifier: workspace:*
+        version: link:../runner
 
   packages/protocol:
     dependencies:

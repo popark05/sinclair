@@ -1,5 +1,6 @@
 // CLI 엔트리: `sinclair-agent run [옵션]`. bin/sinclair-agent.mjs 가 부른다.
 import { parseRunArgs, parseResumeArgs, parseDaemonArgs, parseExploreArgs, AgentConfigError, RUN_HELP, RESUME_HELP, DAEMON_HELP, EXPLORE_HELP, type DaemonCliArgs, type ResumeArgs } from './args.ts';
+import { graphExploreCommand } from './graph-explore.ts';
 import { graphTestsCommand } from './graph-tests.ts';
 import { exploreOnce } from './explore.ts';
 import { agentFromEnv, ModelConfigError } from '@sinclair/agent';
@@ -55,6 +56,7 @@ async function resume(args: ResumeArgs): Promise<number> {
 const COMMANDS: Record<string, Command> = {
   run: { summary: 'Cycle 의 Run 하나를 이 노드에서 실행하고 control-plane 에 보고한다', help: RUN_HELP, run: withArgs(parseRunArgs, RUN_HELP, (args, env) => runOnce(args, { env })) },
   explore: { summary: '테스트 파일 없이 목표 하나로 앱을 탐색해 발견·평가를 보고한다', help: EXPLORE_HELP, run: withArgs(parseExploreArgs, EXPLORE_HELP, (args, env) => exploreOnce(args, { env })) },
+  'graph-explore': graphExploreCommand,
   'graph-tests': graphTestsCommand,
   daemon: { summary: '타깃별로 대기 중인 Run 을 클레임해 실행·보고를 반복한다', help: DAEMON_HELP, run: withArgs(parseDaemonArgs, DAEMON_HELP, daemon) },
   resume: { summary: '스풀에 남은(보내지 못한) 이벤트를 이어 보낸다', help: RESUME_HELP, run: withArgs(parseResumeArgs, RESUME_HELP, resume) },
@@ -62,7 +64,7 @@ const COMMANDS: Record<string, Command> = {
 
 const HELP = `사용법: sinclair-agent <명령> [옵션]
 
-${Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(11)}  ${c.summary}`).join('\n')}
+${Object.entries(COMMANDS).map(([name, c]) => `  ${name.padEnd(13)}  ${c.summary}`).join('\n')}
 
 자세한 옵션: sinclair-agent <명령> --help
 `;

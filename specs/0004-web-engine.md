@@ -1,13 +1,13 @@
-# 0004. 웹 엔진 (engine-web, Chromium 데스크톱)
+# 0004. 웹 엔진 (engine-web, Chromium)
 
-- 상태: 구현됨(2026-11-29, 티켓 01~07)
+- 상태: 구현됨(2026-11-29, 티켓 01~07). 휴대폰 흉내는 2026-12-30 에 더했고 실제 Chrome 확인이 남았다(티켓 08)
 - 관련: intent/0003-web-platform.md, specs/0002-engine-contract.md(엔진 계약 — 바꾸지 않는다), 티켓 `.scratch/web-engine/issues/`
 
 ## 결정 (2026-11-29, 사용자)
 
 | 항목 | 결정 |
 | --- | --- |
-| 브라우저 | Chromium 데스크톱 먼저. Firefox·WebKit·모바일 에뮬레이션은 뒤 |
+| 브라우저 | Chromium 데스크톱 먼저. Firefox·WebKit 은 뒤. 휴대폰 흉내는 2026-12-30 에 더함(모바일 웹도 대상) |
 | 실행 위치 | 기존 runner-agent 노드. Fleet 에 브라우저 슬롯을 기기처럼 보고 |
 | Studio | 다음 묶음 |
 
@@ -30,11 +30,12 @@
 | 노드 | `sinclair-agent run|daemon --engine web --app <시작 URL>`, `--web-slots N`(web 기본 2, 그 밖 0 — 동시 브라우저 수). mobile 데몬에 `--web-slots N --web-app <URL>` 을 주면 모바일 기기와 브라우저 슬롯을 함께 보고하고 lease 받은 기기에 맞는 엔진으로 돈다(웹 슬롯은 데몬이 준비할 것이 없어 워커가 브라우저를 직접 띄운다) | 한 노드가 기기와 브라우저를 함께 |
 | 에이전트 | 관찰 렌더·안전망·Ledger 는 SemanticNode 라 그대로. Android 전용 Incident(권한·런처)는 웹 트리에서 걸리지 않는다. `submit` 은 Enter, `back` 은 브라우저 뒤로 | 별도 에이전트 없음 |
 | 탐색 | 그대로(`--engine web` 의 explore·데몬 탐색 Run) | |
+| 휴대폰 흉내 | 엔진 옵션 `mobile`·`viewport`·`scale`·`userAgent`, 노드는 `--web-view desktop\|mobile\|<가로>x<세로>\|mobile:<가로>x<세로>`(데스크톱 기본 1280×800, 휴대폰 390×844). `mobile` 은 Chromium 의 휴대폰 배치(viewport 메타를 따름)·터치·휴대폰 사용자 에이전트를 함께 켠다. 누르기·길게 누르기·끌기는 CDP 터치 이벤트로 보낸다. 좌표와 그림은 언제나 CSS px 이고 `scale` 은 페이지가 보는 `devicePixelRatio` 만 바꾼다 | 모바일 웹은 배치와 이벤트가 다르다(hover 없음, 접힌 메뉴). 같은 계약 스위트를 두 모습으로 돌린다. Chromium 이라 실제 iPhone 의 Safari 와는 다르다: 그쪽은 iOS 엔진으로 Safari 앱을 연다 |
 
 ## 범위 밖
 
-Firefox·WebKit·모바일 에뮬레이션, Studio, 로그인 상태 저장(storageState), 네트워크 모킹(EverMock 보류와 함께), 파일 업로드·다운로드, 여러 탭·iframe 안 조작(첫 묶음은 최상위 문서 — iframe 노드는 트리에 보이되 조작은 뒤), 원격 브라우저 그리드.
+Firefox·WebKit, 실제 휴대폰 브라우저의 흉내(글꼴·주소창·Safari 의 동작), Studio, 로그인 상태 저장(storageState), 네트워크 모킹(EverMock 보류와 함께), 파일 업로드·다운로드, 여러 탭·iframe 안 조작(첫 묶음은 최상위 문서 — iframe 노드는 트리에 보이되 조작은 뒤), 원격 브라우저 그리드.
 
 ## 티켓
 
-`.scratch/web-engine/issues/` — 01 protocol `web` + engine-web 골격·브라우저 해석·observe/locate(계약 스위트의 관찰 부분) → 02 perform·안정화·keyboard·performAt(계약 스위트 전부) → 03 세션·앱 식별(origin)·대화상자·러너 녹화 키 → 04 runner-agent `--engine web`·Fleet 브라우저 슬롯·데몬 혼합 Cycle·Console 표시 → 05 웹 샘플 앱 + 실제 모델 act·녹화 재생·탐색 → 06 설치본(번들·브라우저 해석·verify-install) → 07 `verify-web` 스킬.
+`.scratch/web-engine/issues/` — 01 protocol `web` + engine-web 골격·브라우저 해석·observe/locate(계약 스위트의 관찰 부분) → 02 perform·안정화·keyboard·performAt(계약 스위트 전부) → 03 세션·앱 식별(origin)·대화상자·러너 녹화 키 → 04 runner-agent `--engine web`·Fleet 브라우저 슬롯·데몬 혼합 Cycle·Console 표시 → 05 웹 샘플 앱 + 실제 모델 act·녹화 재생·탐색 → 06 설치본(번들·브라우저 해석·verify-install) → 07 `verify-web` 스킬 → 08 휴대폰 흉내.

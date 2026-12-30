@@ -1,0 +1,23 @@
+{
+  "name": "@sinclair/explorer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "앱을 돌며 화면 그래프를 만드는 탐색: 화면 구분, 다음 조작 고르기. 엔진 계약에만 기댄다(protocol ← screen-graph ← explorer ← apps)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/apps.ts"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sinclair/protocol": "workspace:*",
+    "@sinclair/screen-graph": "workspace:*"
+  },
+  "devDependencies": {
+    "@sinclair/runner": "workspace:*"
+  }
+}

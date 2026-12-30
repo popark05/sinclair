@@ -22,6 +22,8 @@ export interface RunArgs {
   iosApp?: string;
   /** 웹 슬롯의 시작 URL(spec 0004). --engine web 이면 --app 이 시작 URL 이라 없어도 된다 — 모바일 데몬에 브라우저 슬롯을 더할 때 쓴다 */
   webApp?: string;
+  /** 웹 화면의 모습: desktop(기본)·mobile, 크기를 정하려면 <가로>x<세로>·mobile:<가로>x<세로> (parseWebView) */
+  webView?: string;
   /** 실패 스냅샷 디렉터리. 없으면 스풀 옆 artifacts/(올린 뒤 지운다) */
   artifacts?: string;
   /** 실패 스냅샷을 control-plane 에 올리는가: on(기본) | off */
@@ -69,6 +71,13 @@ export const defaultSpoolDir = (env: NodeJS.ProcessEnv, platform: NodeJS.Platfor
 
 export class AgentConfigError extends Error {}
 
+/** --web-view 의 값 → 엔진 옵션. mobile 은 휴대폰 흉내(터치·휴대폰 사용자 에이전트), 크기만 주면 창 크기만 바꾼 데스크톱이다 */
+export function parseWebView(text: string | undefined): { mobile?: true; viewport?: { width: number; height: number } } {
+  const m = /^(?:(desktop|mobile)(?::(?=\d)|$))?(?:(\d{2,4})x(\d{2,4}))?$/.exec(text ?? 'desktop');
+  if (!m || !text && text !== undefined) throw new AgentConfigError(`--web-view 는 desktop, mobile, <가로>x<세로>, mobile:<가로>x<세로> 중 하나여야 함: ${text}`);
+  return { ...(m[1] === 'mobile' ? { mobile: true as const } : {}), ...(m[2] ? { viewport: { width: Number(m[2]), height: Number(m[3]) } } : {}) };
+}
+
 /** --engine web 데몬의 기본 브라우저 슬롯 수(동시 브라우저)와 상한 */
 export const DEFAULT_WEB_SLOTS = 2;
 export const MAX_WEB_SLOTS = 8;
@@ -115,7 +124,7 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 /** 러너 MAX_RETRIES 와 같은 값(test/args.test.ts 가 세 패키지의 상수를 함께 읽어 확인한다) */
 export const MAX_RETRIES = 5;
 
-const OPTIONS = [
+export const RUN_OPTIONS = [
   { name: 'control-plane', key: 'controlPlane', env: 'SINCLAIR_AGENT_CONTROL_PLANE', required: true, help: 'control-plane 주소 (예: http://127.0.0.1:4780)' },
   { name: 'cycle', key: 'cycle', env: 'SINCLAIR_AGENT_CYCLE', required: true, help: 'Cycle id' },
   { name: 'target', key: 'target', env: 'SINCLAIR_AGENT_TARGET', required: true, help: '타깃 id (Cycle 의 targets 중 하나)' },
@@ -126,6 +135,7 @@ const OPTIONS = [
   { name: 'app', key: 'app', env: 'SINCLAIR_AGENT_APP', required: false, help: 'mobile: session.open 이 띄울 앱 id (Android 기기). web: 시작 URL' },
   { name: 'web-app', key: 'webApp', env: 'SINCLAIR_AGENT_WEB_APP', required: false, help: '브라우저 슬롯의 시작 URL (mobile 데몬에 --web-slots 를 줄 때. --engine web 은 --app)' },
   { name: 'ios-app', key: 'iosApp', env: 'SINCLAIR_AGENT_IOS_APP', required: false, help: 'mobile: iOS 기기의 session.open 앱 번들 id (없으면 iOS 기기는 세션 앱 없음 — 테스트가 app.restart(번들 id) 로 연다)' },
+  { name: 'web-view', key: 'webView', env: 'SINCLAIR_AGENT_WEB_VIEW', required: false, help: 'web: 화면의 모습 desktop(기본, 1280x800)|mobile(390x844, 터치·휴대폰 사용자 에이전트)|<가로>x<세로>|mobile:<가로>x<세로>' },
   { name: 'artifacts', key: 'artifacts', env: 'SINCLAIR_AGENT_ARTIFACTS', required: false, help: '실패 스냅샷 디렉터리 (기본 스풀 옆 artifacts/ — 올린 뒤 지운다)' },
   { name: 'upload-artifacts', key: 'uploadArtifacts', env: 'SINCLAIR_AGENT_UPLOAD_ARTIFACTS', required: false, help: 'on(기본)|off — 실패 스냅샷(스크린샷·화면 트리)을 control-plane 에 올린다. 스크린샷은 화면 그대로라 개인정보가 보일 수 있다' },
   { name: 'timeout', key: 'timeoutMs', env: 'SINCLAIR_AGENT_TIMEOUT', required: false, help: 'locator 액션 기한 ms (기본 10000)' },
@@ -170,7 +180,7 @@ const AGENT_ENV_HELP = `agent.act(모델) 환경변수:
 
 export const RUN_HELP = `사용법: sinclair-agent run [옵션]
 
-${helpTable(OPTIONS)}
+${helpTable(RUN_OPTIONS)}
   --help
 
 종료 코드: 0 전부 통과, 1 실패 있음, 2 기기 불가(blocked), 3 설정·등록 오류
@@ -224,7 +234,7 @@ function screenshotWrite(v: string | undefined, env: NodeJS.ProcessEnv): Screens
 }
 
 export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): RunArgs | { help: true } {
-  const parsed = parseWithTable(OPTIONS, argv, env);
+  const parsed = parseWithTable(RUN_OPTIONS, argv, env);
   if (parsed.help) return { help: true };
   const out = parsed.values;
   try { new URL(out.controlPlane!); } catch { throw new AgentConfigError(`--control-plane 은 URL 이어야 함: ${out.controlPlane}`); }
@@ -236,6 +246,7 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: N
   const retries = positiveInt('retries', retriesText, 0, MAX_RETRIES);
   const testTimeoutMs = positiveInt('test-timeout', testTimeoutText, 0, MAX_TIMER_MS);
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
+  parseWebView(out.webView);
   const cache = cacheMode(out.cache);
   const trace = traceMode(out.trace);
   return { ...rest, ...(excludeTags?.length ? { excludeTags } : {}), cache, trace, screenshots: screenshotWrite(out.screenshots, env), engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}) } as unknown as RunArgs;
@@ -243,10 +254,10 @@ export function parseRunArgs(argv: string[], env: NodeJS.ProcessEnv, platform: N
 
 /** daemon 옵션: run 의 표에서 cycle/target/run 을 빼고 targets/poll 을 더한다 */
 const DAEMON_OPTIONS: readonly OptionSpec[] = [
-  OPTIONS.find((o) => o.name === 'control-plane')!,
+  RUN_OPTIONS.find((o) => o.name === 'control-plane')!,
   { name: 'targets', key: 'targets', env: 'SINCLAIR_AGENT_TARGETS', required: false, help: '이 노드가 맡는 이름 타깃들, 쉼표 구분. 조건 타깃(플랫폼·모델·OS)은 기기가 맞으면 선언 없이 받는다' },
-  { ...OPTIONS.find((o) => o.name === 'tests')!, help: 'Cycle 에 suite 가 없을 때 쓸 기본 테스트 디렉터리' },
-  ...OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'artifacts', 'upload-artifacts', 'timeout', 'test-timeout', 'app-notes', 'retries', 'cache', 'trace', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  { ...RUN_OPTIONS.find((o) => o.name === 'tests')!, help: 'Cycle 에 suite 가 없을 때 쓸 기본 테스트 디렉터리' },
+  ...RUN_OPTIONS.filter((o) => ['engine', 'device', 'app', 'ios-app', 'web-app', 'web-view', 'artifacts', 'upload-artifacts', 'timeout', 'test-timeout', 'app-notes', 'retries', 'cache', 'trace', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'web-slots', key: 'webSlots', env: 'SINCLAIR_AGENT_WEB_SLOTS', required: false, help: `Fleet 에 보고할 브라우저 슬롯 수 0~${MAX_WEB_SLOTS} (--engine web 은 기본 ${DEFAULT_WEB_SLOTS}, 그 밖은 0). mobile 데몬에 주면 기기와 브라우저를 함께 받는다` },
   { name: 'poll', key: 'pollMs', env: 'SINCLAIR_AGENT_POLL', required: false, help: '대기 중인 Run 이 없을 때 다시 묻는 간격 ms (기본 5000, 최소 100)' },
   { name: 'fake-devices', key: 'fakeDevices', env: 'SINCLAIR_AGENT_FAKE_DEVICES', required: false, help: '--engine fake 전용: 보고할 가짜 기기 목록 JSON 파일([{id, platform, model, osVersion, connection, helper?, locked?}]). 없으면 fake-<agent> 한 대' },
@@ -286,6 +297,7 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
   const testTimeoutMs = positiveInt('test-timeout', out.testTimeoutMs, 0, MAX_TIMER_MS);
   const { targets: _t, pollMs: _p, timeoutMs: _m, testTimeoutMs: _tt, retries: _r, concurrency: _cc, webSlots: _w, ...rest } = out;
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
+  parseWebView(out.webView);
   const cache = cacheMode(out.cache);
   const trace = traceMode(out.trace);
   return { ...rest, cache, trace, targets, engine, spool: out.spool ?? defaultSpoolDir(env, platform), helperCache: out.helperCache ?? defaultHelperCacheDir(env, platform), ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...(retries !== undefined ? { retries } : {}), ...(testTimeoutMs !== undefined ? { testTimeoutMs } : {}), ...(pollMs !== undefined ? { pollMs } : {}), ...(concurrency !== undefined ? { concurrency } : {}), ...(webSlots !== undefined ? { webSlots } : {}) } as unknown as DaemonCliArgs;
@@ -293,9 +305,9 @@ export function parseDaemonArgs(argv: string[], env: NodeJS.ProcessEnv, platform
 
 /** explore 옵션(spec 0003): run 의 표에서 테스트 전용(tests·timeout·retries·cache)을 빼고 목표·예산을 더한다 */
 const EXPLORE_OPTIONS: readonly OptionSpec[] = [
-  ...OPTIONS.filter((o) => ['control-plane', 'cycle', 'target'].includes(o.name)),
+  ...RUN_OPTIONS.filter((o) => ['control-plane', 'cycle', 'target'].includes(o.name)),
   { name: 'goal', key: 'goal', env: 'SINCLAIR_AGENT_GOAL', required: true, help: '탐색 목표(charter): 영역·관점과 금지(예: "결제 전에 멈춘다")를 한 문장으로' },
-  ...OPTIONS.filter((o) => ['engine', 'run', 'device', 'app', 'ios-app', 'app-notes', 'artifacts', 'upload-artifacts', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
+  ...RUN_OPTIONS.filter((o) => ['engine', 'run', 'device', 'app', 'ios-app', 'web-view', 'app-notes', 'artifacts', 'upload-artifacts', 'agent', 'spool', 'helper-apk', 'helper-cache'].includes(o.name)),
   { name: 'max-turns', key: 'maxTurns', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TURNS', required: false, help: '턴 예산 1~200 (기본 40)' },
   { name: 'max-minutes', key: 'maxMinutes', env: 'SINCLAIR_AGENT_EXPLORE_MAX_MINUTES', required: false, help: '시간 예산(분) 1~120 (기본 15)' },
   { name: 'max-tokens', key: 'maxTokens', env: 'SINCLAIR_AGENT_EXPLORE_MAX_TOKENS', required: false, help: '입력+출력 토큰 예산(없으면 무제한). 넘으면 budget-cost 로 끝난다' },
@@ -327,6 +339,7 @@ export function parseExploreArgs(argv: string[], env: NodeJS.ProcessEnv, platfor
   const engine = out.engine ?? 'mobile';
   if (!(ENGINES as readonly string[]).includes(engine)) throw new AgentConfigError(`--engine 은 ${ENGINES.join('|')} 중 하나여야 함: ${engine}`);
   if (out.uploadArtifacts !== undefined && out.uploadArtifacts !== 'on' && out.uploadArtifacts !== 'off') throw new AgentConfigError(`--upload-artifacts 는 on|off 여야 함: ${out.uploadArtifacts}`);
+  parseWebView(out.webView);
   const { maxTurns: turnsText, maxMinutes: minutesText, maxTokens: tokensText, ...rest } = out;
   const maxTurns = positiveInt('max-turns', turnsText, 1, 200) ?? 40;
   const maxMinutes = positiveInt('max-minutes', minutesText, 1, 120) ?? 15;

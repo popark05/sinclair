@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { MAX_RETRIES as RUNNER_MAX_RETRIES, CANCELLED_CODE as RUNNER_CANCELLED } from '@sinclair/runner';
 import { MAX_SUITE_RETRIES, CANCELLED_CODE as CP_CANCELLED } from '@sinclair/control-plane';
 import { parseRunArgs, parseResumeArgs, parseDaemonArgs, parseExploreArgs, AgentConfigError, MAX_RETRIES } from '../src/index.ts';
-import type { RunArgs } from '../src/args.ts';
+import { parseWebView, type RunArgs } from '../src/args.ts';
 
 const required = ['--control-plane', 'http://127.0.0.1:4780', '--cycle', 'c1', '--target', 'android', '--tests', './tests'];
 
@@ -113,5 +113,23 @@ describe('run --exclude-tags(spec 0003 티켓 06)', () => {
   it('쉼표로 여럿, 앞 @ 와 공백은 정리한다', () => {
     expect(parseRunArgs([...base, '--exclude-tags', 'bugbash, @flaky'], {})).toMatchObject({ excludeTags: ['bugbash', 'flaky'] });
     expect(parseRunArgs(base, {})).not.toHaveProperty('excludeTags');
+  });
+});
+
+describe('--web-view(spec 0004)', () => {
+  it('이름·크기·둘 다. 없으면 엔진 기본', () => {
+    expect(parseWebView(undefined)).toEqual({});
+    expect(parseWebView('desktop')).toEqual({});
+    expect(parseWebView('mobile')).toEqual({ mobile: true });
+    expect(parseWebView('1440x900')).toEqual({ viewport: { width: 1440, height: 900 } });
+    expect(parseWebView('mobile:360x800')).toEqual({ mobile: true, viewport: { width: 360, height: 800 } });
+    for (const bad of ['', 'phone', 'mobile:', 'mobile360x800', '360', '1x1']) expect(() => parseWebView(bad), bad).toThrow(AgentConfigError);
+  });
+  it('run·explore·daemon 이 받고, 잘못된 값은 시작 전에 알린다', () => {
+    const cp = ['--control-plane', 'http://x'], one = [...cp, '--cycle', 'c', '--target', 't'];
+    for (const parse of [(v: string) => parseRunArgs([...one, '--tests', 'd', '--web-view', v], {}), (v: string) => parseExploreArgs([...one, '--goal', 'g', '--web-view', v], {}), (v: string) => parseDaemonArgs([...cp, '--tests', 'd', '--web-view', v], {})]) {
+      expect(parse('mobile')).toMatchObject({ webView: 'mobile' });
+      expect(() => parse('phone')).toThrow(AgentConfigError);
+    }
   });
 });
