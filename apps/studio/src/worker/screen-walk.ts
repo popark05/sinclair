@@ -1,8 +1,9 @@
 // 화면 그래프의 한 화면까지 앱을 데려가기(studio-graph 06): 앱을 다시 띄우고, 기록된 길을 결정적으로 따라가고, 그 화면에 도착했는지 확인한다. 모델은 쓰지 않는다.
 // 도착을 확인하지 못하면 던진다: 엉뚱한 화면에서 목표를 시작하면 에이전트가 다른 것을 누른다.
-import { EngineError, type Engine, type GraphPlatform, type GraphQuery, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
+import { EngineError, systemAlertOf, type Engine, type GraphPlatform, type GraphQuery, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
 import { createScreen, type Locator, type Screen, type ScrollIntoViewOptions } from '@sinclair/runner';
 import { line, pathTo, placesOf, queryCode, restartScreen, stepCode, type PathStep, type ScreenPath } from '@sinclair/screen-graph';
+import { shownName } from '@sinclair/ui/names';
 import { isStartApp, type SessionFrom } from '../shared/studio-ipc.ts';
 
 /** 버튼 하나, 마지막 화면을 기다리는 상한. 러너의 기본과 같다 */
@@ -26,7 +27,7 @@ export function graphStart(graph: ScreenGraph, screen: string, o: { platform?: s
   if (!app || !isStartApp(app)) throw new Error('그래프에 앱 id 가 없어 시작할 수 없음');
   if (o.platform !== undefined && graph.app.platform !== (o.platform as GraphPlatform)) throw new Error(`이 그래프는 ${graph.app.platform} 의 것인데 고른 기기는 ${o.platform}`);
   const found = pathTo(graph, screen, { from: restartScreen(graph), ...(o.avoid ? { avoid: o.avoid } : {}) });
-  if (!found.ok) throw new Error(`그 화면으로 갈 수 없음: ${found.reason}`);
+  if (!found.ok) throw new Error(`그 화면으로 갈 길이 없어요: ${found.reason}`);
   return { graph, path: found.path, app, ...(o.avoid ? { avoid: o.avoid } : {}) };
 }
 
@@ -42,6 +43,16 @@ function locatorOf(screen: Screen, q: GraphQuery): Locator {
 }
 
 export interface WalkOptions { signal?: AbortSignal; /** 걸음을 시작할 때마다 */ onStep?: (step: number, total: number, label: string) => void; waitMs?: number; passMs?: number }
+
+/** 누르려던 것을 누르지 못한 까닭. 엔진의 말(질의, ref)은 사람에게 보이지 않는다: 원래 문구는 오류의 cause 에 남는다 */
+function whyNot(err: unknown, what: string): string {
+  const code = err instanceof EngineError ? err.code : undefined;
+  if (code === 'not-found') return `화면을 밀어 봐도 ${what}이 보이지 않아요`;
+  if (code === 'ambiguous') return `똑같은 ${what}이 여러 개라 어느 것인지 알 수 없어요`;
+  if (code === 'not-actionable') return `${what}이 가려졌거나 꺼져 있어 눌러지지 않아요`;
+  if (code === 'device-error' || code === 'device-unavailable' || code === 'engine-closed' || code === 'timeout') return '기기가 답하지 않아요. 연결과 화면 잠금을 확인해 주세요';
+  return `${what}을 누르지 못했어요`;
+}
 
 /** 가는 길이 기록과 어긋났다. 어디서 어긋났는지는 move 가 안다 */
 class AstrayError extends Error {
@@ -61,7 +72,7 @@ export async function walkToScreen(engine: Engine, start: GraphStart, o: WalkOpt
       first ??= err;
       if (err.move) without.push(err.move);
       const other = err.move && without.length <= MAX_DETOURS ? pathTo(start.graph, start.path.screen.id, { from: restartScreen(start.graph), ...(start.avoid ? { avoid: start.avoid } : {}), without }) : undefined;
-      if (!other?.ok) throw without.length > 1 ? new Error(`${first.message} (다른 길로도 해 봄: 모두 ${without.length}번)`, { cause: first }) : first;
+      if (!other?.ok) throw without.length > 1 ? new Error(`${first.message}. 다른 길까지 모두 ${without.length}번 해 봤어요`, { cause: first.cause ?? first }) : first;
       at = { ...start, path: other.path };
     }
   }
@@ -73,6 +84,8 @@ async function walkOnce(engine: Engine, { graph, path, app }: GraphStart, o: Wal
   const waitMs = o.waitMs ?? WAIT_MS, passMs = o.passMs ?? PASS_MS;
   const stopped = (): void => { if (o.signal?.aborted) throw new Error('중지됨'); };
   const places = placesOf(graph);
+  /** 화면 흐름에 보이는 이름 */
+  const name = (id: string): string => line(shownName(graph, id)), goal = name(path.screen.id);
   // 기다리는 동안에도 중지할 수 있게 짧은 기한으로 되풀이한다. 누르는 것은 한 번뿐이다
   const until = async (ms: number, done: () => Promise<boolean>): Promise<boolean> => {
     for (const end = Date.now() + ms; ;) {
@@ -84,12 +97,15 @@ async function walkOnce(engine: Engine, { graph, path, app }: GraphStart, o: Wal
   };
   const at = (id: string) => async (): Promise<boolean> => places.isAt((await engine.observe()).root, id);
   const where = async (): Promise<string> => {
-    const s = await engine.observe().then((x) => places.nearest(x.root), () => undefined);
-    return !s ? '지금 화면은 화면 흐름에 없는 화면' : s.id !== path.screen.id && s.title === path.screen.title ? '제목은 같지만 버튼이 다른 화면으로 보임' : `지금은 '${line(s.title) || s.id}' 화면으로 보임`;
+    const now = await engine.observe().catch(() => undefined);
+    if (!now) return '지금 화면은 읽지 못했어요';
+    if (systemAlertOf(now.root)) return '기기에 뜬 알림창이 앱을 가리고 있어요. 기기에서 먼저 눌러 주세요';
+    const s = places.nearest(now.root);
+    return !s ? '지금은 화면 흐름에 없는 화면이에요' : s.id !== path.screen.id && name(s.id) === goal ? '지금은 이름만 같고 버튼이 다른 화면이에요' : `지금은 ‘${name(s.id)}’ 화면이에요`;
   };
 
   stopped();
-  await session.restart(app).catch((err: unknown) => { throw new Error(`앱을 다시 띄우지 못함(${app}): ${err instanceof Error ? err.message : String(err)}`); });
+  await session.restart(app).catch((err: unknown) => { throw new Error('앱을 다시 켜지 못했어요. 기기가 연결돼 있고 잠겨 있지 않은지, 앱이 설치돼 있는지 확인해 주세요', { cause: err }); });
   const screen = createScreen(engine, { timeoutMs: 0 });
   const code: string[] = [];
   const total = path.steps.length;
@@ -120,17 +136,18 @@ async function walkOnce(engine: Engine, { graph, path, app }: GraphStart, o: Wal
     }
     o.onStep?.(i + 1, total, step.label);
     stopped();
-    const target = locatorOf(screen, step.find);
+    const target = locatorOf(screen, step.find), what = step.tool === 'type' ? '입력칸' : '버튼';
+    const stuck = async (why: string, cause?: unknown): Promise<AstrayError> => astray(i, `${total}단계 중 ${i + 1}번째인 ‘${line(step.label)}’에서 멈췄어요. ${why}. ${await where()}`, { cause });
     let problem = '';
     // 스크롤로 찾을 것은 화면에 아직 없다
-    if (step.tool !== 'scrollIntoView' && !await until(waitMs, async () => { const nodes = await target.probe(); problem = nodes.length > 1 ? `${nodes.length}개 있음` : nodes.length ? '눌러지지 않는 상태' : '없음'; return nodes.length === 1 && !nodes[0]!.states?.disabled; })) {
-      throw astray(i, `가는 길 ${total}단계 중 ${i + 1}번째에서 멈춤: '${line(step.label)}' 이(가) ${problem}. ${await where()}`);
+    if (step.tool !== 'scrollIntoView' && !await until(waitMs, async () => { const nodes = await target.probe(); problem = nodes.length > 1 ? `똑같은 ${what}이 ${nodes.length}개라 어느 것인지 알 수 없어요` : nodes.length ? `${what}이 꺼져 있어 눌러지지 않아요` : `이 ${what}이 화면에 없어요`; return nodes.length === 1 && !nodes[0]!.states?.disabled; })) {
+      throw await stuck(problem);
     }
     try {
       if (step.tool === 'scrollIntoView') await locatorOf(createScreen(engine, { timeoutMs: waitMs }), step.find).scrollIntoView();
       else if (step.tool === 'type') await target.type(step.text ?? '');
       else await target.tap();
-    } catch (err) { throw astray(i, `가는 길 ${total}단계 중 ${i + 1}번째에서 멈춤: ${err instanceof Error ? err.message : String(err)}. ${await where()}`, { cause: err }); }
+    } catch (err) { throw await stuck(whyNot(err, what), err); }
     code.push(`${stepCode(step)};${step.to ? ` // ${line(`${step.to.id} ${step.to.title}`)}` : ''}`);
     if (step.tool === 'type' && step.to) {
       // 탐색은 글자를 넣고 Enter 를 눌렀다. 넣는 것만으로 넘어갔으면 칸이 없다
@@ -140,7 +157,7 @@ async function walkOnce(engine: Engine, { graph, path, app }: GraphStart, o: Wal
     }
     if (step.to && i < total - 1 && !await until(passMs, at(step.to.id))) unsure ??= step.move;
   }
-  if (!await until(waitMs, at(path.screen.id))) throw astray(total - 1, `'${line(path.screen.title) || path.screen.id}' 화면에 도착하지 못함. ${await where()}`);
+  if (!await until(waitMs, at(path.screen.id))) throw astray(total - 1, `${total ? '마지막 단계까지 눌렀지만' : '앱을 켰지만'} ‘${goal}’ 화면이 나오지 않았어요. ${await where()}`);
   // 도착했을 때 실제로 보인 것 하나를 내보낸 테스트에서 기다린다
   for (const q of path.checks) if (await locatorOf(screen, q).isVisible()) { code.push(`expect(${queryCode(q)}).toBeVisible();`); break; }
   return { app, screen: path.screen.id, title: path.screen.title, code };

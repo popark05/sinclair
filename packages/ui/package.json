@@ -14,6 +14,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./names": "./src/screen-graph/names.ts",
     "./screen-graph.css": "./src/screen-graph/screen-graph.css",
     "./screen-map.css": "./src/screen-graph/screen-map.css"
   },

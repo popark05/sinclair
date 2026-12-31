@@ -195,9 +195,10 @@ describe('탐색', () => {
     await drawn();
     await card('검색 결과');
     await press('여기부터 탐색');
-    await emit({ type: 'done', endedBy: 'unreached', detail: "가는 길 3단계 중 2번째에서 멈춤: '검색' 이(가) 없음", steps: 0, screens: 10, moves: 35, untried: 1 }, 'g2');
+    await emit({ type: 'done', endedBy: 'unreached', detail: '3단계 중 2번째인 ‘검색’에서 멈췄어요. 이 버튼이 화면에 없어요. 지금은 ‘홈’ 화면이에요', steps: 0, screens: 10, moves: 35, untried: 1 }, 'g2');
     expect(within(side()).getByRole('heading', { name: '고른 화면에 가지 못했어요' })).toBeTruthy();
-    expect(side().textContent).toContain("2번째에서 멈춤: '검색' 이(가) 없음. 다른 화면은 탐색하지 않았어요");
+    expect(side().textContent).toContain('이 버튼이 화면에 없어요. 지금은 ‘홈’ 화면이에요. 다른 화면은 탐색하지 않았어요');
+    expect(side().textContent).toContain('기기에서 그 화면을 직접 열어 두고 ‘여기부터 탐색’을 다시 누르면, 거기서 바로 시작해요');
     expect(said.at(-1)).toBe('fail');
     await press('검색 결과 화면 보기');
     expect(isOff('여기부터 탐색')).toBe(false);

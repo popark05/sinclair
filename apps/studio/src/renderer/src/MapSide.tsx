@@ -212,6 +212,7 @@ export function Exploring({ state, graph, start, only, isNew, avoid, onClose, on
     <>
       {state.running ? <PanelHead title={state.stopping ? '중지하고 있어요' : state.going ? '고른 화면으로 가고 있어요' : state.steps || chosen ? '탐색하고 있어요' : '앱을 켜고 있어요'} sub={state.going ? `${chosen ? `‘${shownName(graph!, chosen.id)}’까지 · ` : ''}${goingText(state.going)}` : chosen && `‘${shownName(graph!, chosen.id)}’에서 안 눌러 본 버튼을 눌러요`} leading={<Spinner size="sm" aria-label="탐색하는 중" />} />
         : <PanelHead title={state.error ? '탐색이 멈췄어요' : state.done?.endedBy === 'stopped' ? '탐색을 멈췄어요' : isLost ? '고른 화면에 가지 못했어요' : '탐색이 끝났어요'} sub={endText(state, chosen && untried(chosen).length)} onClose={onClose} />}
+      {chosen && isLost ? <Text color="secondary">{graph!.app.platform === 'web' ? '‘이어서 탐색’을 하면 다른 길을 찾을 수도 있어요' : '기기에서 그 화면을 직접 열어 두고 ‘여기부터 탐색’을 다시 누르면, 거기서 바로 시작해요'}</Text> : null}
       {chosen && isLost ? <Button label={`${shownName(graph!, chosen.id)} 화면 보기`} size="sm" variant="secondary" width="100%" onClick={() => onSelect(chosen.id)} /> : null}
       <Stack direction="vertical" gap={1}>
         <ProgressBar label="누른 횟수" isLabelHidden value={state.done && state.done.endedBy !== 'stopped' && !isLost ? state.max : state.steps} max={Math.max(1, state.max)} />
