@@ -63,6 +63,13 @@ export function useMaps(api: StudioApi, active: boolean) {
   return { items: items ?? [], listed: items !== undefined, open, problem, report: setProblem, dismiss: () => setProblem(undefined), refresh, show, openDir, clear, follow };
 }
 
+/** base64 를 바이트로. `Uint8Array.from(글, 함수)` 는 글자마다 함수를 불러 그림 하나(2MB)에 화면을 90ms 씩 멈춘다. 이것은 3ms 다 */
+function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
+  const text = atob(base64), out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out;
+}
+
 /** 연 지도의 화면 그림을 하나씩 받아 주소로. 같은 지도가 자라는 동안은 받은 것을 두고, 다른 지도를 열면 놓는다 */
 export function useShots(api: StudioApi, open: OpenMap | undefined): Readonly<Record<string, string>> {
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -82,7 +89,7 @@ export function useShots(api: StudioApi, open: OpenMap | undefined): Readonly<Re
       for (let id = waiting.shift(); id !== undefined && alive; id = waiting.shift()) {
         const shot = await api.graphs!.shot(open.handle, id).catch(() => null); // 못 읽은 그림은 '그림 없음'
         if (!shot || !alive) continue;
-        const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0))], { type: shot.type }));
+        const url = URL.createObjectURL(new Blob([bytesOf(shot.data)], { type: shot.type }));
         mine.urls.set(id, url);
         setUrls((u) => ({ ...u, [id]: url }));
       }
