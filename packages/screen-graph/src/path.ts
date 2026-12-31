@@ -217,8 +217,11 @@ function freeWords(s: GraphScreen): Set<string> {
 /** 처음 봤을 때 골라져 있던 탭·항목(켜 둔 체크박스는 빼고: 그것은 내용이다) */
 const tabsOf = (s: GraphScreen): string => s.elements.filter((e) => e.states?.selected).map((e) => same(labelOf(e) || labelOf(s.elements.find((o) => o !== e && labelOf(o) && covers(e, o)) ?? e))).sort().join('\n');
 
-/** 조작할 것의 모양들: id(번호 빼고)·역할·바뀌지 않을 글자 */
-const shapesOf = (s: GraphScreen): Set<string> => new Set(s.elements.filter((e) => e.does?.some((d) => d !== 'scroll')).map((e) => { const l = labelOf(e); return `${(e.testId ?? '').replace(/\d+/g, '')}|${e.role}|${steady(l, MAX_CONTROL_LABEL) ? l : ''}`; }));
+/** 조작할 것의 모양들: id(번호 빼고)·역할·바뀌지 않을 글자. 글자를 따로 그린 버튼(Compose)은 안의 글자가 이름이다: 빼면 이름 없는 버튼끼리 모두 같아 보인다 */
+const shapesOf = (s: GraphScreen): Set<string> => new Set(s.elements.filter((e) => e.does?.some((d) => d !== 'scroll')).map((e) => {
+  const l = labelOf(e) || labelOf(s.elements.find((o) => o !== e && !o.does?.length && labelOf(o) && covers(e, o)) ?? e);
+  return `${(e.testId ?? '').replace(/\d+/g, '')}|${e.role}|${steady(l, MAX_CONTROL_LABEL) ? l : ''}`;
+}));
 
 /** 넘어오는 도중에 기록돼 앞 화면의 것이 아직 섞인 화면인가: 제목과 고른 탭이 같고, 더 있는 것이 모두 바로 앞 화면의 것이다 */
 function blurred(graph: ScreenGraph, mixed: GraphScreen, clean: GraphScreen): boolean {
@@ -228,9 +231,14 @@ function blurred(graph: ScreenGraph, mixed: GraphScreen, clean: GraphScreen): bo
   const before = new Set(graph.moves.filter((v) => v.to === mixed.id).flatMap((v) => [...shapesOf(graph.screens.find((s) => s.id === v.from)!)]));
   return [...m].every((x) => c.has(x) || before.has(x));
 }
-/** 도착해서 확인할 모습. 넘어오는 도중에 기록된 화면이면 섞이지 않게 기록된 같은 화면의 것: 앞 화면의 버튼은 곧 사라진다 */
-const settledLook = (graph: ScreenGraph, screen: GraphScreen): GraphScreen =>
-  graph.screens.find((s) => s !== screen && !s.loading && shapesOf(s).size < shapesOf(screen).size && blurred(graph, screen, s)) ?? screen;
+/** 도착해서 확인할 모습. 넘어오는 도중에 기록된 화면이면 섞이지 않게 기록된 같은 화면에 없는, 앞 화면의 것을 뺀다: 곧 사라진다. 이 화면에서 보지 못한 것을 더하지는 않는다 */
+function settledLook(graph: ScreenGraph, screen: GraphScreen): GraphScreen {
+  const clean = graph.screens.find((s) => s !== screen && !s.loading && shapesOf(s).size < shapesOf(screen).size && blurred(graph, screen, s));
+  if (!clean) return screen;
+  const stays = new Set(clean.elements.map((e) => e.key));
+  const before = new Set(graph.moves.filter((m) => m.to === screen.id).flatMap((m) => graph.screens.find((s) => s.id === m.from)!.elements.map((e) => e.key)));
+  return { ...screen, elements: screen.elements.filter((e) => stays.has(e.key) || !before.has(e.key)) };
+}
 
 /**
  * 지금 화면이 기록된 어느 화면인지는 두 가지를 차례로 본다.

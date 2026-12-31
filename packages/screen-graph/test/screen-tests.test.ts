@@ -4,8 +4,9 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
-import { screenOfTest, type GraphElement, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
-import { GENERATED_MARK, graphId, readScreenGraph, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
+import { locateInTree, screenOfTest, type GraphElement, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { flatTree } from '../src/find.ts';
+import { GENERATED_MARK, graphId, pathTo, placesOf, readScreenGraph, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
 import { readerGraph, ReaderEngine } from './reader.ts';
 import { change, shop, ShopEngine, shopGraphText, type Shop } from './shop.ts';
 
@@ -163,6 +164,37 @@ describe('screenTests', () => {
     const typed = [{ from: 's1', action: 'type:칸', arrived: 's1' }, { from: 's1', action: 'tap:찾기', arrived: 's2' }];
     expect(of([launch, ...typed])).toContain("screen.getByTestId('q').type('가방')");
     expect(of([launch, ...typed, launch, { from: 's1', action: 'tap:찾기', arrived: 's2' }])).not.toContain('.type(');
+  });
+
+  it('칸 하나가 사라진 같은 제목의 화면을 넘어오는 도중의 화면으로 보지 않는다', () => {
+    // Compose 의 버튼: 누를 노드에는 이름이 없고 안에 글자가 따로 있다. 실기(Now in Android)에서 '완료' 뒤의 첫 화면을 관심사 칸이 있는 모습으로 확인했다
+    const drawn = (label: string, y: number, n = ''): GraphElement[] => [
+      el({ key: `|button|${label}${n}`, rect: { x: 0, y, width: 90, height: 40 }, find: { text: label, exact: true } }), el({ key: `|text|${label}${n}`, role: 'text', text: label, does: [], rect: { x: 10, y: y + 5, width: 50, height: 20 }, find: { text: label, exact: true } }),
+    ];
+    const words = (text: string, y: number): GraphElement => el({ key: `|text|${text}`, role: 'text', text, does: [], rect: { x: 0, y, width: 90, height: 20 }, find: { text, exact: true } });
+    const box = el({ key: '|checkbox|', role: 'checkbox', rect: { x: 0, y: 900, width: 20, height: 20 } });
+    const news = el({ key: '|button|담기', name: '담기', rect: { x: 0, y: 800, width: 20, height: 20 }, find: { role: 'button', name: '담기', exact: true } });
+    const title = words('오늘의 소식', 0), bar = drawn('보관함', 100);
+    const g = graph({
+      screens: [
+        scr('s1', { title: '오늘의 소식', elements: [title, ...bar, words('무엇에 관심이 있나요?', 200), ...drawn('화면', 300), ...drawn('글자', 400), box, ...drawn('완료', 500)], actions: [go('완료'), go('보관함')] }),
+        scr('s2', { title: '보관함', elements: [words('보관함', 0), ...bar, news], actions: [go('소식')] }),
+        scr('s3', { title: '오늘의 소식', elements: [title, ...bar, news, box] }),
+      ],
+      moves: [{ from: 's1', to: 's3', action: 'tap:완료', count: 1 }, { from: 's1', to: 's2', action: 'tap:보관함', count: 1 }, { from: 's2', to: 's3', action: 'tap:소식', count: 1 }],
+    });
+    const code = screenTests(g, { screens: ['s3'] }).tests[0]!.code;
+    expect(code).not.toContain('무엇에 관심이 있나요?');
+    expect(code).toMatch(/expect\(.*'담기'/);
+    const tree = { ref: '@', role: 'root', children: flatTree(g.screens[0]!.elements).children! };
+    expect(placesOf(g).isAt(tree, 's3')).toBe(false); // 관심사 칸이 있는 화면에서 멈췄으면 도착한 것이 아니다
+  });
+
+  it('만든 확인은 그 화면에 기록된 것만 묻는다', () => {
+    for (const g of [graphOf(), readerGraph()]) for (const s of g.screens) {
+      const found = pathTo(g, s.id);
+      if (found.ok) expect(found.path.checks.filter((q) => locateInTree(flatTree(s.elements), q).length === 0), s.id).toEqual([]);
+    }
   });
 
   it('글자를 넣어 넘어간 이동은 탐색처럼 Enter 까지 누른다', () => {
