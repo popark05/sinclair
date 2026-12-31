@@ -17,6 +17,7 @@
     "@heroicons/react": "2.2.0",
     "@monaco-editor/react": "^4.7.0",
     "@sinclair/agent": "workspace:*",
+    "@sinclair/change-impact": "workspace:*",
     "@sinclair/device-layer": "workspace:*",
     "@sinclair/engine-mobile": "workspace:*",
     "@sinclair/engine-web": "workspace:*",

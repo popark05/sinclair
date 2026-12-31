@@ -10,6 +10,8 @@ export class ImpactError extends Error {
   constructor(message: string) { super(message); this.name = 'ImpactError'; }
 }
 
+export interface RepoCommit { id: string; subject: string; /** 커밋한 때(ISO 8601) */ at: string }
+
 export const join = (folder: string, name: string): string => (folder ? `${folder}/${name}` : name);
 export const inside = (folder: string, file: string): boolean => file !== folder && (folder === '' || file.startsWith(`${folder}/`));
 export const partsOf = (file: string): string[] => (file ? file.split('/') : []);
@@ -70,6 +72,19 @@ export class Repo {
     if (!hash) throw new ImpactError(this.git('rev-parse', '--git-dir') ? `저장소에 없는 커밋: ${revision}` : `git 저장소가 아님: ${this.root}`);
     return hash;
   }
+
+  /** 커밋들, 최근 것부터. args 는 우리가 정한 것만(쓰는 사람의 글을 넣지 않는다) */
+  private commits(...args: string[]): RepoCommit[] {
+    const out = this.git('log', '--no-show-signature', '-z', '--format=%H%x00%s%x00%cI', ...args, 'HEAD', '--')?.toString('utf8').split('\0') ?? [];
+    return Array.from({ length: Math.floor(out.length / 3) }, (_, i) => ({ id: out[i * 3]!, subject: out[i * 3 + 1]!, at: out[i * 3 + 2]! }));
+  }
+  recent(max: number): RepoCommit[] { return this.commits(`--max-count=${max}`); }
+  /** 그때까지의 마지막 커밋 */
+  lastBefore(at: Date): RepoCommit | undefined { return this.commits('--max-count=1', `--before=${at.toISOString()}`)[0]; }
+  /** 지금 브랜치. 브랜치가 아닌 커밋에 있으면 undefined */
+  branch(): string | undefined { return this.git('symbolic-ref', '--quiet', '--short', 'HEAD')?.toString('utf8').trim() || undefined; }
+  /** 커밋하지 않은 변경이 있는가(이 폴더 안에서) */
+  dirty(): boolean { return !!this.git('status', '--porcelain', '--untracked-files=no', '--', '.')?.length; }
 
   // 저장소의 한 폴더(모노레포의 앱)를 줘도 되게 --relative 로 그 안만 본다. 쓰는 사람의 색·외부 비교 도구 설정은 타지 않는다
   changedFiles(base: string, head: string): string[] {

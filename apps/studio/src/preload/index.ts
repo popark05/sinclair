@@ -1,6 +1,6 @@
 // preload(CJS, 샌드박스): 렌더러에 StudioApi 만 노출한다. ipcRenderer 자체는 넘기지 않는다.
 import { contextBridge, ipcRenderer } from 'electron';
-import { STUDIO_CHANNELS, type ConnectionInfo, type StudioApi, type StudioDevice, type StudioSnapshot, type WorkerStatus, type AgentStatus, type JudgeView, type StudioEvent, type TraceLoad, type TraceFileView, type GraphLoad, type GraphShotView, type GraphSummaryView } from '../shared/studio-ipc.ts';
+import { STUDIO_CHANNELS, type ConnectionInfo, type StudioApi, type StudioDevice, type StudioSnapshot, type WorkerStatus, type AgentStatus, type JudgeView, type StudioEvent, type TraceLoad, type TraceFileView, type GraphLoad, type GraphShotView, type GraphSummaryView, type ImpactRepoView, type ImpactView } from '../shared/studio-ipc.ts';
 import type { UpdateStatus } from '../shared/update.ts';
 import type { StudioCommand } from '../shared/commands.ts';
 
@@ -82,6 +82,12 @@ const api: StudioApi = {
     openDir: () => ipcRenderer.invoke(STUDIO_CHANNELS.graphOpenDir) as Promise<GraphLoad | null>,
     shot: (handle, screen) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-shot', handle, screen }) as Promise<GraphShotView | null>,
     log: (handle, problem) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-log', handle, problem }) as Promise<string | null>,
+  },
+  impact: {
+    repo: (app, since) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'impact-repo', app, since }) as Promise<ImpactRepoView | null>,
+    chooseRepo: (app, since) => ipcRenderer.invoke(STUDIO_CHANNELS.impactOpenRepo, app, since) as Promise<ImpactRepoView | null>,
+    analyze: (input) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'impact-analyze', ...input }) as Promise<ImpactView>,
+    run: (input) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'impact-run', ...input }) as Promise<{ runId: string; kept: string[] }>,
   },
   testRun: {
     list: (file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'test-list', file }) as Promise<Array<{ name: string; skip: boolean }>>,

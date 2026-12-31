@@ -24,6 +24,7 @@ import type { JudgeTarget } from './SessionPanel.tsx';
 import { MapTab } from './MapTab.tsx';
 import { useTestResults } from './useMaps.ts';
 import { TestsPanel } from './TestsPanel.tsx';
+import { ImpactTab } from './ImpactTab.tsx';
 import { TraceViewer } from './TraceViewer.tsx';
 import { RecordingsPanel } from './RecordingsPanel.tsx';
 import type { StudioSnapshot } from '../../shared/studio-ipc.ts';
@@ -78,7 +79,7 @@ function useActivities(openTab: TabId) {
       if (a && key !== last[job]) setLog((l) => [...l, { n: (l.at(-1)?.n ?? 0) + 1, at: new Date().toTimeString().slice(0, 8), job, activity: a }].slice(-LOG_MAX));
       last[job] = key;
     };
-    return { explore: reportOf('explore'), session: reportOf('session'), tests: reportOf('tests'), recordings: reportOf('recordings') };
+    return { explore: reportOf('explore'), session: reportOf('session'), tests: reportOf('tests'), impact: reportOf('impact'), recordings: reportOf('recordings') };
   }, []);
   const [seen, setSeen] = useState<Partial<Record<JobId, Activity>>>({});
   useEffect(() => { setSeen((s) => ({ ...s, ...Object.fromEntries(JOB_IDS.flatMap((job) => (JOBS[job].tab === openTab && activities[job] ? [[job, activities[job]]] : []))) })); }, [openTab, activities]);
@@ -99,7 +100,7 @@ export function Workspace({ api }: { api: StudioApi }) {
   const [settingsRequest, setSettingsRequest] = useState(0);
   const openSettings = useCallback(() => setSettingsRequest((n) => n + 1), []);
   const [logOpen, setLogOpen] = useState(false);
-  const tabShown: Record<TabId, boolean> = { map: true, tests: !!api.tests, trace: !!api.trace, recordings: !!api.recordings };
+  const tabShown: Record<TabId, boolean> = { map: true, impact: !!api.impact && !!api.graphs, tests: !!api.tests, trace: !!api.trace, recordings: !!api.recordings };
   const go = (t: TabId): void => { if (tabShown[t]) setCenterTab(t); };
   useCommands(api, true, Object.fromEntries(TAB_IDS.map((t) => [`tab:${t}`, () => go(t)])));
   // 고른 기기·앱(기기 화면·세션이 쓴다). 화면 폴링은 여기서 한 번 — Device 패널과 Inspector 가 같은 스냅샷을 본다
@@ -110,6 +111,8 @@ export function Workspace({ api }: { api: StudioApi }) {
   const [sessionBusy, setSessionBusy] = useState(false);
   // Studio 실행(studio-2 04)도 같은 기기를 쓰므로 그 동안 폴링을 멈춘다(실기에서 기기 줄을 다투면 수십 배 느려졌다)
   const [runBusy, setRunBusy] = useState(false);
+  // 변경 영향 탭에서 돌리는 화면별 테스트도 같다
+  const [impactBusy, setImpactBusy] = useState(false);
   // 녹화 재생(recording-edit 04)도 기기를 쓴다: 그동안 스냅샷 폴링을 멈춘다(같은 엔진·기기 줄을 다투지 않게)
   const [replayBusy, setReplayBusy] = useState(false);
   // 탐색(studio-graph)도 기기를 혼자 쓴다
@@ -117,7 +120,8 @@ export function Workspace({ api }: { api: StudioApi }) {
   const testResults = useTestResults();
   /** 테스트 탭에서 '지도에서 보기' */
   const [mapRequest, setMapRequest] = useState<{ graphId: string; screen: string; nonce: number }>();
-  const deviceBusy = sessionBusy || runBusy || replayBusy || exploreBusy;
+  const showOnMap = (graphId: string, screen: string): void => { setMapRequest({ graphId, screen, nonce: Date.now() }); setCenterTab('map'); };
+  const deviceBusy = sessionBusy || runBusy || impactBusy || replayBusy || exploreBusy;
   // Trace Viewer(06): 연 실행과 고른 스텝의 화면·트리 — 트레이스 탭에서는 Inspector 가 이 트리를 보인다(기기 화면은 라이브 그대로)
   const [traceRunId, setTraceRunId] = useState<string | undefined>();
   const openTrace = (r: string): void => { setTraceRunId(r); setCenterTab('trace'); };
@@ -180,7 +184,7 @@ export function Workspace({ api }: { api: StudioApi }) {
               <>
                 {startPanel.isCollapsed ? <PanelStrip label="기기 패널 열기" caption="기기" icon={DevicePhoneMobileIcon} onOpen={startPanel.expand} /> : (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
-                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} usedBy={sessionBusy ? 'session' : runBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
+                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} usedBy={sessionBusy ? 'session' : runBusy || impactBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
                   </LayoutPanel>
                 )}
                 <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} resizable={startPanel.props} label="기기 패널 크기 조절" />
@@ -196,7 +200,13 @@ export function Workspace({ api }: { api: StudioApi }) {
                         {/* 탭을 바꿔도 세션(진행 중일 수 있음)·편집 중인 파일은 살아 있게 감추기만 한다 */}
                         {api.tests ? (
                           <StackItem size="fill" style={centerTab === 'tests' ? styles.editorArea : styles.hidden}>
-                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onActivity={reports.tests} onResults={testResults.add} {...(api.graphs ? { onShowOnMap: (graphId: string, screen: string) => { setMapRequest({ graphId, screen, nonce: Date.now() }); setCenterTab('map'); } } : {})} openRequest={testRequest} onOpenSettings={openSettings} onOpenTrace={openTrace} />
+                            <TestsPanel api={api} active={centerTab === 'tests'} deviceId={deviceId} onBusyChange={setRunBusy} onActivity={reports.tests} onResults={testResults.add} {...(api.graphs ? { onShowOnMap: showOnMap } : {})} openRequest={testRequest} onOpenSettings={openSettings} onOpenTrace={openTrace} />
+                          </StackItem>
+                        ) : null}
+                        {tabShown.impact ? (
+                          <StackItem size="fill" style={centerTab === 'impact' ? styles.editorArea : styles.hidden}>
+                            <ImpactTab api={api} active={centerTab === 'impact'} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} isDeviceBusy={deviceInUse || sessionBusy || runBusy || replayBusy || exploreBusy} onBusyChange={setImpactBusy} onActivity={reports.impact}
+                              onResults={testResults.add} onShowOnMap={showOnMap} onOpenTrace={openTrace} onOpenSettings={openSettings} />
                           </StackItem>
                         ) : null}
                         {api.trace ? (
@@ -210,7 +220,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                           </StackItem>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'map' ? styles.editorArea : styles.hidden}>
-                          <MapTab api={api} active={centerTab === 'map'} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} isDeviceBusy={runBusy || replayBusy} onExploreBusy={setExploreBusy} onExploreActivity={reports.explore}
+                          <MapTab api={api} active={centerTab === 'map'} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} isDeviceBusy={runBusy || impactBusy || replayBusy} onExploreBusy={setExploreBusy} onExploreActivity={reports.explore}
                             onOpenSettings={openSettings} onOpenTrace={openTrace} results={testResults.results} openRequest={mapRequest} isSessionRunning={sessionBusy}
                             session={{ onBusyChange: setSessionBusy, onActivity: reports.session, onOpenTest: (file) => { setTestRequest({ file, nonce: Date.now() }); go('tests'); }, onTurn, ...(goalRequest ? { goalRequest } : {}), ...(target ? { target } : {}) }} />
                         </StackItem>

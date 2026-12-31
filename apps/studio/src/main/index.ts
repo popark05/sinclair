@@ -10,6 +10,7 @@ import { createWorkerHost } from './worker-host.ts';
 import { workerLaunch } from './worker-launch.ts';
 import { ENV_FILE_DEFAULT, workerEnv } from './env-file.ts';
 import { createSettingsStore } from './settings-store.ts';
+import { createAppRepos } from './app-repos.ts';
 import { createTest, listTests, readTest, renameTest, writeTest } from './test-files.ts';
 import { isConsoleUrl } from '../shared/console-link.ts';
 import { parseStudioLink, STUDIO_URL_SCHEME } from '../shared/studio-link.ts';
@@ -35,6 +36,8 @@ const worker = createWorkerHost({
 if (process.env.SINCLAIR_STUDIO_USER_DATA) app.setPath('userData', process.env.SINCLAIR_STUDIO_USER_DATA);
 // 설정(studio-console 03): userData/settings.json — 렌더러는 검증된 값만 쓸 수 있다
 const settings = createSettingsStore(path.join(app.getPath('userData'), 'settings.json'), os.homedir());
+/** 변경 영향 탭이 읽는 앱 저장소(앱마다 하나) */
+const appRepos = createAppRepos(path.join(app.getPath('userData'), 'app-repos.json'));
 ipcMain.handle(STUDIO_CHANNELS.getSettings, () => settings.get());
 
 // 자동 업데이트(studio-update 03): 설정의 control-plane 배포를 확인하고, 사람이 누르면 받아 바꿔 끼운 뒤 다시 띄운다. 맥 설치본에서만
@@ -70,6 +73,11 @@ ipcMain.handle(STUDIO_CHANNELS.request, async (_e, raw: unknown) => {
   if (req.kind === 'test-list' || req.kind === 'test-run-start') {
     const s = await settings.get();
     return worker.request({ ...req, testsDir: s.testsDir, ...(req.kind === 'test-run-start' ? { traceDir: tracesRoot(), ...(s.controlPlane ? { controlPlane: s.controlPlane } : {}) } : {}) } as never);
+  }
+  if (req.kind === 'impact-repo' || req.kind === 'impact-analyze') return worker.request({ ...req, repoDir: await appRepos.get(req.app), graphsDir: graphsRoot() } as never);
+  if (req.kind === 'impact-run') {
+    const s = await settings.get();
+    return worker.request({ ...req, graphsDir: graphsRoot(), testsDir: s.testsDir, traceDir: tracesRoot(), ...(s.controlPlane ? { controlPlane: s.controlPlane } : {}) } as never);
   }
   if (req.kind === 'session-start') return worker.request({ ...req, testsDir: (await settings.get()).testsDir, graphsDir: graphsRoot() } as never); // 앱 노트와 지도의 자리
   if (req.kind === 'run-cycle' || req.kind === 'cycle-status' || req.kind === 'open-requests' || req.kind === 'open-ack' || req.kind.startsWith('recording-')) {
@@ -110,6 +118,19 @@ ipcMain.handle(STUDIO_CHANNELS.graphOpenDir, async () => {
   const r = await dialog.showOpenDialog({ title: '탐색 결과 폴더 열기(graph.json 이 있는 폴더)', defaultPath: graphsRoot(), properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
   return worker.request({ kind: 'graph-load', dir: r.filePaths[0] } as never);
+});
+
+// 변경 영향 탭: 사람이 고른 앱 저장소. 작업 프로세스가 읽어 보고, git 저장소가 맞을 때만 기억한다
+ipcMain.handle(STUDIO_CHANNELS.impactOpenRepo, async (_e, app: unknown, since: unknown) => {
+  const req = parseStudioRequest({ kind: 'impact-repo', app, since });
+  if (req?.kind !== 'impact-repo') throw new Error('알 수 없는 요청');
+  const before = await appRepos.get(req.app);
+  const r = await dialog.showOpenDialog({ title: '앱의 git 저장소 폴더 고르기', ...(before ? { defaultPath: before } : {}), properties: ['openDirectory'] });
+  const repoDir = r.filePaths[0];
+  if (r.canceled || !repoDir) return null;
+  const view = await worker.request({ ...req, repoDir });
+  await appRepos.set(req.app, repoDir);
+  return view;
 });
 
 // 테스트 탭(studio-2 03): 설정의 테스트 폴더 안 *.sinclair.ts 만. 경로 검사는 test-files 가 한다(렌더러 경로를 믿지 않는다)

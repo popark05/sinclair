@@ -13,7 +13,7 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { EllipsisHorizontalIcon, PlusIcon } from '@heroicons/react/24/outline';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { useTestRun } from './useTestRun.ts';
+import { liveOf, useTestRun } from './useTestRun.ts';
 import { Banner } from '@astryxdesign/core/Banner';
 import { OutcomeIcon, type Activity, type ActivityState } from './activity.tsx';
 import { useCommands } from './useCommands.ts';
@@ -140,14 +140,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
   const shownFiles = onlyFailed ? files.filter((f) => failedFiles.has(f)) : files;
   const openResults = open ? results[open.file] ?? {} : {};
   const shownTests = onlyFailed ? testNames.filter((n) => openResults[n] && isBad(openResults[n])) : testNames;
-  const runningTest = running && open?.file === runFile ? run.state.rows.findLast((r) => r.header)?.testId : undefined;
-  /** 도는 동안 이미 끝난 테스트의 결과: 다음 테스트가 시작했으면 끝난 것 */
-  const live = new Map<string, 'passed' | 'failed'>();
-  if (running && open?.file === runFile) {
-    let at = '';
-    for (const r of run.state.rows) { if (r.header) { at = r.testId ?? ''; live.set(at, 'passed'); } else if (r.failed) live.set(at, 'failed'); }
-    if (runningTest) live.delete(runningTest);
-  }
+  const { at: runningTest, ended: live } = liveOf(open?.file === runFile ? run.state : { running: false, rows: [] });
   /** 고른 테스트가 지도의 한 화면으로 만든 것이면 그 자리 */
   const onMap = onShowOnMap && pick ? screenOfTest(pick) : undefined;
   const testRow = (name: string) => {

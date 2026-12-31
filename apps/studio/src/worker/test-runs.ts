@@ -18,7 +18,7 @@ export interface TestRunDeps {
   agent(): Promise<SessionAgent>;
   emit(runId: string, ev: TestRunEvent): void;
 }
-export interface TestRunStart { deviceId: string; testsDir: string; file: string; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean }
+export interface TestRunStart { deviceId: string; testsDir: string; /** 여럿이면 그 순서로 */ file: string | readonly string[]; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean }
 
 /** 화면으로 보내는 오류 글자 상한(러너 트레이스와 같은 값) */
 const ERROR_MAX = 2000;
@@ -44,9 +44,9 @@ export function createTestRunManager(deps: TestRunDeps) {
       // 자리는 첫 await 전에 잡는다: 그 사이에 온 두 번째 실행·세션 시작이 '비어 있음' 으로 통과하지 못하게(코드 리뷰 c2)
       if (runs.size > 0 || starting) throw new Error('이미 실행 중 — 끝나거나 중지한 뒤에');
       starting = true;
-      let file: string, engine: Engine, agent: SessionAgent | undefined;
+      let files: string[], engine: Engine, agent: SessionAgent | undefined;
       try {
-        file = await resolveInside(input.testsDir, input.file); // 폴더 밖이면 여기서 던진다
+        files = await Promise.all([input.file].flat().map((f) => resolveInside(input.testsDir, f))); // 폴더 밖이면 여기서 던진다
         engine = await deps.engineFor(input.deviceId);
         agent = await deps.agent().catch(() => undefined);
       } finally { starting = false; }
@@ -73,7 +73,7 @@ export function createTestRunManager(deps: TestRunDeps) {
           } } : {}),
         },
       };
-      void runTests([file], options).then((report) => {
+      void runTests(files, options).then((report) => {
         deps.emit(runId, {
           type: 'done', cancelled: report.cancelled !== undefined, summary: report.summary, traceDir: path.join(input.traceDir, runId),
           tests: report.tests.map((t) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.line !== undefined ? { line: t.line } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}) })),

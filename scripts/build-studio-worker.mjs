@@ -19,7 +19,8 @@ export async function buildStudioWorker(outDir) {
   // 코드 스플리팅: 지연 import(engine-web → playwright-core)가 진입 파일에 정적 import 로 올라오지 않게 청크로 나눈다 —
   // 웹 기기를 보지 않으면 playwright-core 없이도 뜬다. 설치본은 outDir 통째로 복사한다
   await build({
-    entryPoints: { worker: path.join(root, 'apps/studio/src/worker/index.ts') },
+    // impact-thread 는 worker 가 스레드로 띄우는 파일이다(옆에 있어야 한다)
+    entryPoints: { worker: path.join(root, 'apps/studio/src/worker/index.ts'), 'impact-thread': path.join(root, 'apps/studio/src/worker/impact-thread.ts') },
     outdir: outDir,
     splitting: true,
     outExtension: { '.js': '.mjs' },
