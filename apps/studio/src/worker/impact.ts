@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { RepoSummary } from '@sinclair/change-impact';
 import type { ChangeImpact, ImpactLevel, ScreenGraph } from '@sinclair/protocol';
-import { GENERATED_MARK, graphId, screenTests } from '@sinclair/screen-graph';
+import { GENERATED_MARK, graphId, restartScreen, screenTests } from '@sinclair/screen-graph';
 import { resolveInside } from '../main/test-files.ts';
 import type { ImpactRepoView, ImpactView } from '../shared/studio-ipc.ts';
 import { readGraphDir } from './graph-reader.ts';
@@ -29,8 +29,8 @@ export async function impactRepo(dir: string, since?: string): Promise<ImpactRep
   return { dir, ...(await inThread({ kind: 'repo', dir, ...(since ? { since } : {}) })) };
 }
 
-/** 앱 데이터는 지우지 않는다: 버튼 하나로 폰의 데이터가 사라지면 되돌릴 수 없다 */
-const testsOf = (graph: ScreenGraph, screens: readonly string[], avoid: readonly string[]) => screenTests(graph, { screens, avoid, start: 'restart' });
+/** 앱 데이터는 지우지 않는다: 버튼 하나로 폰의 데이터가 사라지면 되돌릴 수 없다. 길은 '여기서 세션 시작' 처럼 다시 띄웠을 때 뜨는 화면에서 찾는다 */
+const testsOf = (graph: ScreenGraph, screens: readonly string[], avoid: readonly string[]) => screenTests(graph, { screens, avoid, start: 'restart', from: restartScreen(graph) });
 
 export async function impactOf(o: { graphDir: string; repoDir: string; base: string; avoid: readonly string[] }): Promise<ImpactView> {
   const graph = await readGraphDir(o.graphDir);

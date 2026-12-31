@@ -19,6 +19,8 @@ export interface ScreenTestOptions {
   allow?: readonly AppPermission[];
   /** 이 화면들만 */
   screens?: readonly string[];
+  /** 앱을 띄우면 뜨는 화면. 없으면 기록의 시작 화면. 데이터를 지우지 않고 돌리면 첫 실행 안내가 다시 뜨지 않으므로 restartScreen 을 준다 */
+  from?: string;
   /** 가는 길에 누르지 않을 버튼의 이름. 이것 없이는 갈 수 없는 화면은 만들지 않는다 */
   avoid?: readonly string[];
 }
@@ -42,7 +44,7 @@ export function screenTests(graph: ScreenGraph, options: ScreenTestOptions = {})
   const out: ScreenTestsResult = { tests: [], skipped: [] };
   for (const screen of graph.screens) {
     if (options.screens && !options.screens.includes(screen.id)) continue;
-    const found = pathTo(graph, screen.id, options.avoid ? { avoid: options.avoid } : {});
+    const found = pathTo(graph, screen.id, { ...(options.from ? { from: options.from } : {}), ...(options.avoid ? { avoid: options.avoid } : {}) });
     if (!found.ok) { out.skipped.push({ screen: screen.id, title: screen.title, reason: found.reason }); continue; }
     const { steps, hops, checks } = found.path;
     const lines = [`  await app.${start}(${target}${allow});`];

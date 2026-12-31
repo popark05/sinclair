@@ -71,8 +71,8 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     page.on('pageerror', (e) => errors.push(e.message));
     const emit = (e: StudioEvent): void => { void page.evaluate(`window.__emit(${JSON.stringify(e)})`).catch(() => {}); };
     const graphs = createGraphReader();
-    // 바뀐 앱: 주문 내역의 제목이 달라졌다
-    const app = change(shop(), 'orders', (n) => { if (n.text === '주문 내역') n.text = '주문 기록'; });
+    // 바뀐 앱: 주문 내역의 제목이 달라졌다. 첫 실행 안내는 지난 폰이다
+    const app = change({ ...shop(), start: { first: 'home', later: 'home' } }, 'orders', (n) => { if (n.text === '주문 내역') n.text = '주문 기록'; });
     const runs = createTestRunManager({ engineFor: async () => new ShopEngine(app), agent: async () => { throw new Error('없음'); }, emit: (runId, payload) => emit({ kind: 'test-run', runId, payload }) });
     const answer = async (raw: unknown): Promise<unknown> => {
       const r = parseStudioRequest(raw);

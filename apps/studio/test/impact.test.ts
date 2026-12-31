@@ -97,15 +97,17 @@ describe('고른 화면의 테스트', () => {
   });
   it('만든 것을 고른 순서대로 돌려, 그대로인 화면은 통과하고 문구가 바뀐 화면은 실패한다', async () => {
     // 만든 파일의 '@sinclair/runner' 가 풀리게 리포 안에 둔다(실제 작업 프로세스는 runner-bridge 가 잇는다)
-    const testsDir = inRepo = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-')), ids = ['내 정보', '주문 내역'].map((t) => graph.screens.find((s) => s.title === t)!.id);
+    const testsDir = inRepo = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-')), ids = ['주문 내역', '내 정보'].map((t) => graph.screens.find((s) => s.title === t)!.id);
     const { files } = await writeScreenTests({ graph, name: 'g1', testsDir, screens: ids, avoid: [] });
-    const app = change(shop(), 'orders', (n) => { if (n.text === '주문 내역') n.text = '주문 기록'; });
+    const app = change({ ...shop(), start: { first: 'home', later: 'home' } }, 'orders', (n) => { if (n.text === '주문 내역') n.text = '주문 기록'; });
     let done!: (e: Extract<TestRunEvent, { type: 'done' }>) => void;
     const ended = new Promise<Extract<TestRunEvent, { type: 'done' }>>((r) => { done = r; });
     const runs = createTestRunManager({ engineFor: async () => new ShopEngine(app), agent: async () => { throw new Error('없음'); }, emit: (_id, e) => { if (e.type === 'done') done(e); } });
     await runs.start({ deviceId: 'D', testsDir, file: files, traceDir: path.join(dir, 'traces') });
     const { tests } = await ended;
-    expect(tests.map((t) => [screenOfTest(t.name)!.screen, t.result])).toEqual([[ids[0], 'passed'], [ids[1], 'failed']]);
+    expect(tests.map((t) => [screenOfTest(t.name)!.screen, t.result])).toEqual([[ids[0], 'failed'], [ids[1], 'passed']]);
+    // 첫 실행 안내는 처음 한 번뿐이라, 두 번째 테스트부터도 통하려면 다시 띄웠을 때의 화면에서 길을 찾아야 한다
+    expect(fs.readFileSync(path.join(testsDir, files[1]!), 'utf8')).not.toContain('완료');
   });
   it('테스트 폴더 밖을 가리키는 링크로는 쓰지 않는다', async () => {
     const testsDir = path.join(dir, 'tests'), out = path.join(dir, 'out');
