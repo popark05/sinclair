@@ -13,7 +13,7 @@ import {
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, opensByName, samePage, sameScreenOtherState, tabOf, viewOf, type SeenElement, type View } from './view.ts';
+import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, opensByName, repicked, samePage, sameScreenOtherState, tabOf, viewOf, type SeenElement, type View } from './view.ts';
 
 const MAX_ACTIONS_PER_SCREEN = 40;
 /** 한 화면에서 잇따라 새것을 못 찾은 조작이 이만큼이면 미뤄 둔다 */
@@ -99,6 +99,8 @@ export interface ExploreAppResult { graph: ScreenGraph; endedBy: ExploreEnd; det
 type ActionEvent = { from: string; action: string; arrived: string };
 /** 방금 한 조작 */
 interface Done { screen: GraphScreen; action: GraphAction; before: View; event: ActionEvent; at: number; changed: boolean }
+/** 조작 없이 화면을 다시 보기 전에 보던 것 */
+interface Left { screen: GraphScreen; view: View }
 /** 늦게 뜬 화면을 잘못 적었을 수 있는 이동: missed 뒤에 아무 일이 없었고, 곧이어 한 blamed 가 to 를 연 것으로 적혔다 */
 interface Suspect { missed: Done; blamed: Done; to: string }
 /** 그림을 가져오는 일. 지금 있을 수도, 기기가 만드는 중일 수도 있다 */
@@ -274,7 +276,7 @@ class Explorer {
       this.log(`[${n}] ${current.id} --${action.label}--> 앱 밖`);
       // 뒤로 나갔으면 뒤로 돌아올 수 없다
       if (this.fast && action.id === BACK.id) return this.reopen([current.id]);
-      const back = await this.returnToApp();
+      const back = await this.returnToApp({ screen: current, view: before });
       // 처음 보는 화면으로 돌아왔으면, 앞에서 누른 것이 늦게 연 화면에서 나갔던 것이다: 그 이동으로 적는다. 적지 않으면 가는 길이 없는 화면이 된다
       if (!walking && previous && !previous.changed && previous.screen === current && previous.action.tool === 'tap' && at - previous.at < LATE_MS && back.visits === 1 && !('launch' in this.graph.history.at(-1)!)) {
         previous.event.arrived = back.id;
@@ -296,13 +298,14 @@ class Explorer {
    */
   private async cameLate(current: GraphScreen, previous: Done | undefined): Promise<GraphScreen> {
     this.stats.moved++;
+    const left = { screen: current, view: this.view! };
     const late = previous && previous.screen === current && previous.event.arrived === current.id && (!previous.changed || Date.now() - previous.at < LATE_MS) ? previous : undefined;
-    const arrived = await this.look(late ? current.depth + 1 : current.depth, late && { screen: late.screen, action: late.action, before: late.before });
+    const arrived = await this.look(late ? current.depth + 1 : current.depth, late && { screen: late.screen, action: late.action, before: late.before }, [], late ? undefined : left);
     if (arrived === current) { this.loose = true; return current; }
     const to = arrived?.id ?? OUTSIDE_APP;
     this.log(`${current.id}: 누르기 전에 화면이 바뀜 → ${arrived ? `${to} (${this.view!.title})` : '앱 밖'}${late ? `, '${late.action.label}' 이(가) 늦게 연 것` : ''}`);
     if (late) { late.event.arrived = to; this.move(current.id, to, late.action.id); this.streak.set(current.id, 0); }
-    if (!arrived) return this.returnToApp();
+    if (!arrived) return this.returnToApp(left);
     if (late) this.follow(late.action, to); else this.trail = [to];
     return arrived;
   }
@@ -412,25 +415,26 @@ class Explorer {
     this.graph.moves.push(move);
   }
 
-  private async returnToApp(): Promise<GraphScreen> {
+  /** left: 앱 밖으로 나가기 전에 보던 것. 대개 거기로 돌아온다 */
+  private async returnToApp(left: Left): Promise<GraphScreen> {
     const event = { from: OUTSIDE_APP, action: BACK.id, arrived: '' };
     this.graph.history.push(event);
     this.last = undefined;
     try { if (!await this.settled({ action: 'back' }, { loose: true })) await this.o.engine.session!.back(); } catch (err) { if (!isRefusal(err)) throw err; }
-    const screen = await this.look(99);
+    const screen = await this.look(99, undefined, [], left);
     event.arrived = screen?.id ?? OUTSIDE_APP;
     if (!screen) return this.fast ? this.reopen(this.trail) : this.launch(false);
     this.follow(BACK, screen.id);
     return screen;
   }
 
-  /** 앱 밖에서 앱을 끝내지 않고 앞으로 부른다: 끝냈다 띄우는 것(약 5초)보다 빠르고 보던 화면이 남는다. 그래도 밖이면 다시 띄운다 */
+  /** 앱 밖에서 앱을 끝내지 않고 앞으로 부른다: 끝냈다 띄우는 것(약 5초)보다 빠르고 보던 화면이 남는다. 뒤로 끝난 앱은 첫 화면부터 뜬다. 그래도 밖이면 다시 띄운다 */
   private async reopen(places: readonly string[]): Promise<GraphScreen> {
     const event = { from: OUTSIDE_APP, action: BACK.id, arrived: '' };
     this.last = undefined;
     this.seen = undefined;
     await this.o.engine.session!.open(this.o.app);
-    const screen = await this.look(99, undefined, [...places].reverse());
+    const screen = await this.look(99, undefined, [...[...places].reverse(), this.home]);
     if (!screen) return this.launch(false);
     event.arrived = screen.id;
     this.graph.history.push(event);
@@ -505,9 +509,9 @@ class Explorer {
 
   /**
    * 화면을 읽어 기록된 화면을 찾고, 처음이면 만든다. 앱 밖이면 undefined.
-   * places 는 이 조작으로 갈 것으로 짐작한 곳. acted 는 방금 한 조작: 모르는 화면이 스크롤 뒤이거나, 제목과 조작 대상이 거의 그대로면(팔로우 같은 켜고 끄기) 새 화면이 아니라 그 화면의 다른 모습이다
+   * places 는 이 조작으로 갈 것으로 짐작한 곳. left 는 조작 없이 다시 보는 화면(앱 밖에서 돌아왔거나 저절로 바뀌었다): 제목과 고른 탭이 같고 닮았으면 보던 화면이다. acted 는 방금 한 조작: 모르는 화면이 스크롤 뒤이거나, 제목과 조작 대상이 거의 그대로면(팔로우 같은 켜고 끄기) 새 화면이 아니라 그 화면의 다른 모습이다
    */
-  private async look(depth: number, acted?: { screen: GraphScreen; action: GraphAction; before: View }, places: ReadonlyArray<string | undefined> = []): Promise<GraphScreen | undefined> {
+  private async look(depth: number, acted?: { screen: GraphScreen; action: GraphAction; before: View }, places: ReadonlyArray<string | undefined> = [], left?: Left): Promise<GraphScreen | undefined> {
     const web = this.o.platform === 'web';
     let view!: View, picture: Picture | undefined, screen: GraphScreen | undefined;
     let stillAs = '';
@@ -533,7 +537,7 @@ class Explorer {
       if (screen && named && !screen.titles!.includes(view.title)) [twin, screen] = [screen, undefined]; // 버튼이 모두 같은 다른 주제
       if (!screen && acted && acted.screen.location === (view.location || undefined)) {
         const { tool } = acted.action;
-        if (tool === 'scroll' || ((tool === 'tap' || tool === 'type') && (sameScreenOtherState(acted.before, view, web) || (!web && pressed !== undefined && this.toggled(pressed, acted.before, view))))) {
+        if (tool === 'scroll' || ((tool === 'tap' || tool === 'type') && (sameScreenOtherState(acted.before, view, web) || repicked(acted.before, view) || (!web && pressed !== undefined && this.toggled(pressed, acted.before, view))))) {
           screen = acted.screen;
           this.alias(screen, view);
           // 처음 보는 상태는 나아간 것이다: 여러 번 골라야 넘어가는 첫 실행 화면을 미뤄 두지 않게
@@ -563,6 +567,7 @@ class Explorer {
         ?? (acted?.action.tool === 'tap' ? known([...[...this.trail].reverse(), ...arrow]).find((s) => s !== acted.screen && this.isSamePlace(view, s, acted.screen, LOOK_ALIKE)) : undefined)
         // 이름으로 연 화면은 어디서 열었든 그 이름의 화면이다. 그 사이 여러 주제를 팔로우했으면 버튼의 글자가 많이 다르다
         ?? (named ? this.graph.screens.find((s) => s !== acted!.screen && this.isSamePlace(view, s, undefined) && this.isKin(view, s, LOOK_ALIKE_OTHER_TITLE)) : undefined);
+      if (!screen && left && this.stayed(left, view)) screen = left.screen;
       if (screen) this.alias(screen, view);
     }
     if (!screen) {
@@ -640,6 +645,12 @@ class Explorer {
     // 떠난 화면도 제목이 같으면(창만 닫힌 것일 수 있다) 더 닮은 쪽이다
     const like = (s: GraphScreen): number => likeness(this.signatures.get(s.id)!, view.signature).labels;
     return like(to) >= alike && (!from?.titles!.includes(view.title) || like(to) > like(from));
+  }
+
+  /** 보던 화면인가: 제목이 같고 닮았거나, 있던 것의 일부만 먼저 왔다. 민 목록도 있어 처음 본 모습이 아니라 마지막에 본 모습과 견준다. 따로 적으면 가는 이동이 없는 화면이 된다 */
+  private stayed({ screen, view: was }: Left, view: View): boolean {
+    if (view.loading || screen.location !== (view.location || undefined) || tabOf(was) !== tabOf(view)) return false;
+    return (was.title === view.title && likeness(was.signature, view.signature).labels >= LOOK_ALIKE_OTHER_TITLE) || grew(view, was);
   }
 
   private alias(screen: GraphScreen, view: View): void { if (!screen.fingerprints.includes(view.fingerprint)) screen.fingerprints.push(view.fingerprint); }

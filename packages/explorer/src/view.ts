@@ -223,6 +223,16 @@ export function sameScreenOtherState(before: Pick<View, 'signature' | 'title'>, 
   return before.signature.size + after.signature.size - 2 * both <= MAX_STATE_DIFFERENCE || (resizes && samePage(before.signature, after.signature));
 }
 
+/**
+ * 고르기 단추(라디오)로 고른 것만 달라졌는가: 적힌 글자는 모두 그대로고 켜진 것이 다르다. Compose 의 고른 행은 누를 수 없어 역할까지 바뀌므로, 하나를 고르면 조작 대상 넷이 달라진 것으로 보인다.
+ * 고른 탭이 다르면 아니다(내용이 아직 넘어오지 않은 것일 수 있다)
+ */
+export function repicked(before: View, after: View): boolean {
+  if (before.title !== after.title || tabOf(before) !== tabOf(after) || before.selection.join('\n') === after.selection.join('\n')) return false;
+  const words = (v: View): string => [...new Set(v.elements.filter((e) => e.label && !e.does.includes('type')).map((e) => e.label))].sort().join('\n');
+  return words(before) === words(after);
+}
+
 /** before 에 있던 요소가 모두 남고 더 늘었는가 */
 export const grew = (before: Pick<View, 'elements'>, after: Pick<View, 'elements'>): boolean => {
   if (after.elements.length <= before.elements.length) return false;
