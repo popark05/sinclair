@@ -3,10 +3,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { OUTSIDE_APP, type ScreenGraph } from '@sinclair/protocol';
-import { cameBy, crashNode, firstPath, isBigMap, nodeOfProblem, problemOf, ScreenMap, weakSpots, type TestState } from '../src/index.ts';
+import { cameBy, crashNode, firstPath, isBigMap, leftOn, nodeOfProblem, problemOf, ScreenMap, weakSpots, type TestState } from '../src/index.ts';
 import { firstMoves, placeScreens, type Place } from '../src/screen-graph/map-layout.ts';
 import { zoomUnfolding, type Boxes } from '../src/screen-graph/layout.ts';
-import { untried } from '../src/screen-graph/model.ts';
 import { shopGraph } from './graph.ts';
 
 afterEach(cleanup);
@@ -144,11 +143,12 @@ describe('ScreenMap', () => {
   });
 
   it('카드의 말: 시작 화면, 새로 찾음, 안 눌러 본 버튼 수', () => {
-    const left = graph.screens.find((s) => untried(s).length)!;
-    show({ fresh: new Set([left.id]) });
+    // 하나는 아무것도 안 눌러 본 화면
+    const g: ScreenGraph = { ...graph, screens: graph.screens.map((s) => (s.id === orders.id ? { ...s, tried: [], actions: [{ id: 'tap:a', tool: 'tap', label: '환불 신청' }, ...s.actions] } : s)) }, left = orders;
+    show({ graph: g, fresh: new Set([left.id]) });
     const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? '');
     expect(names.filter((n) => n.includes('시작 화면'))).toHaveLength(1);
-    expect(names.find((n) => n.includes('새로 찾음'))).toContain(`안 눌러 본 버튼 ${untried(left).length}개`);
+    expect(names.find((n) => n.includes('새로 찾음'))).toContain(`안 눌러 본 버튼 ${leftOn(g, left.id).own.length}개`);
   });
 
   it('화면이 많으면 작은 네모로, 약한 곳만 이름이 붙는다', () => {
@@ -181,6 +181,26 @@ describe('ScreenMap', () => {
     expect(one.getAttribute('aria-label')).toContain('테스트가 실패했어요');
     zoom('축소', 12);
     expect(count()).toEqual([30, 0, 0]);
+  });
+
+  it('화면을 고르면 시작 화면부터 온 길이 이어지고, 나머지는 흐려진다', () => {
+    const { container, rerender } = show();
+    expect(container.querySelectorAll('.sm-dim')).toHaveLength(0);
+    const again = (selected: string) => rerender(<ScreenMap graph={troubled} imageUrl={() => undefined} selected={selected} onSelect={() => {}} onSelectProblem={() => {}} />);
+    again(orders.id);
+    const way = [graph.root, ...firstPath(graph, orders.id).map((m) => m.to)];
+    expect(way.length).toBeGreaterThan(2);
+    expect([...container.querySelectorAll('.sm-way')].map((c) => c.getAttribute('data-screen')).sort()).toEqual([...way].sort());
+    expect([...container.querySelectorAll('[data-way]')].map((c) => c.getAttribute('data-way')).sort()).toEqual(way.slice(1).sort());
+    expect(container.querySelectorAll('.sm-card.sm-dim').length).toBeGreaterThan(0);
+    expect(container.querySelector(`[data-screen="${orders.id}"]`)!.className).not.toContain('sm-dim');
+    // 앱이 꺼진 곳까지의 길도 같다
+    again('!0');
+    expect(container.querySelector('[data-way="!0"] .sm-line-bad')).toBeTruthy();
+    expect(container.querySelector('[data-way="!0"] text')!.textContent).toBe('주문 내역');
+    // 시작 화면에는 온 길이 없다
+    again(graph.root);
+    expect(container.querySelectorAll('.sm-dim, .sm-way')).toHaveLength(0);
   });
 
   it('순서: 준 것만 차례로, 누른 것의 이름과 함께. 같은 화면을 두 번 지나도 된다', () => {

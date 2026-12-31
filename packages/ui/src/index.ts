@@ -3,5 +3,7 @@ export { ScreenGraphView, type ScreenGraphViewProps } from './screen-graph/Scree
 export type { CompareMark, ImpactMark, ResultMark, ScreenMark } from './screen-graph/model.ts';
 export { isBigMap, MapMark, ScreenMap, ScreenShot, type FlowStep, type ScreenMapProps } from './screen-graph/ScreenMap.tsx';
 export { cameBy, crashNode, firstPath, nodeOfProblem, problemOf } from './screen-graph/map-layout.ts';
+export { leftOn, type Left } from './screen-graph/left.ts';
+export { saysNothing, shownName, shownNames, type ShownName } from './screen-graph/names.ts';
 export { weakSpots, type TestState, type WeakKind, type WeakSpot } from './screen-graph/weak.ts';
 export { actionLabel, GUESSED_FROM, movesOf, OUTSIDE_NAME, PROBLEM_TEXT, problemsOn, screenName, untried } from './screen-graph/model.ts';

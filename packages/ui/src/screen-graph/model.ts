@@ -18,10 +18,12 @@ export const otherTitles = (s: GraphScreen): string[] => (s.titles ?? []).filter
 export const screenName = (s: GraphScreen): string => { const n = otherTitles(s).length; return `${s.title || s.id}${n ? ` 외 ${n}개` : ''}`; };
 export const untried = (s: GraphScreen): GraphAction[] => { const done = new Set(s.tried); return s.actions.filter((a) => !done.has(a.id)); };
 
+/** 이름 없는 스크롤 영역에는 역할이 이름 대신 적힌다 */
+const NAMELESS_AREAS: ReadonlySet<string> = new Set(['', 'root', '페이지', 'webview', 'list', 'scrollable', 'group', 'view']);
 export function actionLabel(a: GraphAction): string {
   if (a.tool === 'back') return '뒤로';
   if (a.tool === 'type') return `입력: ${a.text ?? ''}`;
-  if (a.tool === 'scroll') return `스크롤: ${a.label.replace(/^scroll /, '')}`;
+  if (a.tool === 'scroll') { const what = a.label.replace(/^(scroll |(스크롤: ?)+)/, ''); return NAMELESS_AREAS.has(what) ? '화면 밀기' : `스크롤: ${what}`; }
   return a.label || '(이름 없음)';
 }
 

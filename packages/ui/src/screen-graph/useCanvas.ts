@@ -55,7 +55,7 @@ export function useCanvas({ boxes, boxesAt, focus, onMove, onPress, fit = (b, [w
   };
   const handlers = {
     onPointerDown(e: PointerEvent<HTMLDivElement>): void {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || e.ctrlKey) return; // Mac 의 Ctrl+클릭은 오른쪽 버튼이다
       const id = onMove && cardAt(e.target), box = id ? boxes.get(id) : undefined;
       drag.current = { ...(id && box ? { id, ox: box.x, oy: box.y } : { ox: view.x, oy: view.y }), sx: e.clientX, sy: e.clientY, moved: false };
     },

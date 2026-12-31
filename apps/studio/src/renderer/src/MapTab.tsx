@@ -1,10 +1,11 @@
 // 지도 탭: 탐색한 지도가 가운데 있고, 옆의 한 칸이 지금 하는 일에 따라 바뀐다(요약, 고른 화면, 오류 하나, 탐색 진행, 세션).
 // 탐색과 세션이 따로 탭이던 것을 여기로 합쳤다. 탐색하는 동안 지도가 그 자리에서 자란다.
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { Layout, LayoutContent, LayoutPanel, Stack, StackItem } from '@astryxdesign/core/Layout';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
 import { ButtonGroup } from '@astryxdesign/core/ButtonGroup';
+import { ContextMenu, type ContextMenuItemData, type ContextMenuOption } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -15,7 +16,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import type { GraphScreen } from '@sinclair/protocol';
-import { crashNode, isBigMap, nodeOfProblem, PROBLEM_TEXT, problemOf, ScreenMap, weakSpots } from '@sinclair/ui';
+import { crashNode, isBigMap, nodeOfProblem, PROBLEM_TEXT, problemOf, problemsOn, ScreenMap, shownName, untried, weakSpots } from '@sinclair/ui';
 import '@sinclair/ui/screen-map.css';
 import './map-tab.css';
 import { isStartApp, MAX_EXPLORE_STEPS, type SessionMapView, type StudioApi } from '../../shared/studio-ipc.ts';
@@ -169,6 +170,44 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
   const from = screen && open ? sessionStart(open, screen.id, avoiding) : undefined;
   const isBusy = state.running || isSessionRunning;
 
+  const sessionFrom = (at: typeof from): void => { if (at?.ok) { setStartAt({ map: open!.id, start: at.start }); front('session'); } };
+  const canExplore = summary?.resume?.appId === app && !missing;
+  const openTrace = (id: string): (() => void) | undefined => (tests?.failedRun[id] ? () => onOpenTrace(tests.failedRun[id]!) : undefined);
+
+  // 오른쪽 버튼 메뉴: 오른쪽 칸과 도구 막대에 있는 일만 그 자리에서. 할 수 없는 것은 까닭과 함께 흐리게
+  const fitRef = useRef<(() => void) | null>(null);
+  const [menuFor, setMenuFor] = useState<string>();
+  const openMenu = (e: MouseEvent<HTMLElement>): void => { const node = (e.target as Element).closest<HTMLElement>('[data-screen]')?.dataset.screen; setMenuFor(node); if (node !== undefined && node !== selected) select(node); };
+  /** Mac 의 Chromium 은 Shift+F10 으로 메뉴를 열지 않는다. 고른 자리의 가운데를 오른쪽 버튼으로 누른 것으로 바꾼다 */
+  const menuKey = (e: KeyboardEvent<HTMLElement>): void => {
+    if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return;
+    e.preventDefault();
+    const at = e.target as HTMLElement, r = at.getBoundingClientRect();
+    at.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, detail: 1, button: 2, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  };
+  const menuItems = (): ContextMenuOption[] => {
+    const item = (label: string, onClick: () => void, no = ''): ContextMenuItemData => ({ label, onClick, ...(no ? { isDisabled: true, description: no } : {}) });
+    const whole = (): void => { setFlow(undefined); select(undefined); };
+    const target = menuFor === undefined ? undefined : problemOf(menuFor), p = target === undefined ? undefined : graph?.problems?.[target], s = graph?.screens.find((x) => x.id === menuFor);
+    if (!graph || (!s && !p)) {
+      return [...(flowing ? [item('전체 흐름으로', whole)] : []), item(isSessionRunning ? '세션 보기' : '새 세션', () => { if (!isSessionRunning) setStartAt(undefined); front('session'); }),
+        state.running ? item('탐색 중지', () => void stop(), !state.id || state.stopping ? '지금 누르는 것까지만 하고 중지해요' : '') : item(resume ? '이어서 탐색' : '탐색 시작', () => pressStart(), missing), item('전체 보기', () => fitRef.current?.())];
+    }
+    const node = menuFor!, logOf = (i: number): ContextMenuItemData[] => (graph.problems?.[i]?.log ? [item('로그 보기', () => { select(crashNode(i)); setLog(i); })] : []);
+    const flowTo_ = item('여기까지 순서만 보기', () => showFlow(node), flow === node ? '이미 보고 있어요' : node === graph.root ? '시작 화면이에요' : '');
+    if (p) return [{ type: 'section', title: PROBLEM_TEXT[p.kind], items: [...logOf(target!), flowTo_, ...(p.from ? [item(`${shownName(graph, p.from)} 화면 보기`, () => select(p.from))] : [])] }];
+    const at = sessionStart(open!, node, avoiding), lost = at.ok ? '' : at.reason, busy = state.running ? '탐색이 돌고 있어요' : isSessionRunning ? '세션이 돌고 있어요' : '';
+    const trace = openTrace(node), logs = problemsOn(graph, node).flatMap((x) => logOf(graph.problems!.indexOf(x))).slice(0, 1);
+    return [
+      { type: 'section', title: shownName(graph, node), items: [
+        item('여기서 세션 시작', () => sessionFrom(at), busy || lost),
+        item('여기부터 탐색', () => pressStart({ only: node }), busy || (untried(s!).length ? missing || (canExplore ? lost : '위에 고른 앱의 화면 흐름이 아니에요') : '남은 버튼이 없어요')),
+        flowTo_,
+      ] },
+      ...(trace || logs.length ? [{ type: 'divider' as const }, ...(trace ? [item('트레이스 보기', trace)] : []), ...logs] : []),
+    ];
+  };
+
   const sessionPanel = (
     <Stack direction="vertical" gap={4} style={isSessionFront ? undefined : styles.hidden}>
       <PanelHead title="세션" onClose={api.graphs ? () => front(state.running ? 'explore' : 'home') : undefined} />
@@ -228,8 +267,10 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
             <StackItem size="fill" className="studio-map" style={styles.map}>
               {graph && (maps.listed || open) ? (
                 // 지도가 바뀌면 처음부터 다시 맞춘다. 자라는 동안은 그대로 둔다
-                <ScreenMap key={open.id || open.handle} graph={graph} imageUrl={imageUrl} selected={problem === undefined ? selected : nodeOfProblem(graph, problem)} onSelect={select} onSelectProblem={pickProblem} weak={weak}
+                <ContextMenu label="화면 흐름 메뉴" size="sm" className="studio-map-menu" menuWidth={240} items={menuItems()} onContextMenu={openMenu} onKeyDown={menuKey} data-map-menu="">
+                <ScreenMap key={open.id || open.handle} fitRef={fitRef} graph={graph} imageUrl={imageUrl} selected={problem === undefined ? selected : nodeOfProblem(graph, problem)} onSelect={select} onSelectProblem={pickProblem} weak={weak}
                   {...(last && 'arrived' in last && last.arrived ? { here: last.arrived } : {})} {...(fresh ? { fresh } : {})} {...(flowing ? { flow: flowing.steps } : {})} />
+                </ContextMenu>
               ) : nothing}
             </StackItem>
             {log !== undefined && graph?.problems?.[log] ? <LogSheet title={`${PROBLEM_TEXT[graph.problems[log]!.kind]} · 그 순간의 로그`} app={graph.app.id ?? ''} load={loadLog} onClose={() => setLog(undefined)} /> : null}
@@ -249,9 +290,9 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
               {isSessionFront ? null : graph && hasProblem ? <ProblemDetail key={selected} graph={graph} index={problem!} urls={urls} onClose={() => select(undefined)} onSelect={select} isLogOpen={log === problem} onLog={() => setLog((l) => (l === problem ? undefined : problem))} />
                 : graph && screen ? (
                   <ScreenDetail key={screen.id} graph={graph} screen={screen} image={urls[screen.id]} isBusy={isBusy} onClose={() => select(undefined)} onSelect={select} onProblem={pickProblem}
-                    noSession={from && !from.ok ? from.reason : undefined} onSession={() => { if (from?.ok) { setStartAt({ map: open!.id, start: from.start }); front('session'); } }}
-                    onExplore={summary?.resume?.appId === app && !missing ? () => pressStart({ only: screen.id }) : undefined} onFlow={flow === screen.id ? undefined : () => showFlow(screen.id)}
-                    test={tests?.states[screen.id]} onTrace={tests?.failedRun[screen.id] ? () => onOpenTrace(tests.failedRun[screen.id]!) : undefined} />
+                    noSession={from && !from.ok ? from.reason : undefined} onSession={() => sessionFrom(from)}
+                    onExplore={canExplore ? () => pressStart({ only: screen.id }) : undefined} onFlow={flow === screen.id ? undefined : () => showFlow(screen.id)}
+                    test={tests?.states[screen.id]} onTrace={openTrace(screen.id)} />
                 ) : base === 'explore' ? (
                   <>
                     <Exploring state={state} graph={graph} start={{ screens: before.ids.size, events: before.events, problems: before.problems }} only={before.only} isNew={before.isNew} avoid={avoidList(avoid).length} onClose={() => front('home')} onSelect={select} onProblem={pickProblem} />

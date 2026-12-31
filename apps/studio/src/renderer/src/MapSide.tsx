@@ -11,13 +11,15 @@ import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { XMarkIcon } from '@heroicons/react/24/outline';
-import { isGuess, OUTSIDE_APP, type GraphProblem, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
-import { actionLabel, cameBy, GUESSED_FROM, MapMark, movesOf, OUTSIDE_NAME, PROBLEM_TEXT, problemsOn, screenName, ScreenShot, untried, type TestState, type WeakKind, type WeakSpot } from '@sinclair/ui';
+import { isGuess, OUTSIDE_APP, type GraphAction, type GraphProblem, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { actionLabel, cameBy, firstPath, GUESSED_FROM, leftOn, MapMark, movesOf, OUTSIDE_NAME, PROBLEM_TEXT, problemsOn, saysNothing, ScreenShot, shownName, shownNames, untried, type TestState, type WeakKind, type WeakSpot } from '@sinclair/ui';
 import { endText, eventText, flowTo, goingText, labelOf, tapsTo } from './map-model.ts';
 import type { ExplorationState } from './useExploration.ts';
 
 const styles: Record<string, CSSProperties> = {
   shot: { width: 'calc(var(--spacing-10) * 3.6)', flexShrink: 0 },
+  tall: { width: 'calc(var(--spacing-10) * 4)', flexShrink: 0 },
+  crumb: { minWidth: 0, maxWidth: '100%' },
   baseline: { alignItems: 'baseline' },
   half: { flex: '1 1 0', minWidth: 0 },
   excerpt: { background: 'var(--color-neutral)', borderRadius: 'var(--radius-element)', font: '12px/1.5 ui-monospace, "SF Mono", Monaco, Consolas, monospace', overflowWrap: 'anywhere' },
@@ -43,7 +45,7 @@ const Big = ({ n, of }: { n: string | number; of: string }) => <Stack direction=
 
 export function ProblemRow({ graph, index, onOpen }: { graph: ScreenGraph; index: number; onOpen: (i: number) => void }) {
   const p = graph.problems![index]!, from = graph.screens.find((s) => s.id === p.from);
-  const where = !from ? (p.screen ? '앱을 켰을 때' : '어느 버튼에서 났는지 몰라요') : p.action ? `${screenName(from)}에서 ‘${labelOf(graph, from.id, p.action)}’` : `${screenName(from)}에 있을 때`;
+  const where = !from ? (p.screen ? '앱을 켰을 때' : '어느 버튼에서 났는지 몰라요') : p.action ? `${shownName(graph, from.id)}에서 ‘${labelOf(graph, from.id, p.action)}’` : `${shownName(graph, from.id)}에 있을 때`;
   return <ListItem label={PROBLEM_TEXT[p.kind]} description={`${where}${p.count > 1 ? ` · ${p.count}번` : ''}`} onClick={() => onOpen(index)} endContent={<ProblemMark problem={p} />} />;
 }
 const ProblemMark = ({ problem: p }: { problem: GraphProblem }) => <MapMark tone={isGuess(p) ? 'guess' : 'sure'} sign={isGuess(p) ? '?' : '!'} title={isGuess(p) ? '추측' : '확실한 오류'} />;
@@ -51,19 +53,21 @@ const ProblemMark = ({ problem: p }: { problem: GraphProblem }) => <MapMark tone
 const sure = (p: GraphProblem): number => (isGuess(p) ? 1 : 0);
 /** 확실한 것부터 */
 const problemOrder = (graph: ScreenGraph, from = 0): number[] => (graph.problems ?? []).map((_, i) => i).filter((i) => i >= from).sort((a, b) => sure(graph.problems![a]!) - sure(graph.problems![b]!) || a - b);
+/** 있는 것만 이어 한 줄로 */
+const describe = (...parts: Array<string | false | undefined>): { description?: string } => { const said = parts.filter(Boolean); return said.length ? { description: said.join(' · ') } : {}; };
 const ScreensLeft = ({ graph, max, onSelect }: { graph: ScreenGraph; max: number; onSelect: (screen: string) => void }) => {
-  const left = graph.screens.map((s) => ({ s, n: untried(s).length })).filter((x) => x.n).sort((a, b) => Number(!!a.s.outOfReach) - Number(!!b.s.outOfReach) || b.n - a.n);
-  return left.length ? <Part title="버튼이 남은 화면"><List density="compact">{left.slice(0, max).map(({ s, n }) => <ListItem key={s.id} label={screenName(s)} {...(s.outOfReach ? { description: '지금은 누를 수 없어요' } : {})} onClick={() => onSelect(s.id)} endContent={<MapMark tone="untried" sign={String(n)} title={`안 눌러 본 버튼 ${n}개`} />} />)}</List></Part> : null;
+  const names = shownNames(graph), left = graph.screens.map((s) => ({ s, n: leftOn(graph, s.id).own.length })).filter((x) => x.n).sort((a, b) => Number(!!a.s.outOfReach) - Number(!!b.s.outOfReach) || b.n - a.n);
+  return left.length ? <Part title="버튼이 남은 화면"><List density="compact">{left.slice(0, max).map(({ s, n }) => <ListItem key={s.id} label={names.get(s.id)!.name} {...describe(names.get(s.id)!.from, s.outOfReach && '지금은 누를 수 없어요')} onClick={() => onSelect(s.id)} endContent={<MapMark tone="untried" sign={String(n)} title={`안 눌러 본 버튼 ${n}개`} />} />)}</List></Part> : null;
 };
 
 export function Overview({ graph, onSelect, onProblem }: { graph: ScreenGraph; onSelect: (screen: string) => void; onProblem: (i: number) => void }) {
-  const all = graph.screens.reduce((n, s) => n + s.actions.length, 0), left = graph.screens.reduce((n, s) => n + untried(s).length, 0);
+  const all = graph.screens.reduce((n, s) => n + s.actions.length, 0), left = graph.screens.reduce((n, s) => n + untried(s).length, 0), shared = graph.screens.reduce((n, s) => n + leftOn(graph, s.id).shared.length, 0);
   return (
     <>
       <Stack direction="vertical" gap={2}>
         <Big n={left} of="안 눌러 본 버튼" />
         <ProgressBar label="눌러 본 버튼" isLabelHidden value={all - left} max={Math.max(1, all)} />
-        <Text type="supporting" color="secondary">화면 {graph.screens.length}개 · 버튼 {all}개 가운데 {all - left}개를 눌러 봤어요</Text>
+        <Text type="supporting" color="secondary">화면 {graph.screens.length}개 · 버튼 {all}개 가운데 {all - left}개를 눌러 봤어요{shared ? `. 남은 것 가운데 ${shared}개는 메뉴나 뒤로처럼 여러 화면에 똑같이 있어요` : ''}</Text>
       </Stack>
       <ScreensLeft graph={graph} max={5} onSelect={onSelect} />
       {graph.problems?.length ? <Part title="확인할 오류"><List density="compact">{problemOrder(graph).map((i) => <ProblemRow key={i} graph={graph} index={i} onOpen={onProblem} />)}</List></Part> : null}
@@ -87,13 +91,22 @@ export function WeakOverview({ graph, weak, filter, onFilter, onPick, hasTests }
           {row.map(([f, name]) => <SegmentedControlItem key={f} value={f} label={`${name} ${weakIn(weak, f).length}`} />)}
         </SegmentedControl>
       ))}
-      {shown.length ? <List density="compact" aria-label="약한 곳">{shown.map((w) => <ListItem key={w.node} label={w.title} description={w.reasons.map((r) => r.text).join(' · ')} onClick={() => onPick(w.node)} endContent={<MapMark tone={w.tone} sign={w.sign} />} />)}</List> : <Text color="secondary">여기에 드는 곳이 없어요</Text>}
+      {shown.length ? <List density="compact" aria-label="약한 곳">{shown.map((w) => <ListItem key={w.node} label={w.title} {...describe(w.from, ...w.reasons.map((r) => r.text))} onClick={() => onPick(w.node)} endContent={<MapMark tone={w.tone} sign={w.sign} isQuiet={!w.most} />} />)}</List> : <Text color="secondary">여기에 드는 곳이 없어요</Text>}
       <Collapsible defaultIsOpen={false} trigger={<Text type="supporting">약한 곳을 고르는 기준</Text>}>
-        <Text type="supporting" color="secondary">오류가 났거나, 테스트가 실패했거나 없거나, 안 눌러 본 버튼이 4개 이상인 화면이에요{hasTests ? '' : '. 이 화면 흐름으로 만든 테스트가 테스트 폴더에 없어서 지금은 테스트를 따지지 않아요'}</Text>
+        <Text type="supporting" color="secondary">오류가 났거나, 테스트가 실패했거나 없거나, 그 화면에만 있는 안 눌러 본 버튼이 4개 이상인 화면이에요. 노란색은 가장 많이 남은 다섯 곳이에요{hasTests ? '' : '. 이 화면 흐름으로 만든 테스트가 테스트 폴더에 없어서 지금은 테스트를 따지지 않아요'}</Text>
       </Collapsible>
     </>
   );
 }
+
+/** 한 번에 보일 버튼 수 */
+const OWN_ROWS = 8;
+/** 시작 화면부터 바로 앞 화면까지. 누르면 그 화면으로 */
+const Way = ({ graph, way, onSelect }: { graph: ScreenGraph; way: readonly string[]; onSelect: (screen: string) => void }) => (
+  <Stack as="nav" aria-label="온 길" direction="horizontal" gap={0} wrap="wrap" vAlign="center">
+    {way.map((id, i) => <Stack key={id} direction="horizontal" gap={0} vAlign="center" style={styles.crumb}>{i ? <Text type="supporting" color="secondary" aria-hidden="true">›</Text> : null}<Button label={shownName(graph, id)} size="sm" variant="ghost" onClick={() => onSelect(id)} /></Stack>)}
+  </Stack>
+);
 
 export interface ScreenDetailProps {
   graph: ScreenGraph; screen: GraphScreen; image: string | undefined; onClose: () => void; onSelect: (screen: string) => void; onProblem: (i: number) => void;
@@ -106,17 +119,24 @@ export interface ScreenDetailProps {
 export function ScreenDetail({ graph, screen: s, image, onClose, onSelect, onProblem, isBusy, onSession, noSession, onExplore, onFlow, test, onTrace }: ScreenDetailProps) {
   const [pointed, setPointed] = useState<string>();
   const left = untried(s), taps = tapsTo(graph, s.id), came = s.id === graph.root ? undefined : cameBy(graph, s.id), moves = movesOf(graph), problems = problemsOn(graph, s.id).map((p) => graph.problems!.indexOf(p));
-  const named = (id: string): string => { const x = graph.screens.find((y) => y.id === id); return x ? screenName(x) : id === OUTSIDE_APP ? OUTSIDE_NAME : id; };
+  const names = shownNames(graph), { name, from } = names.get(s.id)!, named = (id: string): string => (id === OUTSIDE_APP ? OUTSIDE_NAME : shownName(graph, id));
+  const { own, shared } = leftOn(graph, s.id), way = firstPath(graph, s.id).map((m) => m.from), [isAll, setAll] = useState(false);
+  // 화면 전체를 미는 조작을 두르면 그림이 통째로 칠해진다
+  const outline = own.filter((a) => a.tool !== 'scroll').map((a) => a.id), isTall = !!s.size && s.size.height > s.size.width * 1.4;
+  const row = (a: GraphAction): ReactNode => <ListItem key={a.id} label={actionLabel(a)} onMouseEnter={() => setPointed(a.id)} onMouseLeave={() => setPointed(undefined)} />;
   const around = [...moves.filter((m) => m.move.from === s.id && m.move.to !== s.id).map((m) => ({ m, sign: '→', other: m.move.to })), ...moves.filter((m) => m.move.to === s.id && m.move.from !== s.id).map((m) => ({ m, sign: '←', other: m.move.from }))];
-  const others = (s.titles ?? []).filter((t) => t !== s.title);
+  const others = (s.titles ?? []).filter((t) => !saysNothing(t) && t !== name && !name.startsWith(`${t} 외 `));
   return (
     <>
-      <PanelHead title={s.title || s.id} sub={[`방문 ${s.visits}번`, came && (came === 'after' || !taps) ? CAME[came] : taps ? `시작에서 ${taps}번 누르면 나와요` : CAME.root].join(' · ')} onClose={onClose} />
+      <PanelHead title={name} sub={[from, `방문 ${s.visits}번`, came && (came === 'after' || !taps) ? CAME[came] : taps ? `시작에서 ${taps}번 누르면 나와요` : CAME.root].filter(Boolean).join(' · ')} onClose={onClose} />
+      {way.length ? <Way graph={graph} way={way} onSelect={onSelect} /> : null}
       <Stack direction="vertical" gap={2}>
         <Button label="여기서 세션 시작" size="sm" variant="primary" width="100%" isDisabled={isBusy || !!noSession} onClick={onSession} />
         {noSession ? <Text type="supporting" color="secondary">여기서는 시작할 수 없어요: {noSession}</Text> : null}
-        {left.length && onExplore ? <Button label="여기부터 탐색" size="sm" variant="secondary" width="100%" isDisabled={isBusy || !!noSession} onClick={onExplore} /> : null}
-        {onFlow ? <Button label="여기까지 순서만 보기" size="sm" variant="secondary" width="100%" onClick={onFlow} /> : null}
+        <Stack direction="horizontal" gap={2} wrap="wrap">
+          {left.length && onExplore ? <StackItem size="fill"><Button label="여기부터 탐색" size="sm" variant="secondary" width="100%" isDisabled={isBusy || !!noSession} onClick={onExplore} /></StackItem> : null}
+          {onFlow ? <StackItem size="fill"><Button label="여기까지 순서만 보기" size="sm" variant="secondary" width="100%" onClick={onFlow} /></StackItem> : null}
+        </Stack>
       </Stack>
       {test === 'failed' || test === 'none' ? (
         <Stack direction="horizontal" gap={2} vAlign="center">
@@ -126,19 +146,22 @@ export function ScreenDetail({ graph, screen: s, image, onClose, onSelect, onPro
         </Stack>
       ) : null}
       {problems.length ? <List density="compact" aria-label="만난 오류">{problems.map((i) => <ProblemRow key={i} graph={graph} index={i} onOpen={onProblem} />)}</List> : null}
-      <Stack direction="horizontal" gap={3} vAlign="start">
-        <StackItem size="static" style={styles.shot}><ScreenShot screen={s} image={image} outline={left.map((a) => a.id)} pointed={pointed} /></StackItem>
-        <StackItem size="fill">
-          <Part title={left.length ? `안 눌러 본 버튼 ${left.length}개` : '남은 버튼이 없어요'}>
-            {left.length ? (
-              <>
-                {s.outOfReach ? <Text type="supporting" color="secondary">지난번에는 여기로 갈 길이 없거나 버튼이 보이지 않아 누르지 못했어요</Text> : null}
-                <List density="compact" aria-label="안 눌러 본 버튼">{left.map((a) => <ListItem key={a.id} label={actionLabel(a)} onMouseEnter={() => setPointed(a.id)} onMouseLeave={() => setPointed(undefined)} />)}</List>
-              </>
-            ) : <Text type="supporting" color="secondary">이 화면은 다 눌러 봤어요</Text>}
+      {/* 가로로 넓은 화면은 칸 너비로, 길쭉한 폰 화면은 목록 옆에 */}
+      <Stack direction={isTall ? 'horizontal' : 'vertical'} gap={3} {...(isTall ? { vAlign: 'start' as const } : {})}>
+        <StackItem size="static" style={isTall ? styles.tall : undefined}><ScreenShot screen={s} name={name} image={image} outline={outline} pointed={pointed} /></StackItem>
+        <StackItem size={isTall ? 'fill' : 'static'}>
+          <Part title={own.length ? `이 화면에서 안 눌러 본 버튼 ${own.length}개` : '이 화면의 버튼은 다 눌러 봤어요'}>
+            {left.length && s.outOfReach ? <Text type="supporting" color="secondary">지난번에는 여기로 갈 길이 없거나 버튼이 보이지 않아 누르지 못했어요</Text> : null}
+            {own.length ? <List density="compact" aria-label="안 눌러 본 버튼">{(isAll ? own : own.slice(0, OWN_ROWS)).map(row)}</List> : null}
+            {!isAll && own.length > OWN_ROWS ? <Button label={`${own.length - OWN_ROWS}개 더 보기`} size="sm" variant="ghost" onClick={() => setAll(true)} /> : null}
           </Part>
         </StackItem>
       </Stack>
+      {shared.length ? (
+        <Collapsible defaultIsOpen={false} trigger={<Text type="supporting">{`다른 화면에도 있는 버튼 ${shared.length}개`}</Text>}>
+          <List density="compact" aria-label="다른 화면에도 있는 버튼">{shared.map(row)}</List>
+        </Collapsible>
+      ) : null}
       {others.length ? <Text type="supporting" color="secondary">같은 종류의 화면: {others.join(', ')}</Text> : null}
       <Collapsible key={s.id} defaultIsOpen={false} trigger={<Text type="supporting">{`이동 ${around.length}개`}</Text>}>
         <List density="compact" aria-label="이 화면의 이동">
@@ -162,8 +185,8 @@ export function ProblemDetail({ graph, index, urls, onClose, onSelect, isLogOpen
       <Stack direction="horizontal" gap={2} vAlign="center"><ProblemMark problem={p} /><StackItem size="fill"><Text>{isGuess(p) ? '추측' : '확실한 오류'} · {WHY[p.by]}{p.count > 1 ? ` · ${p.count}번` : ''}</Text></StackItem></Stack>
       {at ? (
         <Stack direction="horizontal" gap={3} vAlign="start">
-          <StackItem size="static" style={both ? styles.half : styles.shot}><ScreenShot screen={at} image={urls[at.id]} tone="bad" outline={from && p.action ? [p.action] : []} /></StackItem>
-          {both ? <StackItem size="static" style={styles.half}><ScreenShot screen={shown} image={urls[shown.id]} /></StackItem> : null}
+          <StackItem size="static" style={both ? styles.half : styles.shot}><ScreenShot screen={at} name={shownName(graph, at.id)} image={urls[at.id]} tone="bad" outline={from && p.action ? [p.action] : []} /></StackItem>
+          {both ? <StackItem size="static" style={styles.half}><ScreenShot screen={shown} name={shownName(graph, shown.id)} image={urls[shown.id]} /></StackItem> : null}
         </Stack>
       ) : null}
       <Part title={from && p.action ? `‘${labelOf(graph, from.id, p.action)}’ 누른 순간` : '그 순간'}>
@@ -172,10 +195,10 @@ export function ProblemDetail({ graph, index, urls, onClose, onSelect, isLogOpen
       </Part>
       {order.length ? (
         <Part title="여기까지 누른 순서">
-          <List density="compact" listStyle="decimal">{order.map((o, i) => <ListItem key={i} label={o.label} description={screenName(o.screen)} />)}</List>
+          <List density="compact" listStyle="decimal">{order.map((o, i) => <ListItem key={i} label={o.label} description={shownName(graph, o.screen.id)} />)}</List>
         </Part>
       ) : null}
-      {at ? <Button label={`${screenName(at)} 화면 보기`} size="sm" variant="secondary" width="100%" onClick={() => onSelect(at.id)} /> : null}
+      {at ? <Button label={`${shownName(graph, at.id)} 화면 보기`} size="sm" variant="secondary" width="100%" onClick={() => onSelect(at.id)} /> : null}
     </>
   );
 }
@@ -186,9 +209,9 @@ export function Exploring({ state, graph, start, only, isNew, avoid, onClose, on
   const did = graph?.history.slice(start.events).slice(-DID_LINES).toReversed() ?? [], found = graph ? problemOrder(graph, start.problems) : [];
   return (
     <>
-      {state.running ? <PanelHead title={state.stopping ? '중지하고 있어요' : state.going ? '고른 화면으로 가고 있어요' : state.steps || chosen ? '탐색하고 있어요' : '앱을 켜고 있어요'} sub={state.going ? `${chosen ? `‘${screenName(chosen)}’까지 · ` : ''}${goingText(state.going)}` : chosen && `‘${screenName(chosen)}’에서 안 눌러 본 버튼을 눌러요`} leading={<Spinner size="sm" aria-label="탐색하는 중" />} />
+      {state.running ? <PanelHead title={state.stopping ? '중지하고 있어요' : state.going ? '고른 화면으로 가고 있어요' : state.steps || chosen ? '탐색하고 있어요' : '앱을 켜고 있어요'} sub={state.going ? `${chosen ? `‘${shownName(graph!, chosen.id)}’까지 · ` : ''}${goingText(state.going)}` : chosen && `‘${shownName(graph!, chosen.id)}’에서 안 눌러 본 버튼을 눌러요`} leading={<Spinner size="sm" aria-label="탐색하는 중" />} />
         : <PanelHead title={state.error ? '탐색이 멈췄어요' : state.done?.endedBy === 'stopped' ? '탐색을 멈췄어요' : isLost ? '고른 화면에 가지 못했어요' : '탐색이 끝났어요'} sub={endText(state, chosen && untried(chosen).length)} onClose={onClose} />}
-      {chosen && isLost ? <Button label={`${screenName(chosen)} 화면 보기`} size="sm" variant="secondary" width="100%" onClick={() => onSelect(chosen.id)} /> : null}
+      {chosen && isLost ? <Button label={`${shownName(graph!, chosen.id)} 화면 보기`} size="sm" variant="secondary" width="100%" onClick={() => onSelect(chosen.id)} /> : null}
       <Stack direction="vertical" gap={1}>
         <ProgressBar label="누른 횟수" isLabelHidden value={state.done && state.done.endedBy !== 'stopped' && !isLost ? state.max : state.steps} max={Math.max(1, state.max)} />
         <Text type="supporting" color="secondary" hasTabularNumbers>버튼 {state.steps}번 눌렀어요 · 최대 {state.max}번 · 누르지 않는 버튼 {avoid}개</Text>

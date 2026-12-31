@@ -1,7 +1,7 @@
 // 지도 탭의 계산(순수 함수): 이어서 할 지도, 탐색 상태의 말, 한 화면까지의 순서.
 import { OUTSIDE_APP, type GraphEvent, type ScreenGraph } from '@sinclair/protocol';
 import { pathTo, restartScreen } from '@sinclair/screen-graph/path';
-import { actionLabel, crashNode, firstPath, OUTSIDE_NAME, problemOf, screenName, type FlowStep } from '@sinclair/ui';
+import { actionLabel, crashNode, firstPath, OUTSIDE_NAME, problemOf, shownName, type FlowStep } from '@sinclair/ui';
 import type { GraphSummaryView } from '../../shared/studio-ipc.ts';
 import { whenText } from './labels.ts';
 import type { ExplorationState } from './useExploration.ts';
@@ -33,7 +33,7 @@ export function endText(s: ExplorationState, left: number | undefined): string {
 
 /** 한 일 한 줄: 누른 것과 그 뒤의 화면 */
 export function eventText(graph: ScreenGraph, e: GraphEvent): { did: string; after: string } {
-  const named = (id: string): string => (id === OUTSIDE_APP ? OUTSIDE_NAME : graph.screens.find((s) => s.id === id)?.title || id);
+  const named = (id: string): string => (id === OUTSIDE_APP ? OUTSIDE_NAME : shownName(graph, id));
   if ('launch' in e) return { did: '앱을 다시 켰어요', after: '' };
   const action = graph.screens.find((s) => s.id === e.from)?.actions.find((a) => a.id === e.action);
   return { did: e.action === 'back' || !action ? '뒤로 갔어요' : `‘${actionLabel(action)}’`, after: !e.arrived ? '' : e.arrived === e.from ? '같은 화면' : `→ ${named(e.arrived)}` };
@@ -47,7 +47,7 @@ export function sessionStart(open: { handle: string; graph: ScreenGraph }, scree
   if (!app.id || !s) return { ok: false, reason: '화면 흐름에 앱 id가 없어요' };
   const found = pathTo(graph, screen, { from: restartScreen(graph), avoid });
   if (!found.ok) return { ok: false, reason: found.reason };
-  return { ok: true, start: { handle, screen, title: s.title || s.id, appName: app.name ?? app.id, route: found.path.steps.filter((x) => x.tool !== 'scrollIntoView' && x.setup !== 'ready').map((x) => x.label), avoid } };
+  return { ok: true, start: { handle, screen, title: shownName(graph, s.id), appName: app.name ?? app.id, route: found.path.steps.filter((x) => x.tool !== 'scrollIntoView' && x.setup !== 'ready').map((x) => x.label), avoid } };
 }
 
 export interface Flow { title: string; sub: string; steps: FlowStep[] }
@@ -66,7 +66,7 @@ export function flowTo(graph: ScreenGraph, node: string): Flow {
     for (const m of path) put(m.action === undefined ? [] : [{ label: labelOf(graph, m.from, m.action), action: m.action }], m.to);
   }
   if (problem?.action && i !== undefined) put([{ label: labelOf(graph, target, problem.action), action: problem.action }], problem.kind === 'crash' ? crashNode(i) : problem.screen ?? target);
-  const named = (id: string): string => { const s = graph.screens.find((x) => x.id === id); return s ? screenName(s) : id; }, taps = steps.reduce((n, s) => n + s.acts.length, 0);
+  const named = (id: string): string => shownName(graph, id), taps = steps.reduce((n, s) => n + s.acts.length, 0);
   return { title: i !== undefined ? '앱이 꺼진 곳까지' : `${named(steps[0]!.node)}에서 ${named(node)}까지`, sub: taps ? `${taps}번 누르면 나와요` : '시작 화면이에요', steps };
 }
 /** 세션이 간 순서: 지도의 기록(history) 가운데 그 세션의 토막. 지도에 적지 않는 조작(글자 넣기 등)으로 넘어간 곳에는 누른 것의 이름이 없다 */

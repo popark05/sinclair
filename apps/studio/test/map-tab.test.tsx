@@ -49,6 +49,7 @@ const drawn = () => screen.findByRole('group', { name: /^화면 흐름/ });
 /** 지도의 카드 */
 const card = (title: string) => act(async () => { fireEvent.click(within(screen.getByRole('group', { name: /^화면 흐름/ })).getByRole('button', { name: new RegExp(`^${title}(,|$)`) })); });
 const by = (title: string) => graph.screens.find((s) => s.title === title)!;
+const leftHere = (g: ScreenGraph, id: string): number => { const s = g.screens.find((x) => x.id === id)!; return s.actions.filter((a) => !s.tried.includes(a.id)).length; };
 /** 지어낸 오류 둘: 버튼을 누르다 죽은 것과 오류로 보이는 화면 */
 const [me, orders] = [by('내 정보'), by('주문 내역')], toOrders = graph.moves.find((m) => m.from === me.id && m.to === orders.id)!.action;
 const troubled: ScreenGraph = { ...graph, problems: [
@@ -59,7 +60,7 @@ const troubled: ScreenGraph = { ...graph, problems: [
 const big: ScreenGraph = (() => {
   const copy = (id: string, i: number): string => (graph.screens.some((s) => s.id === id) ? `${id}x${i}` : id);
   const parts = [0, 1, 2].map((i) => ({
-    screens: graph.screens.map((s) => ({ ...s, id: copy(s.id, i), title: `${s.title}${i ? ` ${i + 1}` : ''}`, titles: [], ...(i === 2 && s.id === me.id ? { tried: [] } : {}) })),
+    screens: graph.screens.map((s) => ({ ...s, id: copy(s.id, i), title: `${s.title}${i ? ` ${i + 1}` : ''}`, titles: [], ...(i === 2 && s.id === me.id ? { actions: s.actions.map((a) => (a.tool === 'back' ? a : { ...a, label: `${a.label} 셋째` })), tried: [] } : {}) })),
     moves: graph.moves.map((m) => ({ ...m, from: copy(m.from, i), to: copy(m.to, i) })),
   }));
   const links = [1, 2].map((i) => ({ ...graph.moves[0]!, from: copy(graph.root, i - 1), action: graph.screens.find((s) => s.id === graph.root)!.actions[i]!.id, to: copy(graph.root, i) }));
@@ -276,6 +277,64 @@ describe('고른 것', () => {
     await press('← 전체 흐름으로');
     expect(screen.getByRole('button', { name: /^내 정보/ })).toBeTruthy();
     expect(within(side()).queryByRole('heading', { name: '주문 내역' })).toBeNull();
+  });
+
+  it('화면: 온 길을 거슬러 가고, 이 화면의 버튼과 여러 화면에 있는 버튼을 나눠 보인다. 이름은 보이는 것만 바뀐다', async () => {
+    const odd: ScreenGraph = { ...graph, screens: graph.screens.map((s) => (s.id === orders.id ? { ...s, title: '본문 바로가기', titles: ['본문 바로가기'], tried: [] } : s)) };
+    const { api, calls } = fake({ load: async (id) => ({ handle: `h-${id}`, graphId: GRAPH_ID, graph: odd }) });
+    render(map(api));
+    await drawn();
+    await card('주문 내역'); // 눌러서 온 버튼의 이름
+    expect(within(side()).getByRole('heading', { name: '주문 내역' })).toBeTruthy();
+    expect(side().textContent).not.toContain('본문 바로가기');
+    expect(within(side()).queryByRole('list', { name: '안 눌러 본 버튼' })?.textContent ?? '').not.toContain('뒤로');
+    await press(/^다른 화면에도 있는 버튼 \d+개/);
+    expect(within(side()).getByRole('list', { name: '다른 화면에도 있는 버튼' }).textContent).toContain('뒤로');
+    await press('여기부터 탐색');
+    expect(calls).toContainEqual(['explore', expect.objectContaining({ only: orders.id })]); // 화면은 id 로 넘긴다
+    await card('주문 내역');
+    const way = within(side()).getByRole('navigation', { name: '온 길' });
+    expect(within(way).getAllByRole('button').map((b) => b.textContent)).toEqual(['관심사 고르기', '오늘의 상품', '내 정보']);
+    await act(async () => { fireEvent.click(within(way).getByRole('button', { name: '내 정보' })); });
+    expect(within(side()).getByRole('heading', { name: '내 정보' })).toBeTruthy();
+  });
+
+  it('오른쪽 버튼 메뉴: 그 자리에서 할 수 있는 일만, 할 수 없는 것은 까닭과 함께', async () => {
+    const { api, calls } = fake({ load: async (id) => ({ handle: `h-${id}`, graphId: GRAPH_ID, graph: troubled }) });
+    render(map(api));
+    await drawn();
+    const flow = () => screen.getByRole('group', { name: /^화면 흐름/ });
+    const at = (name: RegExp) => within(flow()).getByRole('button', { name });
+    const open = (el: Element) => act(async () => { fireEvent.contextMenu(el, { button: 2, clientX: 30, clientY: 30 }); });
+    // jsdom 은 popover 를 숨은 것으로 본다
+    const items = () => within(screen.getByRole('menu', { name: '화면 흐름 메뉴', hidden: true })).getAllByRole('menuitem', { hidden: true });
+    const texts = () => items().map((i) => i.textContent);
+    const choose = (name: string) => act(async () => { fireEvent.click(items().find((i) => i.textContent!.startsWith(name))!); });
+    await open(at(/^주문 내역,/));
+    expect(within(side()).getByRole('heading', { name: '주문 내역' })).toBeTruthy(); // 고르기도 한다
+    expect(texts()).toEqual([expect.stringMatching(/^여기서 세션 시작/), expect.stringMatching(/^여기부터 탐색/), '여기까지 순서만 보기']);
+    await choose('여기까지 순서만 보기');
+    expect(screen.getByText(/에서 주문 내역까지$/)).toBeTruthy();
+    await open(flow());
+    expect(texts()).toEqual(['전체 흐름으로', '새 세션', '이어서 탐색', '전체 보기']);
+    await choose('전체 흐름으로');
+    // 시작 화면까지의 순서는 없다: 눌러도 그대로
+    await open(at(/시작 화면/));
+    const no = items().find((i) => i.textContent!.startsWith('여기까지 순서만 보기'))!;
+    expect([no.textContent, no.getAttribute('aria-disabled')]).toEqual(['여기까지 순서만 보기시작 화면이에요', 'true']);
+    await act(async () => { fireEvent.click(no); });
+    expect(screen.queryByText(/까지$/)).toBeNull();
+    // 앱이 꺼진 곳
+    await open(at(/^내 정보에서 앱이 꺼졌어요/));
+    expect(texts()).toEqual(['로그 보기', '여기까지 순서만 보기', '내 정보 화면 보기']);
+    await choose('로그 보기');
+    expect(await screen.findByRole('region', { name: '그 순간의 로그' })).toBeTruthy();
+    // 키보드: Mac 은 Shift+F10 으로 저절로 열리지 않는다
+    const me_ = at(/^내 정보(,|$)/);
+    await act(async () => { me_.focus(); fireEvent.keyDown(me_, { key: 'F10', shiftKey: true }); });
+    expect(texts()[0]).toMatch(/^여기서 세션 시작/);
+    await choose('여기부터 탐색');
+    expect(calls.filter((c) => (c as string[])[0] === 'explore').length).toBe(leftHere(troubled, me.id) ? 1 : 0);
   });
 
   it('오류: 확실한 것부터. 어디서 무엇을 눌렀는지와 로그 전체가 지도 아래에 열린다', async () => {
