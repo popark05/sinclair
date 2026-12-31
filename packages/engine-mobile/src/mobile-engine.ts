@@ -807,6 +807,12 @@ export function createMobileEngine(rpc: DeviceRpc, options: MobileEngineOptions)
         else { await button('home'); await settleAfter(before); }
       },
       back: async () => { assertOpen(); const before = await dump(); assertUncovered(before); await button('back'); await settleAfter(before); },
+      // 앱에서 누르면 홈 화면의 마지막에 보던 페이지로 가고, 홈 화면에서 한 번 더 누르면 첫 페이지로 간다
+      home: async () => {
+        assertOpen();
+        lastApp = undefined;
+        for (let i = 0; i < 2; i++) { const before = await dump(); await button('home'); await settleAfter(before); }
+      },
       restart: async (target) => {
         assertOpen();
         const appId = appOrThrow(target, 'restart');

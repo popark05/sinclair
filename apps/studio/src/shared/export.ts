@@ -1,4 +1,5 @@
 // 코드로 내보내기(studio 06): 에이전트 세션 → *.sinclair.ts.
+// - 시작: app.restart(앱), 홈 화면에서 시작한 세션은 app.home().
 // - 자연어: app.restart(앱을 알면 — 세션이 시작된 그 앱의 처음 화면에서 시작, 앞 테스트가 남긴 상태를 버린다) + agent.act(목표) + 참이었던 판정의 agent.assert. 녹화 캐시에 저장하면 첫 실행부터 모델 없이 재생된다.
 // - 결정적: 녹화 액션(성공한 툴 호출)을 그 턴의 화면에서 하나로 정해진 locator 로 — tap·type·press('Enter'), 스크롤·back 은 주석·app.back.
 //   문장 판정은 그대로 agent.assert, 요소 판정(studio 09)은 expect(locator).toX(...) — 요소 판정만이면 판정까지 모델 없이 돈다.
@@ -28,8 +29,11 @@ export function exportTest(rec: SessionExportInput, opts: ExportOptions): string
 
   // 화면 그래프의 화면에서 시작한 세션(studio-graph 06): 그때 간 길을 그대로 간 뒤에. 앱도 그 그래프의 것
   const from = rec.result?.from, app = from?.app ?? opts.appId;
+  // 홈 화면에서 시작한 세션: 고른 앱이 있어도 첫 조작은 홈 화면의 것이다. 홈 화면 앱은 app.restart 로 켤 수 있는 앱이 아니다(실기 SM-F936N)
+  const home = !from && rec.result?.startHome;
   const begin = (): void => {
-    if (app) { fixtures.add('app'); lines.push(`  await app.restart(${jsString(app)});`); }
+    if (home) { fixtures.add('app'); lines.push('  await app.home();'); }
+    else if (app) { fixtures.add('app'); lines.push(`  await app.restart(${jsString(app)});`); }
     if (!from) return;
     fixtures.add('screen');
     if (from.code.some((c) => c.startsWith('expect('))) fixtures.add('expect');

@@ -106,6 +106,9 @@ const freePort = (): Promise<number> => new Promise((resolve, reject) => {
 });
 const noUsb: UsbmuxClient = { async listDevices() { return []; }, async connect() { throw new Error('usbmux 를 쓰지 않음'); }, async listen() { return () => {}; } };
 
+/** 홈 화면. 앱이 아니라 켜거나 끄지 않고, 켜 달라면 홈으로 간다 */
+const SPRINGBOARD = 'com.apple.springboard';
+
 export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & { foregroundApp(id: string): Promise<string | undefined>; close(): Promise<void> } {
   const usbmux = opts.usbmux === false ? noUsb : opts.usbmux ?? createUsbmuxClient();
   const sims = opts.simulators;
@@ -334,10 +337,12 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       await (await runner(udid)).button(name);
     },
     async launchApp(udid, appId) {
+      if (appId === SPRINGBOARD) return (await runner(udid)).button('home');
       if ((await appInstalled(udid, appId)) === false) throw new RpcError(RPC_ERRORS.invalidParams, `설치되지 않은 앱: ${appId}`);
       await repeatable(udid, (r) => r.app('launch', appId));
     },
     async terminateApp(udid, appId) {
+      if (appId === SPRINGBOARD) return;
       if ((await appInstalled(udid, appId)) === false) return; // 없는 앱은 이미 종료된 것과 같다
       await repeatable(udid, (r) => r.app('terminate', appId));
     },

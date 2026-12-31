@@ -148,6 +148,8 @@ export interface Engine {
     shown?(): Promise<boolean>;
   };
   session?: { open(target?: string): Promise<void>; back(): Promise<void>; /** target(앱 id) 을 종료하고 다시 띄운다. 없으면 엔진의 기본 앱 */ restart(target?: string): Promise<void>;
+    /** 폰의 홈 화면 첫 페이지로 간다(선택). 앱은 종료하지 않는다. 홈 화면이 없는 엔진(웹)은 구현하지 않는다 */
+    home?(): Promise<void>;
     /** 앱 데이터를 지우고 처음 설치한 상태로 다시 띄운다(target 이 없으면 엔진의 기본 앱). permissions 는 띄우기 전에 맞춘다. 데이터를 지울 수 없는 기기면 아무것도 바꾸지 않고 unsupported-action */
     reset(target?: string, options?: { permissions?: AppPermissions }): Promise<void>;
     /** 앱을 종료하고 권한을 맞춘 뒤 다시 띄운다(선택). 데이터는 그대로. 못 맞추는 권한·상태는 unsupported-action */

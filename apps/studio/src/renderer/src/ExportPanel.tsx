@@ -111,7 +111,8 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel, onOpenS
         {api.tests ? <Button label="테스트로 저장" size="sm" variant="primary" onClick={() => void saveToTests()} /> : <Button label="파일로 저장" size="sm" variant="primary" onClick={() => void saveToFile()} />}
         <MoreMenu label="다른 방법" size="sm" items={items} alignment="end" />
       </Stack>
-      {!record.result?.freshStart ? <Text type="supporting" color="secondary">이 세션은 앱의 처음 화면에서 시작하지 않았어요. 저장한 테스트는 처음 화면에서 시작하니 어긋날 수 있어요. ‘앱 처음부터 시작’을 켜고 다시 실행하면 맞아요</Text> : null}
+      {record.result?.startHome && !record.result.from ? <Text type="supporting" color="secondary">홈 화면에서 시작한 세션이에요. 저장한 테스트는 홈 화면의 첫 페이지에서 시작해요. 다른 페이지나 앱 목록에서 시작했다면 어긋날 수 있어요</Text>
+        : !record.result?.freshStart ? <Text type="supporting" color="secondary">이 세션은 앱의 처음 화면에서 시작하지 않았어요. 저장한 테스트는 처음 화면에서 시작하니 어긋날 수 있어요. ‘앱 처음부터 시작’을 켜고 다시 실행하면 맞아요</Text> : null}
       {status ? (
         <Stack as="output" direction="horizontal" gap={2} style={{ alignItems: 'center' }}>
           <OutcomeIcon outcome="ok" /><Text type="supporting">{status}</Text>

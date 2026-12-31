@@ -76,6 +76,7 @@ async function agentStatus(): Promise<AgentStatus> {
 }
 const sessions = createSessionManager({
   engineFor: (deviceId) => engineFor(deviceId),
+  onHome: async (deviceId) => (await devices()).onHome(deviceId),
   agent,
   emit: (sessionId, payload) => send({ type: 'event', event: { kind: 'session', sessionId, payload } }),
 });

@@ -556,6 +556,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       app: {
         open: (target) => session('open', target),
         back: () => session('back'),
+        home: () => session('home'),
         restart: (target?: string) => session('restart', target),
         openUrl: (url) => session('openUrl', url),
         reset: async (target, o) => { await traceIdle(); await sessionOf(engine).reset(target, o); },
@@ -754,12 +755,16 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       return end(finish(blocked ? 'blocked' : 'failed', error, cache));
     }
 
-    async function session(kind: 'open' | 'back' | 'restart' | 'openUrl', target?: string, on: Engine = engine): Promise<void> {
+    async function session(kind: 'open' | 'back' | 'home' | 'restart' | 'openUrl', target?: string, on: Engine = engine): Promise<void> {
       // app.* 는 스텝이 아니라 게이트를 거치지 않는다 — 앞 스텝의 트레이스 화면 캡처가 이 동작과 섞이지 않게 여기서 기다린다
       await traceIdle();
       const s = sessionOf(on);
       if (kind === 'open') await s.open(target);
       else if (kind === 'back') await s.back();
+      else if (kind === 'home') {
+        if (!s.home) throw new EngineError('unsupported-action', `엔진 ${on.name} 에는 홈 화면이 없다`);
+        await s.home();
+      }
       else if (kind === 'openUrl') {
         if (!s.openUrl) throw new EngineError('unsupported-action', `엔진 ${on.name} 은 URL 을 열 수 없다`);
         await s.openUrl(target!);

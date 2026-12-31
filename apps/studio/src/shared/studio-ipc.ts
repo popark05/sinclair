@@ -118,6 +118,8 @@ export interface SessionResult { ok: boolean; summary?: string; reason?: string;
   startApp?: string;
   /** 앱을 처음 상태로 다시 띄운 뒤 시작했다(내보낸 테스트의 app.restart 와 같은 시작 화면) */
   freshStart?: boolean;
+  /** 폰의 홈 화면에서 시작했다(내보낸 테스트는 app.home() 으로 시작한다) */
+  startHome?: boolean;
   /** 화면 그래프의 화면까지 간 뒤 시작했다 */
   from?: SessionFrom;
   /** 에이전트가 blocked 로 멈춤(agent-secrets): 사유와 필요한 비밀값 이름 */

@@ -1,7 +1,7 @@
 // 에이전트 세션(studio 05): 고른 기기의 엔진에서 runAct(실제 모델)를 돌리고 턴·끝을 이벤트로 밀어 보낸다. 중지는 AbortSignal, 판정은 judgeAssert.
 // 녹화(recording)는 결과에 실어 내보내기(06)가 쓴다 — 저장소에 쓰는 것은 내보낼 때.
 import { randomUUID } from 'node:crypto';
-import { runAct, judgeAssert, SecretBox, type AppNotes, type AgentTurn, type PiiFilter, type StepExecutor, type VisionOptions } from '@sinclair/agent';
+import { isLauncherPackage, runAct, judgeAssert, SecretBox, type AppNotes, type AgentTurn, type PiiFilter, type StepExecutor, type VisionOptions } from '@sinclair/agent';
 import type { Engine, SemanticNode } from '@sinclair/protocol';
 import { findNode, uniqueLocator } from '../shared/locators.ts';
 import { createScreen, expect as expectOn, type Locator, type Screen } from '@sinclair/runner';
@@ -15,6 +15,8 @@ export interface SessionDeps {
   engineFor: (deviceId: string) => Promise<Engine>;
   /** 실행기(모델). 못 만들면 사유로 던진다 */
   agent: () => Promise<SessionAgent>;
+  /** 그 기기의 앞 화면이 홈 화면인가(없으면 묻지 않는다) */
+  onHome?: (deviceId: string) => Promise<boolean>;
   emit: (sessionId: string, event: SessionEvent) => void;
   /** 화면 그래프의 길을 가며 기다리는 상한(테스트용) */
   walk?: Pick<WalkOptions, 'waitMs' | 'passMs'>;
@@ -90,8 +92,10 @@ export function createSessionManager(deps: SessionDeps) {
             if (!engine.session) throw new Error('처음부터 시작하지 못함: 이 엔진은 앱을 다시 띄울 수 없음');
             await engine.session.restart(opts.restartApp).catch((err: unknown) => { throw new Error(`처음부터 시작하지 못함(${opts.restartApp}): ${err instanceof Error ? err.message : String(err)}`); });
           }
+          // 앱을 다시 띄웠으면 그 앱에서 시작한다. 기기에 묻는 것이 실패해도 세션은 한다
+          const startHome = !from && (opts.restartApp ? isLauncherPackage(opts.restartApp) : await (deps.onHome?.(deviceId) ?? Promise.resolve(false)).catch(() => false));
           const r = await runAct(engine, goal, { executor: agent.executor, ...(agent.pii ? { pii: agent.pii } : {}), ...(agent.vision ? { vision: agent.vision } : {}), signal: ac.signal, ...(secrets ? { secrets } : {}), ...(opts.appNotes ? { appNotes: opts.appNotes } : {}), onTurn: (t, index, observed) => deps.emit(sessionId, { type: 'turn', index, turn: toTurnView(t, observed) }), ...(agent.maxTurns !== undefined ? { maxTurns: agent.maxTurns } : {}), ...(agent.timeoutMs !== undefined ? { timeoutMs: agent.timeoutMs } : {}) });
-          result = { ok: r.ok, turns: r.turns, modelCalls: r.modelCalls, ...(r.summary ? { summary: r.summary } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.usage ? { inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens } : {}), ...(r.recording ? { recording: r.recording } : {}), ...(r.startApp ? { startApp: r.startApp } : {}), ...(opts.restartApp || from ? { freshStart: true } : {}), ...(from ? { from } : {}), ...(r.blocked ? { blocked: r.blocked } : {}) };
+          result = { ok: r.ok, turns: r.turns, modelCalls: r.modelCalls, ...(r.summary ? { summary: r.summary } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.usage ? { inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens } : {}), ...(r.recording ? { recording: r.recording } : {}), ...(r.startApp ? { startApp: r.startApp } : {}), ...(opts.restartApp || from ? { freshStart: true } : {}), ...(startHome ? { startHome: true } : {}), ...(from ? { from } : {}), ...(r.blocked ? { blocked: r.blocked } : {}) };
         } catch (err) {
           result = { ok: false, reason: err instanceof Error ? err.message : String(err), turns: 0, modelCalls: 0 };
         } finally {

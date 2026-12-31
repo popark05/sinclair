@@ -528,6 +528,9 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
     const sh = async (cmd: string) => (await dadbFor(id).shell(cmd)).output;
     return parseForegroundApp(await sh('dumpsys activity activities | grep -m1 -E "topResumedActivity=|mResumedActivity:"')) ?? parseForegroundApp(await sh('dumpsys window | grep -m1 mCurrentFocus='));
   };
+  /** 이 폰의 기본 홈 화면 앱(패키지). 정하지 않았으면 undefined */
+  const homeApp = async (id: string): Promise<string | undefined> =>
+    /^([\w.]+)\/\S+\s*$/m.exec(await run(id, 'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'))?.[1];
   const keyboardShown = async (id: string): Promise<boolean | undefined> => {
     const m = /\bmInputShown=(true|false)\b/.exec(await run(id, 'dumpsys input_method'));
     return m ? m[1] === 'true' : undefined;
@@ -697,7 +700,13 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
       return parseScreenState(await sh('dumpsys power | grep -m1 mWakefulness='), await sh('dumpsys window | grep -m1 -E "mDreamingLockscreen=|isStatusBarKeyguard="'));
     },
     // appId 만 받으므로 액티비티 이름이 필요한 `am start -n` 대신 런처 카테고리로 여는 monkey 를 쓴다.
-    launchApp: (id, appId) => runActivityManager(id, `monkey -p ${shellQuote(appId)} -c android.intent.category.LAUNCHER 1`),
+    // 홈 화면 앱은 그 카테고리의 화면이 없을 수 있다(실기 SM-F936N): 지금 폰의 홈 화면 앱이면 홈으로 가는 것이 그 앱을 여는 것이다
+    launchApp: async (id, appId) => {
+      try { await runActivityManager(id, `monkey -p ${shellQuote(appId)} -c android.intent.category.LAUNCHER 1`); } catch (err) {
+        if ((await homeApp(id).catch(() => undefined)) !== appId) throw err;
+        await input(id, `keyevent ${BUTTON_KEYCODES.home}`);
+      }
+    },
     terminateApp: (id, appId) => stopApp(id, appId),
     openUrl: (id, url) => runActivityManager(id, `am start -W -a android.intent.action.VIEW -d ${shellQuote(url)}`),
     clearApp: async (id, appId) => { await clearAndroidApp((c) => dadbFor(id).shell(c), appId); await stopApp(id, appId); },

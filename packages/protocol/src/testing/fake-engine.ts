@@ -10,6 +10,8 @@ export interface FakeEngineOptions {
   onScroll?: (node: SemanticNode, arg: string | undefined, engine: FakeEngine) => SemanticNode | void;
   /** session.open(target) 이 띄우는 화면(앱 id → 시작 화면). 없는 target 은 root 로 돌아간다. */
   screens?: Record<string, SemanticNode>;
+  /** session.home() 이 보이는 화면. 없으면 빈 홈 화면 */
+  homeScreen?: SemanticNode;
 }
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -149,6 +151,7 @@ export class FakeEngine implements Engine {
   readonly session = {
     open: async (target?: string): Promise<void> => { this.assertOpen(); this.sessionCalls.push('open'); this.sessionTarget = target; this.root = this.screenFor(target); },
     back: async (): Promise<void> => { this.assertOpen(); this.sessionCalls.push('back'); this.root = this.screenFor(this.sessionTarget); },
+    home: async (): Promise<void> => { this.assertOpen(); this.sessionCalls.push('home'); this.root = clone(this.options.homeScreen ?? { ref: '@home', role: 'root' }); },
     restart: async (target?: string): Promise<void> => { this.assertOpen(); this.sessionCalls.push('restart'); if (target !== undefined) this.sessionTarget = target; this.root = this.screenFor(this.sessionTarget); },
     openUrl: async (url: string): Promise<void> => {
       this.assertOpen();

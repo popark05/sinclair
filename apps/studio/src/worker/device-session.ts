@@ -21,6 +21,8 @@ export interface DeviceConnection {
   rpc?: DeviceRpc;
   listDevices(): Promise<StudioDevice[]>;
   foregroundApp(deviceId: string): Promise<string | null>;
+  /** 앞 화면이 홈 화면 앱인가. 기기가 모르면 거짓(iOS 는 홈 화면과 모르는 앱을 똑같이 '앱 없음' 으로 알려 늘 거짓) */
+  onHome(deviceId: string): Promise<boolean>;
   snapshot(deviceId: string): Promise<StudioSnapshot>;
   tap(deviceId: string, x: number, y: number): Promise<void>;
   swipe(deviceId: string, from: { x: number; y: number }, to: { x: number; y: number }, durationMs: number): Promise<void>;
@@ -41,16 +43,19 @@ const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(
 const toStudioDevice = (d: DeviceInfo): StudioDevice => ({ id: d.id, platform: d.platform, model: d.model, osVersion: d.osVersion, state: d.state, ...(d.stateDetail ? { stateDetail: d.stateDetail } : {}), ...(d.helper ? { helper: d.helper.state } : {}), ...(d.inUse ? { inUse: true } : {}) });
 
 function over(rpc: DeviceRpc, connection: ConnectionInfo, close: () => Promise<void>, openStream?: DeviceConnection['openStream']): DeviceConnection {
+  const askForeground = async (deviceId: string): Promise<string | null | undefined> =>
+    (await (rpc.call('device.apps.foreground', { deviceId }) as Promise<ForegroundAppResult>).catch(() => undefined))?.appId;
   return {
     connection, rpc, close, ...(openStream ? { openStream } : {}),
     listDevices: async () => ((await rpc.call('devices.list', {})) as DeviceInfo[]).map(toStudioDevice),
     // 기기에 직접 묻고(화면 트리에 resource-id 가 없는 앱도), 모르거나 구버전 데몬(메서드 없음)이면 화면 트리의 resource-id 패키지로.
     // 홈 화면 런처는 앱이 아니다: 앱 id 로 채우면 세션·내보내기가 app.restart(런처)로 시작하고 Cycle 은 실행 실패(실기 SM-N981N)
     foregroundApp: async (deviceId) => {
-      const asked = (await (rpc.call('device.apps.foreground', { deviceId }) as Promise<ForegroundAppResult>).catch(() => undefined))?.appId;
+      const asked = await askForeground(deviceId);
       if (asked) return isLauncherPackage(asked) ? null : asked;
       return appPackageOf((await rpc.call('device.dump.ui', { deviceId })) as SemanticNode) ?? null;
     },
+    onHome: async (deviceId) => { const app = await askForeground(deviceId); return !!app && isLauncherPackage(app); },
     snapshot: async (deviceId) => {
       const s = (await rpc.call('device.snapshot', { deviceId })) as SnapshotResult;
       return { png: s.screenshot.base64, root: s.root, capturedAt: s.capturedAt };
@@ -77,7 +82,7 @@ export async function connectDevices(deps: ConnectDeps): Promise<DeviceConnectio
     const own = await deps.openOwn();
     return over(own.rpc, { mode: 'own', detail: `${daemonProblem}작업 프로세스가 직접 연 디바이스 서버` }, () => own.close(), own.openStream);
   } catch (err) {
-    return { connection: { mode: 'none', detail: `${daemonProblem}기기를 열 수 없음: ${errMsg(err)}` }, listDevices: async () => [], foregroundApp: async () => null, snapshot: noDevice, tap: noDevice, swipe: noDevice, text: noDevice, key: noDevice, button: noDevice, close: async () => {} };
+    return { connection: { mode: 'none', detail: `${daemonProblem}기기를 열 수 없음: ${errMsg(err)}` }, listDevices: async () => [], foregroundApp: async () => null, onHome: async () => false, snapshot: noDevice, tap: noDevice, swipe: noDevice, text: noDevice, key: noDevice, button: noDevice, close: async () => {} };
   }
 }
 

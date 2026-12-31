@@ -9,7 +9,7 @@ const calls: string[] = [];
 const conn = (mode: 'own' | 'none'): DeviceConnection => ({
   connection: { mode, detail: mode === 'none' ? '기기를 열 수 없음: x' : '직접' },
   listDevices: async () => (mode === 'none' ? [] : [{ id: 'SER1', platform: 'android', model: 'P', osVersion: '14', state: 'device' }]),
-  foregroundApp: async (id) => { calls.push(`rpc fg ${id}`); return 'com.app'; },
+  foregroundApp: async (id) => { calls.push(`rpc fg ${id}`); return 'com.app'; }, onHome: async (id) => { calls.push(`rpc home ${id}`); return true; },
   snapshot: async (id) => { calls.push(`rpc snap ${id}`); return { png: 'r', root: { ref: '@e0', role: 'root' }, capturedAt: 'x' }; },
   tap: async (id) => { calls.push(`rpc tap ${id}`); },
   swipe: async (id) => { calls.push(`rpc swipe ${id}`); },
@@ -45,8 +45,9 @@ describe('withWebDevice', () => {
     expect((await c.snapshot('web')).png).toBe('w');
     expect(await c.foregroundApp('web')).toBe('https://shop.example.com/cart');
     expect(await c.foregroundApp('SER1')).toBe('com.app');
+    expect([await c.onHome('web'), await c.onHome('SER1')]).toEqual([false, true]); // 웹에는 홈 화면이 없다
     await c.close();
-    expect(calls).toEqual(['web tap 10,20', 'rpc tap SER1', 'web swipe', 'web text qa', 'web key enter', 'web back', 'rpc home SER1', 'web go https://shop.example.com/', 'web snap', 'rpc fg SER1', 'web close', 'rpc close']);
+    expect(calls).toEqual(['web tap 10,20', 'rpc tap SER1', 'web swipe', 'web text qa', 'web key enter', 'web back', 'rpc home SER1', 'web go https://shop.example.com/', 'web snap', 'rpc fg SER1', 'rpc home SER1', 'web close', 'rpc close']);
   });
   it('주소 이동은 웹 기기에만', async () => {
     await expect(withWebDevice(conn('own'), web(true)).navigate('SER1', 'https://x.example')).rejects.toThrow(/웹 기기/);

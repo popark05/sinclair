@@ -50,6 +50,8 @@
 
 `session.openUrl?(url)` 은 session 안의 선택 메서드다(딥링크·주소). 스킴 없는 주소는 거부한다.
 
+`session.home?()` 은 폰의 홈 화면 첫 페이지로 간다(선택). 앱은 종료하지 않는다. 홈 화면이 없는 엔진(웹)은 구현하지 않으며, 러너의 `app.home()` 은 그때 `unsupported-action` 이다. 홈 화면 앱(런처)은 `restart`·`open` 의 대상이 아니다. 그래도 그 앱 id 를 주면 디바이스 레이어가 홈으로 간다(전에 저장된 테스트가 돌게).
+
 ### 앱 사전 상태
 
 `session.reset(target?, { permissions? })` 는 데이터를 지우고, 권한을 맞추고, 앱을 한 번 띄운다. `session.setPermissions?(permissions, target?)` 는 데이터를 두고 앱을 종료한 채 권한만 맞춘 뒤 다시 띄운다. 상태는 `allow`(이미 허용) · `deny`(물어도 창 없이 거부) · `ask`(물으면 창이 뜸). 못 하는 요청은 `unsupported-action` 이고, 요청한 권한 중 하나라도 못 맞추면 어느 권한도 바꾸지 않는다. 데이터를 지우므로 에이전트 툴로는 주지 않는다(테스트 코드만).

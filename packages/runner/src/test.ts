@@ -7,7 +7,7 @@ import type { Locator } from './screen.ts';
 
 /** 테스트 fn 이 받는 fixture. app 은 엔진의 session capability, expect 는 스텝이 기록되는 판정 */
 export interface Fixtures {
-  app: { open(target?: string): Promise<void>; back(): Promise<void>; /** 앱(없으면 엔진의 기본 앱)을 종료하고 다시 띄워 처음 화면에서 시작 */ restart(target?: string): Promise<void>; /** URL·딥링크로 화면을 연다(엔진이 못 열면 unsupported-action) */ openUrl(url: string): Promise<void>;
+  app: { open(target?: string): Promise<void>; back(): Promise<void>; /** 폰의 홈 화면 첫 페이지로 간다(웹은 unsupported-action) */ home(): Promise<void>; /** 앱(없으면 엔진의 기본 앱)을 종료하고 다시 띄워 처음 화면에서 시작 */ restart(target?: string): Promise<void>; /** URL·딥링크로 화면을 연다(엔진이 못 열면 unsupported-action) */ openUrl(url: string): Promise<void>;
     /** 앱 데이터를 지우고 처음 설치한 상태로 다시 띄운다. permissions 는 띄우기 전에 맞춘다. 되돌릴 수 없으니 테스트용 앱에만. iPhone 실기는 unsupported-action */
     reset(target?: string, options?: { permissions?: AppPermissions }): Promise<void>;
     /** 데이터는 두고 권한만 맞춘 뒤 다시 띄운다. iPhone 실기는 'ask' 만 */

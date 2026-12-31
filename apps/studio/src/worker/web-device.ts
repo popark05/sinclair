@@ -115,6 +115,7 @@ export function withWebDevice(conn: DeviceConnection, web: WebDevice): DeviceCon
       return w.available ? [...list, w.device] : list;
     },
     foregroundApp: (id) => (isWeb(id) ? web.currentUrl() : conn.foregroundApp(id)),
+    onHome: async (id) => !isWeb(id) && conn.onHome(id),
     snapshot: (id) => (isWeb(id) ? web.snapshot() : conn.snapshot(id)),
     tap: (id, x, y) => (isWeb(id) ? web.tap(x, y) : conn.tap(id, x, y)),
     swipe: (id, from, to, ms) => (isWeb(id) ? web.swipe(from, to) : conn.swipe(id, from, to, ms)),

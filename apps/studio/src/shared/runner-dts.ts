@@ -24,7 +24,7 @@ export const RUNNER_DTS = `declare module '@sinclair/runner' {
   export interface ScreenAssertions { toHaveScreenshot(name: string, options?: ScreenshotOptions): Promise<void> }
   export type AppPermissions = Partial<Record<'camera' | 'microphone' | 'location' | 'contacts' | 'calendar' | 'photos' | 'bluetooth' | 'notifications' | 'phone', 'allow' | 'deny' | 'ask'>>;
   export interface Fixtures {
-    app: { open(target?: string): Promise<void>; back(): Promise<void>; restart(target?: string): Promise<void>; openUrl(url: string): Promise<void>;
+    app: { open(target?: string): Promise<void>; back(): Promise<void>; home(): Promise<void>; restart(target?: string): Promise<void>; openUrl(url: string): Promise<void>;
       reset(target?: string, options?: { permissions?: AppPermissions }): Promise<void>; setPermissions(permissions: AppPermissions, target?: string): Promise<void> };
     screen: Screen;
     expect(screen: Screen, options?: { timeoutMs?: number }): ScreenAssertions;

@@ -62,7 +62,8 @@ export async function restoreRecording(input: { controlPlane: string; key: strin
 /** 지금 기기에서 재생: 앱을 처음부터(restartApp, 없으면 녹화의 시작 앱) 띄우고 녹화대로 — 모델 없음. 비밀값 스텝은 Studio 비밀값 칸의 값으로 */
 export async function replayHere(engine: Engine, entry: CacheEntry, opts: { restartApp?: string; secrets?: Record<string, string>; findTimeoutMs?: number }): Promise<RecordingReplayView> {
   const app = opts.restartApp ?? entry.start.app;
-  if (engine.session) await (app ? engine.session.restart(app) : engine.session.restart());
+  // 시작 앱이 적히지 않은 녹화(홈 화면에서 시작했거나 앱을 알 수 없던 것): 앱 없이 restart 하면 모바일 엔진이 거부한다. 러너가 기본 앱 없이 시작하는 곳(홈 화면)에서
+  if (engine.session) await (app ? engine.session.restart(app) : engine.session.home ? engine.session.home() : engine.session.open());
   const r = await replayRecording(engine, entry, {
     goal: entry.about?.instruction ?? '',
     secrets: new SecretBox(Object.entries(opts.secrets ?? {})),
