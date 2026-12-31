@@ -17,6 +17,12 @@ const clip = (s: string): string => s.slice(0, SCREEN_GRAPH_LIMITS.label);
 
 export const BACK: GraphAction = { id: 'back', tool: 'back', label: '뒤로' };
 
+const avoidSet = (settings: AppSettings): ReadonlySet<string> => new Set((settings.avoid ?? []).map((a) => a.trim().toLowerCase()));
+/** 화면의 이 이름을 누르지 않기로 했는가 */
+export const avoidsLabel = (label: string, settings: AppSettings): boolean => avoidSet(settings).has(label.toLowerCase());
+/** 전에 적은 조작의 대상을 누르지 않기로 했는가. 입력·스크롤은 이름 앞에 말이 붙어 있다 */
+export const isAvoided = (a: GraphAction, settings: AppSettings): boolean => avoidsLabel(a.tool === 'type' ? a.label.slice(`'${a.text ?? ''}' 입력: `.length) : a.tool === 'scroll' ? a.label.replace(/^스크롤: /, '') : a.tool === 'back' ? '' : a.label, settings);
+
 function inputFor(e: SeenElement, inputs: NonNullable<AppSettings['inputs']>): string {
   const name = `${e.label} ${e.node.testId ?? ''} ${e.node.placeholder ?? ''}`.toLowerCase();
   return Object.entries(inputs).find(([k]) => k !== 'default' && name.includes(k.toLowerCase()))?.[1] ?? inputs.default ?? 'test';
@@ -24,7 +30,7 @@ function inputFor(e: SeenElement, inputs: NonNullable<AppSettings['inputs']>): s
 
 /** 켜진 버튼 누르기, 빈 칸에 글자 넣기, 스크롤 영역마다 한 번 밀기, 뒤로. find 는 기록할 때 붙인다 */
 export function candidates(view: View, settings: AppSettings = {}): GraphAction[] {
-  const avoid = new Set((settings.avoid ?? []).map((a) => a.trim().toLowerCase()));
+  const avoid = avoidSet(settings);
   const similar = new Map<string, number>();
   const out: GraphAction[] = [];
   for (const e of view.elements) {

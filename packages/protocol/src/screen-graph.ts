@@ -10,7 +10,7 @@ export const OUTSIDE_APP = 'outside';
 const BACK_LABELS: ReadonlySet<string> = new Set(['back', 'navigate up', 'go back', '뒤로', '뒤로 가기', '위로 이동', '이전']);
 /** 화면 안의 '뒤로' 버튼인가: 온 곳으로 돌아가므로 어디로 갈지는 어떻게 왔는지에 달렸다 */
 export const isBackLabel = (label: string): boolean => BACK_LABELS.has(label.trim().toLowerCase());
-export const SCREEN_GRAPH_LIMITS = { screens: 2000, moves: 20_000, history: 50_000, elements: 1000, actions: 200, label: 1000 } as const;
+export const SCREEN_GRAPH_LIMITS = { screens: 2000, moves: 20_000, history: 50_000, elements: 1000, actions: 200, label: 1000, problems: 500, problemText: 300, problemDetail: 4000 } as const;
 /** 화면 id: 파일 이름·테스트 태그(@screen-<id>)로 그대로 쓴다 */
 export const SCREEN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -68,6 +68,10 @@ export interface GraphScreen {
   loading?: boolean;
   /** 처음 나타났을 때까지 history 가 몇 개였나 */
   firstSeen?: number;
+  /** 버튼은 같고 이름만 다른 화면(다른 주제)이면, 그 가운데 처음 본 화면의 id */
+  like?: string;
+  /** 해 보지 않은 조작이 남았는데, 마지막으로 끝까지 돌았을 때 갈 길이 없었다(한 번만 뜨는 안내, 그 사이 사라진 항목). 다시 보면 지운다 */
+  outOfReach?: true;
   /** 처음 본 순간의 요소 */
   elements: GraphElement[];
   actions: GraphAction[];
@@ -79,6 +83,25 @@ export interface GraphMove { from: string; to: string; action: string; count: nu
 /** 한 일을 순서대로: 앱을 띄움(reset 은 데이터를 지우고) 또는 화면 from 에서 한 조작. arrived 는 도착한 화면(OUTSIDE_APP 가능, 기록하지 못했으면 빈 글) */
 export type GraphEvent = { launch: true; reset: boolean; arrived: string } | { from: string; action: string; arrived: string };
 
+/** crash·anr 은 앱이 죽거나 멈춘 것, error-screen 은 오류라고 말하는 화면 */
+export const GRAPH_PROBLEM_KINDS = ['crash', 'anr', 'error-screen'] as const;
+/** 무엇을 보고 알았나. record: 기기의 크래시 기록, dialog: 기기가 띄운 오류 창(기록은 읽지 못함), words: 화면에 적힌 문구로 짐작 */
+export const GRAPH_PROBLEM_SOURCES = ['record', 'dialog', 'words'] as const;
+/** 탐색하다 만난 오류 하나. 같은 버튼에서 또 나면 count 만 는다 */
+export interface GraphProblem {
+  kind: (typeof GRAPH_PROBLEM_KINDS)[number];
+  by: (typeof GRAPH_PROBLEM_SOURCES)[number];
+  /** 그때 있던 화면과 한 조작. 조작이 없으면 어느 버튼에서 났는지 모르거나(뒤늦게 기록에서 찾음) 앱을 띄울 때 난 것 */
+  from?: string; action?: string;
+  /** error-screen: 오류가 보인 화면. from 과 같으면 그 화면 위에 뜬 창·안내 */
+  screen?: string;
+  /** 예외 이름과 메시지, 또는 화면의 문구 */
+  summary: string;
+  /** 크래시 기록(스택). 길면 앞부분만 */
+  detail?: string;
+  count: number;
+}
+
 export interface ScreenGraph {
   schema: typeof SCREEN_GRAPH_SCHEMA;
   app: { platform: GraphPlatform; name?: string; /** 패키지·번들 id·시작 URL */ id?: string };
@@ -89,6 +112,8 @@ export interface ScreenGraph {
   screens: GraphScreen[];
   moves: GraphMove[];
   history: GraphEvent[];
+  /** 만난 오류들(처음 난 순서). 없는 그래프는 오류가 없었거나, 오류를 적기 전(2026-12-31)에 만든 것 */
+  problems?: GraphProblem[];
 }
 
 // ---- 화면별 테스트의 태그 ----
@@ -145,7 +170,7 @@ function checkElement(e: unknown, at: string, errors: string[]): void {
 function checkScreen(s: unknown, at: string, errors: string[]): s is GraphScreen {
   if (!isRecord(s)) { errors.push(`${at}: 객체여야 함`); return false; }
   const before = errors.length;
-  keys(s, ['id', 'title', 'titles', 'location', 'size', 'depth', 'visits', 'screenshot', 'fingerprints', 'selections', 'loading', 'firstSeen', 'elements', 'actions', 'tried'], at, errors);
+  keys(s, ['id', 'title', 'titles', 'location', 'size', 'depth', 'visits', 'screenshot', 'fingerprints', 'selections', 'loading', 'firstSeen', 'like', 'outOfReach', 'elements', 'actions', 'tried'], at, errors);
   if (typeof s.id !== 'string' || !SCREEN_ID.test(s.id) || s.id === OUTSIDE_APP) errors.push(`${at}.id: 영문·숫자·_·- 64자 이하여야 함('${OUTSIDE_APP}' 는 쓸 수 없음)`);
   if (!label(s.title)) errors.push(`${at}.title: 문자열이어야 함`);
   const strings = (v: unknown): boolean => Array.isArray(v) && v.every(label);
@@ -157,6 +182,7 @@ function checkScreen(s: unknown, at: string, errors: string[]): s is GraphScreen
   for (const k of ['depth', 'visits'] as const) if (!count(s[k])) errors.push(`${at}.${k}: 0 이상의 정수여야 함`);
   if (s.firstSeen !== undefined && !count(s.firstSeen)) errors.push(`${at}.firstSeen: 0 이상의 정수여야 함`);
   if (s.loading !== undefined && typeof s.loading !== 'boolean') errors.push(`${at}.loading: 불리언이어야 함`);
+  if (s.outOfReach !== undefined && s.outOfReach !== true) errors.push(`${at}.outOfReach: true 이거나 없어야 함`);
   if (s.screenshot !== undefined && !insidePath(s.screenshot)) errors.push(`${at}.screenshot: 그래프 폴더 안의 상대 경로여야 함`);
   if (!Array.isArray(s.elements) || s.elements.length > SCREEN_GRAPH_LIMITS.elements) errors.push(`${at}.elements: ${SCREEN_GRAPH_LIMITS.elements}개 이하의 배열이어야 함`);
   else s.elements.forEach((e, i) => checkElement(e, `${at}.elements[${i}]`, errors));
@@ -187,7 +213,7 @@ export function parseScreenGraph(input: unknown): ScreenGraphParse {
   if (!isRecord(input)) return { ok: false, errors: ['그래프는 객체여야 함'] };
   if (input.schema !== SCREEN_GRAPH_SCHEMA) return { ok: false, errors: [`schema: ${SCREEN_GRAPH_SCHEMA} 이어야 함`] };
   const errors: string[] = [];
-  keys(input, ['schema', 'app', 'root', 'steps', 'screens', 'moves', 'history'], '', errors);
+  keys(input, ['schema', 'app', 'root', 'steps', 'screens', 'moves', 'history', 'problems'], '', errors);
   if (!isRecord(input.app)) errors.push('app: 객체여야 함');
   else {
     keys(input.app, ['platform', 'name', 'id'], 'app', errors);
@@ -198,6 +224,7 @@ export function parseScreenGraph(input: unknown): ScreenGraphParse {
   for (const [k, max] of [['screens', SCREEN_GRAPH_LIMITS.screens], ['moves', SCREEN_GRAPH_LIMITS.moves], ['history', SCREEN_GRAPH_LIMITS.history]] as const) {
     if (!Array.isArray(input[k]) || (input[k] as unknown[]).length > max) errors.push(`${k}: ${max}개 이하의 배열이어야 함`);
   }
+  if (input.problems !== undefined && (!Array.isArray(input.problems) || input.problems.length > SCREEN_GRAPH_LIMITS.problems)) errors.push(`problems: ${SCREEN_GRAPH_LIMITS.problems}개 이하의 배열이어야 함`);
   if (errors.length) return { ok: false, errors };
 
   const actions = new Map<string, Set<string>>();
@@ -211,6 +238,7 @@ export function parseScreenGraph(input: unknown): ScreenGraphParse {
   if (errors.length) return { ok: false, errors };
 
   const place = (v: unknown): boolean => v === OUTSIDE_APP || actions.has(v as string);
+  (input.screens as GraphScreen[]).forEach((s, i) => { if (s.like !== undefined && (!actions.has(s.like) || s.like === s.id)) errors.push(`screens[${i}].like: 다른 화면의 id 여야 함: ${String(s.like)}`); });
   if (!actions.has(input.root as string)) errors.push(`root: 없는 화면: ${String(input.root)}`);
   (input.moves as unknown[]).forEach((m, i) => {
     const at = `moves[${i}]`;
@@ -234,6 +262,18 @@ export function parseScreenGraph(input: unknown): ScreenGraphParse {
     if (!place(h.from)) errors.push(`${at}.from: 없는 화면: ${String(h.from)}`);
     else if (h.from !== OUTSIDE_APP && !actions.get(h.from as string)!.has(h.action as string)) errors.push(`${at}.action: ${String(h.from)} 에 없는 조작: ${String(h.action)}`);
     else if (h.from === OUTSIDE_APP && h.action !== 'back') errors.push(`${at}.action: 앱 밖에서는 back 뿐`);
+  });
+  ((input.problems ?? []) as unknown[]).forEach((p, i) => {
+    const at = `problems[${i}]`;
+    if (!isRecord(p)) { errors.push(`${at}: 객체여야 함`); return; }
+    keys(p, ['kind', 'by', 'from', 'action', 'screen', 'summary', 'detail', 'count'], at, errors);
+    if (!(GRAPH_PROBLEM_KINDS as readonly unknown[]).includes(p.kind)) errors.push(`${at}.kind: ${GRAPH_PROBLEM_KINDS.join('|')} 중 하나여야 함`);
+    if (!(GRAPH_PROBLEM_SOURCES as readonly unknown[]).includes(p.by)) errors.push(`${at}.by: ${GRAPH_PROBLEM_SOURCES.join('|')} 중 하나여야 함`);
+    if (p.from !== undefined && !actions.has(p.from as string)) errors.push(`${at}.from: 없는 화면: ${String(p.from)}`);
+    if (p.action !== undefined && !actions.get(p.from as string)?.has(p.action as string)) errors.push(`${at}.action: ${String(p.from)} 에 없는 조작: ${String(p.action)}`);
+    if ((p.kind === 'error-screen') !== actions.has(p.screen as string)) errors.push(`${at}.screen: error-screen 에만, 있는 화면이어야 함`);
+    for (const [k, max] of [['summary', SCREEN_GRAPH_LIMITS.problemText], ['detail', SCREEN_GRAPH_LIMITS.problemDetail]] as const) if ((k === 'summary' || p[k] !== undefined) && (typeof p[k] !== 'string' || !p[k] || (p[k] as string).length > max)) errors.push(`${at}.${k}: 1~${max}자 문자열이어야 함`);
+    if (!count(p.count) || p.count === 0) errors.push(`${at}.count: 1 이상의 정수여야 함`);
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: input as unknown as ScreenGraph };
 }

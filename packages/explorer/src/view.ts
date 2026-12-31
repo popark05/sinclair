@@ -88,6 +88,13 @@ export const signatureOf = (e: SeenElement): string => {
   const label = !e.does.includes('type') && steadyName(e.label) ? e.label : '';
   return `${idOf(e.node.testId).replace(/\d+/g, '')}|${e.role}|${label}`;
 };
+/** 지도에 남은 key 로 만든 같은 것. key 에는 다듬은 id·역할·글자가 들어 있다(글자 속 숫자는 0) */
+export const signatureOfKey = (key: string, types: boolean): string => {
+  const [id = '', role = '', ...label] = key.replace(/#[1-9]\d*$/, '').split('|');
+  const l = label.join('|');
+  return `${id.replace(/\d+/g, '')}|${role}|${!types && steadyName(l) ? l : ''}`;
+};
+export const fingerprintOf = (location: string, signature: ReadonlySet<string>): string => createHash('sha1').update([location, ...[...signature].sort()].join('\n')).digest('hex').slice(0, 12);
 const idOf = (testId: string | undefined): string => (testId ?? '').split('-').map((p) => (looksGenerated(p) ? '0' : p)).join('-').replace(/\|/g, '/');
 
 /** key 에서 글자와 번호를 뺀 것: 어떤 종류의 조작 대상인가 */
@@ -186,7 +193,7 @@ export function viewOf(root: SemanticNode, platform: GraphPlatform, url?: string
   return {
     root, elements, location, title: titleOf(elements, location, platform), signature,
     ...(r && r.width > 0 && r.height > 0 ? { size: { width: Math.round(r.width), height: Math.round(r.height) } } : {}),
-    fingerprint: createHash('sha1').update([location, ...[...signature].sort()].join('\n')).digest('hex').slice(0, 12),
+    fingerprint: fingerprintOf(location, signature),
     selection: [...new Set(elements.filter((e) => e.selected).map((e) => e.label))].sort(),
     loading: looksLoading(root, elements, platform),
   };
@@ -241,7 +248,7 @@ export const grew = (before: Pick<View, 'elements'>, after: Pick<View, 'elements
 };
 
 /** 고른 탭. 켜 둔 체크박스(북마크)는 내용이다 */
-export const tabOf = (v: Pick<View, 'elements'>): string => v.elements.filter((e) => e.selected && !e.node.states?.checked).map((e) => e.label).sort().join('\n');
+export const tabOf = (v: Pick<View, 'elements'>): string => [...new Set(v.elements.filter((e) => e.selected && !e.node.states?.checked).map((e) => e.label))].sort().join('\n');
 
 /** 고른 탭만 바뀌고 떠난 화면의 내용은 모두 그대로인가: 탭 막대는 화면 밖에 있어 내용보다 먼저 바뀐다 */
 export const onlyTabMoved = (before: Pick<View, 'elements'>, after: Pick<View, 'elements'>): boolean => {

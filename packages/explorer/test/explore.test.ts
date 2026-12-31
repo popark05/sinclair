@@ -779,7 +779,9 @@ describe('샘플 웹 상점(흉내)', () => {
     // 빈 장바구니에서 처음 봤어도, 담은 뒤에 나온 조작까지 해 본다
     const cart = r.graph.screens[1]!;
     expect(cart.actions.map((a) => a.label)).toEqual(expect.arrayContaining(['사과 더하기', '사과 삭제', '결제하기']));
-    expect(cart.tried.length).toBe(cart.actions.length);
+    // 비운 뒤에 사라진 줄의 버튼은 누르지 못했으니 해 본 것이 아니다
+    expect(cart.actions.filter((a) => !cart.tried.includes(a.id)).every((a) => /빼기|더하기|삭제|결제하기|뒤로/.test(a.label))).toBe(true);
+    expect(cart.outOfReach).toBe(true);
   });
   it('담은 것이 있어야 갈 수 있는 화면도, 그래프로 만든 테스트가 처음 갔을 때처럼 담고 간다', async () => {
     expect(await runScreenTests((await shop()).graph, new WebShopApp())).toEqual({ made: 3, failed: [] });

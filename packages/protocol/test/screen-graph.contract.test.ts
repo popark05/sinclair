@@ -44,6 +44,29 @@ describe('화면 그래프 계약', () => {
     ['ref 가 든 요소', (g) => { g.screens[0].elements[0].ref = '@1'; }, /ref: 모르는 필드/],
   ])('%s 는 거부한다', (_n, edit, want) => { expect(errorsAfter(edit).join('\n')).toMatch(want); });
 
+  it('만난 오류와, 이어서 하는 데 쓰는 표시를 담는다', () => {
+    const g = graph();
+    g.screens[1]!.like = 's1';
+    g.screens[0]!.outOfReach = true;
+    g.problems = [
+      { kind: 'crash', by: 'record', from: 's1', action: 'tap:go', summary: 'java.lang.IllegalStateException: 빈 목록', detail: 'at com.example.a.List', count: 2 },
+      { kind: 'anr', by: 'dialog', summary: '예시가 응답하지 않음', count: 1 },
+      { kind: 'error-screen', by: 'words', from: 's1', action: 'tap:go', screen: 's2', summary: '문제가 발생했습니다', count: 1 },
+    ];
+    expect(parseScreenGraph(JSON.parse(JSON.stringify(g)))).toEqual({ ok: true, value: g });
+  });
+
+  it.each<[string, Record<string, unknown>, RegExp]>([
+    ['모르는 종류', { kind: 'slow' }, /kind/], ['모르는 근거', { by: 'model' }, /by/], ['없는 화면에서', { from: 's9' }, /from: 없는 화면/], ['없는 조작', { from: 's1', action: 'tap:x' }, /없는 조작/],
+    ['화면 없이 조작만', { from: undefined, action: 'tap:go' }, /없는 조작/], ['화면 없는 오류 화면', { kind: 'error-screen' }, /screen/], ['화면이 적힌 크래시', { screen: 's1' }, /screen/],
+    ['빈 사유', { summary: '' }, /summary/], ['너무 긴 기록', { detail: 'x'.repeat(4001) }, /detail/], ['0번 난 오류', { count: 0 }, /count/], ['모르는 필드', { at: 1 }, /at: 모르는 필드/],
+  ])('오류 기록: %s 은 거부한다', (_n, over, want) => {
+    expect(errorsAfter((g) => { g.problems = [{ kind: 'crash', by: 'record', from: 's1', action: 'tap:go', summary: '죽음', count: 1, ...over }]; }).join('\n')).toMatch(want);
+  });
+  it.each<[string, (g: any) => void, RegExp]>([
+    ['없는 화면을 닮은 화면', (g) => { g.screens[1].like = 's9'; }, /like/], ['자기를 닮은 화면', (g) => { g.screens[1].like = 's2'; }, /like/], ['거짓인 갈 수 없음', (g) => { g.screens[1].outOfReach = false; }, /outOfReach/],
+  ])('%s 은 거부한다', (_n, edit, want) => { expect(errorsAfter(edit).join('\n')).toMatch(want); });
+
   it.each([null, [], 'x', {}])('객체가 아니거나 빈 것은 거부한다: %j', (v) => { expect(parseScreenGraph(v).ok).toBe(false); });
 });
 
