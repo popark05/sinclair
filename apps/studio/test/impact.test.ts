@@ -4,10 +4,12 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { build } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERATED_MARK, readScreenGraph } from '@sinclair/screen-graph';
 import { screenOfTest } from '@sinclair/protocol';
 import { change, shop, ShopEngine, shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
+import studioConfig from '../electron.vite.config.ts';
 import { buildStudioWorker } from '../../../scripts/build-studio-worker.mjs';
 import { createAppRepos } from '../src/main/app-repos.ts';
 import { createWorkerHost, type WorkerHost } from '../src/main/worker-host.ts';
@@ -42,8 +44,17 @@ afterEach(async () => { await host?.stop(); host = undefined; if (inRepo) fs.rmS
 /** 렌더러가 보낸 것을 메인처럼 거른 뒤, 메인이 넣는 값을 더해 보낸다 */
 const ask = <K extends StudioRequest['kind']>(raw: { kind: K } & Record<string, unknown>, added: object) => host!.request<K>({ ...parseStudioRequest(raw)!, ...added } as never);
 
+/** electron-vite 가 out/main 에 만드는 것(진입은 electron.vite.config.ts 의 것). 패키지는 밖에 두므로 리포 안에 있어야 풀린다 */
+async function devWorker(): Promise<string> {
+  const outDir = inRepo = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-'));
+  const { input } = (studioConfig as { main: { build: { rollupOptions: { input: Record<string, string> } } } }).main.build.rollupOptions;
+  const root = path.resolve(import.meta.dirname, '..');
+  await build({ root, configFile: false, logLevel: 'silent', build: { ssr: true, outDir, emptyOutDir: true, rollupOptions: { input: Object.fromEntries(Object.entries(input).map(([k, v]) => [k, path.resolve(root, path.relative(process.cwd(), v))])), external: [/^@sinclair\//, 'electron'], output: { entryFileNames: '[name].js' } } } });
+  return path.join(outDir, 'worker.js');
+}
+
 describe('실제 작업 프로세스', () => {
-  it.each([['리포에서', async () => ({ script: path.resolve(import.meta.dirname, '../src/worker/index.ts') })], ['설치본의 번들에서', async () => ({ script: await buildStudioWorker(path.join(dir, 'worker')), execArgv: [] })]])('%s 저장소의 모습과 확인할 화면을 답한다. 계산하는 동안에도 다른 요청에 답한다', async (_n, how) => {
+  it.each([['리포에서', async () => ({ script: path.resolve(import.meta.dirname, '../src/worker/index.ts') })], ['개발 모드의 빌드에서', async () => ({ script: await devWorker() })], ['설치본의 번들에서', async () => ({ script: await buildStudioWorker(path.join(dir, 'worker')), execArgv: [] })]])('%s 저장소의 모습과 확인할 화면을 답한다. 계산하는 동안에도 다른 요청에 답한다', async (_n, how) => {
     host = createWorkerHost({ node: process.execPath, ...(await how()) });
     await host.ready();
     write('orders/src/main/kotlin/Orders.kt', 'fun Orders() { Text("아직") }');

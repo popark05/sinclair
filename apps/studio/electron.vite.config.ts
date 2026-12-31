@@ -8,7 +8,7 @@ export default defineConfig({
     build: {
       rollupOptions: {
         // worker 는 plain Node 로 따로 실행된다(ADR 0005). 지금은 의존성이 없다 — 작업 프로세스가 패키지를 쓰기 시작하면(02~) 단일 파일 번들로 바꾼다
-        input: { index: resolve('src/main/index.ts'), worker: resolve('src/worker/index.ts') },
+        input: { index: resolve('src/main/index.ts'), worker: resolve('src/worker/index.ts'), 'impact-thread': resolve('src/worker/impact-thread.ts') },
       },
     },
   },

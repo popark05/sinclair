@@ -13,8 +13,8 @@ export type ImpactJob = { kind: 'repo'; dir: string; since?: string } | { kind: 
 interface Results { repo: RepoSummary; analyze: { impact: ChangeImpact; check: Array<{ id: string; level?: ImpactLevel }> } }
 export type ImpactAnswer = { ok: true; value: Results[keyof Results] } | { ok: false; error: string };
 
-/** 설치본의 번들에서는 진입 파일 옆의 impact-thread.mjs(build-studio-worker.mjs) */
-const THREAD = new URL(process.env.SINCLAIR_BUNDLED === '1' ? './impact-thread.mjs' : './impact-thread.ts', import.meta.url);
+/** 이 코드가 든 파일의 옆에 같은 확장자로 있다: 원본은 .ts, 개발 모드의 빌드는 out/main 의 .js(electron.vite.config.ts), 설치본의 번들은 .mjs(build-studio-worker.mjs) */
+const THREAD = new URL(`./impact-thread${/\.\w+$/.exec(new URL(import.meta.url).pathname)![0]}`, import.meta.url);
 
 function inThread<K extends keyof Results>(job: Extract<ImpactJob, { kind: K }>): Promise<Results[K]> {
   return new Promise((resolve, reject) => {
