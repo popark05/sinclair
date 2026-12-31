@@ -1,7 +1,8 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { AttemptResult, CacheAbout, CacheEntry, DevicePlatform, GraphPlatform, RunEvent, ScreenGraph, SemanticNode } from '@sinclair/protocol';
+import type { AttemptResult, CacheAbout, CacheEntry, ChangeImpact, DevicePlatform, GraphPlatform, ImpactLevel, RunEvent, ScreenGraph, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
+import type { RepoSummary } from '@sinclair/change-impact';
 import type { Trace } from '@sinclair/runner';
 import type { StudioSettings } from './settings.ts';
 import type { UpdateStatus } from './update.ts';
@@ -45,6 +46,8 @@ export const STUDIO_CHANNELS = {
   traceOpenDir: 'studio:trace-open-dir',
   /** 지도 탭(studio-graph 02): 탐색 결과 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽는다) */
   graphOpenDir: 'studio:graph-open-dir',
+  /** 변경 영향 탭: 앱의 git 저장소 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽어 본 뒤 메인이 기억한다) */
+  impactOpenRepo: 'studio:impact-open-repo',
 } as const;
 
 /** 내보낸 코드 상한(파일 저장 요청 검사) */
@@ -95,6 +98,10 @@ export type StudioRequest =
   | { kind: 'graph-shot'; handle: string; screen: string }
   /** 오류 하나(그래프의 problems 번째)의 기록 */
   | { kind: 'graph-log'; handle: string; problem: number }
+  // 변경 영향(spec 0010): app 은 저장소를 기억하는 이름, graph 는 그래프 목록의 id. repoDir·graphsDir·testsDir·traceDir·controlPlane 은 메인이 넣는다
+  | { kind: 'impact-repo'; app: string; /** 이때까지의 마지막 커밋도 찾는다(ISO 8601) */ since?: string; repoDir?: string }
+  | { kind: 'impact-analyze'; app: string; graph: string; base: string; avoid: string[]; repoDir?: string; graphsDir?: string }
+  | { kind: 'impact-run'; deviceId: string; graph: string; screens: string[]; avoid: string[]; graphsDir?: string; testsDir?: string; traceDir?: string; controlPlane?: string }
   // 녹화 편집(recording-edit 03): control-plane 주소는 메인이 설정에서 넣는다
   | { kind: 'recording-list'; app?: string; q?: string; controlPlane?: string }
   | { kind: 'recording-get'; key: string; controlPlane?: string }
@@ -166,6 +173,10 @@ export interface GraphSummaryView { id: string; /** 내용에서 정해진 id: �
   /** 이어서 할 수 있는 그래프면: 그 앱의 id, 안 해 본 조작 수와 그 가운데 지금 할 수 없던 수 */
   resume?: { appId: string; untried: number; outOfReach: number } }
 export interface GraphLoad { handle: string; graphId: string; graph: ScreenGraph }
+/** 고른 앱 저장소의 모습 */
+export interface ImpactRepoView extends RepoSummary { dir: string }
+/** 확인할 화면, 많이 걸린 것부터. level 이 없으면 빌드 설정이 바뀌어 함께 보는 화면. noTest 는 테스트를 만들 수 없는 까닭 */
+export interface ImpactView { graphId: string; graph: ScreenGraph; impact: ChangeImpact; check: Array<{ id: string; level?: ImpactLevel; noTest?: string }> }
 export interface GraphShotView { type: 'image/png' | 'image/jpeg'; data: string }
 export type StudioEvent = { kind: 'session'; sessionId: string; payload: SessionEvent } | { kind: 'test-run'; runId: string; payload: TestRunEvent } | { kind: 'explore'; exploreId: string; payload: ExploreEvent };
 export interface JudgeView { pass: boolean; reason: string }
@@ -205,7 +216,7 @@ export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다�
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null; navigate: null; 'stream-open': { url: string };
-  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView; 'explore-start': { exploreId: string }; 'explore-stop': null; 'graph-list': GraphSummaryView[]; 'graph-load': GraphLoad; 'graph-shot': GraphShotView | null; 'graph-log': string | null;
+  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView; 'explore-start': { exploreId: string }; 'explore-stop': null; 'graph-list': GraphSummaryView[]; 'graph-load': GraphLoad; 'graph-shot': GraphShotView | null; 'graph-log': string | null; 'impact-repo': ImpactRepoView | null; 'impact-analyze': ImpactView; 'impact-run': { runId: string; /** 사람이 고쳐 써서 그대로 돌리는 화면들 */ kept: string[] };
   'recording-list': RecordingSummaryView[]; 'recording-get': { entry: CacheEntry; previous: CacheEntry | undefined; deleted?: true }; 'recording-save': CacheEntry; 'recording-delete': null; 'recording-restore': 'restored' | 'no-previous'; 'recording-replay': RecordingReplayView }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
@@ -235,6 +246,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const coord = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20_000 ? Math.round(v) : undefined);
 /** 누르지 않을 버튼 목록 */
 const isAvoid = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 100 && v.every((a) => typeof a === 'string' && a.trim() !== '' && a.length <= 200);
+/** 화면 그래프의 화면 수 상한(protocol SCREEN_GRAPH_LIMITS 와 같다) */
+const MAX_SCREENS = 2000;
+/** 저장소를 기억하는 앱의 이름 */
+const isAppName = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 400;
+/** 커밋·브랜치·태그 이름. '-' 로 시작하는 것은 git 의 옵션이 된다 */
+const isRevision = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200 && !v.startsWith('-') && !/\s/.test(v);
 const MAX_TEXT = 500;
 /** 목표·판정 문장 상한 */
 const MAX_GOAL = 2_000;
@@ -285,6 +302,12 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'graph-load') return isRunId(v.id) ? { kind: 'graph-load', id: v.id } : undefined;
   if (v.kind === 'graph-shot') return isRunId(v.handle) && isRunId(v.screen) ? { kind: 'graph-shot', handle: v.handle, screen: v.screen } : undefined;
   if (v.kind === 'graph-log') return isRunId(v.handle) && Number.isInteger(v.problem) && (v.problem as number) >= 0 ? { kind: 'graph-log', handle: v.handle, problem: v.problem as number } : undefined;
+  if (v.kind === 'impact-repo') return isAppName(v.app) && (v.since === undefined || (typeof v.since === 'string' && v.since.length <= 40 && !Number.isNaN(Date.parse(v.since)))) ? { kind: 'impact-repo', app: v.app, ...(v.since ? { since: v.since as string } : {}) } : undefined;
+  if (v.kind === 'impact-analyze') return isAppName(v.app) && isRunId(v.graph) && isRevision(v.base) && isAvoid(v.avoid) ? { kind: 'impact-analyze', app: v.app, graph: v.graph, base: v.base, avoid: v.avoid } : undefined;
+  if (v.kind === 'impact-run') {
+    const ok = typeof v.deviceId === 'string' && v.deviceId && isRunId(v.graph) && isAvoid(v.avoid) && Array.isArray(v.screens) && v.screens.length > 0 && v.screens.length <= MAX_SCREENS && v.screens.every(isRunId);
+    return ok ? { kind: 'impact-run', deviceId: v.deviceId as string, graph: v.graph as string, screens: [...new Set(v.screens as string[])], avoid: v.avoid as string[] } : undefined;
+  }
   if (v.kind === 'explore-stop') return isRunId(v.exploreId) ? { kind: 'explore-stop', exploreId: v.exploreId } : undefined;
   if (v.kind === 'explore-start') {
     // 앱은 꼭 있어야 한다: 없으면 지금 앞에 있는 아무 앱이나 누르고 다닌다
@@ -401,6 +424,16 @@ export interface StudioApi {
     openDir(): Promise<GraphLoad | null>;
     shot(handle: string, screen: string): Promise<GraphShotView | null>;
     log(handle: string, problem: number): Promise<string | null>;
+  };
+  /** 변경 영향 탭(spec 0010): 바뀐 코드로 확인할 화면. app 은 저장소를 기억하는 이름. 선택 — 없으면 변경 영향 탭이 없다 */
+  impact?: {
+    /** 그 앱에 골라 둔 저장소. 아직 고르지 않았으면 null */
+    repo(app: string, since?: string): Promise<ImpactRepoView | null>;
+    /** 폴더 고르기 대화상자(취소하면 null) */
+    chooseRepo(app: string, since?: string): Promise<ImpactRepoView | null>;
+    analyze(input: { app: string; graph: string; base: string; avoid: string[] }): Promise<ImpactView>;
+    /** 고른 화면의 테스트만 만들어 돌린다. 진행·끝은 onEvent 의 test-run, 중지는 testRun.stop */
+    run(input: { deviceId: string; graph: string; screens: string[]; avoid: string[] }): Promise<{ runId: string; kept: string[] }>;
   };
   /** 테스트 탭(studio-2 03): 테스트 폴더 기준 상대 경로('/' 구분). 선택 — 없으면 테스트 탭이 없다 */
   tests?: {

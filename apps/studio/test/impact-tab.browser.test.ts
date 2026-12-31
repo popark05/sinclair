@@ -1,0 +1,127 @@
+// @vitest-environment node
+// 변경 영향 탭을 실제 Chrome 에서(spec 0010): Studio 의 렌더러를 그대로 빌드해 띄우고, window.sinclair 뒤에는 실제 계산과 실제 실행 관리자(기기 자리에는 지어낸 상점)를 붙인다. Electron 의 IPC 와 폴더 대화상자만 빠진다.
+// 그림을 보려면 SINCLAIR_SHOT_KEEP=<폴더>(지어낸 예시 상점뿐).
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import react from '@vitejs/plugin-react';
+import { build } from 'vite';
+import { expect, it } from 'vitest';
+import { findBrowser, launchBrowser } from '@sinclair/engine-web';
+import { createGraphReader } from '../src/worker/graph-reader.ts';
+import { impactOf, impactRepo, writeScreenTests } from '../src/worker/impact.ts';
+import { createTestRunManager } from '../src/worker/test-runs.ts';
+import { parseStudioRequest, type StudioEvent } from '../src/shared/studio-ipc.ts';
+import { change, shop, ShopEngine, shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
+
+const choice = findBrowser(process.env);
+const keep = process.env.SINCLAIR_SHOT_KEEP;
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
+
+/** 페이지 안에서 도는 코드(글로 준다): preload 의 StudioApi 자리 */
+const API = `(() => {
+  const ask = (r) => window.__request(r).then((a) => { if (a.error) throw new Error(a.error); return a.value; });
+  const none = () => () => {}, listeners = new Set();
+  window.__emit = (e) => { for (const l of listeners) l(e); };
+  window.sinclair = {
+    getWorkerStatus: async () => ({ state: 'ready', node: 'v24', pid: 1 }), onWorkerStatus: none, connection: async () => ({ mode: 'own', detail: '' }), agentStatus: async () => ({ ready: false, reason: '없음' }),
+    getSettings: async () => ({ controlPlane: 'http://127.0.0.1:1', testsDir: '/tests' }), openRequests: async () => [], foregroundApp: async () => null, snapshot: async () => { throw new Error('없음'); },
+    listDevices: async () => [{ id: 'DEVICE0001', platform: 'android', model: '예시폰', osVersion: '16', state: 'device' }],
+    onEvent: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
+    graphs: { list: () => ask({ kind: 'graph-list' }), load: (id) => ask({ kind: 'graph-load', id }), openDir: async () => null, shot: async () => null, log: async () => null },
+    testRun: { stop: (runId) => ask({ kind: 'test-run-stop', runId }) },
+    impact: {
+      repo: async () => null, chooseRepo: (app, since) => ask({ kind: 'impact-repo', app, since }),
+      analyze: (i) => ask({ kind: 'impact-analyze', ...i }), run: (i) => ask({ kind: 'impact-run', ...i }),
+    },
+  };
+})()`;
+
+it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면을 보고, 그 화면의 테스트만 돌린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-studio-impact-')), dist = path.join(dir, 'dist'), graphsDir = path.join(dir, 'graphs'), repo = path.join(dir, 'shop-app');
+  const testsDir = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-')); // 만든 파일의 '@sinclair/runner' 가 풀리게 리포 안에
+  const git = (...args: string[]): void => { execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' }); };
+  const write = (name: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
+  fs.mkdirSync(path.join(graphsDir, 'g1'), { recursive: true }); fs.writeFileSync(path.join(graphsDir, 'g1/graph.json'), shopGraphText());
+  fs.mkdirSync(repo); git('init', '-q', '-b', 'main');
+  write('app/build.gradle.kts', 'plugins { id("com.android.application") }\ndependencies { implementation(project(":orders"))\nimplementation(project(":saved")) }');
+  write('app/src/main/kotlin/Main.kt', 'class Main'); write('orders/build.gradle.kts', ''); write('saved/build.gradle.kts', '');
+  write('orders/src/main/kotlin/Orders.kt', 'fun Orders() { Text("주문 내역") }'); write('orders/src/main/kotlin/Empty.kt', 'fun Empty() { Text("최근 주문이 없어요") }');
+  git('add', '-A'); git('commit', '-q', '-m', '주문 화면');
+  write('orders/src/main/kotlin/Orders.kt', 'fun Orders() { Text("주문 기록") }'); write('saved/src/main/kotlin/Rules.kt', 'class Rules'); write('README.md', '안내');
+  git('add', '-A'); git('commit', '-q', '-m', '주문 내역을 주문 기록으로');
+
+  await build({ root: path.resolve(import.meta.dirname, '../src/renderer'), configFile: false, logLevel: 'silent', plugins: [react()], build: { outDir: dist, emptyOutDir: true, minify: false } });
+  const pages = http.createServer((req, res) => {
+    const rel = new URL(req.url ?? '/', 'http://x').pathname, file = path.join(dist, rel === '/' ? 'index.html' : path.normalize(rel));
+    if (!fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise<void>((r) => pages.listen(0, '127.0.0.1', r));
+  const browser = await launchBrowser(choice!, { headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const emit = (e: StudioEvent): void => { void page.evaluate(`window.__emit(${JSON.stringify(e)})`).catch(() => {}); };
+    const graphs = createGraphReader();
+    // 바뀐 앱: 주문 내역의 제목이 달라졌다
+    const app = change(shop(), 'orders', (n) => { if (n.text === '주문 내역') n.text = '주문 기록'; });
+    const runs = createTestRunManager({ engineFor: async () => new ShopEngine(app), agent: async () => { throw new Error('없음'); }, emit: (runId, payload) => emit({ kind: 'test-run', runId, payload }) });
+    const answer = async (raw: unknown): Promise<unknown> => {
+      const r = parseStudioRequest(raw);
+      switch (r?.kind) {
+        case 'graph-list': return graphs.list(graphsDir);
+        case 'graph-load': return graphs.load(path.join(graphsDir, r.id!));
+        case 'impact-repo': return impactRepo(repo, r.since);
+        case 'impact-analyze': return impactOf({ graphDir: path.join(graphsDir, r.graph), repoDir: repo, base: r.base, avoid: r.avoid });
+        case 'impact-run': {
+          const { files, kept } = await writeScreenTests({ graph: (await graphs.load(path.join(graphsDir, r.graph))).graph, name: r.graph, testsDir, screens: r.screens, avoid: r.avoid });
+          return { ...(await runs.start({ deviceId: r.deviceId, testsDir, file: files, traceDir: path.join(dir, 'traces') })), kept };
+        }
+        case 'test-run-stop': return runs.stop(r.runId) ?? null;
+        default: throw new Error(`모르는 요청: ${JSON.stringify(raw)}`);
+      }
+    };
+    await page.exposeFunction('__request', async (raw: unknown) => { try { return { value: await answer(raw) }; } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    await page.addInitScript(API);
+    await page.goto(`http://127.0.0.1:${(pages.address() as AddressInfo).port}/`);
+    const shot = async (what: string): Promise<void> => { if (keep) { fs.mkdirSync(keep, { recursive: true }); await page.screenshot({ path: path.join(keep, `impact-${what}.png`) }); } };
+    const button = (name: string | RegExp) => page.getByRole('button', { name });
+    const overflow = async (): Promise<number> => await page.evaluate('document.documentElement.scrollWidth - innerWidth') as number;
+
+    await page.getByText('변경 영향', { exact: true }).click();
+    await button('폴더 고르기').waitFor();
+    await shot('start');
+    await button('폴더 고르기').click();
+    await button('확인할 화면 고르기').waitFor();
+    await shot('repo');
+    await button('확인할 화면 고르기').click();
+    const found = page.getByRole('region', { name: '확인할 화면' });
+    await found.waitFor();
+    await shot('screens');
+    expect(await found.getByRole('heading', { level: 2 }).textContent()).toBe('파일 3개가 바뀌었어요. 확인할 화면은 2개예요');
+    const rows = found.getByRole('list', { name: '꼭 볼 화면' });
+    expect(await rows.getByRole('checkbox').count()).toBe(2);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+
+    await button('고른 화면 2개 테스트').click();
+    const status = page.getByRole('status', { name: '테스트 상태' });
+    await expect.poll(() => status.textContent(), { timeout: 60_000 }).toMatch(/^끝났어요: 통과 1 · 실패 1/);
+    await shot('tested');
+    expect(await rows.textContent()).toMatch(/실패.*통과/s); // 깊은 화면(주문 내역)이 먼저다
+    expect(fs.readdirSync(path.join(testsDir, 'screens/g1'))).toHaveLength(2);
+
+    await page.setViewportSize({ width: 960, height: 640 });
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    await shot('narrow');
+    await button('주문 내역: 화면 흐름에서 보기').click();
+    await page.getByRole('group', { name: /^화면 흐름/ }).waitFor();
+    await shot('on-map');
+    expect(errors).toEqual([]);
+  } finally { await browser.close(); pages.closeAllConnections(); pages.close(); for (const d of [dir, testsDir]) fs.rmSync(d, { recursive: true, force: true }); }
+}, 180_000);

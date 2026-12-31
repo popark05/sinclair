@@ -20,8 +20,9 @@ import { installRunnerBridge } from './runner-bridge.ts';
 import { createTestRunManager } from './test-runs.ts';
 import { createTraceReader } from './trace-reader.ts';
 import { createExplorationManager } from './explorations.ts';
-import { createGraphReader } from './graph-reader.ts';
+import { createGraphReader, readGraphDir } from './graph-reader.ts';
 import { graphStart } from './screen-walk.ts';
+import { impactOf, impactRepo, writeScreenTests } from './impact.ts';
 
 // 사용자 테스트 파일의 '@sinclair/runner' 를 이 프로세스의 러너 인스턴스로(test() 레지스트리가 하나여야 runTests 가 그 파일의 테스트를 본다)
 installRunnerBridge(runnerModule as unknown as Record<string, unknown>);
@@ -178,6 +179,21 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   }
   if (req.kind === 'graph-shot') return graphs.shot(req.handle, req.screen);
   if (req.kind === 'graph-log') return graphs.log(req.handle, req.problem);
+  // 변경 영향(spec 0010). 저장소 폴더는 메인이 사람이 고른 것에서 넣는다
+  if (req.kind === 'impact-repo') return req.repoDir ? impactRepo(req.repoDir, req.since) : null;
+  if (req.kind === 'impact-analyze') {
+    if (!req.repoDir || !req.graphsDir) throw new Error('앱 저장소를 먼저 골라야 함');
+    return impactOf({ graphDir: path.join(req.graphsDir, req.graph), repoDir: req.repoDir, base: req.base, avoid: req.avoid });
+  }
+  if (req.kind === 'impact-run') {
+    if (!req.graphsDir || !req.testsDir || !req.traceDir) throw new Error('테스트 폴더·트레이스 폴더 설정이 없음');
+    if (sessions.busy() || explorations.busy() || testRuns.busy()) throw new Error('세션·탐색·테스트 실행이 도는 중 — 끝난 뒤 실행');
+    const graph = await readGraphDir(path.join(req.graphsDir, req.graph)), platform = await platformOf(req.deviceId);
+    if (platform !== graph.app.platform) throw new Error(`이 화면 흐름은 ${graph.app.platform} 의 것인데 고른 기기는 ${platform ?? '알 수 없음'}`);
+    const { files, kept } = await writeScreenTests({ graph, name: req.graph, testsDir: req.testsDir, screens: req.screens, avoid: req.avoid });
+    if (!files.length) throw new Error('고른 화면으로 만들 수 있는 테스트가 없음');
+    return { ...(await testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: files, traceDir: req.traceDir, ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) })), kept };
+  }
   const c = await devices();
   if (req.kind === 'connection') return c.connection;
   switch (req.kind) {

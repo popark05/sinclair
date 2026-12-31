@@ -6,6 +6,16 @@ import type { StudioApi, StudioEvent, TestRunEvent } from '../../shared/studio-i
 export interface RunStepRow { key: string; testId?: string; attemptNo?: number; kind: string; instruction: string; durationMs?: number; failed: boolean; header?: boolean }
 export interface TestRunState { runId?: string; running: boolean; rows: RunStepRow[]; done?: Extract<TestRunEvent, { type: 'done' }>; error?: string; /** 멈춤(05): 어디서·왜 */ paused?: Extract<TestRunEvent, { type: 'paused' }> | undefined }
 
+/** 도는 동안 이미 끝난 테스트의 결과(다음 테스트가 시작했으면 끝난 것)와 지금 도는 테스트 */
+export function liveOf({ running, rows }: TestRunState): { at?: string | undefined; ended: ReadonlyMap<string, 'passed' | 'failed'> } {
+  const ended = new Map<string, 'passed' | 'failed'>();
+  if (!running) return { ended };
+  let at: string | undefined;
+  for (const r of rows) { if (r.header) { at = r.testId ?? ''; ended.set(at, 'passed'); } else if (r.failed && at !== undefined) ended.set(at, 'failed'); }
+  if (at !== undefined) ended.delete(at);
+  return { at, ended };
+}
+
 export function useTestRun(api: StudioApi) {
   const [state, setState] = useState<TestRunState>({ running: false, rows: [] });
   const current = useRef<string | undefined>(undefined);
@@ -34,12 +44,12 @@ export function useTestRun(api: StudioApi) {
     else if (starting.current) early.current.push(ev);
   })), [api, apply]);
 
-  const start = useCallback(async (input: { deviceId: string; file: string; only?: string[]; stepMode?: boolean; pauseOnFailure?: boolean }): Promise<void> => {
+  const start = useCallback(async (input: { deviceId: string; file: string; only?: string[]; stepMode?: boolean; pauseOnFailure?: boolean } | (() => Promise<{ runId: string }>)): Promise<void> => {
     starting.current = true;
     early.current = [];
     setState({ running: true, rows: [] });
     try {
-      const { runId } = await api.testRun!.start(input);
+      const { runId } = await (typeof input === 'function' ? input() : api.testRun!.start(input));
       current.current = runId;
       setState((s) => ({ ...s, runId }));
       for (const ev of early.current) if (ev.runId === runId) apply(ev.payload);

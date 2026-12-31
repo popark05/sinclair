@@ -19,6 +19,8 @@ export interface ScreenTestOptions {
   allow?: readonly AppPermission[];
   /** 이 화면들만 */
   screens?: readonly string[];
+  /** 가는 길에 누르지 않을 버튼의 이름. 이것 없이는 갈 수 없는 화면은 만들지 않는다 */
+  avoid?: readonly string[];
 }
 export interface ScreenTest { screen: string; title: string; file: string; code: string; steps: number; checks: number }
 export interface ScreenTestsResult { tests: ScreenTest[]; /** 만들지 못한 화면과 이유 */ skipped: Array<{ screen: string; title: string; reason: string }> }
@@ -40,7 +42,7 @@ export function screenTests(graph: ScreenGraph, options: ScreenTestOptions = {})
   const out: ScreenTestsResult = { tests: [], skipped: [] };
   for (const screen of graph.screens) {
     if (options.screens && !options.screens.includes(screen.id)) continue;
-    const found = pathTo(graph, screen.id);
+    const found = pathTo(graph, screen.id, options.avoid ? { avoid: options.avoid } : {});
     if (!found.ok) { out.skipped.push({ screen: screen.id, title: screen.title, reason: found.reason }); continue; }
     const { steps, hops, checks } = found.path;
     const lines = [`  await app.${start}(${target}${allow});`];

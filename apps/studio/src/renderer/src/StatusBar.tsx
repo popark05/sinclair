@@ -11,7 +11,7 @@ import type { WorkerStatus } from '../../shared/studio-ipc.ts';
 import { ActivityDot, OutcomeIcon, type Activity } from './activity.tsx';
 
 /** Studio 가 하는 일의 종류와, 그것을 볼 수 있는 탭 */
-export const JOBS = { explore: { name: '탐색', tab: 'map' }, session: { name: '세션', tab: 'map' }, tests: { name: '테스트', tab: 'tests' }, recordings: { name: '녹화', tab: 'recordings' } } as const satisfies Record<string, { name: string; tab: TabId }>;
+export const JOBS = { explore: { name: '탐색', tab: 'map' }, session: { name: '세션', tab: 'map' }, tests: { name: '테스트', tab: 'tests' }, impact: { name: '변경 영향', tab: 'impact' }, recordings: { name: '녹화', tab: 'recordings' } } as const satisfies Record<string, { name: string; tab: TabId }>;
 export type JobId = keyof typeof JOBS;
 export interface LogEntry { n: number; at: string; job: JobId; activity: Activity }
 /** 남기는 로그 줄 수 */

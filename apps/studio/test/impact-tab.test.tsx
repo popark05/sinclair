@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+// 변경 영향 탭(spec 0010): 저장소 고르기, 견줄 커밋의 처음 값, 확인할 화면의 순서와 까닭, 고른 화면만 테스트, 결과, 늦은 답.
+import './jsdom-polyfills.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { screenTestTags, type ChangeImpact, type ImpactedScreen } from '@sinclair/protocol';
+import { readScreenGraph } from '@sinclair/screen-graph';
+import { ImpactTab, type ImpactTabProps } from '../src/renderer/src/ImpactTab.tsx';
+import { baseOptions, firstBase, reasonText } from '../src/renderer/src/impact-model.ts';
+import type { GraphSummaryView, ImpactRepoView, ImpactView, StudioApi, StudioEvent, TestRunEvent } from '../src/shared/studio-ipc.ts';
+import { shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
+
+vi.setConfig({ testTimeout: 20_000 });
+const read = readScreenGraph(shopGraphText());
+if (!read.ok) throw new Error(read.errors.join());
+const graph = read.value, GRAPH_ID = 'aaaaaaaaaaaa';
+const by = (title: string) => graph.screens.find((s) => s.title === title)!;
+const [me, orders, other] = [by('내 정보'), by('주문 내역'), graph.screens.find((s) => !['내 정보', '주문 내역'].includes(s.title))!];
+const summary = (id: string, over: Partial<GraphSummaryView> = {}): GraphSummaryView => ({ id, graphId: GRAPH_ID, app: '예시 상점', platform: 'android', screens: 10, moves: 9, steps: 20, at: '2026-12-30T04:00:00.000Z', resume: { appId: 'com.example.shop', untried: 2, outOfReach: 0 }, ...over });
+const commit = (id: string, subject: string) => ({ id: id.repeat(40).slice(0, 40), subject, at: '2026-12-29T04:00:00+09:00' });
+const [c1, c2, c3] = [commit('1', '지금 커밋'), commit('2', '주문 문구'), commit('3', '탐색한 빌드')];
+const repo: ImpactRepoView = { dir: '/code/shop', branch: 'main', head: c1, commits: [c1, c2, c3], before: c3, dirty: false };
+const hit = (s: typeof me, level: ImpactedScreen['level'], file: string): ImpactedScreen => ({ id: s.id, title: s.title, level, path: s === me ? ['내 정보'] : ['내 정보', '주문 내역'], reachable: true, reasons: [{ file, module: 'orders', level, evidence: ['주문 내역'] }] });
+const impact: ChangeImpact = { schema: 'ci-1', base: c3.id, head: 'HEAD', changed: ['orders/Orders.kt', 'orders/Old.kt', 'README.md'], screens: [hit(orders, 'high', 'orders/Orders.kt'), hit(me, 'medium', 'orders/Orders.kt')], unmapped: ['orders/Old.kt'], ignored: ['README.md'], wholeApp: [] };
+const view: ImpactView = { graphId: GRAPH_ID, graph, impact, check: [{ id: orders.id, level: 'high' }, { id: me.id, level: 'medium' }] };
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+function fake(over: Partial<NonNullable<StudioApi['impact']>> = {}, maps: GraphSummaryView[] = [summary('g1')]) {
+  const calls: unknown[][] = [], listeners = new Set<(e: StudioEvent) => void>();
+  const impactApi: NonNullable<StudioApi['impact']> = {
+    repo: async (...a) => { calls.push(['repo', ...a]); return repo; },
+    chooseRepo: async (...a) => { calls.push(['choose', ...a]); return repo; },
+    analyze: async (i) => { calls.push(['analyze', i]); return view; },
+    run: async (i) => { calls.push(['run', i]); return { runId: 'r1', kept: [] }; },
+    ...over,
+  };
+  const api = { impact: impactApi, graphs: { list: async () => maps }, testRun: { stop: async (id: string) => { calls.push(['stop', id]); } }, onEvent: (cb: (e: StudioEvent) => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; } } as unknown as StudioApi;
+  const emit = (payload: TestRunEvent) => act(async () => { for (const l of listeners) l({ kind: 'test-run', runId: 'r1', payload }); });
+  return { api, calls, emit, of: (name: string) => calls.filter((c) => c[0] === name).map((c) => c.slice(1)) };
+}
+const seen = { map: vi.fn(), trace: vi.fn(), results: vi.fn(), busy: vi.fn() };
+beforeEach(() => { for (const f of Object.values(seen)) f.mockClear(); });
+const tab = (api: StudioApi, over: Partial<ImpactTabProps> = {}) => <ImpactTab api={api} active deviceId="D" deviceLabel="예시폰" appId="com.example.shop" isDeviceBusy={false} onBusyChange={seen.busy} onActivity={() => {}} onResults={seen.results} onShowOnMap={seen.map} onOpenTrace={seen.trace} onOpenSettings={() => {}} {...over} />;
+const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const isOff = (name: string | RegExp): boolean => button(name).disabled || button(name).getAttribute('aria-disabled') === 'true';
+const press = (name: string | RegExp) => act(async () => { fireEvent.click(button(name)); });
+const ready = async (): Promise<void> => { await waitFor(() => expect(isOff('확인할 화면 고르기')).toBe(false)); await press('확인할 화면 고르기'); };
+const started = (id: string) => ({ type: 'event', event: { type: 'attempt.started', eventId: `e-${id}`, testId: `화면 x ${screenTestTags(GRAPH_ID, id)}`, attemptNo: 1 } }) as unknown as TestRunEvent;
+const ended = (id: string, result: 'passed' | 'failed', error?: string) => ({ name: `화면 x ${screenTestTags(GRAPH_ID, id)}`, result, attempts: 1, durationMs: 1, ...(error ? { error, errorCode: 'assertion' } : {}) });
+
+describe('변경 영향 탭', () => {
+  it('저장소를 고르고, 탐색한 때의 커밋부터 견줘, 확인할 화면을 순서와 까닭과 함께 보인다', async () => {
+    localStorage.setItem('sinclair.explore.avoid.com.example.shop', '결제하기');
+    let chosen: ImpactRepoView | null = null;
+    const { api, of } = fake({ repo: async () => null, chooseRepo: async () => chosen });
+    render(tab(api));
+    await screen.findByText(/git 저장소 폴더를 한 번만 골라/);
+    expect(screen.queryByRole('button', { name: '확인할 화면 고르기' })).toBeNull();
+    await press('폴더 고르기'); // 취소
+    expect(screen.queryByRole('button', { name: '확인할 화면 고르기' })).toBeNull();
+    chosen = repo;
+    await press('폴더 고르기');
+    expect(screen.getByLabelText('앱 저장소').textContent).toMatch(/\/code\/shop.*main: 지금 커밋/);
+    await press('확인할 화면 고르기');
+    expect(of('analyze')).toEqual([[{ app: 'android:com.example.shop', graph: 'g1', base: c3.id, avoid: ['결제하기'] }]]);
+    expect(await screen.findByRole('heading', { name: '파일 3개가 바뀌었어요. 확인할 화면은 2개예요' })).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['꼭 볼 화면 1개', '볼 화면 1개']);
+    const top = screen.getByRole('list', { name: '꼭 볼 화면' });
+    expect(top.textContent).toMatch(/주문 내역.*바뀐 파일의 글자가 여기에 있어요: ‘주문 내역’.*가는 길: 내 정보 → 주문 내역/);
+    expect(screen.getByText('화면을 찾지 못한 코드 1개. 직접 봐 주세요')).toBeTruthy();
+    await press('주문 내역: 화면 흐름에서 보기');
+    expect(seen.map).toHaveBeenCalledWith(GRAPH_ID, orders.id);
+  });
+
+  it('고른 화면만 순서대로 테스트하고, 도는 것과 결과와 까닭을 그 줄에 보인다. 끝나면 트레이스', async () => {
+    const { api, of, emit } = fake();
+    render(tab(api));
+    await ready();
+    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: '내 정보 테스트하기' })); });
+    expect(button('고른 화면 1개 테스트')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: '내 정보 테스트하기' })); });
+    await press('고른 화면 2개 테스트');
+    expect(of('run')).toEqual([[{ deviceId: 'D', graph: 'g1', screens: [orders.id, me.id], avoid: expect.any(Array) }]]);
+    expect(seen.busy).toHaveBeenLastCalledWith(true);
+    const line = (list: string) => screen.getByRole('list', { name: list }).textContent;
+    await emit(started(orders.id));
+    expect(line('꼭 볼 화면')).toContain('테스트 중');
+    await emit(started(me.id));
+    expect([line('꼭 볼 화면'), line('볼 화면')]).toEqual([expect.stringContaining('통과'), expect.stringContaining('테스트 중')]);
+    await press('중지');
+    expect(of('stop')).toEqual([['r1']]);
+    const tests = [ended(orders.id, 'failed', '보이지 않음: 주문 내역\n스택'), ended(me.id, 'passed')];
+    await emit({ type: 'done', tests, summary: { passed: 1, failed: 1, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
+    expect(line('꼭 볼 화면')).toMatch(/기대한 화면과 달라요\. 보이지 않음: 주문 내역(?!.*스택).*실패/);
+    expect(line('볼 화면')).toContain('통과');
+    expect(screen.getByRole('status', { name: '테스트 상태' }).textContent).toMatch(/통과 1 · 실패 1.*문구나 버튼, 가는 길이 달라진 곳/);
+    expect(seen.results).toHaveBeenCalledWith('r1', tests);
+    expect(seen.busy).toHaveBeenLastCalledWith(false);
+    await press('트레이스 보기');
+    expect(seen.trace).toHaveBeenCalledWith('r1');
+    await press('확인할 화면 고르기'); // 다시 고르면 앞의 결과는 지운다
+    expect(line('볼 화면')).not.toContain('통과');
+  });
+
+  it('테스트를 만들 수 없는 화면은 고를 수 없고 까닭을 말한다. 빌드 설정이 바뀌었으면 나머지 화면도 보인다', async () => {
+    const { api, of } = fake({ analyze: async () => ({ ...view, impact: { ...impact, wholeApp: ['app/build.gradle.kts'] }, check: [{ id: orders.id, level: 'high', noTest: '누르지 않을 버튼을 눌러야만 갈 수 있음' }, { id: other.id }] }) });
+    render(tab(api));
+    await ready();
+    expect(screen.getByText('빌드 설정이 바뀌어 모든 화면을 확인해요')).toBeTruthy();
+    const box = screen.getByRole('checkbox', { name: '주문 내역 테스트하기' });
+    expect((box as HTMLInputElement).disabled || box.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(screen.getByRole('list', { name: '꼭 볼 화면' }).textContent).toContain('직접 봐 주세요. 테스트를 만들 수 없어요: 누르지 않을 버튼을 눌러야만 갈 수 있음');
+    await press('고른 화면 1개 테스트');
+    expect(of('run')[0]![0]).toMatchObject({ screens: [other.id] });
+  });
+
+  it('기기가 없거나 쓰는 중이면 테스트할 수 없고, 바뀐 것이 없거나 실패하면 그렇게 말한다', async () => {
+    let answer: () => Promise<ImpactView> = async () => view;
+    const { api } = fake({ analyze: () => answer() });
+    const r = render(tab(api, { deviceId: '' }));
+    await ready();
+    expect(isOff('고른 화면 2개 테스트')).toBe(true);
+    expect(screen.getByText('위에서 기기를 고르면 테스트할 수 있어요')).toBeTruthy();
+    r.rerender(tab(api, { isDeviceBusy: true }));
+    expect(isOff('고른 화면 2개 테스트')).toBe(true);
+    answer = async () => ({ ...view, impact: { ...impact, changed: [], screens: [], unmapped: [], ignored: [] }, check: [] });
+    await press('확인할 화면 고르기');
+    expect(screen.getByRole('heading', { name: '두 커밋 사이에 바뀐 파일이 없어요' })).toBeTruthy();
+    answer = async () => { throw new Error("Error invoking remote method 'studio:request': Error: 저장소에 없는 커밋: v9"); };
+    await press('확인할 화면 고르기');
+    expect((await screen.findAllByRole('alert')).map((a) => a.textContent).join('')).toMatch(/확인할 화면을 고르지 못했어요.*앱 저장소에 ‘v9’ 커밋이 없어요/);
+    expect(screen.queryByRole('region', { name: '확인할 화면' })).toBeNull();
+  });
+
+  it('늦게 온 앞의 답이 나중에 고른 화면 흐름을 덮지 않는다. 웹은 아직 안 된다고 말한다', async () => {
+    let late!: (v: ImpactView) => void;
+    const { api } = fake({ analyze: () => new Promise((r) => { late = r; }) }, [summary('g1'), summary('w1', { platform: 'web', app: '웹 상점' })]);
+    render(tab(api));
+    await ready();
+    await act(async () => { fireEvent.click(screen.getByRole('combobox', { name: '화면 흐름' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('option', { name: /웹 상점/ })); });
+    await act(async () => late(view));
+    expect(screen.getByText('웹 화면은 아직 안 돼요')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '확인할 화면' })).toBeNull();
+  });
+
+  it('화면 흐름이 없으면 먼저 탐색하라고 말한다', async () => {
+    render(tab(fake({}, []).api));
+    expect(await screen.findByText('아직 화면 흐름이 없어요')).toBeTruthy();
+  });
+});
+
+describe('견줄 커밋과 까닭의 말', () => {
+  it('처음 값은 화면 흐름을 만든 때의 커밋, 그 뒤로 커밋이 없으면 바로 앞 커밋. 목록보다 오래됐어도 고를 수 있다', () => {
+    expect(firstBase(repo)).toBe(c3.id);
+    expect(firstBase({ ...repo, before: c1 })).toBe(c2.id);
+    expect(firstBase({ ...repo, before: c1, commits: [c1] })).toBe(c1.id);
+    const labels = baseOptions({ ...repo, commits: [c1, c2] }).map((o) => o.label);
+    expect(labels).toEqual([expect.stringMatching(/^주문 문구.*2222222$/), expect.stringMatching(/^화면 흐름을 만든 때 · 탐색한 빌드/), '브랜치나 커밋 이름을 직접 적기']);
+  });
+  it('까닭마다 다른 말', () => {
+    const r = { file: 'f', module: 'm', level: 'high' as const, evidence: ['가', '나', '다', '라'] };
+    const all = [r, { ...r, level: 'medium' as const }, { ...r, shell: true as const }, { ...r, untouched: true as const }, { ...r, beside: true as const }, { ...r, weak: true as const }, { ...r, via: 'x' }].map(reasonText);
+    expect(new Set(all).size).toBe(7);
+    expect(all[0]).toBe('바뀐 파일의 글자가 여기에 있어요: ‘가’, ‘나’, ‘다’');
+  });
+});
