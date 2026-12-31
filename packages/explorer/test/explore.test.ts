@@ -226,6 +226,31 @@ describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
     expect(unreached(r.graph)).toEqual([]);
   });
 
+  it('아무 일 없던 버튼 다음에 앱 밖으로 나갔다가 처음 보는 화면으로 돌아오면, 그 버튼이 늦게 연 화면이다', async () => {
+    const engine = new FastApp({ home: ['Home', [['Slow', 'page'], ['Other', null]]], page: ['Page', [['Link', OUT]]] });
+    /** Slow 를 누르면 다음에 누른 뒤에야 Page 가 뜨고, 그 누름은 Page 의 Link 에 닿는다 */
+    let held = false;
+    const act = engine.act.bind(engine);
+    engine.act = async (what, o) => {
+      const node = 'ref' in what ? engine.tree().children!.find((n) => n.ref === what.ref) : undefined;
+      if (node?.text === 'Slow' && !held) { held = true; return { ...(await engine.observe({ foreground: true })), outcome: 'done', changed: false }; }
+      if (node?.text === 'Other' && held && engine.stack.length === 1) { engine.stack.push('page'); engine.go(OUT); engine.setRoot(engine.tree()); return { ...(await engine.observe({ foreground: true })), outcome: 'done', changed: true }; }
+      return act(what, o);
+    };
+    const r = await explore(engine, { maxSteps: 20 });
+    expect(named(r.graph)).toContain('Home --Slow--> Page');
+    expect(named(r.graph)).not.toContain('Home --Other--> outside');
+    expect(unreached(r.graph)).toEqual([]);
+    expect(parseScreenGraph(JSON.parse(JSON.stringify(r.graph)))).toMatchObject({ ok: true });
+  });
+
+  it('미뤄 둔 화면만 남았으면 앱을 다시 띄우지 않고 이어 한다', async () => {
+    const many = Array.from({ length: 9 }, (_, i): [string, null] => [`Option ${String.fromCharCode(65 + i)}`, null]);
+    const r = await explore(new FastApp({ home: ['Home', [['Settings', 'settings']]], settings: ['Settings', many] }), { maxSteps: 11 });
+    expect(r.stats.launches).toBe(1);
+    expect(r.graph.screens.find((s) => s.title === 'Settings')!.tried.length).toBeGreaterThan(7);
+  });
+
   it('의심 가는 이동을 다시 해 보려고 앱을 다시 띄우지는 않는다', async () => {
     // 목록을 떠난 뒤로는 앞으로만 가는 앱: 돌아가는 길은 앱을 다시 띄우는 것뿐이다
     class NoBack extends FastApp { override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> { return what.action === 'back' ? { ...(await this.observe({ foreground: true })), outcome: 'done', changed: false } : super.act(what, o); } }
@@ -462,15 +487,76 @@ describe('같은 화면인가', () => {
   });
 
   const shared: Array<[string, null]> = [['Share', null], ['Rename', null], ['Flavor Profile', null], ['Recipe', null]];
-  it('제목이 항목 이름인 상세 화면들은 하나로 묶고, 모양이 다른 화면은 가른다', async () => {
+  it('제목이 누른 항목의 이름인 상세 화면은 닮아도 따로 두고, 이름이 아니면 하나로 묶는다. 모양이 다른 화면은 가른다', async () => {
     const r = await explore(new ButtonApp({
-      home: ['Donuts', [['Classic', 'classic'], ['Custard', 'custard'], ['Sales', 'sales']]],
+      home: ['Donuts', [['Classic', 'classic'], ['Custard', 'custard'], ['Third one', 'third'], ['Sales', 'sales']]],
       classic: ['The Classic', [...shared, ['Dough, Plain', null], ['Topping, Sprinkles', null]]],
       custard: ['Custard', [...shared, ['Dough, Lemonade', null], ['Topping, Lemon Lines', null]]],
+      third: ['Maple bar', [...shared, ['Dough, Maple', null], ['Topping, Maple Lines', null]]],
       sales: ['Sales History', [['Month', null], ['Year', null], ['Share', null]]],
     }, 'home', false), { maxSteps: 60 });
-    expect(titles(r)).toEqual(['Donuts', 'The Classic', 'Sales History']);
-    expect(r.graph.screens[1]!.titles).toEqual(['The Classic', 'Custard']);
+    expect(titles(r)).toEqual(['Donuts', 'The Classic', 'Custard', 'Sales History']);
+    expect(r.graph.screens[1]!.titles).toEqual(['The Classic', 'Maple bar']);
+  });
+
+  /** Now in Android 를 닮은 앱: 주제 화면은 버튼이 모두 같고 제목만 다르다. 탭마다 보던 화면이 남고, 주제 화면의 뒤로 화살표에는 이름이 없다 */
+  class Topics extends FastApp {
+    tab = 'home'; followed = new Set<string>();
+    kept: Record<string, string[]> = {};
+    constructor(readonly names = ['Compose', 'Android TV', 'Testing'], readonly many = false) { super(); }
+    override launch(reset: boolean): void { this.kept = {}; this.tab = 'home'; super.launch(reset); }
+    override nodes(s: string): SemanticNode[] {
+      const tabs = [['home', 'For you'], ['list', 'Interests']].map(([k, w], i) => button(`tab-${k}`, w!, 640, { rect: { x: i * 180, y: 640, width: 180, height: 60 }, ...(this.tab === k ? { states: { selected: true } } : {}) }));
+      const toggle = (n: string, y: number): SemanticNode => { const on = this.followed.has(n); return button(`f-${n}`, on ? 'Unfollow' : 'Follow', y, { role: 'checkbox', states: on ? { checked: true } : {} }); };
+      if (s === 'home') return [text('t', 'Reader', 0), button('news', 'News', 60), ...tabs];
+      if (s === 'news') return [text('t', 'News', 0), button('share', 'Share', 60), ...tabs];
+      if (s === 'list') return [text('t', 'Interests', 0), ...this.names.flatMap((n, i) => [button(`go-${n}`, n, 60 + 40 * i, { rect: { x: 0, y: 60 + 40 * i, width: 200, height: 30 } }), { ...toggle(n, 60 + 40 * i), rect: { x: 220, y: 60 + 40 * i, width: 100, height: 30 } }]), ...tabs];
+      const all = this.many ? ['one', 'two', 'three'].map((w, i) => button(`m-${w}`, `${w}: ${this.followed.has(s) ? 'followed' : 'not followed'}`, 200 + 60 * i)) : [];
+      return [button('up', '', 0, { rect: { x: 0, y: 0, width: 40, height: 40 } }), text('t', s, 50), toggle(s, 100), button('open', 'Read more', 150), ...all, ...tabs];
+    }
+    override tapped({ ref }: SemanticNode): void {
+      if (ref.startsWith('tab-')) { const to = ref.slice(4); if (to === this.tab) return; this.kept[this.tab] = this.stack; this.tab = to; this.stack = this.kept[to] ?? [to]; }
+      else if (ref.startsWith('go-')) this.stack.push(ref.slice(3));
+      else if (ref.startsWith('f-')) { if (!this.followed.delete(ref.slice(2))) this.followed.add(ref.slice(2)); }
+      else if (ref === 'up') this.stack.pop();
+      else if (ref === 'news') this.stack.push('news');
+    }
+  }
+  const one = (g: ScreenGraph, title: string): ScreenGraph['screens'][number] => { const all = g.screens.filter((s) => s.title === title); expect(all.map((s) => s.title)).toEqual([title]); return all[0]!; };
+
+  it('버튼이 모두 같아도 주제마다 다른 화면이고, 만든 테스트는 그 주제로 간다', async () => {
+    const { graph } = await explore(new Topics(), { maxSteps: 40 });
+    expect(titles({ graph }).sort()).toEqual(['Android TV', 'Compose', 'Interests', 'News', 'Reader', 'Testing']);
+    for (const n of ['Compose', 'Android TV', 'Testing']) expect(one(graph, n).titles).toEqual([n]);
+    expect(parseScreenGraph(JSON.parse(JSON.stringify(graph)))).toMatchObject({ ok: true });
+    expect(await runScreenTests(graph, new Topics())).toEqual({ made: 6, failed: [] });
+  });
+
+  it('조작은 처음 본 주제에서 해 보고, 다른 주제의 것은 다른 곳에 남은 것이 없을 때 한다', async () => {
+    const { graph } = await explore(new Topics(), { maxSteps: 200 });
+    const first = graph.history.findIndex((h) => 'action' in h && h.from === one(graph, 'Android TV').id && h.action.includes('Read more'));
+    const rest = graph.history.map((h, i) => ('action' in h && [one(graph, 'Compose').id, one(graph, 'News').id].includes(h.from) && h.action.includes(h.from === one(graph, 'News').id ? 'Share' : 'Read more') ? i : -1));
+    expect(first).toBeGreaterThan(Math.max(...rest));
+  });
+
+  it('이름으로 여는 화면이 아주 많으면 정한 수까지만 따로 둔다', async () => {
+    const names = Array.from({ length: 30 }, (_, i) => `Topic ${String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26))}`);
+    class Long extends Topics { override tree(): SemanticNode { return { ...super.tree(), rect: { x: 0, y: 0, width: 360, height: 2000 } }; } }
+    const { graph } = await explore(new Long(names), { maxSteps: 400 });
+    expect(graph.screens.filter((s) => s.title.startsWith('Topic ')).length).toBe(20);
+  });
+
+  it('탭이 다시 연 주제에서 이름 없는 화살표로 돌아온 목록은, 그 사이 팔로우해서 달라졌어도 전에 본 목록이다', async () => {
+    // 실기 지도에서 Interests 가 둘로 나뉜 순서: 목록 → 주제 → 팔로우 → 다른 탭 → 다시 Interests(주제가 열림) → 화살표
+    const order = ['Interests', 'Compose', 'Follow', 'For you', 'News', 'Interests', 'button'];
+    let at = 0;
+    const { graph } = await explore(new Topics(), { maxSteps: order.length, choose: ({ untried, screen }) => screen.actions.find((a) => a.label === order[at] && (at++, true)) ?? untried[0] });
+    expect(graph.history.map((h) => ('action' in h ? h.arrived : '')).at(-1)).toBe(one(graph, 'Interests').id);
+  });
+
+  it('팔로우 하나로 버튼 여럿의 글자가 함께 바뀌어도 같은 화면이다', async () => {
+    const { graph } = await explore(new Topics(['Compose'], true), { maxSteps: 40 });
+    expect(one(graph, 'Compose').fingerprints.length).toBeGreaterThan(1);
   });
 
   it('조작 대상이 같아도 제목과 고른 탭이 둘 다 다르면 다른 화면이다', async () => {

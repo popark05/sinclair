@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
 import { locateInTree, screenOfTest, type GraphElement, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 import { flatTree } from '../src/find.ts';
-import { GENERATED_MARK, graphId, pathTo, placesOf, readScreenGraph, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
+import { GENERATED_MARK, graphId, placesOf, readScreenGraph, pathTo, routeTo, screenTests, type ScreenTestOptions } from '../src/index.ts';
 import { readerGraph, ReaderEngine } from './reader.ts';
 import { change, shop, ShopEngine, shopGraphText, type Shop } from './shop.ts';
 
@@ -146,6 +146,30 @@ describe('screenTests', () => {
     const code = (id: string) => screenTests(g, { screens: [id] }).tests[0]!.code.match(/\/\/ s\d+/g)!.map((x) => x.slice(3));
     expect(code('s5')).toEqual(['s2', 's4', 's5']);
     expect(code('s6')).toEqual(['s2', 's4', 's5', 's6']);
+  });
+
+  it('여러 항목을 대신하는 화면에는, 확인할 모습인 처음 본 항목으로 가는 길로 간다', () => {
+    // s1 의 칩은 다른 주제(기계 학습)를 열었고, 처음 본 것은 목록에서 연 '사진' 이다. 전에는 짧은 칩의 길로 가서 어긋났다
+    const g = graph({
+      screens: [scr('s1', { actions: [go('기계 학습 팔로우 중'), go('목록')] }), scr('s2', { actions: [go('사진')] }), scr('s3', { title: '사진', titles: ['사진', '기계 학습'] })],
+      moves: [['s1', 's2', '목록'], ['s2', 's3', '사진'], ['s1', 's3', '기계 학습 팔로우 중']].map(([from, to, l]) => ({ from: from!, to: to!, action: `tap:${l}`, count: 1 })),
+      history: [{ launch: true, reset: false, arrived: 's1' }, { from: 's1', action: 'tap:목록', arrived: 's2' }, { from: 's2', action: 'tap:사진', arrived: 's3' }, { from: 's1', action: 'tap:기계 학습 팔로우 중', arrived: 's3' }],
+    });
+    const labels = (x: ScreenGraph) => { const r = pathTo(x, 's3'); return r.ok ? r.path.steps.map((s) => s.label) : r.reason; };
+    expect(labels(g)).toEqual(['목록', '사진']);
+    // 다른 버튼이 같은 주제를 열었으면 짧은 길로 간다
+    const same = JSON.parse(JSON.stringify(g).replaceAll('기계 학습 팔로우 중', '사진 팔로우 중')) as ScreenGraph;
+    expect(labels(same)).toEqual(['사진 팔로우 중']);
+  });
+
+  it('갈 화면을 처음 모습으로 만드는 준비에, 앞서 바꾼 상태를 되돌린 것은 넣지 않는다', () => {
+    const g = graph({
+      screens: [scr('s1', { elements: [el({ key: '팔로우', text: '팔로우' }), el({ key: '사진', text: '사진' })], actions: [go('팔로우'), go('팔로우 취소'), go('사진')] }), scr('s2', { fingerprints: ['a', 'b'] })],
+      moves: [{ from: 's1', to: 's2', action: 'tap:사진', count: 1 }],
+      history: [{ launch: true, reset: false, arrived: 's1' }, { from: 's1', action: 'tap:팔로우 취소', arrived: 's1' }, { from: 's1', action: 'tap:사진', arrived: 's2' }],
+    });
+    const r = pathTo(g, 's2');
+    expect(r.ok && r.path.steps.map((s) => s.label)).toEqual(['사진']);
   });
 
   it('스크롤한 뒤에 나타난 대상은 찾아 내려간 뒤 누른다', () => {
