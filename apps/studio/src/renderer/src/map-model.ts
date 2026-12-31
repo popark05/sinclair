@@ -10,20 +10,24 @@ export const mapLabel = (g: GraphSummaryView): string => `${g.app} · ${whenText
 /** 이 앱을 탐색한 지도 가운데 이어서 할 수 있는 가장 최근 것 */
 export const latestFor = (maps: readonly GraphSummaryView[], app: string): GraphSummaryView | undefined => maps.filter((g) => g.resume?.appId === app).reduce<GraphSummaryView | undefined>((a, b) => (a && a.at >= b.at ? a : b), undefined);
 
-const END: Record<NonNullable<ExplorationState['done']>['endedBy'], string> = { done: '갈 수 있는 곳을 다 돌았어요', budget: '정한 만큼 눌렀어요', stopped: '중지했어요', 'system-alert': 'iOS 알림창에 막혔어요. 기기에서 직접 누른 뒤 다시 시작해 주세요' };
+const END: Record<NonNullable<ExplorationState['done']>['endedBy'], string> = { done: '갈 수 있는 곳을 다 돌았어요', budget: '정한 만큼 눌렀어요', stopped: '중지했어요', 'system-alert': 'iOS 알림창에 막혔어요. 기기에서 직접 누른 뒤 다시 시작해 주세요', unreached: '고른 화면에 가지 못했어요' };
+/** 고른 화면으로 가는 동안의 한 줄 */
+export const goingText = ({ at }: NonNullable<ExplorationState['going']>): string => (at ? `${at.total}단계 중 ${at.step}번째 · ‘${at.label}’` : '앱을 다시 켜고 있어요');
 /** 상태 줄의 한 줄 */
 export function explorationText(s: ExplorationState): string {
   const found = `화면 ${s.screens}개 · 이동 ${s.moves}개${s.problems ? ` · 오류 ${s.problems}개` : ''}`;
   if (s.error) return s.error.saved ? `탐색이 멈췄어요 · ${found}까지 저장했어요` : '탐색하지 못했어요';
   if (s.done) return `${END[s.done.endedBy]} · ${found}${s.untried ? ` · 안 눌러 본 버튼 ${s.untried}개${s.done.endedBy === 'done' ? '는 지금 누를 수 없어요' : ' 남음'}` : ''}${s.done.detail ? ` (${s.done.detail})` : ''}`;
   if (s.stopping) return `지금 누르는 것까지만 하고 중지해요 · ${found}`;
+  if (s.going) return `고른 화면으로 가고 있어요 · ${goingText(s.going)}`;
   return s.running ? (s.steps ? `탐색하고 있어요 · ${found}` : '앱을 켜고 있어요') : '';
 }
-/** 끝난 뒤 한 문장: 왜 끝났고 다음에 무엇을 할 수 있나 */
-export function endText(s: ExplorationState, only: boolean): string {
+/** 끝난 뒤 한 문장: 왜 끝났고 다음에 무엇을 할 수 있나. left 는 고른 화면만 탐색했을 때 거기 남은 버튼 수 */
+export function endText(s: ExplorationState, left: number | undefined): string {
   if (!s.done) return '';
   const { endedBy, detail } = s.done;
-  if (endedBy === 'done' && only) return '고른 화면의 버튼을 다 눌러 봤어요';
+  if (endedBy === 'unreached') return `${detail ?? END.unreached}. ${s.steps ? `앞에서 ${s.steps}번 누른 것은 저장했어요` : '다른 화면은 탐색하지 않았어요'}`;
+  if (endedBy === 'done' && left !== undefined) return left ? `고른 화면에 남은 버튼 ${left}개는 지금 보이지 않거나 눌러지지 않아요` : '고른 화면의 버튼을 다 눌러 봤어요';
   return `${END[endedBy]}${detail ? ` (${detail})` : ''}${s.untried ? (endedBy === 'done' ? `. 남은 버튼 ${s.untried}개는 지금 누를 수 없어요` : '. 이어서 탐색할 수 있어요') : ''}`;
 }
 

@@ -98,7 +98,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
 
   // 탐색
   /** 시작할 때 이미 있던 것: 새로 찾은 것을 가려낸다 */
-  const [before, setBefore] = useState<{ ids: ReadonlySet<string>; events: number; problems: number; only: boolean; isNew: boolean; back?: string | undefined }>({ ids: new Set(), events: 0, problems: 0, only: false, isNew: true });
+  const [before, setBefore] = useState<{ ids: ReadonlySet<string>; events: number; problems: number; only: string | undefined; isNew: boolean; back?: string | undefined }>({ ids: new Set(), events: 0, problems: 0, only: undefined, isNew: true });
   const [options, setOptions] = useState(false);
   /** 누르지 않을 버튼이 비어 있어 한 번 더 묻는 시작 */
   const [confirming, setConfirming] = useState<{ fresh?: boolean; only?: string }>();
@@ -109,7 +109,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
     if (id !== undefined && !map) return; // 지도를 열지 못했다. 까닭은 maps.problem 이 말한다
     if (!map) maps.clear();
     settle(); front('explore');
-    setBefore({ ids: new Set(map?.graph.screens.map((s) => s.id)), events: map?.graph.history.length ?? 0, problems: map?.graph.problems?.length ?? 0, only: how.only !== undefined, isNew: !map, back });
+    setBefore({ ids: new Set(map?.graph.screens.map((s) => s.id)), events: map?.graph.history.length ?? 0, problems: map?.graph.problems?.length ?? 0, only: how.only, isNew: !map, back });
     await startExploring({ deviceId, app, steps, avoid: avoidList(avoid), ...(id !== undefined ? { resume: id } : {}), ...(how.only !== undefined ? { only: how.only } : {}) });
   };
   const pressStart = (how: { fresh?: boolean; only?: string } = {}): void => { if (missing || state.running) return; if (avoidList(avoid).length) void begin(how); else setConfirming(how); };
@@ -121,7 +121,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
   useEffect(() => { if (state.error && !state.error.saved && !open && before.back) void show(before.back); }, [state.error]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onExploreBusy(state.running); }, [state.running, onExploreBusy]);
   const text = explorationText(state);
-  useEffect(() => { onExploreActivity(state.running ? { state: 'running', text } : state.error ? { state: 'fail', text } : state.done ? { state: 'ok', text } : undefined); }, [text, state.running, state.error, state.done, onExploreActivity]);
+  useEffect(() => { onExploreActivity(state.running ? { state: 'running', text } : state.error || state.done?.endedBy === 'unreached' ? { state: 'fail', text } : state.done ? { state: 'ok', text } : undefined); }, [text, state.running, state.error, state.done, onExploreActivity]);
   useCommands(api, active, { stop: () => { if (state.running) void stop(); }, run: () => { if (base !== 'session') pressStart(); } });
 
   // 세션: 같은 지도를 다시 읽으면 손잡이가 바뀌므로(작업 프로세스는 몇 개만 쥐고 있다) 시작할 자리도 새 손잡이로
@@ -160,7 +160,8 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
   const isSessionFront = base === 'session' && !screen && !hasProblem;
   const flowing = useMemo(() => (graph && typeof flow === 'object' ? sessionFlow(graph, flow.from, flow.to) : graph && typeof flow === 'string' && (graph.screens.some((s) => s.id === flow) || graph.problems?.[problemOf(flow) ?? -1]) ? flowTo(graph, flow) : undefined), [graph, flow]);
   const fresh = useMemo(() => (base !== 'explore' || before.isNew || !graph ? undefined : new Set(graph.screens.filter((s) => !before.ids.has(s.id)).map((s) => s.id))), [base, before, graph]);
-  const last = state.running ? graph?.history.at(-1) : undefined;
+  // 고른 화면에 막 도착했으면 거기가 지금 자리다. 가는 중에는 자리를 모른다
+  const last = !state.running || state.going ? undefined : !state.steps && before.only ? { arrived: before.only } : graph?.history.at(-1);
   const imageUrl = useCallback((s: GraphScreen) => urls[s.id], [urls]);
   const showFlow = (node: string): void => { setFlow(node); select(node); };
   const pickProblem = (i: number): void => select(crashNode(i));
@@ -254,7 +255,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
                 ) : base === 'explore' ? (
                   <>
                     <Exploring state={state} graph={graph} start={{ screens: before.ids.size, events: before.events, problems: before.problems }} only={before.only} isNew={before.isNew} avoid={avoidList(avoid).length} onClose={() => front('home')} onSelect={select} onProblem={pickProblem} />
-                    {state.error ? <ProblemBanner problem={{ title: state.error.saved ? '탐색이 도중에 멈췄어요' : '탐색하지 못했어요', error: state.error.message }} {...(state.error.saved ? {} : { onRetry: () => pressStart(before.isNew ? { fresh: true } : {}) })} onOpenSettings={onOpenSettings} /> : null}
+                    {state.error ? <ProblemBanner problem={{ title: state.error.saved ? '탐색이 도중에 멈췄어요' : '탐색하지 못했어요', error: state.error.message }} {...(state.error.saved ? {} : { onRetry: () => pressStart(before.isNew ? { fresh: true } : before.only ? { only: before.only } : {}) })} onOpenSettings={onOpenSettings} /> : null}
                   </>
                 ) : !graph ? <Text color="secondary">화면 흐름을 열면 다음에 할 일이 여기에 보여요</Text>
                   : isBig ? <WeakOverview graph={graph} weak={weak} filter={filter} onFilter={setFilter} onPick={showFlow} hasTests={!!tests} /> : <Overview graph={graph} onSelect={select} onProblem={pickProblem} />}

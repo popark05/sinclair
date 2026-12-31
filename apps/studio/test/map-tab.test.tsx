@@ -175,8 +175,45 @@ describe('탐색', () => {
     await card('검색 결과');
     await press('여기부터 탐색');
     expect(calls.at(-1)).toEqual(['explore', expect.objectContaining({ resume: 'g2', only: by('검색 결과').id })]);
+    // 가는 동안은 탐색으로 보이지 않는다
+    expect(side().textContent).toContain('고른 화면으로 가고 있어요‘검색 결과’까지 · 앱을 다시 켜고 있어요');
+    await emit({ type: 'going', at: { step: 2, total: 3, label: '검색' } }, 'g2');
+    await emit({ type: 'log', line: '…' }, 'g2');
+    expect(side().textContent).toContain('고른 화면으로 가고 있어요‘검색 결과’까지 · 3단계 중 2번째 · ‘검색’');
+    await emit({ type: 'arrived' }, 'g2');
+    expect(side().textContent).toContain('탐색하고 있어요‘검색 결과’에서 안 눌러 본 버튼을 눌러요');
     await emit({ type: 'done', endedBy: 'done', steps: 1, screens: 10, moves: 35, untried: 1 }, 'g2');
-    expect(side().textContent).toContain('고른 화면의 버튼을 다 눌러 봤어요');
+    const left = by('검색 결과').actions.filter((a) => !by('검색 결과').tried.includes(a.id)).length;
+    expect(side().textContent).toContain(left ? `고른 화면에 남은 버튼 ${left}개는 지금 보이지 않거나 눌러지지 않아요` : '고른 화면의 버튼을 다 눌러 봤어요');
+  });
+
+  it('고른 화면에 가지 못하면 어디서 막혔는지 말하고, 그 화면을 다시 볼 수 있다', async () => {
+    const said: Array<string | undefined> = [];
+    const { api, emit } = fake({ explore: async () => ({ exploreId: 'g2' }) });
+    render(map(api, { onExploreActivity: (a) => said.push(a?.state) }));
+    await drawn();
+    await card('검색 결과');
+    await press('여기부터 탐색');
+    await emit({ type: 'done', endedBy: 'unreached', detail: "가는 길 3단계 중 2번째에서 멈춤: '검색' 이(가) 없음", steps: 0, screens: 10, moves: 35, untried: 1 }, 'g2');
+    expect(within(side()).getByRole('heading', { name: '고른 화면에 가지 못했어요' })).toBeTruthy();
+    expect(side().textContent).toContain("2번째에서 멈춤: '검색' 이(가) 없음. 다른 화면은 탐색하지 않았어요");
+    expect(said.at(-1)).toBe('fail');
+    await press('검색 결과 화면 보기');
+    expect(isOff('여기부터 탐색')).toBe(false);
+  });
+
+  it('갈 수 없는 화면에서는 탐색도 시작할 수 없고 까닭을 보인다', async () => {
+    localStorage.clear();
+    const { api } = fake();
+    render(map(api));
+    await drawn();
+    await press('탐색 설정');
+    fireEvent.change(screen.getByLabelText('누르지 않을 버튼'), { target: { value: '내 정보' } });
+    await card('주문 내역');
+    expect(side().textContent).toContain('누르지 않을 버튼을 눌러야만 갈 수 있음');
+    const explore = screen.queryByRole('button', { name: '여기부터 탐색' });
+    if (explore) expect(isOff('여기부터 탐색')).toBe(true);
+    expect(isOff('여기서 세션 시작')).toBe(true);
   });
 
   it('누르지 않을 버튼을 비우고 시작하면 한 번 더 묻는다', async () => {

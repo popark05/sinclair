@@ -184,6 +184,24 @@ it.skipIf(!choice)('지도 탭에서 앱을 돌며 지도가 자라고, 겹치�
     expect(await side.textContent()).toMatch(/정한 만큼 눌렀어요\. 이어서 탐색할 수 있어요/);
     await button('이어서 탐색').waitFor();
     await shot('resume');
+    // 여기부터 탐색: 고른 화면까지 간 뒤 그 화면의 안 눌러 본 버튼부터 누른다. 시작 화면이 아닌 곳으로 한다
+    const file = path.join(graphsDir, fs.readdirSync(graphsDir).find((d) => d !== path.basename(seeded))!, 'graph.json');
+    const now5 = readScreenGraph(fs.readFileSync(file, 'utf8'));
+    if (!now5.ok) throw new Error(now5.errors.join('\n'));
+    const from = now5.value.screens.find((s) => s.id !== now5.value.root && s.actions.some((a) => a.tool === 'tap' && !s.tried.includes(a.id)))!;
+    expect(from, '남은 버튼이 있는, 시작 화면이 아닌 화면').toBeTruthy();
+    await page.locator(`.sm-card[data-screen="${from.id}"]`).click();
+    await button('여기부터 탐색').click();
+    await title.filter({ hasText: '고른 화면으로 가고 있어요' }).waitFor({ timeout: 60_000 });
+    await shot('going');
+    await title.filter({ hasText: /탐색이|가지 못/ }).waitFor({ timeout: 180_000 });
+    expect(await title.textContent(), lines.join('\n')).toBe('탐색이 끝났어요');
+    const then = readScreenGraph(fs.readFileSync(file, 'utf8'));
+    if (!then.ok) throw new Error(then.errors.join('\n'));
+    const [went, first] = then.value.history.slice(now5.value.history.length);
+    expect([went, first], lines.join('\n')).toEqual([{ launch: true, reset: false, arrived: '' }, expect.objectContaining({ from: from.id })]);
+    expect(from.tried).not.toContain((first as { action: string }).action);
+    await shot('from-here');
     await button('탐색 설정').click();
     await count.fill('100');
     await count.press('Tab');

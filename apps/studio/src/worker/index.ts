@@ -167,7 +167,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   if (req.kind === 'explore-start') {
     if (!req.graphsDir) throw new Error('그래프 폴더가 없음');
     if (sessions.busy() || testRuns.busy()) throw new Error('세션·테스트 실행이 도는 중 — 끝난 뒤 탐색');
-    return explorations.start({ deviceId: req.deviceId, app: req.app, steps: req.steps, avoid: req.avoid, graphsDir: req.graphsDir, ...(req.resume ? { resume: req.resume } : {}) });
+    return explorations.start({ ...req, graphsDir: req.graphsDir }); // 하나씩 옮겨 적으면 새로 생긴 값이 빠진다(only 가 빠져 '여기부터 탐색' 이 '이어서 탐색' 으로 돌았다)
   }
   if (req.kind === 'explore-stop') { explorations.stop(req.exploreId); return null; }
   if (req.kind === 'graph-list') return req.graphsDir ? graphs.list(req.graphsDir) : [];

@@ -1,9 +1,9 @@
 // 앞의 지도에서 이어서 탐색하기(spec 0008): 여러 번 나눠 돌아도 한 번에 돈 것과 같은 지도가 되고, 이어 하는 동안 새로 정한 '누르지 않을 것' 을 지킨다.
 import * as fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { OUTSIDE_APP, parseScreenGraph, type ScreenGraph, type SemanticNode, type SettledAction, type SettledScreen } from '@sinclair/protocol';
+import { EngineError, OUTSIDE_APP, parseScreenGraph, type ScreenGraph, type SemanticNode, type SettledAction, type SettledScreen } from '@sinclair/protocol';
 import { readScreenGraph, screenTests } from '@sinclair/screen-graph';
-import { exploreApp, whyNotResume, type ExploreAppOptions, type ExploreAppResult } from '../src/index.ts';
+import { exploreApp, whyNotResume, type ChosenScreen, type ExploreAppOptions, type ExploreAppResult } from '../src/index.ts';
 import { remember, signatureOfScreen } from '../src/resume.ts';
 import { fingerprintOf } from '../src/view.ts';
 import { button, ButtonApp, DEMO, ShopApp, StackApp, text, WebShopApp, type Buttons } from '../src/testing/apps.ts';
@@ -34,6 +34,9 @@ const fast = <T extends new (...a: any[]) => ButtonApp>(Base: T) => class extend
   }
 };
 
+/** 고른 화면과, 앱을 다시 띄워 names 를 차례로 연 자리에 데려다 놓는 길. 부를 때마다 went 에 적는다 */
+const chosen = (app: ButtonApp, screen: string, names: string[], went: boolean[] = []): ChosenScreen => ({ screen, goTo: async ({ fresh }) => { went.push(fresh); app.launch(false); app.stack.push(...names); app.setRoot(app.tree()); return 'walked'; } });
+
 describe('이어서 탐색하기', () => {
   it.each([['작은 앱', ButtonApp, {}], ['작은 앱(act)', fast(ButtonApp), {}], ['예시 상점', ShopApp, {}]] as const)('%s: 조금씩 나눠 돌아도 한 번에 돈 것과 같은 화면을 찾고 다 해 본다', async (_n, App, o) => {
     const whole = await explore(new App(), o);
@@ -52,16 +55,66 @@ describe('이어서 탐색하기', () => {
 
   it('고른 화면만: 그 화면에 남은 것을 다 해 보고 끝난다. 새 화면은 지도에 더하지만 거기서 더 하지 않는다', async () => {
     const { graph } = await explore(new ButtonApp(), { maxSteps: 6 });
-    const before = reread(graph), only = before.screens.find((s) => s.id !== before.root && s.actions.some((a) => a.id !== 'back' && !s.tried.includes(a.id)))!;
+    const before = reread(graph), only = before.screens.find((s) => s.title === 'Interests')!;
+    expect(only.actions.filter((a) => !only.tried.includes(a.id)).length).toBeGreaterThan(1);
+    const app = new ButtonApp(), at = graph.history.length, went: boolean[] = [];
     const tried = (g: ScreenGraph) => Object.fromEntries(g.screens.map((s) => [s.id, s.tried.length]));
-    const r = await explore(new ButtonApp(), { resume: reread(graph), only: only.id });
+    const r = await explore(app, { resume: reread(graph), only: chosen(app, only.id, ['interests'], went) });
     expect(r.endedBy).toBe('done');
+    // 가는 길은 탐색으로 적지 않는다: 다시 띄웠다는 것 다음의 첫 조작이 고른 화면의 안 해 본 것이다
+    const [launch, first] = r.graph.history.slice(at) as [unknown, { from: string; action: string }];
+    expect(launch).toEqual({ launch: true, reset: false, arrived: '' });
+    expect(first.from).toBe(only.id);
+    expect(only.tried).not.toContain(first.action);
+    expect(went[0]).toBe(false);
+    expect(went.slice(1).every(Boolean)).toBe(true);
     const after = r.graph.screens.find((s) => s.id === only.id)!;
     expect(after.actions.filter((a) => !after.tried.includes(a.id))).toEqual([]);
     const [was, now] = [tried(before), tried(r.graph)];
     expect(Object.keys(now).filter((id) => id !== only.id && (now[id] ?? 0) > (was[id] ?? 0))).toEqual([]);
     expect(r.graph.screens.filter((s) => s.id !== only.id && s.outOfReach)).toEqual([]);
-    await expect(explore(new ButtonApp(), { resume: reread(graph), only: 's99' })).rejects.toThrow('화면 흐름에 없는 화면');
+    await expect(explore(app, { resume: reread(graph), only: chosen(app, 's99', []) })).rejects.toThrow('화면 흐름에 없는 화면');
+  });
+
+  it.each([['', ButtonApp], ['(act)', fast(ButtonApp)]] as const)('고른 화면만%s: 다른 화면으로 나가도 그 화면으로만 돌아오고, 내용이 달라진 모습이어도 새 화면으로 적지 않는다', async (_n, App) => {
+    const { graph } = await explore(new App(), { maxSteps: 6 });
+    const only = graph.screens.find((s) => s.title === 'Interests')!, at = graph.history.length, count = graph.screens.length;
+    const app = new App({ ...DEMO, interests: ['Interests', [...DEMO.interests![1], ['Topic: Kotlin', 'saved']]] });
+    const r = await explore(app, { resume: reread(graph), only: chosen(app, only.id, ['interests']) });
+    expect(r.endedBy).toBe('done');
+    const from = r.graph.history.slice(at).flatMap((e) => ('launch' in e || e.action === 'back' ? [] : [e.from]));
+    expect(from.length).toBeGreaterThan(2);
+    // 다른 화면에서는 고른 화면을 여는 버튼 하나만 누른다
+    for (const e of r.graph.history.slice(at)) if (!('launch' in e) && e.from !== only.id && e.from !== OUTSIDE_APP) expect(e.arrived).toBe(only.id);
+    expect(r.graph.screens.find((s) => s.id === only.id)!.actions.map((a) => a.label)).toContain('Topic: Kotlin');
+    expect(r.graph.screens.slice(count).map((s) => s.title)).not.toContain('Interests');
+  });
+
+  it('고른 화면에 가지 못하면 아무것도 누르지 않고 까닭을 말한다. 중지한 것과 기기가 끊긴 것은 가지 못한 것이 아니다', async () => {
+    const { graph } = await explore(new ButtonApp(), { maxSteps: 6 });
+    const only = graph.screens.find((s) => s.title === 'Interests')!, app = new ButtonApp();
+    const failing = (err: Error, more: Partial<ExploreAppOptions> = {}) => explore(app, { resume: reread(graph), only: { screen: only.id, goTo: async () => { throw err; } }, ...more });
+    const r = await failing(new Error("'Interests' 화면에 도착하지 못함"));
+    expect(r).toMatchObject({ endedBy: 'unreached', detail: "'Interests' 화면에 도착하지 못함", stats: { steps: 0 } });
+    expect(r.graph.steps).toBe(graph.steps);
+    expect(r.graph.screens.map((s) => s.tried)).toEqual(graph.screens.map((s) => s.tried));
+    expect(r.graph.screens.find((s) => s.id === only.id)!.outOfReach).toBe(true);
+    const ac = new AbortController();
+    ac.abort();
+    expect((await failing(new Error('중지됨'), { signal: ac.signal })).endedBy).toBe('stopped');
+    await expect(failing(new EngineError('device-error', '기기가 끊김'))).rejects.toThrow('기기가 끊김');
+  });
+
+  it('고른 화면에 이미 있으면 다시 띄우지 않고 거기서 시작한다', async () => {
+    const { graph } = await explore(new ButtonApp(), { maxSteps: 6 });
+    const only = graph.screens.find((s) => s.title === 'Interests')!, app = new ButtonApp(), at = graph.history.length;
+    app.launch(false);
+    app.stack.push('interests');
+    app.setRoot(app.tree());
+    const walk = chosen(app, only.id, ['interests']);
+    const r = await explore(app, { resume: reread(graph), maxSteps: 1, only: { ...walk, goTo: async (o) => (o.fresh ? walk.goTo(o) : 'there') } });
+    expect(app.launches).toBe(1);
+    expect(r.graph.history[at]).toMatchObject({ from: only.id });
   });
 
   it('해 본 것을 다시 하지 않는다: 두 번째는 안 해 본 것이 있는 곳으로 간다', async () => {

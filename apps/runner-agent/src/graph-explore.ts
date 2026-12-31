@@ -157,7 +157,7 @@ export async function graphExplore(argv: string[], env: NodeJS.ProcessEnv, deps:
       saveGraph: async (g) => { if (g.steps) await save(g); },
     });
     await save(graph);
-    const why = { done: '갈 수 있는 곳을 다 돎', budget: '조작 수를 다 씀', stopped: '신호로 멈춤', 'system-alert': 'iOS 시스템 알림창에 막힘(사람이 눌러야 한다)' }[endedBy];
+    const why = { done: '갈 수 있는 곳을 다 돎', budget: '조작 수를 다 씀', stopped: '신호로 멈춤', 'system-alert': 'iOS 시스템 알림창에 막힘(사람이 눌러야 한다)', unreached: '고른 화면에 가지 못함' }[endedBy];
     const now = countsOf(graph);
     log(`graph-explore: 화면 ${now.screens}개, 이동 ${now.moves}개, 조작 ${graph.steps}번 — ${why}${detail ? `: ${detail}` : ''} → ${dir}`);
     if (before) log(`이어서 ${stats.steps}번 함: 화면 ${before.screens} → ${now.screens}개, 해 보지 않은 조작 ${before.untried} → ${now.untried}개`);

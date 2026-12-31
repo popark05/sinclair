@@ -151,11 +151,13 @@ export type TestRunEvent =
   | { type: 'resumed' };
 /** steps 는 이번에 누른 수, 나머지는 지도 전체. untried(안 해 본 조작)와 problems(만난 오류)는 0 이면 싣지 않는다 */
 export interface ExploreCounts { steps: number; screens: number; moves: number; untried?: number; problems?: number }
-/** 탐색(studio-graph 01): 로그 한 줄, 조작마다의 수, 끝(다 돎·조작 수를 다 씀·중지·iOS 알림창에 막힘), 오류(그때까지의 그래프가 남았는지) */
+/** 탐색(studio-graph 01): 로그 한 줄, 조작마다의 수, 고른 화면으로 가는 중(누를 것)·도착, 끝(다 돎·조작 수를 다 씀·중지·iOS 알림창에 막힘·고른 화면에 가지 못함), 오류(그때까지의 그래프가 남았는지) */
 export type ExploreEvent =
   | { type: 'log'; line: string }
   | ({ type: 'progress' } & ExploreCounts)
-  | ({ type: 'done'; endedBy: 'done' | 'budget' | 'stopped' | 'system-alert'; detail?: string } & ExploreCounts)
+  | { type: 'going'; at?: { step: number; total: number; label: string } }
+  | { type: 'arrived' }
+  | ({ type: 'done'; endedBy: 'done' | 'budget' | 'stopped' | 'system-alert' | 'unreached'; detail?: string } & ExploreCounts)
   | { type: 'error'; message: string; saved: boolean };
 /** 탐색 한 번의 조작 수 상한(CLI graph-explore 와 같다) */
 export const MAX_EXPLORE_STEPS = 2000;

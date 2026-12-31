@@ -8,6 +8,8 @@ export const LOG_LINES = 200;
 /** 이번 탐색이 만든 수. untried·problems 는 지도 전체의 것 */
 export interface ExplorationState extends Required<ExploreCounts> {
   id?: string; running: boolean; stopping: boolean; max: number;
+  /** 고른 화면으로 가는 중. at 은 지금 누르는 것 */
+  going?: { at?: { step: number; total: number; label: string } };
   lines: Array<{ n: number; text: string }>;
   done?: Extract<ExploreEvent, { type: 'done' }>;
   error?: { message: string; saved: boolean };
@@ -15,9 +17,11 @@ export interface ExplorationState extends Required<ExploreCounts> {
 const IDLE: ExplorationState = { running: false, stopping: false, max: 0, steps: 0, screens: 0, moves: 0, untried: 0, problems: 0, lines: [] };
 const counts = ({ steps, screens, moves, untried = 0, problems = 0 }: ExploreCounts): Required<ExploreCounts> => ({ steps, screens, moves, untried, problems });
 
-function next(s: ExplorationState, e: ExploreEvent): ExplorationState {
+function next({ going, ...s }: ExplorationState, e: ExploreEvent): ExplorationState {
   switch (e.type) {
-    case 'log': return { ...s, lines: [...s.lines, { n: (s.lines.at(-1)?.n ?? 0) + 1, text: e.line }].slice(-LOG_LINES) };
+    case 'going': return { ...s, going: e.at ? { at: e.at } : {} };
+    case 'arrived': return s;
+    case 'log': return { ...s, ...(going ? { going } : {}), lines: [...s.lines, { n: (s.lines.at(-1)?.n ?? 0) + 1, text: e.line }].slice(-LOG_LINES) };
     case 'progress': return { ...s, ...counts(e) };
     case 'done': return { ...s, running: false, stopping: false, ...counts(e), done: e };
     case 'error': return { ...s, running: false, stopping: false, error: { message: e.message, saved: e.saved } };
@@ -39,7 +43,7 @@ export function useExploration(api: StudioApi) {
   const start = useCallback(async (input: { deviceId: string; app: string; steps: number; avoid: string[]; resume?: string; only?: string }): Promise<void> => {
     early.current = [];
     current.current = undefined;
-    setState({ ...IDLE, running: true, max: input.steps });
+    setState({ ...IDLE, running: true, max: input.steps, ...(input.only !== undefined ? { going: {} } : {}) });
     try {
       const { exploreId } = await api.graphs!.explore(input);
       const before = early.current.filter((e) => e.exploreId === exploreId);

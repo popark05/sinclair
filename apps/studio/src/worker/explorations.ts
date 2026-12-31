@@ -5,10 +5,11 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { exploreApp, whyNotResume } from '@sinclair/explorer';
 import type { Engine, GraphPlatform, ScreenGraph } from '@sinclair/protocol';
-import { countsOf } from '@sinclair/screen-graph';
+import { countsOf, placesOf } from '@sinclair/screen-graph';
 import type { ExploreCounts, ExploreEvent } from '../shared/studio-ipc.ts';
 import { graphWriter } from './graph-dir.ts';
 import { readGraphDir } from './graph-reader.ts';
+import { graphStart, walkToScreen, type WalkOptions } from './screen-walk.ts';
 
 export interface ExplorationDeps {
   engineFor(deviceId: string): Promise<Engine>;
@@ -19,6 +20,8 @@ export interface ExplorationDeps {
   mask?: (text: string) => string;
   /** 새 화면을 다시 읽기까지 ms(테스트용) */
   settleMs?: number;
+  /** 고른 화면까지 가며 기다리는 상한(테스트용) */
+  walk?: Pick<WalkOptions, 'waitMs' | 'passMs'>;
 }
 export interface ExplorationStart { deviceId: string; app: string; steps: number; avoid: string[]; graphsDir: string; /** 이 그래프에 이어서. 같은 폴더를 고쳐 쓴다 */ resume?: string; /** 이 화면에서 안 눌러 본 것만 */ only?: string }
 
@@ -38,13 +41,14 @@ export function createExplorationManager(deps: ExplorationDeps) {
       if (running.size > 0 || starting) throw new Error('이미 탐색 중 — 끝나거나 중지한 뒤에');
       starting = true; // 첫 await 전에: 그 사이에 온 세션·테스트 실행이 기기를 잡지 못하게
       try {
+        // 이어 할 수 없는 그래프거나 갈 수 없는 화면이면 기기를 잡기 전에
+        const prior = input.resume === undefined ? undefined : await readGraphDir(path.join(input.graphsDir, input.resume));
+        if (input.only !== undefined && !prior?.screens.some((s) => s.id === input.only)) throw new Error(`화면 흐름에 없는 화면: ${input.only}`);
         const platform = await deps.platformOf(input.deviceId);
         if (!platform || !PLATFORMS.includes(platform)) throw new Error('탐색할 수 없는 기기 — 목록을 새로 고침');
-        // 이어 할 수 없는 그래프면 기기를 잡기 전에
-        const prior = input.resume === undefined ? undefined : await readGraphDir(path.join(input.graphsDir, input.resume));
         const why = prior && whyNotResume(prior, { platform: platform as GraphPlatform, app: input.app, steps: input.steps });
         if (why) throw new Error(`이어서 할 수 없음: ${why}`);
-        if (input.only !== undefined && !prior?.screens.some((s) => s.id === input.only)) throw new Error(`화면 흐름에 없는 화면: ${input.only}`);
+        if (prior && input.only !== undefined) graphStart(prior, input.only, { avoid: input.avoid });
         const engine = await deps.engineFor(input.deviceId);
         const exploreId = input.resume ?? newExploreId();
         const dir = path.join(input.graphsDir, exploreId);
@@ -59,6 +63,19 @@ export function createExplorationManager(deps: ExplorationDeps) {
     stop(exploreId: string): void { running.get(exploreId)?.abort(); },
   };
 
+  /** 고른 화면에 데려다 놓는다: 세션을 시작할 때와 같은 길, 같은 도착 확인. 이미 그 화면이면(앱이 그 앱인 것까지 확인되는 폰만) 그대로 둔다 */
+  async function goTo(exploreId: string, engine: Engine, graph: ScreenGraph, screen: string, { app, avoid }: ExplorationStart, fresh: boolean, signal: AbortSignal): Promise<'there' | 'walked'> {
+    if (!fresh && graph.app.platform !== 'web') {
+      const now = await engine.observe({ foreground: true });
+      if (now.foreground?.app === app && placesOf(graph).isAt(now.root, screen)) { deps.emit(exploreId, { type: 'arrived' }); return 'there'; }
+    }
+    deps.emit(exploreId, { type: 'going' });
+    // 돌아다니는 동안 지도가 자라므로 길은 갈 때마다 다시 찾는다
+    await walkToScreen(engine, graphStart(graph, screen, { avoid }), { ...deps.walk, signal, onStep: (step, total, label) => deps.emit(exploreId, { type: 'going', at: { step, total, label } }) });
+    deps.emit(exploreId, { type: 'arrived' });
+    return 'walked';
+  }
+
   async function run(exploreId: string, dir: string, engine: Engine, platform: GraphPlatform, input: ExplorationStart, signal: AbortSignal, prior: ScreenGraph | undefined): Promise<ExploreEvent> {
     const to = graphWriter(dir);
     const before = prior?.steps ?? 0;
@@ -69,7 +86,7 @@ export function createExplorationManager(deps: ExplorationDeps) {
     let end: ExploreEvent;
     try {
       const { graph, endedBy, detail } = await exploreApp({
-        engine, platform, app: input.app, maxSteps: input.steps, signal, settings: { avoid: input.avoid }, ...(prior ? { resume: prior } : {}), ...(input.only !== undefined ? { only: input.only } : {}),
+        engine, platform, app: input.app, maxSteps: input.steps, signal, settings: { avoid: input.avoid }, ...(prior ? { resume: prior } : {}), ...(prior && input.only !== undefined ? { only: { screen: input.only, goTo: ({ fresh }) => goTo(exploreId, engine, prior, input.only!, input, fresh, signal) } } : {}),
         ...(deps.mask ? { mask: deps.mask } : {}),
         ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}),
         log: (line) => deps.emit(exploreId, { type: 'log', line }),

@@ -13,7 +13,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { isGuess, OUTSIDE_APP, type GraphProblem, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 import { actionLabel, cameBy, GUESSED_FROM, MapMark, movesOf, OUTSIDE_NAME, PROBLEM_TEXT, problemsOn, screenName, ScreenShot, untried, type TestState, type WeakKind, type WeakSpot } from '@sinclair/ui';
-import { endText, eventText, flowTo, labelOf, tapsTo } from './map-model.ts';
+import { endText, eventText, flowTo, goingText, labelOf, tapsTo } from './map-model.ts';
 import type { ExplorationState } from './useExploration.ts';
 
 const styles: Record<string, CSSProperties> = {
@@ -98,7 +98,7 @@ export function WeakOverview({ graph, weak, filter, onFilter, onPick, hasTests }
 export interface ScreenDetailProps {
   graph: ScreenGraph; screen: GraphScreen; image: string | undefined; onClose: () => void; onSelect: (screen: string) => void; onProblem: (i: number) => void;
   /** 다른 일이 기기를 쓰는 중 */ isBusy: boolean;
-  onSession: () => void; /** 여기서 세션을 시작할 수 없는 까닭 */ noSession?: string | undefined;
+  onSession: () => void; /** 이 화면까지 갈 수 없는 까닭. 여기서 세션도 탐색도 시작할 수 없다 */ noSession?: string | undefined;
   /** 여기부터 탐색. 할 수 없으면 없다 */ onExplore?: (() => void) | undefined;
   /** 여기까지의 순서만 보기. 이미 보고 있으면 없다 */ onFlow?: (() => void) | undefined;
   test?: TestState | undefined; onTrace?: (() => void) | undefined;
@@ -115,7 +115,7 @@ export function ScreenDetail({ graph, screen: s, image, onClose, onSelect, onPro
       <Stack direction="vertical" gap={2}>
         <Button label="여기서 세션 시작" size="sm" variant="primary" width="100%" isDisabled={isBusy || !!noSession} onClick={onSession} />
         {noSession ? <Text type="supporting" color="secondary">여기서는 시작할 수 없어요: {noSession}</Text> : null}
-        {left.length && onExplore ? <Button label="여기부터 탐색" size="sm" variant="secondary" width="100%" isDisabled={isBusy} onClick={onExplore} /> : null}
+        {left.length && onExplore ? <Button label="여기부터 탐색" size="sm" variant="secondary" width="100%" isDisabled={isBusy || !!noSession} onClick={onExplore} /> : null}
         {onFlow ? <Button label="여기까지 순서만 보기" size="sm" variant="secondary" width="100%" onClick={onFlow} /> : null}
       </Stack>
       {test === 'failed' || test === 'none' ? (
@@ -181,14 +181,16 @@ export function ProblemDetail({ graph, index, urls, onClose, onSelect, isLogOpen
 }
 
 const DID_LINES = 7;
-export function Exploring({ state, graph, start, only, isNew, avoid, onClose, onSelect, onProblem }: { state: ExplorationState; graph: ScreenGraph | undefined; /** 시작할 때 이미 있던 것 */ start: { screens: number; events: number; problems: number }; only: boolean; /** 새 지도를 만드는 중 */ isNew: boolean; avoid: number; onClose: () => void; onSelect: (screen: string) => void; onProblem: (i: number) => void }) {
+export function Exploring({ state, graph, start, only, isNew, avoid, onClose, onSelect, onProblem }: { state: ExplorationState; graph: ScreenGraph | undefined; /** 시작할 때 이미 있던 것 */ start: { screens: number; events: number; problems: number }; /** 이 화면의 남은 버튼만 탐색한다 */ only: string | undefined; /** 새 지도를 만드는 중 */ isNew: boolean; avoid: number; onClose: () => void; onSelect: (screen: string) => void; onProblem: (i: number) => void }) {
+  const chosen = only === undefined ? undefined : graph?.screens.find((s) => s.id === only), isLost = state.done?.endedBy === 'unreached';
   const did = graph?.history.slice(start.events).slice(-DID_LINES).toReversed() ?? [], found = graph ? problemOrder(graph, start.problems) : [];
   return (
     <>
-      {state.running ? <PanelHead title={state.stopping ? '중지하고 있어요' : state.steps ? '탐색하고 있어요' : '앱을 켜고 있어요'} leading={<Spinner size="sm" aria-label="탐색하는 중" />} />
-        : <PanelHead title={state.error ? '탐색이 멈췄어요' : state.done?.endedBy === 'stopped' ? '탐색을 멈췄어요' : '탐색이 끝났어요'} sub={endText(state, only)} onClose={onClose} />}
+      {state.running ? <PanelHead title={state.stopping ? '중지하고 있어요' : state.going ? '고른 화면으로 가고 있어요' : state.steps || chosen ? '탐색하고 있어요' : '앱을 켜고 있어요'} sub={state.going ? `${chosen ? `‘${screenName(chosen)}’까지 · ` : ''}${goingText(state.going)}` : chosen && `‘${screenName(chosen)}’에서 안 눌러 본 버튼을 눌러요`} leading={<Spinner size="sm" aria-label="탐색하는 중" />} />
+        : <PanelHead title={state.error ? '탐색이 멈췄어요' : state.done?.endedBy === 'stopped' ? '탐색을 멈췄어요' : isLost ? '고른 화면에 가지 못했어요' : '탐색이 끝났어요'} sub={endText(state, chosen && untried(chosen).length)} onClose={onClose} />}
+      {chosen && isLost ? <Button label={`${screenName(chosen)} 화면 보기`} size="sm" variant="secondary" width="100%" onClick={() => onSelect(chosen.id)} /> : null}
       <Stack direction="vertical" gap={1}>
-        <ProgressBar label="누른 횟수" isLabelHidden value={state.done && state.done.endedBy !== 'stopped' ? state.max : state.steps} max={Math.max(1, state.max)} />
+        <ProgressBar label="누른 횟수" isLabelHidden value={state.done && state.done.endedBy !== 'stopped' && !isLost ? state.max : state.steps} max={Math.max(1, state.max)} />
         <Text type="supporting" color="secondary" hasTabularNumbers>버튼 {state.steps}번 눌렀어요 · 최대 {state.max}번 · 누르지 않는 버튼 {avoid}개</Text>
       </Stack>
       <Stack direction="horizontal" gap={6}>

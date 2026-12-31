@@ -18,7 +18,7 @@ function setup(engine: Engine = new ButtonApp(), onEvent?: (id: string, ev: Expl
   let finish!: (v: ExploreEvent) => void;
   const finished = new Promise<ExploreEvent>((r) => { finish = r; });
   const m = createExplorationManager({
-    engineFor: async () => engine, platformOf: async (id) => ({ D: 'android', T: 'fuchsia' })[id], settleMs: 0,
+    engineFor: async () => engine, platformOf: async (id) => ({ D: 'android', T: 'fuchsia' })[id], settleMs: 0, walk: { waitMs: 200, passMs: 100 },
     emit: (id, ev) => { events.push(ev); onEvent?.(id, ev); if (ev.type === 'done' || ev.type === 'error') finish(ev); },
   });
   const start = (over: Partial<Parameters<typeof m.start>[0]> = {}) => m.start({ deviceId: 'D', app: 'com.example.app', steps: 200, avoid: [], graphsDir, ...over });
@@ -73,17 +73,64 @@ describe('createExplorationManager', () => {
     expect(fs.readdirSync(graphsDir)).toEqual([exploreId]);
   });
 
-  it('고른 화면만 이어서: 그 화면에 남은 것만 해 본다. 지도에 없는 화면이면 시작하지 않는다', async () => {
-    const app = new ButtonApp(), first = setup(app);
+  /** 조금 탐색해 두고, 시작 화면이 아니면서 남은 버튼이 있는 화면을 고른다 */
+  const chosen = async () => {
+    const first = setup();
     const { exploreId } = await first.start({ steps: 6 });
     await first.finished;
-    const only = saved(exploreId).screens.find((s) => s.actions.some((a) => !s.tried.includes(a.id)))!.id;
-    const next = setup(app);
+    const graph = saved(exploreId), screen = graph.screens.find((s) => s.title === 'Interests')!;
+    return { exploreId, graph, screen, left: screen.actions.filter((a) => !screen.tried.includes(a.id)).map((a) => a.id) };
+  };
+
+  it('고른 화면만 이어서: 거기까지 간 뒤 그 화면의 안 눌러 본 버튼부터 누른다. 가는 길은 탐색으로 세지 않는다', async () => {
+    const { exploreId, graph, screen, left } = await chosen();
+    const next = setup();
     await expect(next.start({ resume: exploreId, only: 's99' })).rejects.toThrow('화면 흐름에 없는 화면');
-    await next.start({ resume: exploreId, only });
-    expect(await next.finished).toMatchObject({ endedBy: 'done' });
-    const s = saved(exploreId).screens.find((x) => x.id === only)!;
+    await next.start({ resume: exploreId, only: screen.id });
+    const end = await next.finished;
+    expect(end).toMatchObject({ endedBy: 'done' });
+    const after = saved(exploreId), [launch, first] = after.history.slice(graph.history.length);
+    expect(launch).toEqual({ launch: true, reset: false, arrived: '' });
+    expect(first).toMatchObject({ from: screen.id, action: expect.toSatisfy((a: string) => left.includes(a)) });
+    const s = after.screens.find((x) => x.id === screen.id)!;
     expect(s.actions.filter((a) => !s.tried.includes(a.id))).toEqual([]);
+    // 누르기 전에 '가는 중' 과 '도착' 을 알린다
+    const said = next.events.flatMap((e) => (e.type === 'going' ? [e.at?.label ?? '켜는 중'] : e.type === 'arrived' ? ['도착'] : e.type === 'progress' && e.steps === 1 ? ['누름'] : []));
+    expect(said.slice(0, 4)).toEqual(['켜는 중', 'Interests', '도착', '누름']);
+  });
+
+  it('고른 화면이 이미 떠 있으면 앱을 다시 켜지 않는다. 다른 앱이 앞에 있으면 다시 켠다', async () => {
+    const { exploreId, graph, screen } = await chosen();
+    for (const outside of [false, true]) {
+      const app = new ButtonApp();
+      app.launch(false);
+      app.stack.push('interests');
+      app.outside = outside;
+      app.setRoot(app.tree());
+      const next = setup(app);
+      fs.writeFileSync(path.join(graphsDir, exploreId, 'graph.json'), JSON.stringify(graph));
+      await next.start({ resume: exploreId, only: screen.id, steps: 1 });
+      expect(await next.finished).toMatchObject({ endedBy: 'budget', steps: 1 });
+      expect(app.launches).toBe(outside ? 2 : 1);
+      expect(saved(exploreId).history.slice(graph.history.length).findLast((e) => !('launch' in e))).toMatchObject({ from: screen.id });
+    }
+  });
+
+  it('고른 화면에 도착하지 못하면 다른 화면을 탐색하지 않고, 어디서 왜 막혔는지 말하며 멈춘다', async () => {
+    const { exploreId, graph, screen } = await chosen();
+    const home = DEMO.home![1].map(([label, to]): [string, string | null] => [label, label === 'Interests' ? 'saved' : to]);
+    const wrong = setup(new ButtonApp({ ...DEMO, home: ['For you', home] }));
+    await wrong.start({ resume: exploreId, only: screen.id });
+    expect(await wrong.finished).toMatchObject({ type: 'done', endedBy: 'unreached', steps: 0, detail: expect.stringContaining("'Interests' 화면에 도착하지 못함. 지금은 'Saved' 화면으로 보임") });
+    const gone = setup(new ButtonApp({ ...DEMO, home: ['For you', home.slice(1)] }));
+    await gone.start({ resume: exploreId, only: screen.id });
+    expect(await gone.finished).toMatchObject({ endedBy: 'unreached', detail: expect.stringContaining("가는 길 1단계 중 1번째에서 멈춤: 'Interests' 이(가) 없음") });
+    const after = saved(exploreId);
+    expect(after.screens.map((s) => s.tried)).toEqual(graph.screens.map((s) => s.tried));
+    // 누르지 않을 버튼을 지나야만 갈 수 있으면 기기를 건드리지 않는다
+    const app = new ButtonApp();
+    await expect(setup(app).start({ resume: exploreId, only: screen.id, avoid: ['Interests'] })).rejects.toThrow('누르지 않을 버튼');
+    expect(app.launches).toBe(0);
   });
 
   it('이어서 하다 앱이 뜨지 않거나, 이어 할 수 없는 지도여도 앞의 지도를 지우지 않는다', async () => {
