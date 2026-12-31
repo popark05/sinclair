@@ -5,6 +5,10 @@ import { toSemanticTree, type IosElement } from '../../src/ios/ios-tree.ts';
 const el = (type: string, extra: Partial<IosElement> = {}, children: IosElement[] = []): IosElement => ({ type, frame: { x: 0, y: 0, width: 100, height: 50 }, enabled: true, selected: false, children, ...extra });
 
 describe('toSemanticTree', () => {
+  it('슬라이더는 사람이 움직일 수 있다고 싣는다', () => {
+    expect(toSemanticTree(el('Application', {}, [el('Slider', { label: '음량' })]), 1).children).toMatchObject([{ role: 'slider', name: '음량', adjustable: true }]);
+  });
+
   it('역할 매핑·이름/글자·값·placeholder·testId·상태, 프레임은 배율로 픽셀', () => {
     const app = el('Application', { label: '설정', frame: { x: 0, y: 0, width: 414, height: 896 } }, [
       el('Window', {}, [

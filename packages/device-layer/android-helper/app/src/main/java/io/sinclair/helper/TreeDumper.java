@@ -168,6 +168,7 @@ final class TreeDumper {
         }
         AccessibilityNodeInfo.RangeInfo range = node.getRangeInfo();
         if (range != null) o.put("value", String.valueOf(range.getCurrent()));
+        if (role.equals("slider") && canSetProgress(node)) o.put("adjustable", true);
         String id = node.getViewIdResourceName();
         if (id != null && !id.isEmpty()) o.put("testId", id);
         CharSequence hint = node.getHintText();
@@ -226,6 +227,11 @@ final class TreeDumper {
                 recycle(child);
             }
         }
+    }
+
+    /** 진행 표시(ProgressBar)와 사람이 움직이는 막대(SeekBar)는 둘 다 slider 다. 움직일 수 있는 것만 값을 바꾸는 액션을 내놓는다(Compose 도 같다) */
+    private static boolean canSetProgress(AccessibilityNodeInfo node) {
+        return node.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
     }
 
     /** className → 러너의 locator 가 쓰는 역할 이름. 모르는 클래스는 상호작용 여부로 button/group 을 고른다. */

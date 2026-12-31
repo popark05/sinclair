@@ -67,6 +67,7 @@ export function toSemanticTree(root: IosElement, scale: number, alert?: IosEleme
       ...(e.identifier ? { testId: e.identifier } : {}),
       rect: { x: px(e.frame.x, scale), y: px(e.frame.y, scale), width: px(e.frame.width, scale), height: px(e.frame.height, scale) },
       ...(Object.keys(states).length ? { states } : {}),
+      ...(e.type === 'Slider' ? { adjustable: true } : {}), // XCUITest 의 진행 표시는 다른 타입이다
       ...(children.length ? { children } : {}),
     };
     return node;
