@@ -19,11 +19,33 @@ const steady = (s: string, max: number): boolean => s.length > 0 && s.length <= 
 const covers = (outer: GraphElement, inner: GraphElement): boolean => !!outer.rect && !!inner.rect && outer.rect.x <= inner.rect.x && outer.rect.y <= inner.rect.y
   && inner.rect.x + inner.rect.width <= outer.rect.x + outer.rect.width && inner.rect.y + inner.rect.height <= outer.rect.y + outer.rect.height;
 
+/** 요소의 id 와 역할(key 의 앞부분, `id|역할|글자`). id 가 없으면 '' */
+const kindOf = (key = ''): string => (key.startsWith('|') ? '' : key.split('|').slice(0, 2).join('|'));
+
+/**
+ * 누르면 이름이 바뀌는 버튼들(저장 ↔ 저장된 팁에서 제거): 화면에 하나뿐인 id 인데, 눌러도 그 화면에 머물렀고 처음에는 없던 다른 이름으로도 기록됐다.
+ * 어느 이름인지는 앱에 남은 상태라 처음부터 다시 띄워도 기록과 다를 수 있다. id·역할 → 본 이름들
+ */
+export function renamedOf(graph: ScreenGraph): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, Set<string>>();
+  const stayed = new Set(graph.history.flatMap((e) => ('launch' in e || e.from !== e.arrived ? [] : [`${e.from}\n${e.action}`])));
+  for (const s of graph.screens) {
+    const taps = s.actions.filter((a) => a.tool === 'tap' && kindOf(a.element));
+    for (const a of taps) {
+      const kind = kindOf(a.element);
+      if (!stayed.has(`${s.id}\n${a.id}`) || s.elements.filter((e) => kindOf(e.key) === kind).length !== 1) continue;
+      const names = [a, ...taps.filter((o) => kindOf(o.element) === kind && o.label !== a.label && !s.elements.some((e) => e.key === o.element))].map((o) => o.label);
+      if (names.length > 1) out.set(kind, new Set([...(out.get(kind) ?? []), ...names]));
+    }
+  }
+  return out;
+}
+
 /**
  * 이 화면임을 보일 것들: 제목·고정 문구(목록 밖)와 이름이 고정된 조작 대상. 보이는 글자로 확인한다 — testId 로만 보면 문구가 바뀐 것을 놓친다.
- * 글자로 하나가 정해지지 않으면 testId 로, 그것도 안 되면 뺀다(nth 는 자리가 바뀌면 남의 것을 가리킨다)
+ * 글자로 하나가 정해지지 않거나 누르면 이름이 바뀌는 버튼(renamedOf)이면 testId 로, 그것도 안 되면 뺀다(nth 는 자리가 바뀌면 남의 것을 가리킨다)
  */
-export function checksOf(screen: GraphScreen): GraphQuery[] {
+export function checksOf(screen: GraphScreen, renamed?: ReturnType<typeof renamedOf>): GraphQuery[] {
   const { elements } = screen;
   const tree = flatTree(elements);
   const only = (q: GraphQuery): boolean => locateInTree(tree, q).length === 1;
@@ -46,8 +68,9 @@ export function checksOf(screen: GraphScreen): GraphQuery[] {
     }
     else if (several || !steady(label, MAX_WORDING) || (!heading && (lists.some((l) => covers(l, e)) || controls.some((c) => covers(c, e))))) return;
     if (written && !written.find) return; // 그림에서 읽은 글자
+    const flips = control && renamed?.get(kindOf(e.key))?.has(label);
     const query = ([
-      ...(written?.name ? [{ role: written.role, name: written.name, exact: true }] : []), ...(written?.text && !written.states?.secure ? [{ text: written.text, exact: true }] : []),
+      ...(written?.name && !flips ? [{ role: written.role, name: written.name, exact: true }] : []), ...(written?.text && !flips && !written.states?.secure ? [{ text: written.text, exact: true }] : []),
       ...(e.testId ? [{ testId: e.testId }] : []),
     ] satisfies GraphQuery[]).find(only);
     if (query) picked.push({ query, heading, order });
@@ -159,7 +182,7 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
   if (screen.loading) return { ok: false, reason: '불러오는 중에 기록된 화면이라 다시 만들 수 없음' };
   const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length + (restoresLast(graph, hop) ? RESTORES_COST : 0) });
   if (!route) return { ok: false, reason: options.avoid?.length && routeTo(graph, target, { ...options, avoid: [] }) ? '누르지 않을 버튼을 눌러야만 갈 수 있음' : '시작 화면에서 가는 기록된 길이 없음(뒤로 가기로만 갔거나, 가는 길의 버튼을 테스트로 찾을 수 없음)' };
-  const checks = checksOf(settledLook(graph, screen));
+  const checks = checksOf(settledLook(graph, screen), renamedOf(graph));
   if (!checks.length) return { ok: false, reason: '다시 봐도 같을 제목이나 버튼이 없음' };
   const step = (a: GraphAction, label: string): PathStep => ({ tool: a.tool === 'type' ? 'type' : 'tap', find: a.find!, label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}) });
   const steps = route.flatMap((hop): PathStep[] => {
@@ -250,8 +273,9 @@ export function placesOf(graph: ScreenGraph): Places {
   /** 다른 화면에도 버튼 밖에 적혀 있는 글자(목록에 보이는 상품 이름)는 제목이어도 가르지 못한다 */
   const written = graph.screens.map((s) => ({ title: s.title, words: freeWords(s) }));
   const telling = (t: string, of: GraphScreen): boolean => t !== '' && !written.some((w) => w.title !== of.title && w.words.has(t));
+  const renamed = renamedOf(graph);
   const known = graph.screens.filter((s) => !s.loading).map((screen) => ({
-    screen, checks: checksOf(screen), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)),
+    screen, checks: checksOf(screen, renamed), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)),
     selections: (screen.selections ?? [screen.elements.filter((e) => e.states?.selected).map(labelOf)]).map((c) => c.map(same).filter(Boolean)).filter((c) => c.length),
   })).filter((k) => k.checks.length > 0);
   type Score = { screen: GraphScreen; /** 제목이 보인다 */ titled: boolean; sure: number; score: number };
