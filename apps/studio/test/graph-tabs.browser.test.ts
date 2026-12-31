@@ -13,7 +13,7 @@ import { expect, it } from 'vitest';
 import { scriptedExecutor } from '@sinclair/agent';
 import { findBrowser, launchBrowser } from '@sinclair/engine-web';
 import { readScreenGraph } from '@sinclair/screen-graph';
-import type { GraphScreen } from '@sinclair/protocol';
+import { OUTSIDE_APP, type GraphScreen } from '@sinclair/protocol';
 import { createExplorationManager } from '../src/worker/explorations.ts';
 import { createGraphReader } from '../src/worker/graph-reader.ts';
 import { graphStart } from '../src/worker/screen-walk.ts';
@@ -168,7 +168,12 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     await shot('explored');
 
     await page.getByRole('button', { name: '그래프 보기' }).click();
-    await checkMap('graph', 3, 3);
+    // 이어서 한 첫 조작이 시작 화면의 뒤로면 빈 탭(앱 밖)으로 나간다: 그러면 '앱 밖' 카드가 하나 더 있다
+    const made = readScreenGraph(fs.readFileSync(path.join(graphsDir, fs.readdirSync(graphsDir).find((d) => d !== path.basename(seeded))!, 'graph.json'), 'utf8'));
+    if (!made.ok) throw new Error(made.errors.join('\n'));
+    const left = made.value.moves.filter((m) => m.to === OUTSIDE_APP);
+    expect(left.filter((m) => m.action !== 'back'), lines.join('\n')).toEqual([]);
+    await checkMap('graph', left.length ? 4 : 3, 3);
     await checkDetail('graph');
 
     // 고른 화면에서 세션(studio-graph 06): 상점을 다시 띄워 장바구니까지 가고, 거기서 목표를 시작한다
