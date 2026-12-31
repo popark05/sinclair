@@ -94,7 +94,7 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     const button = (name: string | RegExp) => page.getByRole('button', { name });
     const overflow = async (): Promise<number> => await page.evaluate('document.documentElement.scrollWidth - innerWidth') as number;
 
-    await page.getByText('변경 영향', { exact: true }).click();
+    await page.getByText('변경 영향', { exact: true }).first().click();
     await button('폴더 고르기').waitFor();
     await shot('start');
     await button('폴더 고르기').click();
