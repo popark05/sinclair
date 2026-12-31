@@ -157,7 +157,7 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     const g = read.value, like = g.screens.find((s) => s.title === '주문 내역')!, more = Array.from({ length: 12 }, (_, i) => ({ ...like, id: `s${50 + i}` }));
     fs.writeFileSync(path.join(graphsDir, 'g1/graph.json'), JSON.stringify({ ...g, screens: [...g.screens, ...more], moves: [...g.moves, ...more.flatMap((s) => g.moves.filter((m) => m.to === like.id).map((m) => ({ ...m, to: s.id })))] }));
     await button('확인할 화면 고르기').click();
-    await button('고른 화면 14개 테스트').waitFor();
+    await button('고른 화면 13개 테스트').waitFor();
     await button('트레이스 보기').waitFor();
     await whole('many');
     fs.writeFileSync(path.join(graphsDir, 'g1/graph.json'), shopGraphText());
