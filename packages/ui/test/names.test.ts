@@ -86,6 +86,13 @@ describe('보이는 이름', () => {
     expect(names(graphOf(screen('s1', '홈'), ['s1', '확인', screen('s2', '45%', { elements: [cover('45%'), text('45%', 20), text('내려받는 중', 60), text('잠시 기다리기', 90)], actions: [{ ...tap('45%'), element: 'cover0' }] })]))).toEqual(['홈', '내려받는 중']);
   });
 
+  it('제목이 여럿인 화면은 의심스러워도 첫 제목을 지킨다: 나머지는 같은 모양의 다른 항목에서 본 제목이다', () => {
+    const tab = text('둘러보기', 740);
+    const g = graphOf(screen('s1', '홈'), ['s1', '바깥 사이트', screen('s2', '둘러보기', { titles: ['둘러보기', '겨울 장비 모음'], elements: [tab, text('겨울 장비 모음', 500, 'heading')] })],
+      ...['a', 'b', 'c'].map((id): [string, string, GraphScreen] => ['s1', `열기 ${id}`, screen(id, `${id} 안내`, { elements: [text(`${id} 안내`, 100), tab] })]));
+    expect(names(g)[1]).toBe('둘러보기 외 1개');
+  });
+
   it('역할 이름만 있는 버튼은 이름으로 쓰지 않고, 제목이 의심스러워도 바꿀 것이 마땅치 않으면 그대로 둔다', () => {
     expect(['combobox', 'textbox', 'Slider', 'webview', 'menuitem', 'progressbar'].filter((t) => !saysNothing(t))).toEqual([]);
     const low = (id: string) => screen(id, '이용 약관', { elements: [text('이용 약관', 730)] });
