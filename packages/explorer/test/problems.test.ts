@@ -53,10 +53,11 @@ const app = (to: string): Buttons => ({ home: ['Home', [['List', 'list'], ['Help
 describe('앱이 죽음', () => {
   it('어느 화면의 어느 버튼에서 죽었는지와 기록을 남기고, 다시 띄워 나머지를 한다. 그 버튼은 다시 누르지 않는다', async () => {
     const engine = new Fragile(app(CRASH));
-    const { graph, endedBy } = await explore(engine);
+    const logs: Array<[string, string]> = [];
+    const { graph, endedBy } = await explore(engine, { saveLog: async (to, t) => { logs.push([to, t]); } });
     expect(endedBy).toBe('done');
     expect(told(graph)).toEqual(['List --Broken--> crash/record java.lang.IllegalStateException: 1번째']);
-    expect(graph.problems![0]!.detail).toBe('at com.example.app.Main');
+    expect([graph.problems![0]!.log, logs]).toEqual(['logs/p1.txt', [['logs/p1.txt', 'at com.example.app.Main']]]);
     expect(engine.pressed.filter((p) => p === 'Broken')).toHaveLength(1);
     expect(engine.pressed).toEqual(expect.arrayContaining(['Alpha', 'Beta', 'Contact']));
     const at = graph.history.findIndex((e) => 'action' in e && e.action.includes('Broken'));

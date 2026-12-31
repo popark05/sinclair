@@ -89,6 +89,8 @@ export interface ExploreAppOptions {
   signal?: AbortSignal;
   /** 새 화면의 그림. path 는 graph.json 이 있는 폴더 기준 */
   saveScreenshot?: (path: string, png: Uint8Array) => Promise<void>;
+  /** 오류가 난 순간의 기록. path 는 graph.json 이 있는 폴더 기준. 없으면 기록을 남기지 않는다 */
+  saveLog?: (path: string, text: string) => Promise<void>;
   /** 조작마다 지금까지의 그래프(중간에 끊겨도 남게) */
   saveGraph?: (graph: ScreenGraph) => Promise<void>;
 }
@@ -181,7 +183,7 @@ class Explorer {
   /** 마지막으로 앱을 띄웠을 때 뜬 화면 */
   private home: string | undefined;
   private suspects: Suspect[] = [];
-  private readonly pictures: Array<Promise<void>> = [];
+  private readonly writes: Array<Promise<void>> = [];
   private readonly faults: FaultReader;
   /** 방금 치운, 우리 앱의 오류 창 */
   private dialog: Fault | undefined;
@@ -254,9 +256,9 @@ class Explorer {
     } finally {
       this.stats.ms = Date.now() - started;
       this.stats.steps = this.graph.steps - before;
-      const pictures = await Promise.allSettled(this.pictures);
+      const writes = await Promise.allSettled(this.writes);
       await this.save();
-      const failed = pictures.find((p) => p.status === 'rejected');
+      const failed = writes.find((p) => p.status === 'rejected');
       if (failed) throw failed.reason;
     }
   }
@@ -412,13 +414,17 @@ class Explorer {
     this.log(`    오류로 보이는 화면 ${screen.id}: ${words}`);
   }
 
-  private problem(what: Fault | (Pick<GraphProblem, 'by' | 'summary'> & { kind: 'error-screen' }), by?: { screen: GraphScreen; action?: GraphAction }, screen?: GraphScreen): void {
+  private problem({ detail, ...what }: Fault | (Pick<GraphProblem, 'by' | 'summary'> & { kind: 'error-screen'; detail?: string }), by?: { screen: GraphScreen; action?: GraphAction }, screen?: GraphScreen): void {
     const all = (this.graph.problems ??= []);
     const at = { ...(by ? { from: by.screen.id } : {}), ...(by?.action ? { action: by.action.id } : {}), ...(screen ? { screen: screen.id } : {}) };
     // 같은 버튼에서 또 난 것. 버튼을 모르면 사유까지 같아야 같은 것이다
     const same = all.find((p) => p.kind === what.kind && p.from === at.from && p.action === at.action && p.screen === at.screen && (at.action !== undefined || p.summary === what.summary));
     if (same) same.count++;
-    else if (all.length < SCREEN_GRAPH_LIMITS.problems) all.push({ ...what, ...at, count: 1 });
+    else if (all.length < SCREEN_GRAPH_LIMITS.problems) {
+      const log = detail && this.o.saveLog ? `logs/p${all.length + 1}.txt` : undefined;
+      if (log) { const saved = this.o.saveLog!(log, detail!); saved.catch(() => {}); this.writes.push(saved); }
+      all.push({ ...what, ...at, ...(log ? { log } : {}), count: 1 });
+    }
   }
 
   // ---- 의심 가는 이동 ----
@@ -748,7 +754,7 @@ class Explorer {
     if (screenshot) {
       const saved = picture!().then(async (png) => { if (png?.length) await saveScreenshot!(screenshot, png); else delete screen.screenshot; });
       saved.catch(() => {}); // 저장 실패는 끝에서 기다릴 때 알린다. 여기서 잡지 않으면 그 전에 프로세스가 죽는다
-      this.pictures.push(saved);
+      this.writes.push(saved);
     }
     this.graph.screens.push(screen);
     this.screens.set(id, screen);

@@ -4,7 +4,7 @@
 import { SCREEN_GRAPH_LIMITS, type Engine, type GraphPlatform, type GraphProblem, type SemanticNode } from '@sinclair/protocol';
 import type { SeenElement, View } from './view.ts';
 
-export type Fault = Pick<GraphProblem, 'by' | 'summary' | 'detail'> & { kind: 'crash' | 'anr' };
+export type Fault = Pick<GraphProblem, 'by' | 'summary'> & { kind: 'crash' | 'anr'; /** 스택 등 전체 기록 */ detail?: string };
 
 // ---- 앱이 죽음 ----
 
@@ -28,7 +28,7 @@ export class FaultReader {
       const id = `${at}|${summary}`;
       if (at && this.told.has(id)) return [];
       this.told.add(id);
-      return [{ kind, by: 'record', summary: cut(summary) || '사유가 적히지 않은 크래시', ...(detail ? { detail: detail.slice(0, SCREEN_GRAPH_LIMITS.problemDetail) } : {}) }];
+      return [{ kind, by: 'record', summary: cut(summary) || '사유가 적히지 않은 크래시', ...(detail ? { detail } : {}) }];
     });
   }
 }

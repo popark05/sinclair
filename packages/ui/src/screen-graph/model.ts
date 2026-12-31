@@ -1,5 +1,5 @@
 // 화면 그래프를 그리는 데 필요한 말과 찾기. 그래프 안의 글자는 시험 대상 앱에서 온 것이라 늘 글자로만 그린다.
-import { OUTSIDE_APP, type GraphAction, type GraphMove, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { OUTSIDE_APP, type GraphAction, type GraphMove, type GraphProblem, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 
 /** 그 화면 테스트의 최근 결과. none 은 돌았지만 결과가 없는 것(막힘·건너뜀) */
 export interface ResultMark { state: 'passed' | 'failed' | 'none'; label: string; /** 무엇의 결과인지(빌드·기기) */ detail?: string; href?: string }
@@ -33,8 +33,23 @@ export function movesOf(graph: ScreenGraph): DrawnMove[] {
 }
 export const leavesApp = (graph: ScreenGraph): boolean => graph.moves.some((m) => m.to === OUTSIDE_APP);
 
+export const PROBLEM_LABEL: Record<GraphProblem['kind'], string> = { crash: '앱이 죽음', anr: '앱이 멈춤', 'error-screen': '오류 화면' };
+/** 이 화면에서 났거나(누른 버튼이 여기 있다) 이 화면에 보인 오류 */
+export const problemsOn = (graph: ScreenGraph, screen: string): GraphProblem[] => (graph.problems ?? []).filter((p) => p.from === screen || p.screen === screen);
+/** 어느 버튼을 눌렀을 때인가 */
+export function problemCause(graph: ScreenGraph, p: GraphProblem): string {
+  const from = graph.screens.find((s) => s.id === p.from), action = from?.actions.find((a) => a.id === p.action);
+  if (!from) return p.screen ? '앱을 켰을 때' : '어느 버튼에서 났는지 몰라요';
+  return action ? `${from.title || from.id} → ${actionLabel(action)}` : `${from.title || from.id}에 있을 때`;
+}
+/** 카드에 붙일 말: 죽음이 오류 화면보다 먼저 */
+export function problemFlag(problems: readonly GraphProblem[]): string {
+  const first = problems.find((p) => p.kind !== 'error-screen') ?? problems[0];
+  return first ? `${PROBLEM_LABEL[first.kind]}${problems.length > 1 ? ` 외 ${problems.length - 1}` : ''}` : '';
+}
+
 /** 화면 읽기 프로그램이 읽을 카드 한 줄 */
-export function cardLabel(s: GraphScreen, root: boolean, mark?: ScreenMark): string {
+export function cardLabel(s: GraphScreen, root: boolean, mark?: ScreenMark, problem = ''): string {
   const left = untried(s).length;
-  return [`${s.id} ${screenName(s)}`, root ? '시작 화면' : '', mark?.result ? `테스트 ${mark.result.label}` : '', mark?.impact ? `변경 영향 ${IMPACT_LABEL[mark.impact.level]}` : '', mark?.compare?.label ?? '', left ? `미시도 ${left}` : ''].filter(Boolean).join(', ');
+  return [`${s.id} ${screenName(s)}`, root ? '시작 화면' : '', mark?.result ? `테스트 ${mark.result.label}` : '', mark?.impact ? `변경 영향 ${IMPACT_LABEL[mark.impact.level]}` : '', mark?.compare?.label ?? '', problem, left ? `미시도 ${left}${s.outOfReach ? ', 지금은 할 수 없음' : ''}` : ''].filter(Boolean).join(', ');
 }

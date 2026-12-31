@@ -10,7 +10,7 @@ export const OUTSIDE_APP = 'outside';
 const BACK_LABELS: ReadonlySet<string> = new Set(['back', 'navigate up', 'go back', '뒤로', '뒤로 가기', '위로 이동', '이전']);
 /** 화면 안의 '뒤로' 버튼인가: 온 곳으로 돌아가므로 어디로 갈지는 어떻게 왔는지에 달렸다 */
 export const isBackLabel = (label: string): boolean => BACK_LABELS.has(label.trim().toLowerCase());
-export const SCREEN_GRAPH_LIMITS = { screens: 2000, moves: 20_000, history: 50_000, elements: 1000, actions: 200, label: 1000, problems: 500, problemText: 300, problemDetail: 4000 } as const;
+export const SCREEN_GRAPH_LIMITS = { screens: 2000, moves: 20_000, history: 50_000, elements: 1000, actions: 200, label: 1000, problems: 500, problemText: 300 } as const;
 /** 화면 id: 파일 이름·테스트 태그(@screen-<id>)로 그대로 쓴다 */
 export const SCREEN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -70,7 +70,7 @@ export interface GraphScreen {
   firstSeen?: number;
   /** 버튼은 같고 이름만 다른 화면(다른 주제)이면, 그 가운데 처음 본 화면의 id */
   like?: string;
-  /** 해 보지 않은 조작이 남았는데, 마지막으로 끝까지 돌았을 때 갈 길이 없었다(한 번만 뜨는 안내, 그 사이 사라진 항목). 다시 보면 지운다 */
+  /** 해 보지 않은 조작이 남았는데, 마지막으로 끝까지 돌았을 때 할 수 없었다: 갈 길이 없거나(한 번만 뜨는 안내) 그 버튼이 보이지 않았다. 이 화면을 다시 보면 지운다 */
   outOfReach?: true;
   /** 처음 본 순간의 요소 */
   elements: GraphElement[];
@@ -97,8 +97,8 @@ export interface GraphProblem {
   screen?: string;
   /** 예외 이름과 메시지, 또는 화면의 문구 */
   summary: string;
-  /** 크래시 기록(스택). 길면 앞부분만 */
-  detail?: string;
+  /** 그때의 기록(스택 등)을 담은 파일. 그래프 폴더 기준 상대 경로. 로그에는 계정·토큰이 섞일 수 있어 그래프에는 넣지 않고, 그래프를 올릴 때도 함께 보내지 않는다 */
+  log?: string;
   count: number;
 }
 
@@ -266,13 +266,14 @@ export function parseScreenGraph(input: unknown): ScreenGraphParse {
   ((input.problems ?? []) as unknown[]).forEach((p, i) => {
     const at = `problems[${i}]`;
     if (!isRecord(p)) { errors.push(`${at}: 객체여야 함`); return; }
-    keys(p, ['kind', 'by', 'from', 'action', 'screen', 'summary', 'detail', 'count'], at, errors);
+    keys(p, ['kind', 'by', 'from', 'action', 'screen', 'summary', 'log', 'count'], at, errors);
     if (!(GRAPH_PROBLEM_KINDS as readonly unknown[]).includes(p.kind)) errors.push(`${at}.kind: ${GRAPH_PROBLEM_KINDS.join('|')} 중 하나여야 함`);
     if (!(GRAPH_PROBLEM_SOURCES as readonly unknown[]).includes(p.by)) errors.push(`${at}.by: ${GRAPH_PROBLEM_SOURCES.join('|')} 중 하나여야 함`);
     if (p.from !== undefined && !actions.has(p.from as string)) errors.push(`${at}.from: 없는 화면: ${String(p.from)}`);
     if (p.action !== undefined && !actions.get(p.from as string)?.has(p.action as string)) errors.push(`${at}.action: ${String(p.from)} 에 없는 조작: ${String(p.action)}`);
     if ((p.kind === 'error-screen') !== actions.has(p.screen as string)) errors.push(`${at}.screen: error-screen 에만, 있는 화면이어야 함`);
-    for (const [k, max] of [['summary', SCREEN_GRAPH_LIMITS.problemText], ['detail', SCREEN_GRAPH_LIMITS.problemDetail]] as const) if ((k === 'summary' || p[k] !== undefined) && (typeof p[k] !== 'string' || !p[k] || (p[k] as string).length > max)) errors.push(`${at}.${k}: 1~${max}자 문자열이어야 함`);
+    if (typeof p.summary !== 'string' || !p.summary || p.summary.length > SCREEN_GRAPH_LIMITS.problemText) errors.push(`${at}.summary: 1~${SCREEN_GRAPH_LIMITS.problemText}자 문자열이어야 함`);
+    if (p.log !== undefined && !insidePath(p.log)) errors.push(`${at}.log: 그래프 폴더 안의 상대 경로여야 함`);
     if (!count(p.count) || p.count === 0) errors.push(`${at}.count: 1 이상의 정수여야 함`);
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: input as unknown as ScreenGraph };

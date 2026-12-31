@@ -81,6 +81,7 @@ const api: StudioApi = {
     load: (id) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-load', id }) as Promise<GraphLoad>,
     openDir: () => ipcRenderer.invoke(STUDIO_CHANNELS.graphOpenDir) as Promise<GraphLoad | null>,
     shot: (handle, screen) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-shot', handle, screen }) as Promise<GraphShotView | null>,
+    log: (handle, problem) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-log', handle, problem }) as Promise<string | null>,
   },
   testRun: {
     list: (file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'test-list', file }) as Promise<Array<{ name: string; skip: boolean }>>,

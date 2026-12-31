@@ -14,6 +14,8 @@
 .sg-bar label { display: flex; align-items: center; gap: 6px; color: var(--sg-muted); cursor: pointer; }
 .sg-bar button, .sg-tabs button { padding: 3px 10px; background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 6px; cursor: pointer; }
 .sg-bar button:hover { border-color: var(--sg-accent); }
+.sg-bar .sg-problems-open { border-color: var(--sg-bad); color: var(--sg-bad); }
+.sg-problems { list-style: none; margin: 0; padding: 6px 12px; max-height: 30%; overflow-y: auto; border-bottom: 1px solid var(--sg-border); }
 .sg-main { display: flex; flex: 1; min-height: 0; }
 
 .sg-viewport { position: relative; flex: 1; min-width: 0; overflow: clip; background: var(--sg-bg); cursor: grab; touch-action: none; }
@@ -32,6 +34,7 @@
 .sg-card { position: absolute; left: 0; top: 0; display: block; padding: 7px; text-align: left; background: var(--sg-surface); border: 1px solid var(--sg-border); border-radius: 10px; cursor: pointer; user-select: none; }
 .sg-card:hover { border-color: var(--sg-accent); }
 .sg-selected { border-color: var(--sg-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sg-accent) 30%, transparent); }
+.sg-broken { border: 2px solid var(--sg-bad); padding: 6px; }
 .sg-result-failed { border: 2px solid var(--sg-bad); padding: 6px; }
 .sg-impact-high { background: color-mix(in srgb, var(--sg-bad) 8%, var(--sg-surface)); }
 .sg-impact-medium, .sg-impact-low { background: color-mix(in srgb, var(--sg-warn) 8%, var(--sg-surface)); }
@@ -48,6 +51,8 @@
 .sg-flag, .sg-pill { background: var(--sg-muted); color: var(--sg-on-color); }
 .sg-flag-impact { right: -8px; top: -8px; }
 .sg-flag-result { right: -8px; bottom: -8px; }
+.sg-flag-problem { left: 50%; top: 24px; transform: translateX(-50%); max-width: 90%; overflow: hidden; text-overflow: ellipsis; }
+.sg .sg-flag-problem { background: var(--sg-bad); }
 .sg-flag-compare { left: -8px; bottom: -8px; }
 .sg-result-passed .sg-flag-result, .sg-compare-good .sg-flag-compare, .sg-pill-passed, .sg-pill-good { background: var(--sg-good); }
 .sg-result-failed .sg-flag-result, .sg-impact-high .sg-flag-impact, .sg-compare-bad .sg-flag-compare, .sg-pill-failed, .sg-pill-bad { background: var(--sg-bad); }
@@ -64,6 +69,9 @@
 .sg-row { display: block; width: 100%; padding: 5px 8px; text-align: left; background: none; border: 0; border-radius: 6px; }
 button.sg-row { cursor: pointer; }
 button.sg-row:hover { background: color-mix(in srgb, var(--sg-accent) 12%, transparent); }
+.sg-problem { padding: 4px 0; }
+.sg-problem p { margin: 4px 0; }
+.sg-problem pre { margin: 6px 0; padding: 8px; max-height: 240px; overflow: auto; font-size: 11px; background: var(--sg-bg); border-radius: 6px; }
 .sg-close { position: absolute; right: 12px; top: 12px; width: 28px; height: 28px; background: none; border: 1px solid var(--sg-border); border-radius: 6px; cursor: pointer; }
 .sg-panel-shot { position: relative; margin-top: 8px; }
 .sg-panel-shot img { display: block; width: 100%; border: 1px solid var(--sg-border); border-radius: 8px; }

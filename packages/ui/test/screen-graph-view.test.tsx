@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ScreenGraph } from '@sinclair/protocol';
 import { ScreenGraphView, type ScreenGraphViewProps } from '../src/index.ts';
 import { oldGraph, shopGraph } from './graph.ts';
@@ -38,6 +38,40 @@ describe('화면 그래프', () => {
     for (const t of ['실패', '변경 영향 높음', '달라짐']) expect(within(c).getByText(t)).toBeTruthy();
     expect(c.className).toMatch(/sg-result-failed/);
     expect(document.querySelectorAll('.sg-result-failed')).toHaveLength(1);
+  });
+
+  it('만난 오류: 카드와 목록, 상세에 화면·버튼·사유를 보이고, 누르면 그 화면으로 간다', async () => {
+    const from = titled('내 정보'), to = titled('주문 내역'), action = G.moves.find((m) => m.from === from.id && m.to === to.id)!.action;
+    const graph: ScreenGraph = { ...G, problems: [
+      { kind: 'crash', by: 'record', from: from.id, action, summary: 'java.lang.IllegalStateException: 빈 목록', log: 'logs/p1.txt', count: 2 },
+      { kind: 'error-screen', by: 'words', from: from.id, action, screen: to.id, summary: '문제가 발생했습니다', count: 1 },
+      { kind: 'crash', by: 'record', summary: '뒤늦게 찾은 크래시', count: 1 },
+    ] };
+    render(<Host graph={graph} loadLog={async (n) => `기록 ${n}`} />);
+    expect(card('내 정보').getAttribute('aria-label')).toMatch(/앱이 죽음 외 1/);
+    expect(card('주문 내역').getAttribute('aria-label')).toMatch(/오류 화면/);
+    expect(document.querySelectorAll('.sg-broken')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '오류 3개' }));
+    const list = screen.getByRole('list', { name: '탐색하며 만난 오류' });
+    expect(within(list).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['앱이 죽음 내 정보 → 주문 내역 java.lang.IllegalStateException: 빈 목록', '오류 화면 내 정보 → 주문 내역 문제가 발생했습니다', '앱이 죽음 어느 버튼에서 났는지 몰라요 뒤늦게 찾은 크래시']);
+    fireEvent.click(within(list).getAllByRole('button')[0]!);
+    const met = within(panel()).getByRole('region', { name: '만난 오류' });
+    expect(within(met).getAllByRole('listitem')).toHaveLength(2);
+    expect(met.textContent).toMatch(/2번.*빈 목록.*문제가 발생했습니다 화면에 적힌 글로 짐작/);
+    const record = met.querySelector('details')!;
+    record.open = true;
+    fireEvent(record, new Event('toggle'));
+    await waitFor(() => expect(record.textContent).toBe('그때의 기록기록 0'));
+    fireEvent.mouseEnter(within(met).getAllByRole('listitem')[0]!);
+    expect(screen.getByTestId('sg-target')).toBeTruthy();
+  });
+
+  it('오류를 적기 전의 그래프에는 오류 단추가 없다. 갈 수 없던 화면은 그렇게 말한다', () => {
+    const s = titled('내 정보'), graph: ScreenGraph = { ...G, screens: G.screens.map((x) => (x.id === s.id ? { ...x, tried: [], outOfReach: true } : x)) };
+    render(<Host graph={graph} initial={s.id} />);
+    expect(screen.queryByRole('button', { name: /^오류/ })).toBeNull();
+    expect(card('내 정보').getAttribute('aria-label')).toMatch(/미시도 \d+, 지금은 할 수 없음/);
+    expect(within(panel()).getByRole('region', { name: '아직 해 보지 않은 조작' }).textContent).toMatch(/갈 길이 없거나 버튼이 보이지 않아/);
   });
 
   it('카드를 누르면 상세가 열리고, 그 화면에 닿는 이동만 강조된다', () => {

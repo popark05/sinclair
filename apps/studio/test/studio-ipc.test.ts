@@ -111,6 +111,10 @@ describe('studio IPC 계약', () => {
 
   it('탐색·그래프(studio-graph): 앱은 꼭 있어야 하고, 렌더러가 보낸 폴더는 버린다', () => {
     const start = { kind: 'explore-start', deviceId: 'D', app: 'com.example.shop', steps: 60, avoid: ['로그아웃'] };
+    expect(parseStudioRequest({ ...start, resume: '20261230-130000-ab12cd' })).toEqual({ ...start, resume: '20261230-130000-ab12cd' });
+    for (const resume of ['../x', '', 3]) expect(parseStudioRequest({ ...start, resume })).toBeUndefined();
+    expect(parseStudioRequest({ kind: 'graph-log', handle: 'h-1', problem: 0 })).toEqual({ kind: 'graph-log', handle: 'h-1', problem: 0 });
+    for (const problem of [-1, 1.5, '0', undefined]) expect(parseStudioRequest({ kind: 'graph-log', handle: 'h-1', problem })).toBeUndefined();
     expect(parseStudioRequest({ ...start, graphsDir: '/etc' })).toEqual(start);
     expect(parseStudioRequest({ ...start, app: 'https://shop.example.com/' })).toMatchObject({ app: 'https://shop.example.com/' });
     for (const bad of [{ app: undefined }, { app: '' }, { app: 'com.app;reboot' }, { app: 'file:///etc/passwd' }, { deviceId: '' }, { steps: 0 }, { steps: 2001 }, { steps: 1.5 }, { steps: '60' }, { avoid: undefined }, { avoid: [''] }, { avoid: [3] }, { avoid: Array(101).fill('x') }]) expect(parseStudioRequest({ ...start, ...bad }), JSON.stringify(bad)).toBeUndefined();

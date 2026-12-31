@@ -163,7 +163,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   if (req.kind === 'explore-start') {
     if (!req.graphsDir) throw new Error('그래프 폴더가 없음');
     if (sessions.busy() || testRuns.busy()) throw new Error('세션·테스트 실행이 도는 중 — 끝난 뒤 탐색');
-    return explorations.start({ deviceId: req.deviceId, app: req.app, steps: req.steps, avoid: req.avoid, graphsDir: req.graphsDir });
+    return explorations.start({ deviceId: req.deviceId, app: req.app, steps: req.steps, avoid: req.avoid, graphsDir: req.graphsDir, ...(req.resume ? { resume: req.resume } : {}) });
   }
   if (req.kind === 'explore-stop') { explorations.stop(req.exploreId); return null; }
   if (req.kind === 'graph-list') return req.graphsDir ? graphs.list(req.graphsDir) : [];
@@ -173,6 +173,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     return graphs.load(dir);
   }
   if (req.kind === 'graph-shot') return graphs.shot(req.handle, req.screen);
+  if (req.kind === 'graph-log') return graphs.log(req.handle, req.problem);
   const c = await devices();
   if (req.kind === 'connection') return c.connection;
   switch (req.kind) {

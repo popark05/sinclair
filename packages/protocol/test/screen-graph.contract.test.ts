@@ -49,7 +49,7 @@ describe('화면 그래프 계약', () => {
     g.screens[1]!.like = 's1';
     g.screens[0]!.outOfReach = true;
     g.problems = [
-      { kind: 'crash', by: 'record', from: 's1', action: 'tap:go', summary: 'java.lang.IllegalStateException: 빈 목록', detail: 'at com.example.a.List', count: 2 },
+      { kind: 'crash', by: 'record', from: 's1', action: 'tap:go', summary: 'java.lang.IllegalStateException: 빈 목록', log: 'logs/p1.txt', count: 2 },
       { kind: 'anr', by: 'dialog', summary: '예시가 응답하지 않음', count: 1 },
       { kind: 'error-screen', by: 'words', from: 's1', action: 'tap:go', screen: 's2', summary: '문제가 발생했습니다', count: 1 },
     ];
@@ -59,7 +59,7 @@ describe('화면 그래프 계약', () => {
   it.each<[string, Record<string, unknown>, RegExp]>([
     ['모르는 종류', { kind: 'slow' }, /kind/], ['모르는 근거', { by: 'model' }, /by/], ['없는 화면에서', { from: 's9' }, /from: 없는 화면/], ['없는 조작', { from: 's1', action: 'tap:x' }, /없는 조작/],
     ['화면 없이 조작만', { from: undefined, action: 'tap:go' }, /없는 조작/], ['화면 없는 오류 화면', { kind: 'error-screen' }, /screen/], ['화면이 적힌 크래시', { screen: 's1' }, /screen/],
-    ['빈 사유', { summary: '' }, /summary/], ['너무 긴 기록', { detail: 'x'.repeat(4001) }, /detail/], ['0번 난 오류', { count: 0 }, /count/], ['모르는 필드', { at: 1 }, /at: 모르는 필드/],
+    ['빈 사유', { summary: '' }, /summary/], ['폴더 밖의 기록', { log: '../../etc/passwd' }, /log/], ['0번 난 오류', { count: 0 }, /count/], ['모르는 필드', { at: 1 }, /at: 모르는 필드/],
   ])('오류 기록: %s 은 거부한다', (_n, over, want) => {
     expect(errorsAfter((g) => { g.problems = [{ kind: 'crash', by: 'record', from: 's1', action: 'tap:go', summary: '죽음', count: 1, ...over }]; }).join('\n')).toMatch(want);
   });

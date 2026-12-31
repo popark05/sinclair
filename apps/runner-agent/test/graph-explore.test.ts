@@ -77,6 +77,38 @@ describe('sinclair-agent graph-explore', () => {
     expect(fs.readFileSync(path.join(out, 'graph.json'))).toEqual(before);
   });
 
+  it('--resume on: 있는 지도에 이어서 하고, 없으면 새로 만든다. 다 돌 때까지 되풀이할 수 있다', async () => {
+    const app = new ButtonApp();
+    const first = await go([...APP, '--resume', 'on', '--steps', '10'], { app });
+    expect(first).toMatchObject({ code: 0, log: expect.stringMatching(/해 보지 않은 조작 \d+개\. --resume on 으로 이어서/) });
+    expect(first.log).not.toContain('이어서 10번');
+    const shots = fs.readdirSync(path.join(out, 'screens')).length;
+    const second = await go([...APP, '--resume', 'on', '--steps', '10'], { app });
+    expect(second.log).toMatch(/이어서 10번 함: 화면 \d → \d개, 해 보지 않은 조작 \d+ → \d+개/);
+    expect(saved().steps).toBe(20);
+    const last = await go([...APP, '--resume', 'on'], { app });
+    expect(last.log).toContain('갈 수 있는 곳을 다 돎');
+    expect(saved().screens).toHaveLength(8);
+    expect(fs.readdirSync(path.join(out, 'screens')).length).toBeGreaterThan(shots);
+    for (const s of saved().screens) expect(fs.existsSync(path.join(out, s.screenshot!))).toBe(true);
+  });
+
+  it('--resume on: 다른 앱의 지도나 깨진 지도면 기기를 열기 전에 멈추고 그대로 둔다', async () => {
+    await go([...APP, '--steps', '3']);
+    const file = path.join(out, 'graph.json'), before = fs.readFileSync(file);
+    const createEngine = vi.fn();
+    await expect(go(['--engine', 'fake', '--app', 'com.example.other', '--resume', 'on'], { createEngine })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 지도');
+    expect(fs.readFileSync(file)).toEqual(before);
+    fs.writeFileSync(file, '{');
+    await expect(go([...APP, '--resume', 'on'], { createEngine })).rejects.toThrow('이어서 할 지도를 읽지 못함');
+    expect(createEngine).not.toHaveBeenCalled();
+  });
+
+  it('만난 오류를 버튼과 함께 알린다', async () => {
+    const r = await go(APP, { app: new ButtonApp({ home: ['홈', [['주문 내역', 'broken']]], broken: ['문제가 발생했습니다', [['다시 시도', null]]] }, 'home', false) });
+    expect(r.log).toContain("오류로 보이는 화면: s1 홈 에서 '주문 내역' — 문제가 발생했습니다");
+  });
+
   it('신호를 받으면 지금 조작까지만 하고 5, 그때까지의 그래프가 남는다', async () => {
     const stop = new AbortController();
     class Stops extends ButtonApp { override tapped(n: Parameters<ButtonApp['tapped']>[0]): void { super.tapped(n); stop.abort(); } }
@@ -125,7 +157,7 @@ describe('sinclair-agent graph-explore', () => {
     const file = (name: string, text: string): string => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
     const bad = [
       [], ['--engine', 'mobile'], ['--app', 'a', '--ios-app', 'b'], ['--engine', 'web'], ['--engine', 'web', '--app', 'com.example.app'], ['--engine', 'web', '--app', 'http://127.0.0.1/', '--web-view', 'phone'],
-      [...APP, '--steps', '0'], [...APP, '--steps', 'many'], [...APP, '--reset', 'yes'], [...APP, '--chooser', 'coin'], [...APP, '--pace', 'fastest'],
+      [...APP, '--steps', '0'], [...APP, '--steps', 'many'], [...APP, '--reset', 'yes'], [...APP, '--resume', 'yes'], [...APP, '--chooser', 'coin'], [...APP, '--pace', 'fastest'],
       [...APP, '--settings', path.join(dir, 'none.json')], [...APP, '--settings', file('a.json', '[]')], [...APP, '--settings', file('b.json', '{"avoids":["Pay"]}')], [...APP, '--settings', file('c.json', '{"avoid":"Pay"}')],
     ];
     for (const args of bad) expect([args, await main(['graph-explore', '--out', out, ...args], {})]).toEqual([args, 3]);
@@ -137,6 +169,6 @@ describe('sinclair-agent graph-explore', () => {
   it('도움말에 실제 옵션이 있다', async () => {
     const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     expect(await main(['graph-explore', '--help'], {})).toBe(0);
-    for (const o of ['--out', '--steps', '--web-view', '--settings', '--reset']) expect(String(write.mock.calls[0]![0])).toContain(o);
+    for (const o of ['--out', '--resume', '--steps', '--web-view', '--settings', '--reset']) expect(String(write.mock.calls[0]![0])).toContain(o);
   });
 });

@@ -1,3 +1,4 @@
+export { countsOf, type GraphCounts } from './counts.ts';
 export { graphId } from './id.ts';
 export { queriesOf } from './find.ts';
 export { fromQaFactoryGraph } from './qa-factory.ts';

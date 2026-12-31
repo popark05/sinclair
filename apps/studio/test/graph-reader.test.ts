@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { exploreApp } from '@sinclair/explorer';
+import { ButtonApp } from '@sinclair/explorer/testing';
+import { readScreenGraph } from '@sinclair/screen-graph';
 import { createGraphReader, GRAPH_HANDLES } from '../src/worker/graph-reader.ts';
 import { shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
 
@@ -20,6 +23,16 @@ describe('createGraphReader', () => {
     expect(list.map((g) => g.id)).toEqual(['20260102-000000-bbbbbb', '20260101-000000-aaaaaa']);
     expect(list[0]).toMatchObject({ platform: 'android', screens: 10 });
     expect(await createGraphReader().list(path.join(root, '없음'))).toEqual([]);
+  });
+
+  it('목록: 이어서 고친 옛 그래프가 위로 온다. 이어 할 수 있는 것만 그 앱과 남은 수를 싣는다', async () => {
+    const { graph } = await exploreApp({ engine: new ButtonApp(), platform: 'android', app: 'com.example.app', settleMs: 0, maxSteps: 5 });
+    const old = put('20260101-000000-aaaaaa', JSON.stringify(graph));
+    put('20260102-000000-bbbbbb'); // 옛 QA Factory 의 그래프
+    fs.utimesSync(path.join(old, 'graph.json'), new Date(), new Date(Date.now() + 60_000));
+    const list = await createGraphReader().list(root);
+    expect(list.map((g) => [g.id, g.resume])).toEqual([['20260101-000000-aaaaaa', { appId: 'com.example.app', untried: expect.any(Number), outOfReach: 0 }], ['20260102-000000-bbbbbb', undefined]]);
+    expect(list[0]!.resume!.untried).toBeGreaterThan(0);
   });
 
   it('연 그래프의 그림을 화면 id 로. 없거나 그림이 아니면 null', async () => {
@@ -43,6 +56,23 @@ describe('createGraphReader', () => {
     const s = graph.screens.find((x) => x.screenshot)!;
     fs.symlinkSync(path.join(root, 'secret.png'), path.join(dir, s.screenshot!));
     await expect(r.shot(handle, s.id)).rejects.toThrow('폴더 밖');
+  });
+
+  it('오류의 기록은 그래프에 적힌 파일만, 폴더 안에서만 읽는다', async () => {
+    const g = JSON.parse(shopGraphText()) as object, r = createGraphReader();
+    const read = readScreenGraph(JSON.stringify(g));
+    if (!read.ok) throw new Error();
+    const problem = { kind: 'crash', by: 'record', summary: '죽음', count: 1 };
+    const dir = put('g', JSON.stringify({ ...read.value, problems: [{ ...problem, log: 'logs/p1.txt' }, problem, { ...problem, log: 'logs/p3.txt' }] }));
+    fs.mkdirSync(path.join(dir, 'logs'));
+    fs.writeFileSync(path.join(dir, 'logs/p1.txt'), '스택');
+    fs.writeFileSync(path.join(root, 'secret.txt'), '비밀');
+    fs.symlinkSync(path.join(root, 'secret.txt'), path.join(dir, 'logs/p3.txt'));
+    const { handle } = await r.load(dir);
+    expect(await r.log(handle, 0)).toBe('스택');
+    expect(await r.log(handle, 1)).toBeNull();
+    expect(await r.log(handle, 9)).toBeNull();
+    await expect(r.log(handle, 2)).rejects.toThrow('폴더 밖');
   });
 
   it('그래프가 없거나 형식이 다르면 사유, 모르는 손잡이·오래된 손잡이는 거절', async () => {

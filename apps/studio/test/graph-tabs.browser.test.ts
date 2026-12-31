@@ -40,7 +40,7 @@ const API = `(() => {
     onEvent: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
     graphs: {
       explore: (i) => ask({ kind: 'explore-start', ...i }), stop: (exploreId) => ask({ kind: 'explore-stop', exploreId }), list: () => ask({ kind: 'graph-list' }), load: (id) => ask({ kind: 'graph-load', id }),
-      openDir: async () => null, shot: (handle, screen) => ask({ kind: 'graph-shot', handle, screen }),
+      openDir: async () => null, shot: (handle, screen) => ask({ kind: 'graph-shot', handle, screen }), log: (handle, problem) => ask({ kind: 'graph-log', handle, problem }),
     },
   };
 })()`;
@@ -70,7 +70,15 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     if (!read.ok) throw new Error(read.errors.join('\n'));
     const seeded = path.join(graphsDir, '20260101-000000-aaaaaa');
     fs.mkdirSync(path.join(seeded, 'screens'), { recursive: true });
-    fs.writeFileSync(path.join(seeded, 'graph.json'), shopGraphText());
+    // 지어낸 오류 둘: 버튼을 누르다 죽은 것과 오류로 보이는 화면
+    const [broken, there] = ['내 정보', '주문 내역'].map((t) => read.value.screens.find((s) => s.title === t)!) as [GraphScreen, GraphScreen];
+    const action = read.value.moves.find((m) => m.from === broken.id && m.to === there.id)!.action;
+    fs.mkdirSync(path.join(seeded, 'logs'));
+    fs.writeFileSync(path.join(seeded, 'logs/p1.txt'), 'java.lang.IllegalStateException: 빈 주문\n\tat com.example.shop.Orders.open(Orders.kt:42)');
+    fs.writeFileSync(path.join(seeded, 'graph.json'), JSON.stringify({ ...read.value, problems: [
+      { kind: 'crash', by: 'record', from: broken.id, action, summary: 'java.lang.IllegalStateException: 빈 주문', log: 'logs/p1.txt', count: 1 },
+      { kind: 'error-screen', by: 'words', from: broken.id, action, screen: there.id, summary: '문제가 발생했습니다', count: 1 },
+    ] }));
     const phone = await browser.newPage();
     for (const s of read.value.screens) { await phone.setViewportSize(s.size!); await phone.setContent(phonePage(s)); await phone.screenshot({ path: path.join(seeded, s.screenshot!) }); }
     await phone.close();
@@ -97,6 +105,7 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
         case 'graph-list': return graphs.list(graphsDir);
         case 'graph-load': return graphs.load(path.join(graphsDir, r.id!));
         case 'graph-shot': return graphs.shot(r.handle, r.screen);
+        case 'graph-log': return graphs.log(r.handle, r.problem);
         default: throw new Error(`모르는 요청: ${JSON.stringify(raw)}`);
       }
     };
@@ -141,12 +150,21 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     await tab('탐색');
     expect(await page.getByRole('textbox', { name: '누르지 않을 버튼' }).inputValue()).toMatch(/결제하기/); // 미리 적혀 있어 그대로 시작하면 결제하지 않는다
     await page.getByRole('textbox', { name: '누르지 않을 버튼' }).fill('로그아웃'); // 예시 상점이라 주문 완료까지 간다
+    // 조금만 하고 멈춘 뒤 이어서 끝까지
+    await page.getByRole('spinbutton', { name: '누를 횟수' }).fill('5');
     await page.getByRole('button', { name: '탐색 시작' }).click();
     const status = page.getByRole('status', { name: '탐색 상태' });
     await status.filter({ hasText: '탐색하고 있어요' }).waitFor({ timeout: 60_000 });
     await shot('exploring');
     await status.filter({ hasText: /저장했어요|다 돌았어요|눌렀어요|중지했어요|못했어요/ }).waitFor({ timeout: 180_000 });
-    expect(await status.textContent(), lines.join('\n')).toMatch(/^갈 수 있는 곳을 다 돌았어요 · 화면 3개 · 이동 \d+개$/); // 상품 목록, 장바구니, 주문 완료
+    expect(await status.textContent(), lines.join('\n')).toMatch(/^정한 만큼 눌렀어요 · 화면 \d개 · 이동 \d+개 · 안 눌러 본 버튼 \d+개 남음$/);
+    await page.getByRole('radio', { name: /앞의 지도에 이어서/ }).waitFor();
+    await shot('resume');
+    await page.getByRole('spinbutton', { name: '누를 횟수' }).fill('100');
+    await page.getByRole('button', { name: '이어서 탐색' }).click();
+    await status.filter({ hasText: '다 돌았어요' }).waitFor({ timeout: 180_000 });
+    expect(await status.textContent(), lines.join('\n')).toMatch(/^갈 수 있는 곳을 다 돌았어요 · 화면 3개 · 이동 \d+개( · 안 눌러 본 버튼 \d+개는 지금 누를 수 없어요)?$/); // 상품 목록, 장바구니, 주문 완료
+    expect(fs.readdirSync(graphsDir)).toHaveLength(2); // 새 지도를 만들지 않았다
     await shot('explored');
 
     await page.getByRole('button', { name: '그래프 보기' }).click();
@@ -173,6 +191,13 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     await page.getByRole('option', { name: /화면 10개/ }).click();
     await checkMap('graph-shop', read.value.screens.length + 1, 10); // 앱 밖 포함
     await checkDetail('graph-shop');
+    // 만난 오류: 목록에서 누르면 그 화면으로 가고, 그때의 기록이 열린다
+    await page.getByRole('button', { name: '오류 2개' }).click();
+    await page.getByRole('list', { name: '탐색하며 만난 오류' }).getByRole('button', { name: /빈 주문/ }).click();
+    const met = page.getByRole('region', { name: '만난 오류' });
+    await met.getByText('그때의 기록').click();
+    await met.getByText(/Orders\.kt:42/).waitFor();
+    await shot('problems');
     expect(errors).toEqual([]);
   } finally { await browser.close(); await web.close(); shop.kill(); pages.closeAllConnections(); pages.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }, 300_000);

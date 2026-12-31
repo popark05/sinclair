@@ -12,10 +12,10 @@ import './graph-panel.css';
 import type { GraphScreen } from '@sinclair/protocol';
 import type { GraphLoad, GraphSummaryView, StudioApi } from '../../shared/studio-ipc.ts';
 import { ProblemBanner, type Problem } from './problem.tsx';
+import { whenText } from './labels.ts';
 import { avoidList, remembered } from './ExplorePanel.tsx';
 
-const when = (iso: string): string => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-export const graphLabel = (g: GraphSummaryView): string => `${g.app} · 화면 ${g.screens}개 · ${when(g.at)}`;
+export const graphLabel = (g: GraphSummaryView): string => `${g.app} · 화면 ${g.screens}개 · ${whenText(g.at)}`;
 /** 그림을 한꺼번에 읽지 않는다(하나가 수 MB) */
 const SHOTS_AT_ONCE = 4;
 
@@ -76,6 +76,7 @@ export function GraphPanel({ api, active, openRequest, onStartSession }: { api: 
   const drawn = useRef<GraphLoad>(undefined);
   if (active) drawn.current = open;
   const imageUrl = useCallback((s: GraphScreen) => urls[s.id], [urls]);
+  const loadLog = useCallback((problem: number) => (open ? graphs.log(open.handle, problem) : Promise.resolve(null)), [graphs, open]);
   const startHere = (s: GraphScreen): ReactNode => {
     if (!open || !onStartSession) return null;
     const { app } = open.graph;
@@ -101,7 +102,7 @@ export function GraphPanel({ api, active, openRequest, onStartSession }: { api: 
       {problem ? <ProblemBanner problem={problem} /> : null}
       <StackItem size="fill">
         {!open ? <EmptyState title="그래프를 골라 주세요" description="탐색 탭에서 앱을 돌면 여기에 쌓여요. 다른 곳에서 탐색한 결과 폴더도 열 수 있어요" />
-          : drawn.current === open ? <Stack className="studio-graph"><ScreenGraphView graph={open.graph} imageUrl={imageUrl} selected={selected} onSelect={setSelected} renderActions={startHere} /></Stack> : null}
+          : drawn.current === open ? <Stack className="studio-graph"><ScreenGraphView graph={open.graph} imageUrl={imageUrl} selected={selected} onSelect={setSelected} renderActions={startHere} loadLog={loadLog} /></Stack> : null}
       </StackItem>
     </Stack>
   );

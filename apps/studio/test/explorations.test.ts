@@ -57,6 +57,39 @@ describe('createExplorationManager', () => {
     expect(saved(exploreId).steps).toBe(3);
   });
 
+  it('이어서: 같은 폴더의 지도에 더하고, 진행 수는 이번 것만 센다', async () => {
+    const app = new ButtonApp();
+    const first = setup(app);
+    const { exploreId } = await first.start({ steps: 8 });
+    expect(await first.finished).toMatchObject({ endedBy: 'budget', steps: 8, untried: expect.any(Number) });
+    const before = saved(exploreId);
+    const next = setup(app);
+    expect(await next.start({ resume: exploreId })).toEqual({ exploreId });
+    const end = await next.finished;
+    const graph = saved(exploreId);
+    expect(graph.screens).toHaveLength(Object.keys(DEMO).length);
+    expect(graph.screens.slice(0, before.screens.length).map((s) => s.id)).toEqual(before.screens.map((s) => s.id));
+    expect(end).toEqual({ type: 'done', endedBy: 'done', steps: graph.steps - 8, screens: graph.screens.length, moves: graph.moves.length });
+    expect(fs.readdirSync(graphsDir)).toEqual([exploreId]);
+  });
+
+  it('이어서 하다 앱이 뜨지 않거나, 이어 할 수 없는 지도여도 앞의 지도를 지우지 않는다', async () => {
+    const first = setup();
+    const { exploreId } = await first.start({ steps: 5 });
+    await first.finished;
+    const before = saved(exploreId);
+    const engine = new ButtonApp();
+    Object.assign(engine.session, { restart: async () => { throw new Error('앱이 없음'); } });
+    const next = setup(engine);
+    await next.start({ resume: exploreId });
+    expect(await next.finished).toEqual({ type: 'error', message: '앱이 없음', saved: true });
+    expect(saved(exploreId).screens).toEqual(before.screens);
+    await expect(next.start({ resume: exploreId, app: 'com.example.other' })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 지도');
+    await expect(next.start({ resume: '20260101-000000-aaaaaa' })).rejects.toThrow('그래프가 없음');
+    expect(next.m.busy()).toBe(false);
+    expect(saved(exploreId).screens).toEqual(before.screens);
+  });
+
   it('한 번에 하나: 시작하는 중에도 두 번째는 거절', async () => {
     const { m, finished, start } = setup();
     const first = start();

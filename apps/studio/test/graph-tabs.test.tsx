@@ -28,6 +28,7 @@ function fake(over: Partial<NonNullable<StudioApi['graphs']>> = {}) {
     list: async () => [summary('g2'), summary('g1', '다른 앱')],
     load: async (id) => { calls.push(['load', id]); return { handle: `h-${id}`, graph }; },
     openDir: async () => ({ handle: 'h-dir', graph }),
+    log: async (_h, n) => `기록 ${n}`,
     shot: async (_h, s) => { calls.push(['shot', s]); return { type: 'image/png', data: btoa('x') }; },
     ...over,
   };
@@ -77,6 +78,31 @@ describe('ExplorePanel', () => {
     expect(busy).toEqual([false, true, false]);
     await press('그래프 보기');
     expect(opened).toEqual(['e1']);
+  });
+
+  it('같은 앱을 탐색한 지도가 있으면 가장 최근 것에 이어서 하는 것이 기본이고, 처음부터도 고를 수 있다', async () => {
+    const map = (id: string, at: string, appId = 'com.example.shop', untried = 12, outOfReach = 2): GraphSummaryView => ({ ...summary(id), at, resume: { appId, untried, outOfReach } });
+    let maps = [map('old', '2026-12-29T00:00:00.000Z'), map('new', '2026-12-30T00:00:00.000Z'), map('other', '2026-12-31T00:00:00.000Z', 'com.example.other'), summary('no-resume')];
+    const { api, calls, emit } = fake({ list: async () => maps, explore: async (input) => { calls.push(['explore', input]); return { exploreId: (input as { resume?: string }).resume ?? 'e1' }; } });
+    const view = render(explore(api));
+    expect((await screen.findByRole('radio', { name: /앞의 지도에 이어서/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(/화면 10개 · 안 눌러 본 버튼 10개/)).toBeTruthy();
+    await press('이어서 탐색');
+    expect(calls.at(-1)).toEqual(['explore', expect.objectContaining({ app: 'com.example.shop', resume: 'new' })]);
+    maps = maps.map((m) => (m.id === 'new' ? map('new', '2026-12-31T00:00:00.000Z', undefined, 3, 3) : m));
+    await emit({ type: 'progress', steps: 1, screens: 11, moves: 4, untried: 9, problems: 1 }, 'new');
+    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toBe('탐색하고 있어요 · 화면 11개 · 이동 4개 · 오류 1개');
+    await emit({ type: 'done', endedBy: 'done', steps: 9, screens: 12, moves: 5, untried: 3, problems: 1 }, 'new');
+    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toBe('갈 수 있는 곳을 다 돌았어요 · 화면 12개 · 이동 5개 · 오류 1개 · 안 눌러 본 버튼 3개는 지금 누를 수 없어요');
+    expect(await screen.findByText(/남은 버튼 3개는 지난번에 누를 수 없었어요/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /처음부터 새 지도로/ }));
+    await press('탐색 시작');
+    expect(calls.at(-1)).toEqual(['explore', expect.not.objectContaining({ resume: expect.anything() })]);
+    await emit({ type: 'done', endedBy: 'budget', steps: 60, screens: 9, moves: 9, untried: 40 });
+    expect(screen.getByRole('status', { name: '탐색 상태' }).textContent).toMatch(/정한 만큼 눌렀어요 .* 안 눌러 본 버튼 40개 남음/);
+    view.rerender(explore(api, { appId: 'com.example.none' }));
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(isOff('탐색 시작')).toBe(false);
   });
 
   it('누르지 않을 버튼을 비우고 시작하면 한 번 더 묻는다', async () => {

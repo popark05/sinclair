@@ -1,6 +1,6 @@
 // @vitest-environment node
 // 샘플 웹 상점(samples/web-shop, 수정판)을 실제 Chromium 으로 끝까지 돌고(spec 0008), 그 그래프로 만든 화면별 테스트가 같은 상점에서 통과하는지 본다.
-// 데스크톱과 휴대폰 흉내 둘 다. 같은 상점을 흉내 낸 엔진으로 하는 확인은 packages/explorer 의 단위 테스트에 있다. 브라우저가 없으면 건너뛴다.
+// 조금 하다 멈춘 뒤 이어서 돈다. 데스크톱과 휴대폰 흉내 둘 다. 같은 상점을 흉내 낸 엔진으로 하는 확인은 packages/explorer 의 단위 테스트에 있다. 브라우저가 없으면 건너뛴다.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -31,7 +31,9 @@ describe.skipIf(!findBrowser(process.env))('샘플 웹 상점 탐색 (실제 Chr
 
   it.each(['desktop', 'mobile'])('%s: 다 돌고, 만든 테스트가 같은 상점에서 모두 통과', async (view) => {
     const out = path.join(dir, view), tests = path.join(dir, `${view}-tests`), lines: string[] = [];
-    const code = await graphExplore(['--engine', 'web', '--app', url, '--web-view', view, '--out', out], {}, { log: (l) => lines.push(l) });
+    const args = ['--engine', 'web', '--app', url, '--web-view', view, '--out', out, '--resume', 'on'];
+    expect(await graphExplore([...args, '--steps', '6'], {}, { log: (l) => lines.push(l) }), lines.join('\n')).toBe(0);
+    const code = await graphExplore(args, {}, { log: (l) => lines.push(l) }); // 브라우저를 새로 열어 이어서
     const log = lines.join('\n');
     expect(code, log).toBe(0);
     expect(log).toContain('갈 수 있는 곳을 다 돎');
