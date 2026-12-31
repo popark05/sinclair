@@ -49,7 +49,7 @@ export interface MapTabProps {
   onExploreBusy: (busy: boolean) => void; onExploreActivity: (a: Activity | undefined) => void;
   onOpenSettings: () => void; onOpenTrace: (runId: string) => void;
   /** 화면별 테스트의 마지막 결과 */ results: TestResults;
-  /** 테스트 탭의 '지도에서 보기'. nonce 가 바뀔 때마다 */ openRequest?: { graphId: string; screen: string; nonce: number } | undefined;
+  /** 테스트 탭의 '화면 흐름에서 보기'. nonce 가 바뀔 때마다 */ openRequest?: { graphId: string; screen: string; nonce: number } | undefined;
   session: Pick<SessionPanelProps, 'onBusyChange' | 'onActivity' | 'onOpenTest' | 'onTurn' | 'target' | 'goalRequest'>;
   isSessionRunning: boolean;
 }
@@ -150,7 +150,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
       if (map?.graph.screens.some((s) => s.id === screen)) { setFlow(screen); front('home'); setSelected(screen); }
     };
     if (open?.graphId === graphId || items.some((g) => g.graphId === graphId)) void go();
-    else maps.report({ title: '이 테스트를 만든 지도를 찾지 못했어요. 이 컴퓨터에 없거나, 그 뒤에 이어서 탐색해 달라졌어요' });
+    else maps.report({ title: '이 테스트를 만든 화면 흐름을 찾지 못했어요. 이 컴퓨터에 없거나, 그 뒤에 이어서 탐색해 달라졌어요' });
   }, [openRequest?.nonce, maps.listed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 고른 것
@@ -187,15 +187,15 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
     </Stack>
   );
   const toolbar = (
-    <Stack as="section" aria-label="지도 도구" direction="horizontal" gap={2} paddingInline={3} paddingBlock={2} vAlign="center" style={styles.bar}>
+    <Stack as="section" aria-label="화면 흐름 도구" direction="horizontal" gap={2} paddingInline={3} paddingBlock={2} vAlign="center" style={styles.bar}>
       <StackItem size="fill">
         {flowing ? (
           <Stack direction="horizontal" gap={2} vAlign="center">
-            <Button label="← 전체 지도로" size="sm" variant="secondary" onClick={() => { setFlow(undefined); select(undefined); }} />
+            <Button label="← 전체 흐름으로" size="sm" variant="secondary" onClick={() => { setFlow(undefined); select(undefined); }} />
             <StackItem size="fill"><Text weight="semibold" maxLines={1}>{flowing.title}</Text></StackItem>
           </Stack>
         ) : (
-          <DropdownMenu button={{ label: summary ? mapLabel(summary) : graph ? `${graph.app.name ?? graph.app.id ?? '이름 없는 앱'} 지도` : items.length ? '지도 고르기' : '지도 열기', size: 'sm', variant: 'ghost', isDisabled: state.running }} menuWidth={320} menuMaxHeight={420}>
+          <DropdownMenu button={{ label: summary ? mapLabel(summary) : graph ? `${graph.app.name ?? graph.app.id ?? '이름 없는 앱'}` : items.length ? '화면 흐름 고르기' : '화면 흐름 열기', size: 'sm', variant: 'ghost', isDisabled: state.running }} menuWidth={320} menuMaxHeight={420}>
             {items.map((g) => <DropdownMenuItem key={g.id} label={mapLabel(g)} description={`화면 ${g.screens}개 · 이동 ${g.moves}개${g.resume?.untried ? ` · 안 눌러 본 버튼 ${g.resume.untried}개` : ''}`} onClick={() => void openMap(g.id)} />)}
             {items.length ? <DropdownMenuDivider /> : null}
             <DropdownMenuItem label="폴더 열기" description="다른 곳에서 탐색한 결과" onClick={openFolder} />
@@ -213,15 +213,15 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
       )}
     </Stack>
   );
-  const nothing = state.running ? <EmptyState title="앱을 켜고 있어요" description="첫 화면을 찾으면 여기에 지도가 자라요" />
-    : items.length ? <EmptyState title="지도를 골라 주세요" description="왼쪽 위에서 탐색한 지도를 고르거나 폴더를 열 수 있어요" />
-      : <EmptyState title="아직 지도가 없어요" description={missing || '탐색을 시작하면 앱을 돌며 찾은 화면이 여기에 지도로 쌓여요'} />;
+  const nothing = state.running ? <EmptyState title="앱을 켜고 있어요" description="첫 화면을 찾으면 여기에 화면 흐름이 자라요" />
+    : items.length ? <EmptyState title="화면 흐름을 골라 주세요" description="왼쪽 위에서 탐색한 앱을 고르거나 폴더를 열 수 있어요" />
+      : <EmptyState title="아직 화면 흐름이 없어요" description={missing || '탐색을 시작하면 앱을 돌며 찾은 화면이 여기에 차례로 이어져요'} />;
 
   return (
     <Layout height="fill"
       content={
         <LayoutContent padding={0}>
-          <Stack as="section" aria-label="지도" direction="vertical" style={styles.fill}>
+          <Stack as="section" aria-label="화면 흐름" direction="vertical" style={styles.fill}>
             {toolbar}
             {maps.problem ? <ProblemBanner problem={maps.problem} onDismiss={maps.dismiss} /> : null}
             <StackItem size="fill" className="studio-map" style={styles.map}>
@@ -242,7 +242,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
           <ResizeHandle direction="horizontal" hasDivider isReversed isAlwaysVisible={false} resizable={side.props} label="옆 칸 크기 조절" />
           {isSideShut ? <Stack hAlign="center" paddingBlock={2} width="var(--spacing-10)"><Button label="옆 칸 열기" tooltip="옆 칸 열기" size="sm" variant="ghost" onClick={openSide}>‹</Button></Stack> : null}
           {/* 접혀 있어도 도는 세션은 살아 있다 */}
-          <LayoutPanel width={side.size} hasDivider={false} padding={4} label="지도 옆 칸" className="studio-map" style={isSideShut ? styles.hidden : undefined}>
+          <LayoutPanel width={side.size} hasDivider={false} padding={4} label="화면 흐름 옆 칸" className="studio-map" style={isSideShut ? styles.hidden : undefined}>
             <Stack direction="vertical" gap={4}>
               {sessionPanel}
               {isSessionFront ? null : graph && hasProblem ? <ProblemDetail key={selected} graph={graph} index={problem!} urls={urls} onClose={() => select(undefined)} onSelect={select} isLogOpen={log === problem} onLog={() => setLog((l) => (l === problem ? undefined : problem))} />
@@ -256,7 +256,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
                     <Exploring state={state} graph={graph} start={{ screens: before.ids.size, events: before.events, problems: before.problems }} only={before.only} isNew={before.isNew} avoid={avoidList(avoid).length} onClose={() => front('home')} onSelect={select} onProblem={pickProblem} />
                     {state.error ? <ProblemBanner problem={{ title: state.error.saved ? '탐색이 도중에 멈췄어요' : '탐색하지 못했어요', error: state.error.message }} {...(state.error.saved ? {} : { onRetry: () => pressStart(before.isNew ? { fresh: true } : {}) })} onOpenSettings={onOpenSettings} /> : null}
                   </>
-                ) : !graph ? <Text color="secondary">지도를 열면 다음에 할 일이 여기에 보여요</Text>
+                ) : !graph ? <Text color="secondary">화면 흐름을 열면 다음에 할 일이 여기에 보여요</Text>
                   : isBig ? <WeakOverview graph={graph} weak={weak} filter={filter} onFilter={setFilter} onPick={showFlow} hasTests={!!tests} /> : <Overview graph={graph} onSelect={select} onProblem={pickProblem} />}
             </Stack>
           </LayoutPanel>

@@ -25,7 +25,7 @@ export function useMaps(api: StudioApi, active: boolean) {
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!graphs) return;
-    try { setItems(await graphs.list()); } catch (e) { setItems((l) => l ?? []); setProblem({ title: '탐색한 지도 목록을 읽지 못했어요', error: e }); }
+    try { setItems(await graphs.list()); } catch (e) { setItems((l) => l ?? []); setProblem({ title: '탐색한 화면 흐름의 목록을 읽지 못했어요', error: e }); }
   }, [graphs]);
   // 탭이 보일 때마다 다시 읽는다(그 사이 CLI 가 만든 것)
   useEffect(() => { if (active) void refresh(); }, [active, refresh]);
@@ -39,7 +39,7 @@ export function useMaps(api: StudioApi, active: boolean) {
       const opened = { ...g, id };
       setOpen(opened);
       return opened;
-    } catch (e) { if (mine === turn.current) setProblem({ title: '지도를 열지 못했어요', error: e }); return undefined; }
+    } catch (e) { if (mine === turn.current) setProblem({ title: '화면 흐름을 열지 못했어요', error: e }); return undefined; }
   }, []);
   const show = useCallback((id: string) => load(id, () => graphs!.load(id)), [load, graphs]);
   const openDir = useCallback(() => load('', () => graphs!.openDir()), [load, graphs]);

@@ -3,8 +3,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { OUTSIDE_APP, type ScreenGraph } from '@sinclair/protocol';
-import { crashNode, firstPath, isBigMap, nodeOfProblem, problemOf, ScreenMap, weakSpots, type TestState } from '../src/index.ts';
+import { cameBy, crashNode, firstPath, isBigMap, nodeOfProblem, problemOf, ScreenMap, weakSpots, type TestState } from '../src/index.ts';
 import { firstMoves, placeScreens, type Place } from '../src/screen-graph/map-layout.ts';
+import { zoomUnfolding, type Boxes } from '../src/screen-graph/layout.ts';
 import { untried } from '../src/screen-graph/model.ts';
 import { shopGraph } from './graph.ts';
 
@@ -48,6 +49,33 @@ describe('자리', () => {
     const through: ScreenGraph = { ...graph, root: 'a', screens: [s('a'), s('b')], moves: [], history: [{ launch: true, reset: true, arrived: 'a' }, { from: 'a', action: 'x', arrived: OUTSIDE_APP }, { from: OUTSIDE_APP, action: 'y', arrived: 'b' }] };
     expect(firstMoves(through).size).toBe(0);
     expect([...firstMoves({ ...through, screens: [s('a'), s('b'), s('c')], history: [], moves: [move('b', 'c'), move('a', 'b')] })].map(([to, m]) => `${m.from}>${to}`)).toEqual(['a>b', 'b>c']);
+  });
+
+  it('앱을 켜거나 앱 밖에서 돌아와 처음 본 화면: 나중에 버튼으로 간 적이 있으면 그 이동으로 잇고, 없으면 어떻게 나왔는지 말한다', () => {
+    const s = (id: string) => ({ ...graph.screens[0]!, id, actions: [{ id: 'up', tool: 'tap' as const, label: '뒤로' }] });
+    const g: ScreenGraph = { ...graph, root: 'a', screens: ['a', 'b', 'c', 'd', 'e'].map(s), moves: [], history: [
+      { launch: true, reset: true, arrived: 'a' }, { launch: true, reset: false, arrived: 'b' }, { from: 'b', action: 'x', arrived: 'c' },
+      { from: OUTSIDE_APP, action: 'back', arrived: 'd' }, { from: 'c', action: 'back', arrived: 'd' }, { from: 'c', action: 'up', arrived: 'd' }, { launch: true, reset: false, arrived: 'e' },
+      { from: 'c', action: 'x', arrived: 'b' }, // b 에서 온 화면이라 이으면 돈다
+      { from: 'a', action: 'y', arrived: 'e' },
+    ] };
+    expect([...firstMoves(g)].map(([to, m]) => `${m.from}>${to}`)).toEqual(['b>c', 'a>e']);
+    expect(['a', 'b', 'c', 'd', 'e'].map((id) => cameBy(g, id))).toEqual([undefined, 'launch', undefined, 'outside', undefined]);
+    expect(cameBy({ ...g, history: [] }, 'b')).toBe('unknown');
+  });
+
+  it('펼쳐지며 키우기: 가리킨 상자의 같은 곳이 그대로 있고, 줄이면 돌아온다', () => {
+    const at = (h: number): Boxes => new Map([0, 1, 2].map((i) => [`s${i}`, { x: 0, y: i * (h + 40), w: 176, h }]));
+    const small = at(54), tall = at(200), boxesAt = (k: number): Boxes => (k < 0.6 ? small : tall);
+    const v = { x: 10, y: 20, k: 0.5 }, my = 20 + (2 * 94 + 27) * 0.5; // s2 의 가운데
+    const next = zoomUnfolding(v, 1.5, 60, my, boxesAt);
+    expect(next.y + (2 * 240 + 100) * next.k).toBeCloseTo(my);
+    expect(next.x + ((60 - 10) / 0.5) * next.k).toBeCloseTo(60);
+    const back = zoomUnfolding(next, 1 / 1.5, 60, my, boxesAt);
+    expect([back.x, back.y, back.k].map((n) => +n.toFixed(6))).toEqual([10, 20, 0.5]);
+    // 상자 아래의 빈 곳을 가리키면 그 상자에서 떨어진 만큼을 지킨다
+    const gap = 20 + (54 + 10) * 0.5, over = zoomUnfolding(v, 1.5, 60, gap, boxesAt);
+    expect(over.y + (200 + 10) * over.k).toBeCloseTo(gap);
   });
 
   it('오류의 자리: 꺼진 것은 따로 한 자리, 나머지는 그 화면, 모르면 없다', () => {
@@ -115,7 +143,27 @@ describe('ScreenMap', () => {
     expect(container.querySelectorAll('.sm-tile')).toHaveLength(30);
     press(screen.getByRole('button', { name: '주문 내역 1, 테스트가 실패했어요' }));
     expect(onSelect).toHaveBeenLastCalledWith(`${orders.id}x1`);
-    expect(screen.getByRole('list', { name: '표시 설명' }).textContent).toBe('×테스트 실패');
+    expect(screen.getByRole('list', { name: '표시 설명' }).textContent).toContain('×테스트 실패');
+  });
+
+  it('큰 지도: 확대하면 네모가 그림 든 카드로 펼쳐지고 줄이면 접힌다. 버튼은 그대로라 초점이 남고, 펼쳐지는 동안에도 겹치지 않는다', () => {
+    const copies = [0, 1, 2].flatMap((i) => graph.screens.map((s) => ({ ...s, id: `${s.id}x${i}`, title: `${s.title} ${i}`, titles: [] })));
+    const big: ScreenGraph = { ...graph, root: `${graph.root}x0`, screens: copies, moves: [], history: [], problems: [] };
+    const { container } = show({ graph: big, imageUrl: (s) => `blob:${s.id}`, weak: [{ node: `${orders.id}x1`, title: '', reasons: [], tone: 'failed', sign: '×', test: 'failed' }] });
+    const count = () => [container.querySelectorAll('.sm-tile').length, container.querySelectorAll('.sm-card').length, container.querySelectorAll('.sm-card img').length];
+    const zoom = (name: string, n: number) => { for (let i = 0; i < n; i++) fireEvent.click(screen.getByRole('button', { name })); };
+    const boxes = () => [...container.querySelectorAll<HTMLElement>('[data-screen]')].map((e) => { const [x, y] = [...e.style.transform.matchAll(/-?[\d.e-]+(?=px)/g)].map(Number); return { x: x!, y: y!, w: parseFloat(e.style.width), h: parseFloat(e.style.height) } as Place; });
+    expect(count()).toEqual([30, 0, 0]);
+    const one = container.querySelector<HTMLElement>(`[data-screen="${orders.id}x1"]`)!;
+    one.focus();
+    const heights = new Set<number>();
+    for (let i = 0; i < 12; i++) { zoom('확대', 1); const all = boxes(); heights.add(all[0]!.h); expect(all.flatMap((a, n) => all.slice(n + 1).filter((b) => overlaps(a, b)))).toEqual([]); }
+    expect(count()).toEqual([0, 30, 30]);
+    expect(heights.size).toBeGreaterThan(2);
+    expect(document.activeElement).toBe(one);
+    expect(one.getAttribute('aria-label')).toContain('테스트가 실패했어요');
+    zoom('축소', 12);
+    expect(count()).toEqual([30, 0, 0]);
   });
 
   it('순서: 준 것만 차례로, 누른 것의 이름과 함께. 같은 화면을 두 번 지나도 된다', () => {

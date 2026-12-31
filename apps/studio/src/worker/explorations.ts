@@ -44,7 +44,7 @@ export function createExplorationManager(deps: ExplorationDeps) {
         const prior = input.resume === undefined ? undefined : await readGraphDir(path.join(input.graphsDir, input.resume));
         const why = prior && whyNotResume(prior, { platform: platform as GraphPlatform, app: input.app, steps: input.steps });
         if (why) throw new Error(`이어서 할 수 없음: ${why}`);
-        if (input.only !== undefined && !prior?.screens.some((s) => s.id === input.only)) throw new Error(`지도에 없는 화면: ${input.only}`);
+        if (input.only !== undefined && !prior?.screens.some((s) => s.id === input.only)) throw new Error(`화면 흐름에 없는 화면: ${input.only}`);
         const engine = await deps.engineFor(input.deviceId);
         const exploreId = input.resume ?? newExploreId();
         const dir = path.join(input.graphsDir, exploreId);

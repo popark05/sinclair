@@ -90,6 +90,22 @@ export function zoomAt(v: View, factor: number, mx: number, my: number): View {
   const k = clamp(v.k * factor);
   return { k, x: mx - ((mx - v.x) * k) / v.k, y: my - ((my - v.y) * k) / v.k };
 }
+/**
+ * 배율에 따라 상자의 높이와 세로 자리가 달라지는 지도에서 키우고 줄인다(가로는 같다). (mx, my) 에 가장 가까운 상자의 같은 곳이 그대로 있게 한다:
+ * 상자가 펼쳐지며 이웃이 밀려나도 보던 것은 움직이지 않는다
+ */
+export function zoomUnfolding(v: View, factor: number, mx: number, my: number, boxesAt: (k: number) => Boxes): View {
+  const next = zoomAt(v, factor, mx, my), was = boxesAt(v.k), now = boxesAt(next.k);
+  if (was === now) return next;
+  const x = (mx - v.x) / v.k, y = (my - v.y) / v.k;
+  const out = (at: number, from: number, size: number): number => Math.max(from - at, 0, at - from - size);
+  let near: string | undefined, best = Infinity;
+  for (const [id, b] of was) { const d = Math.hypot(out(x, b.x, b.w), out(y, b.y, b.h)); if (d < best) { best = d; near = id; } }
+  const a = near === undefined ? undefined : was.get(near), b = near === undefined ? undefined : now.get(near);
+  if (!a || !b) return next;
+  const to = y < a.y ? b.y - (a.y - y) : y > a.y + a.h ? b.y + b.h + (y - a.y - a.h) : b.y + ((y - a.y) / a.h) * b.h;
+  return { ...next, y: my - to * next.k };
+}
 /** 카드가 보이는 곳 밖이면 가장 조금 옮겨 보이게(키보드로 옮겨 갈 때) */
 export function reveal(v: View, b: Box, width: number, height: number, pad = 24): View {
   const shift = (at: number, size: number, room: number): number => (at < pad ? pad - at : at + size > room - pad ? Math.max(pad - at, room - pad - at - size) : 0);

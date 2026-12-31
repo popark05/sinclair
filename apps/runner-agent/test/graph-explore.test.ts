@@ -97,7 +97,7 @@ describe('sinclair-agent graph-explore', () => {
     await go([...APP, '--steps', '3']);
     const file = path.join(out, 'graph.json'), before = fs.readFileSync(file);
     const createEngine = vi.fn();
-    await expect(go(['--engine', 'fake', '--app', 'com.example.other', '--resume', 'on'], { createEngine })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 지도');
+    await expect(go(['--engine', 'fake', '--app', 'com.example.other', '--resume', 'on'], { createEngine })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 화면 흐름');
     expect(fs.readFileSync(file)).toEqual(before);
     fs.writeFileSync(file, '{');
     await expect(go([...APP, '--resume', 'on'], { createEngine })).rejects.toThrow('이어서 할 지도를 읽지 못함');

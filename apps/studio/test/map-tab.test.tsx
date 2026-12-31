@@ -44,10 +44,10 @@ const map = (api: StudioApi, over: Partial<MapTabProps> = {}) => (
 );
 const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 const isOff = (name: string): boolean => { const b = screen.getByRole('button', { name }) as HTMLButtonElement; return b.disabled || b.getAttribute('aria-disabled') === 'true'; };
-const side = () => screen.getByLabelText('지도 옆 칸');
-const drawn = () => screen.findByRole('group', { name: /^화면 지도/ });
+const side = () => screen.getByLabelText('화면 흐름 옆 칸');
+const drawn = () => screen.findByRole('group', { name: /^화면 흐름/ });
 /** 지도의 카드 */
-const card = (title: string) => act(async () => { fireEvent.click(within(screen.getByRole('group', { name: /^화면 지도/ })).getByRole('button', { name: new RegExp(`^${title}(,|$)`) })); });
+const card = (title: string) => act(async () => { fireEvent.click(within(screen.getByRole('group', { name: /^화면 흐름/ })).getByRole('button', { name: new RegExp(`^${title}(,|$)`) })); });
 const by = (title: string) => graph.screens.find((s) => s.title === title)!;
 /** 지어낸 오류 둘: 버튼을 누르다 죽은 것과 오류로 보이는 화면 */
 const [me, orders] = [by('내 정보'), by('주문 내역')], toOrders = graph.moves.find((m) => m.from === me.id && m.to === orders.id)!.action;
@@ -88,15 +88,15 @@ describe('지도 열기', () => {
     const answers: Array<() => Promise<GraphLoad | null>> = [async () => null, async () => { throw new Error('그래프가 없음: /x/graph.json'); }, async () => ({ handle: 'h', graphId: GRAPH_ID, graph })];
     const { api } = fake({ list: async () => [], openDir: () => answers.shift()!() });
     render(map(api));
-    await screen.findByText('아직 지도가 없어요');
-    const openFolder = async () => { await press(/^지도 열기/); await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /폴더 열기/ })); }); };
+    await screen.findByText('아직 화면 흐름이 없어요');
+    const openFolder = async () => { await press(/^화면 흐름 열기/); await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /폴더 열기/ })); }); };
     await openFolder();
-    expect(screen.getByText('아직 지도가 없어요')).toBeTruthy();
+    expect(screen.getByText('아직 화면 흐름이 없어요')).toBeTruthy();
     await openFolder();
-    expect(screen.getAllByRole('alert').map((a) => a.textContent).join('')).toMatch(/지도를 열지 못했어요.*그래프가 없음: \/x\/graph\.json/);
+    expect(screen.getAllByRole('alert').map((a) => a.textContent).join('')).toMatch(/화면 흐름을 열지 못했어요.*그래프가 없음: \/x\/graph\.json/);
     await openFolder();
     await drawn();
-    expect(screen.queryByText('지도를 열지 못했어요')).toBeNull();
+    expect(screen.queryByText('화면 흐름을 열지 못했어요')).toBeNull();
   });
 
   it('늦게 온 앞의 답이 나중에 고른 것을 덮지 않는다', async () => {
@@ -236,7 +236,7 @@ describe('고른 것', () => {
     await press('여기까지 순서만 보기');
     expect(screen.getByText(/에서 주문 내역까지$/)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /^\d+\. / }).map((b) => b.getAttribute('aria-label'))).toEqual(['1. 오늘의 상품', '2. 내 정보', '3. 주문 내역']);
-    await press('← 전체 지도로');
+    await press('← 전체 흐름으로');
     expect(screen.getByRole('button', { name: /^내 정보/ })).toBeTruthy();
     expect(within(side()).queryByRole('heading', { name: '주문 내역' })).toBeNull();
   });
@@ -287,7 +287,7 @@ describe('고른 것', () => {
     view.rerender(map(withTests, { openRequest: { graphId: GRAPH_ID, screen: orders.id, nonce: 1 } }));
     expect(await screen.findByText(/에서 주문 내역까지$/)).toBeTruthy();
     view.rerender(map(withTests, { openRequest: { graphId: 'bbbbbbbbbbbb', screen: orders.id, nonce: 2 } }));
-    expect(await screen.findByText(/지도를 찾지 못했어요/)).toBeTruthy();
+    expect(await screen.findByText(/화면 흐름을 찾지 못했어요/)).toBeTruthy();
   });
 
   it('새 세션을 누르면 옆 칸이 접혀 있어도, 화면을 고른 채여도 세션이 바로 보인다', async () => {
@@ -370,7 +370,7 @@ describe('Workspace 의 지도 탭', () => {
     expect(await screen.findByRole('button', { name: '내 정보에서 앱이 꺼졌어요' })).toBeTruthy();
     await press('이 순서만 보기');
     expect(screen.getByText('세션이 간 순서')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: /^화면 지도/ })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['1. 검색 결과', '2. 내 정보', '내 정보에서 앱이 꺼졌어요']);
+    expect(within(screen.getByRole('group', { name: /^화면 흐름/ })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['1. 검색 결과', '2. 내 정보', '내 정보에서 앱이 꺼졌어요']);
     expect(screen.getByRole('textbox', { name: '목표' })).toBeTruthy(); // 세션은 옆에 그대로
   });
 

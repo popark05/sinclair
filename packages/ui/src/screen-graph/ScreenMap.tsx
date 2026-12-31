@@ -1,12 +1,13 @@
-// 지도: 화면 카드와 처음 간 길. 화면을 고르면 그 화면의 이동이 모두 나온다. 화면이 많으면 멀리서도 약한 곳이 보이는 작은 네모로, 순서(flow)를 주면 그 순서만 한 줄로.
+// 지도: 화면 카드와 처음 간 길. 화면을 고르면 그 화면의 이동이 모두 나온다. 화면이 많으면 멀리서는 약한 곳이 보이는 작은 네모로 접히고, 확대하는 만큼 그 자리에서 그림이 든 카드로 펼쳐진다.
+// 순서(flow)를 주면 그 순서만 한 줄로.
 // 고른 것의 상세와 할 일은 앱이 옆에 따로 둔다(ScreenGraphView 와 다르다). 색은 앱이 .sm 에 --sg-* 로 준다.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { isGuess, type GraphElement, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 import { curve, fitView, MAX_SHOT_RATIO, reveal, shotHeight, type Box, type Boxes, type Room, type View } from './layout.ts';
-import { nodeOfProblem, placeScreens, problemOf, type Place } from './map-layout.ts';
+import { cameBy, firstMoves, nodeOfProblem, placeScreens, problemOf, type Place } from './map-layout.ts';
 import { actionLabel, movesOf, PROBLEM_TEXT, screenName, short, untried } from './model.ts';
 import { useCanvas } from './useCanvas.ts';
-import type { WeakSpot } from './weak.ts';
+import { TEST_TEXT, type WeakSpot } from './weak.ts';
 
 /** 순서의 한 칸: 화면과 거기서 누른 것. 앱이 꺼진 곳(node 가 `!번째`)이면 acts 가 없다 */
 export interface FlowStep { node: string; acts: Array<{ label: string; /** 기록의 조작 id: 그림에서 어디인지 두른다 */ action?: string }> }
@@ -28,95 +29,119 @@ export interface ScreenMapProps {
   flow?: readonly FlowStep[] | undefined;
 }
 
-/** 화면이 이보다 많으면 카드 대신 작은 네모로 그린다 */
+/** 화면이 이보다 많으면 큰 지도다: 약한 곳을 따로 보이고, 다 넣었을 때 카드를 알아볼 수 없으면 작은 네모로 접는다 */
 export const MAX_CARDS = 24;
 export const isBigMap = (graph: ScreenGraph): boolean => graph.screens.length > MAX_CARDS;
 
 const CARD = { width: 176, pad: 8, shot: 146, text: 42 };
-const TILE = { width: 176, height: 54 };
+const TILE = 54, CRASH = 86;
 const FLOW_GAP = 56;
 /** 네모 안의 글자가 읽히기 시작하는 배율 */
-const NEAR = 0.42;
+const NEAR = 0.3;
+/** 다 넣은 배율이 이보다 작으면 카드의 그림을 알아볼 수 없다 */
+const MIN_CARDS = 0.34;
+/** 접힌 네모가 펼쳐지기 시작하는 배율과 다 펼쳐진 배율 */
+const UNFOLD = [0.5, 0.72] as const;
 const FLOW_ACTS = 3;
 
-const placedCards = (g: ScreenGraph): Map<string, Place> => placeScreens(g, { width: CARD.width, height: cardHeight(g), crashHeight: 86, colGap: 110, rowGap: 40, maxRows: 4 });
-const placedTiles = (g: ScreenGraph): Map<string, Place> => placeScreens(g, { width: TILE.width, height: TILE.height, crashHeight: TILE.height, colGap: 154, rowGap: 38, maxRows: 0 });
+/** 접힌 것과 펼친 것은 높이만 다르다: 같은 열, 같은 차례라 그 사이의 어느 때에도 겹치지 않는다 */
+const placed = (g: ScreenGraph, height: number, crashHeight: number): Map<string, Place> => placeScreens(g, { width: CARD.width, height, crashHeight, colGap: 120, rowGap: 40, maxRows: 4 });
+/** 배율 → 상자들. 접거나 펴는 사이가 아니면 늘 같은 것을 준다 */
+function unfolding(tiles: ReadonlyMap<string, Place>, cards: ReadonlyMap<string, Place>): (k: number) => ReadonlyMap<string, Place> {
+  let last: { t: number; boxes: ReadonlyMap<string, Place> } | undefined;
+  return (k) => {
+    const t = Math.min(1, Math.max(0, (k - UNFOLD[0]) / (UNFOLD[1] - UNFOLD[0])));
+    if (t === 0 || t === 1) return t ? cards : tiles;
+    if (last?.t !== t) last = { t, boxes: new Map([...tiles].map(([id, a]) => { const b = cards.get(id)!; return [id, { ...a, y: a.y + (b.y - a.y) * t, h: a.h + (b.h - a.h) * t }]; })) };
+    return last.boxes;
+  };
+}
 /** 그림은 위쪽만 보인다. 가로로 긴 화면(웹)이면 카드도 낮다 */
 const shotIn = (s: GraphScreen): number => Math.min(CARD.shot, shotHeight(s));
 const cardHeight = (g: ScreenGraph): number => Math.max(0, ...g.screens.map(shotIn)) + CARD.text + CARD.pad * 2;
 
 export function ScreenMap(props: ScreenMapProps) {
-  const { graph, flow } = props, big = isBigMap(graph);
-  const places = useMemo(() => (big ? placedTiles(graph) : placedCards(graph)), [graph, big]);
+  const { graph, flow } = props;
+  const cards = useMemo(() => placed(graph, cardHeight(graph), CRASH), [graph]);
+  const tiles = useMemo(() => (isBigMap(graph) ? placed(graph, TILE, TILE) : undefined), [graph]);
   const steps = useMemo(() => (flow ? flowBoxes(graph, flow) : undefined), [graph, flow]);
   // 보는 것이 바뀌면 처음부터 다시 맞춘다
-  return steps ? <Canvas key="flow" {...props} boxes={steps} scene="flow" /> : <Canvas key={big ? 'tiles' : 'cards'} {...props} boxes={places} scene={big ? 'tiles' : 'cards'} />;
+  return steps ? <Canvas key="flow" {...props} cards={steps} scene="flow" /> : <Canvas key="map" {...props} cards={cards} tiles={tiles} scene="map" />;
 }
 
-type Scene = 'cards' | 'tiles' | 'flow';
-function Canvas({ boxes, scene, ...p }: ScreenMapProps & { boxes: Boxes; scene: Scene }) {
+const fitIn = (boxes: Boxes, [w, h]: Room, side: number, pad: number, max: number): View => {
+  const v = fitView(boxes, w - side * 2, h - 44, pad, max);
+  const all = [...boxes.values()], top = Math.min(...all.map((x) => x.y)), bottom = Math.max(...all.map((x) => x.y + x.h));
+  return { ...v, x: v.x + side, y: (h - 44 - (bottom - top) * v.k) / 2 - top * v.k + 6 };
+};
+
+function Canvas({ cards, tiles, scene, ...p }: ScreenMapProps & { cards: Boxes; tiles?: ReadonlyMap<string, Place> | undefined; scene: 'map' | 'flow' }) {
   const { graph, selected, onSelect, weak = [] } = p;
   const root = useRef<HTMLDivElement>(null);
-  /** 작은 네모의 이름은 네모 밖으로 나온다 */
-  const side = scene === 'tiles' ? 88 : 0;
-  const fit = (b: Boxes, [w, h]: Room): View => {
-    const v = fitView(b, w - side * 2, h - 44, scene === 'tiles' ? 24 : 36, 0.95);
-    const all = [...b.values()], top = Math.min(...all.map((x) => x.y)), bottom = Math.max(...all.map((x) => x.y + x.h));
-    return { ...v, x: v.x + side, y: (h - 44 - (bottom - top) * v.k) / 2 - top * v.k + 6 };
+  const [size, setSize] = useState<Room>([0, 0]);
+  const folds = !!tiles && fitIn(cards, size, 0, 36, 0.95).k < MIN_CARDS;
+  const boxesAt = useMemo(() => (folds ? unfolding(tiles!, cards as ReadonlyMap<string, Place>) : undefined), [folds, tiles, cards]);
+  const fit = (_: Boxes, room: Room): View => {
+    const v = folds ? fitIn(tiles!, room, 0, 24, UNFOLD[0]) : fitIn(cards, room, 0, 36, 0.95);
+    return folds && v.k <= NEAR ? fitIn(tiles!, room, 88, 24, UNFOLD[0]) : v; // 이름이 네모 밖으로 나올 만큼 멀면 그 자리를 남긴다
   };
-  const { view, setView, viewport, room, zoom, fitAll, touched, handlers } = useCanvas({ boxes, onPress: onSelect, fit });
+  const { view, setView, viewport, room, zoom, fitAll, touched, handlers } = useCanvas({ boxes: cards, ...(boxesAt ? { boxesAt } : {}), focus: selected, onPress: onSelect, fit });
+  const boxes = boxesAt?.(view.k) ?? cards, folded = folds && boxes === tiles;
   // 처음과, 지도가 자라거나 창 크기가 바뀔 때. 사람이 움직였으면 그대로 둔다
-  const [size, setSize] = useState('');
   useLayoutEffect(() => {
+    const measure = (): void => setSize((was) => { const now = room(); return was.join() === now.join() ? was : now; });
+    measure();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setSize(room().join()));
+    const ro = new ResizeObserver(measure);
     ro.observe(viewport.current!);
     return () => ro.disconnect();
   }, [room, viewport]);
-  useLayoutEffect(() => { if (!touched.current) fitAll(); }, [boxes, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!touched.current) fitAll(); }, [cards, tiles, size]); // eslint-disable-line react-hooks/exhaustive-deps
   // 옆의 목록에서 고른 것이면 보이는 곳으로. 닫으면 초점을 카드로 돌려준다
   const before = useRef(selected);
   useEffect(() => {
-    const box = selected === undefined ? undefined : boxes.get(selected), was = before.current;
+    const was = before.current;
     before.current = selected;
-    if (box) setView((v) => reveal(v, box, ...room()));
+    if (selected !== undefined && cards.has(selected)) setView((v) => reveal(v, (boxesAt?.(v.k) ?? cards).get(selected)!, ...room()));
     else if (selected === undefined && was !== undefined && document.activeElement === document.body) root.current?.querySelector<HTMLElement>(`[data-screen="${CSS.escape(was)}"]`)?.focus();
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const at = (b: Box): CSSProperties => ({ transform: `translate(${b.x}px, ${b.y}px)`, width: b.w, height: b.h });
   return (
-    <div className={`sm sm-${scene}`} ref={root} onKeyDown={(e) => { if (e.key === 'Escape' && selected !== undefined) { e.stopPropagation(); onSelect(undefined); } }}>
-      <div className="sm-viewport" ref={viewport} role="group" tabIndex={0} aria-label="화면 지도. 화살표로 옮기고 + 와 - 로 확대·축소, 0 은 전체 보기" {...handlers}>
+    <div className="sm" ref={root} onKeyDown={(e) => { if (e.key === 'Escape' && selected !== undefined) { e.stopPropagation(); onSelect(undefined); } }}>
+      <div className="sm-viewport" ref={viewport} role="group" tabIndex={0} aria-label="화면 흐름. 화살표로 옮기고 + 와 - 로 확대·축소, 0 은 전체 보기" {...handlers}>
         <div className="sm-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, '--k': view.k } as CSSProperties}>
-          {scene === 'flow' ? <Flow {...p} flow={p.flow!} boxes={boxes} at={at} /> : scene === 'tiles' ? <Tiles {...p} weak={weak} boxes={boxes as ReadonlyMap<string, Place>} at={at} near={view.k > NEAR} /> : <Cards {...p} boxes={boxes as ReadonlyMap<string, Place>} at={at} />}
+{scene === 'flow' ? <Flow {...p} flow={p.flow!} boxes={boxes} /> : <Nodes {...p} weak={weak} boxes={boxes as ReadonlyMap<string, Place>} folded={folded} still={boxes === cards} near={view.k > NEAR} />}
         </div>
       </div>
-      <div className="sm-zoom" role="toolbar" aria-label="지도 크기">
+      <div className="sm-zoom" role="toolbar" aria-label="화면 흐름 크기">
         <button type="button" aria-label="축소" title="축소" onClick={() => zoom(0.8)}><Glyph d="M4 8h8" /></button>
         <button type="button" aria-label="확대" title="확대" onClick={() => zoom(1.25)}><Glyph d="M4 8h8M8 4v8" /></button>
         <button type="button" aria-label="전체 보기" title="전체 보기" onClick={fitAll}><Glyph d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></button>
       </div>
-      <Legend graph={graph} weak={weak} tiles={scene === 'tiles'} />
+      <Legend graph={graph} weak={weak} folded={folded} loose={scene === 'map'} />
     </div>
   );
 }
 
+const at = (b: Box): CSSProperties => ({ transform: `translate(${b.x}px, ${b.y}px)`, width: b.w, height: b.h });
 const Glyph = ({ d }: { d: string }) => <svg className="sm-glyph" viewBox="0 0 16 16" aria-hidden="true"><path d={d} /></svg>;
 
 /** 지금 지도에 있는 표시만 설명한다 */
-function Legend({ graph, weak, tiles }: { graph: ScreenGraph; weak: readonly WeakSpot[]; tiles: boolean }) {
+function Legend({ graph, weak, folded, loose }: { graph: ScreenGraph; weak: readonly WeakSpot[]; folded: boolean; loose: boolean }) {
   const has = (tone: WeakSpot['tone']): boolean => weak.some((w) => w.tone === tone);
   const problems = graph.problems ?? [];
+  const hasLoose = useMemo(() => { const first = firstMoves(graph); return graph.screens.some((s) => cameBy(graph, s.id, first)); }, [graph]);
   const items: Array<[show: boolean, cls: string, sign: string, text: string]> = [
-    [tiles ? has('untried') : graph.screens.some((s) => untried(s).length), 'sm-count', '', tiles ? '버튼 많이 남음' : '안 눌러 본 버튼 수'],
+    [folded ? has('untried') : graph.screens.some((s) => untried(s).length), 'sm-count', '', folded ? '버튼 많이 남음' : '안 눌러 본 버튼 수'],
     [problems.some((p) => !isGuess(p)), 'sm-sure', '!', '오류'], [problems.some(isGuess), 'sm-guess', '?', '추측'],
-    [tiles && has('failed'), 'sm-test', '×', '테스트 실패'], [tiles && has('untested'), 'sm-test', '–', '테스트 없음'],
+    [folded ? has('failed') : weak.some((w) => w.test === 'failed'), 'sm-test', '×', '테스트 실패'], [folded ? has('untested') : weak.some((w) => w.test === 'none'), 'sm-test', '–', '테스트 없음'],
+    [loose && hasLoose, '', '', '선이 없으면 버튼을 누르지 않고 나온 화면'],
   ];
   const shown = items.filter(([show]) => show);
-  return shown.length ? <ul className="sm-legend" aria-label="표시 설명">{shown.map(([, cls, sign, text]) => <li key={text}><i className={`sm-mark ${cls}`} aria-hidden="true">{sign}</i>{text}</li>)}</ul> : null;
+  return shown.length ? <ul className="sm-legend" aria-label="표시 설명">{shown.map(([, cls, sign, text]) => <li key={text} className={cls ? undefined : 'sm-legend-note'}>{cls ? <i className={`sm-mark ${cls}`} aria-hidden="true">{sign}</i> : null}{text}</li>)}</ul> : null;
 }
 
-type SceneProps<B extends Boxes = Boxes> = Omit<ScreenMapProps, 'flow'> & { boxes: B; at(b: Box): CSSProperties };
+type SceneProps<B extends Boxes = Boxes> = Omit<ScreenMapProps, 'flow'> & { boxes: B };
 
 /** 앞자리에서 옆 열로 가는 선 */
 function branch(a: Box, b: Place): string {
@@ -125,73 +150,71 @@ function branch(a: Box, b: Place): string {
 }
 const Markers = ({ id }: { id: string }) => <defs>{['', '-on', '-bad'].map((k) => <marker key={k} id={id + k} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" className={`sm-arrow${k}`} /></marker>)}</defs>;
 
-function Cards({ graph, imageUrl, selected, onSelectProblem, here, fresh, boxes, at }: SceneProps<ReadonlyMap<string, Place>>) {
+type NodesProps = SceneProps<ReadonlyMap<string, Place>> & { /** 작은 네모로 접혔다 */ folded: boolean; /** 다 펼쳐졌다 */ still: boolean; near: boolean };
+/** 화면마다 버튼 하나. 접히고 펴져도 같은 버튼이라 초점이 남는다 */
+const Nodes = memo(function Nodes({ graph, imageUrl, selected, onSelectProblem, here, fresh, weak = [], boxes, folded, still, near }: NodesProps) {
   const arrow = `sm-${useId().replace(/\W/g, '')}`;
   const touching = useMemo(() => (selected === undefined ? [] : movesOf(graph).filter(({ move, action }) => action.tool !== 'back' && move.from !== move.to && (move.from === selected || move.to === selected) && boxes.has(move.to))), [graph, selected, boxes]);
   const named = new Map(graph.screens.map((s) => [s.id, s]));
   /** 처음 간 길. 고른 화면에 닿는 것은 아래에서 이름과 함께 그린다 */
   const tree = [...boxes].flatMap(([id, b]) => (b.from && !touching.some((t) => t.move.from === b.from && t.move.to === id) ? [{ id, d: branch(boxes.get(b.from)!, b), bad: problemOf(id) !== undefined }] : []));
+  const spots = new Map(weak.map((w) => [w.node, w]));
   const problems = (graph.problems ?? []).flatMap((p, i) => { const node = nodeOfProblem(graph, i); return node ? [{ p, i, node }] : []; });
   return (
     <>
       {/* 선은 눈으로 보는 것이고, 같은 내용이 옆의 상세에 글로 있다 */}
       <svg className="sm-lines" aria-hidden="true">
         <Markers id={arrow} />
-        {tree.map((l) => <path key={l.id} d={l.d} className={`sm-line${l.bad ? ' sm-line-bad' : ''}`} markerEnd={`url(#${arrow}${l.bad ? '-bad' : ''})`} />)}
+        {tree.map((l) => <path key={l.id} d={l.d} className={`sm-line${folded ? ' sm-line-thin' : l.bad ? ' sm-line-bad' : ''}`} {...(folded ? {} : { markerEnd: `url(#${arrow}${l.bad ? '-bad' : ''})` })} />)}
         {touching.map(({ move, action }, i) => {
           const a = boxes.get(move.from)!, b = boxes.get(move.to)!, c = curve(a, b), straight = b.from === move.from;
           const mid = straight ? [(a.x + a.w / 2 + b.x + b.w / 2) / 2, (a.y + a.h / 2 + b.y + b.h / 2) / 2] : c.mid;
-          return <g key={i} data-move={`${move.from}>${move.to}`}><path d={straight ? branch(a, b) : c.d} className="sm-line sm-line-on" markerEnd={`url(#${arrow}-on)`} /><text x={mid[0]} y={mid[1]! - 8} textAnchor="middle" className="sm-line-label">{short(actionLabel(action), 10)}</text></g>;
+          return <g key={i} data-move={`${move.from}>${move.to}`}><path d={straight ? branch(a, b) : c.d} className="sm-line sm-line-on" markerEnd={`url(#${arrow}-on)`} />{still ? <text x={mid[0]} y={mid[1]! - 8} textAnchor="middle" className="sm-line-label">{short(actionLabel(action), 10)}</text> : null}</g>;
         })}
       </svg>
       {[...boxes].map(([id, box]) => {
-        const s = named.get(id), cls = `${id === selected ? ' sm-selected' : ''}${id === here ? ' sm-here' : ''}${fresh?.has(id) ? ' sm-fresh' : ''}`;
-        if (!s) return <CrashCard key={id} graph={graph} node={id} style={at(box)} cls={cls} pressed={id === selected} />;
+        const s = named.get(id), w = spots.get(id), cls = `${id === selected ? ' sm-selected' : ''}${id === here ? ' sm-here' : ''}${fresh?.has(id) ? ' sm-fresh' : ''}`;
+        if (folded) return tile({ id, name: s ? screenName(s) : PROBLEM_TEXT.crash, spot: w, isStart: id === graph.root, pressed: id === selected, near, box, cls });
+        if (!s) return crashCard({ key: id, graph, node: id, style: at(box), cls, pressed: id === selected });
         const left = untried(s).length, own = problems.filter((x) => x.node === id);
         return (
           <button key={id} type="button" className={`sm-card${cls}`} data-screen={id} aria-pressed={id === selected} style={at(box)}
-            aria-label={[screenName(s), id === graph.root ? '시작 화면' : '', fresh?.has(id) ? '새로 찾음' : '', ...own.map((x) => PROBLEM_TEXT[x.p.kind]), left ? `안 눌러 본 버튼 ${left}개${s.outOfReach ? ', 지금은 누를 수 없음' : ''}` : ''].filter(Boolean).join(', ')}>
+            aria-label={[screenName(s), id === graph.root ? '시작 화면' : '', fresh?.has(id) ? '새로 찾음' : '', ...own.map((x) => PROBLEM_TEXT[x.p.kind]), w?.test ? TEST_TEXT[w.test] : '', left ? `안 눌러 본 버튼 ${left}개${s.outOfReach ? ', 지금은 누를 수 없음' : ''}` : ''].filter(Boolean).join(', ')}>
             {id === graph.root ? <span className="sm-start">시작</span> : null}
-            <Shot image={imageUrl(s)} height={shotIn(s)} />
+            {/* 펼쳐지는 동안은 그림이 위에서부터 드러난다 */}
+            <Shot image={imageUrl(s)} height={Math.min(shotIn(s), Math.max(0, box.h - CARD.text - CARD.pad * 2))} />
             <span className="sm-name">{screenName(s)}</span>
+            {w?.test ? <span className={`sm-mark sm-test${left ? ' sm-above' : ''}`}>{w.test === 'failed' ? '×' : '–'}</span> : null}
             {left ? <span className={`sm-mark sm-count${s.outOfReach ? ' sm-off' : ''}`}>{left}</span> : null}
           </button>
         );
       })}
       {/* 오류 표시는 카드와 따로 누른다(버튼 안에 버튼을 둘 수 없다) */}
-      {problems.filter((x) => problemOf(x.node) === undefined).map(({ p, i, node }) => {
+      {folded ? null : problems.filter((x) => problemOf(x.node) === undefined).map(({ p, i, node }) => {
         const b = boxes.get(node)!, nth = problems.filter((x) => x.node === node).findIndex((x) => x.i === i), sure = !isGuess(p);
         return <button key={i} type="button" className={`sm-mark sm-on-card ${sure ? 'sm-sure' : 'sm-guess'}`} style={{ transform: `translate(${b.x + b.w}px, ${b.y}px) translate(-50%, -50%) translateX(${-115 * nth}%)` }}
           aria-label={`${named.get(node)!.title || node}: ${PROBLEM_TEXT[p.kind]}`} title={PROBLEM_TEXT[p.kind]} onClick={(e) => { e.stopPropagation(); onSelectProblem(i); }}>{sure ? '!' : '?'}</button>;
       })}
-      {problems.map(({ p, i, node }) => {
+      {!still ? null : problems.map(({ p, i, node }) => {
         const b = boxes.get(node)!, by = named.get(p.from ?? '')?.actions.find((a) => a.id === p.action);
         return by && problems.find((x) => x.node === node)?.i === i ? <span key={i} className="sm-after" style={{ transform: `translate(${b.x}px, ${b.y + b.h}px)`, width: b.w }}>‘{short(actionLabel(by), 10)}’ 누른 뒤</span> : null;
       })}
     </>
   );
-}
+});
 
-function CrashCard({ graph, node, style, cls, pressed }: { graph: ScreenGraph; node: string; style: CSSProperties; cls: string; pressed: boolean }) {
+// 아래 둘은 부품이 아니라 함수다: 접히고 펴질 때 같은 key 의 같은 button 이라야 새로 만들어지지 않는다
+function crashCard({ key, graph, node, style, cls, pressed }: { key: string; graph: ScreenGraph; node: string; style: CSSProperties; cls: string; pressed: boolean }) {
   const from = graph.screens.find((s) => s.id === graph.problems?.[problemOf(node)!]?.from);
-  return <button type="button" className={`sm-card sm-crash${cls}`} data-screen={node} aria-pressed={pressed} aria-label={`${from ? `${screenName(from)}에서 ` : ''}${PROBLEM_TEXT.crash}`} style={style}><i className="sm-mark sm-sure" aria-hidden="true">!</i><span className="sm-name">{PROBLEM_TEXT.crash}</span></button>;
+  return <button key={key} type="button" className={`sm-card sm-crash${cls}`} data-screen={node} aria-pressed={pressed} aria-label={`${from ? `${screenName(from)}에서 ` : ''}${PROBLEM_TEXT.crash}`} style={style}>{Number(style.height) < CRASH * 0.9 ? null : <i className="sm-mark sm-sure" aria-hidden="true">!</i>}<span className="sm-name">{PROBLEM_TEXT.crash}</span></button>;
 }
 
-function Tiles({ graph, selected, weak = [], boxes, at, near }: SceneProps<ReadonlyMap<string, Place>> & { near: boolean }) {
-  const spots = new Map(weak.map((w) => [w.node, w])), named = new Map(graph.screens.map((s) => [s.id, s]));
+function tile({ id, name, spot: w, isStart, pressed, near, box, cls }: { id: string; name: string; spot: WeakSpot | undefined; isStart: boolean; pressed: boolean; near: boolean; box: Place; cls: string }) {
   return (
-    <>
-      <svg className="sm-lines" aria-hidden="true">{[...boxes].map(([id, b]) => (b.from ? <path key={id} d={branch(boxes.get(b.from)!, b)} className="sm-line sm-line-thin" /> : null))}</svg>
-      {[...boxes].map(([id, b]) => {
-        const w = spots.get(id), s = named.get(id), name = s ? screenName(s) : PROBLEM_TEXT.crash, start = id === graph.root;
-        return (
-          <button key={id} type="button" className={`sm-tile${w ? ` sm-tone-${w.tone}` : ''}${id === selected ? ' sm-selected' : ''}${b.left ? ' sm-left' : ''}`} data-screen={id} aria-pressed={id === selected} style={at(b)} tabIndex={w || start || id === selected ? 0 : -1}
-            aria-label={[name, start ? '시작 화면' : '', ...(w?.reasons.map((r) => r.text) ?? [])].filter(Boolean).join(', ')}>
-            {near || start ? <span className="sm-tile-name">{near && start ? name : start ? '시작' : `${name}${w ? ` ${w.sign}` : ''}`}</span> : w ? <><span className="sm-tile-sign">{w.sign}</span><span className="sm-tile-out">{name}</span></> : null}
-          </button>
-        );
-      })}
-    </>
+    <button key={id} type="button" className={`sm-tile${w ? ` sm-tone-${w.tone}` : ''}${cls}${box.left ? ' sm-left' : ''}`} data-screen={id} aria-pressed={pressed} style={at(box)} tabIndex={w || isStart || pressed ? 0 : -1}
+      aria-label={[name, isStart ? '시작 화면' : '', ...(w?.reasons.map((r) => r.text) ?? [])].filter(Boolean).join(', ')}>
+      {near || isStart ? <span className="sm-tile-name">{near && isStart ? name : isStart ? '시작' : `${name}${w ? ` ${w.sign}` : ''}`}</span> : w ? <><span className="sm-tile-sign">{w.sign}</span><span className="sm-tile-out">{name}</span></> : null}
+    </button>
   );
 }
 
@@ -199,11 +222,11 @@ function flowBoxes(graph: ScreenGraph, flow: readonly FlowStep[]): Map<string, B
   const shots = new Map(graph.screens.map((s) => [s.id, shotHeight(s)]));
   const h = Math.max(120, ...flow.map((f) => shots.get(f.node) ?? 0)) + CARD.text + CARD.pad * 2;
   // 같은 화면을 두 번 지나면 두 번째부터는 자리 이름이 다르다
-  return new Map(flow.map((f, i) => { const crash = problemOf(f.node) !== undefined, height = crash ? 86 : h; return [flowKey(flow, i), { x: i * (CARD.width + FLOW_GAP), y: crash ? (h - 86) / 2 : 0, w: CARD.width, h: height + (crash ? 0 : 60) }]; }));
+  return new Map(flow.map((f, i) => { const crash = problemOf(f.node) !== undefined, height = crash ? CRASH : h; return [flowKey(flow, i), { x: i * (CARD.width + FLOW_GAP), y: crash ? (h - CRASH) / 2 : 0, w: CARD.width, h: height + (crash ? 0 : 60) }]; }));
 }
 const flowKey = (flow: readonly FlowStep[], i: number): string => (flow.findIndex((f) => f.node === flow[i]!.node) === i ? flow[i]!.node : `${flow[i]!.node} ${i}`);
 
-function Flow({ graph, imageUrl, selected, flow, boxes, at }: SceneProps & { flow: readonly FlowStep[] }) {
+function Flow({ graph, imageUrl, selected, flow, boxes }: SceneProps & { flow: readonly FlowStep[] }) {
   const arrow = `sm-${useId().replace(/\W/g, '')}`, named = new Map(graph.screens.map((s) => [s.id, s]));
   const main = Math.max(...flow.map((f, i) => (problemOf(f.node) === undefined ? boxes.get(flowKey(flow, i))!.h - 60 : 0)));
   return (
@@ -214,7 +237,7 @@ function Flow({ graph, imageUrl, selected, flow, boxes, at }: SceneProps & { flo
       </svg>
       {flow.map((f, i) => {
         const key = flowKey(flow, i), b = boxes.get(key)!, s = named.get(f.node), cls = f.node === selected ? ' sm-selected' : '';
-        if (!s) return <CrashCard key={key} graph={graph} node={f.node} style={at(b)} cls={cls} pressed={f.node === selected} />;
+        if (!s) return crashCard({ key, graph, node: f.node, style: at(b), cls, pressed: f.node === selected });
         const rects = f.acts.flatMap((a) => elementOf(s, a.action)?.rect ?? []);
         return (
           <div key={key} className="sm-step" style={at(b)}>

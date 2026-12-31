@@ -114,7 +114,7 @@ it.skipIf(!choice)('지도 탭에서 앱을 돌며 지도가 자라고, 겹치�
     await page.goto(`http://127.0.0.1:${(pages.address() as AddressInfo).port}/`);
     const shot = async (what: string): Promise<void> => { if (keep) { fs.mkdirSync(keep, { recursive: true }); await page.screenshot({ path: path.join(keep, `studio-${what}.png`) }); } };
     const boxes = async (sel: string): Promise<Box[]> => await page.evaluate(`(${BOXES})(${JSON.stringify(sel)})`) as Box[];
-    const side = page.getByLabel('지도 옆 칸'), map = page.getByRole('group', { name: /^화면 지도/ });
+    const side = page.getByLabel('화면 흐름 옆 칸'), map = page.getByRole('group', { name: /^화면 흐름/ });
     /** 지도 밖으로 나간 카드 */
     const outside = (view: Box, all: Box[]): string[] => all.filter((c) => c.x < view.x - 1 || c.y < view.y - 1 || c.x + c.w > view.x + view.w + 1 || c.y + c.h > view.y + view.h + 1).map((c) => c.id);
     /** 그림이 다 왔고, 카드가 서로 겹치지 않고 지도 안에 있다 */
@@ -161,7 +161,7 @@ it.skipIf(!choice)('지도 탭에서 앱을 돌며 지도가 자라고, 겹치�
     await button('여기까지 순서만 보기').click();
     await expect.poll(() => map.getByRole('button', { name: /^\d+\. / }).count()).toBe(3);
     await shot('flow');
-    await button('← 전체 지도로').click();
+    await button('← 전체 흐름으로').click();
 
     // 탐색: 조금만 하고 멈춘 뒤 이어서 끝까지
     await page.getByLabel('시작 주소').fill(shopUrl);
@@ -215,15 +215,15 @@ it.skipIf(!choice)('지도 탭에서 앱을 돌며 지도가 자라고, 겹치�
     expect(executor.requests).toHaveLength(2);
     expect(executor.requests[0]!.observation).toContain('장바구니');
     // 세션이 지나간 화면은 그 지도에 이어진다. 아는 화면뿐이라 늘지 않는다
-    await ended.getByText(/^지나간 화면 2개를 이 앱의 지도에 이었어요/).waitFor();
+    await ended.getByText(/^지나간 화면 2개를 이 앱의 화면 흐름에 이었어요/).waitFor();
     expect(fs.readdirSync(graphsDir)).toHaveLength(2);
     await ended.getByRole('button', { name: '이 순서만 보기' }).click();
     await expect.poll(() => map.getByRole('button', { name: /^\d+\. / }).allTextContents()).toEqual([expect.stringContaining('장바구니'), expect.stringContaining('상품 목록')]);
     await shot('session-path');
-    await button('← 전체 지도로').click();
+    await button('← 전체 흐름으로').click();
 
     // 지도 고르기: 넣어 둔 지도로 돌아간다. 좁은 창에서도 새 세션은 바로 보인다
-    await page.getByRole('region', { name: '지도 도구' }).getByRole('button').first().click();
+    await page.getByRole('region', { name: '화면 흐름 도구' }).getByRole('button').first().click();
     await page.getByRole('menuitem', { name: /화면 10개/ }).click();
     await expect.poll(async () => (await boxes('.sm-card')).length).toBe(read.value.screens.length + 1);
     await page.setViewportSize({ width: 960, height: 640 });

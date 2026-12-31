@@ -43,7 +43,7 @@ const USE_TEXT: Record<DeviceUse, [string, string]> = {
   session: ['세션이 이 기기를 쓰고 있어요', '화면은 한 단계가 끝날 때마다 바뀌어요'],
   tests: ['테스트가 이 기기를 쓰고 있어요', '화면은 테스트가 멈추거나 끝나면 바뀌어요'],
   recordings: ['녹화를 재생하고 있어요', '화면은 재생이 끝나면 바뀌어요'],
-  explore: ['탐색이 이 기기를 쓰고 있어요', '지금 화면은 지도에 파란 테두리로 보여요'],
+  explore: ['탐색이 이 기기를 쓰고 있어요', '화면 흐름에서 파란 테두리를 두른 것이 지금 화면이에요'],
 };
 
 export interface DevicePanelProps {

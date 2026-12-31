@@ -1,10 +1,13 @@
 // 지도(ScreenMap)의 자리: 화면마다 처음 간 이동 하나로 나무를 만들어 놓는다. 부모 순서대로 놓으므로 그 선끼리는 서로 넘지 않는다. 순수 함수.
-import { OUTSIDE_APP, type ScreenGraph } from '@sinclair/protocol';
+import { isBackLabel, OUTSIDE_APP, type ScreenGraph } from '@sinclair/protocol';
 import type { Box } from './layout.ts';
 
 /** 처음 그 화면에 간 이동 */
 export interface FirstMove { from: string; action: string }
-/** 화면 id → 처음 간 이동. 앱을 띄워서 처음 본 화면에는 없다 */
+/**
+ * 화면 id → 처음 간 이동. 앱을 켜거나 앱 밖에서 돌아와 처음 본 화면은, 나중에 버튼을 눌러 간 적이 있으면 그 이동으로 잇고 없으면 뺀다.
+ * '뒤로' 로 간 것은 잇지 않는다: 어디서 오는 화면인지 말해 주지 않는다
+ */
 export function firstMoves(graph: ScreenGraph): Map<string, FirstMove> {
   const out = new Map<string, FirstMove>();
   const seen = new Set([graph.root]);
@@ -14,12 +17,21 @@ export function firstMoves(graph: ScreenGraph): Map<string, FirstMove> {
     // 먼저 본 화면에서만: 앱 밖이나 기록하지 못한 화면에서 온 것은 어디서 왔는지 모른다
     if (!('launch' in e) && e.from !== e.arrived && seen.has(e.from)) out.set(e.arrived, { from: e.from, action: e.action });
   }
+  const parents = (id: string): Set<string> => { const up = new Set<string>(); for (let at: string | undefined = id; at !== undefined && !up.has(at); at = out.get(at)?.from) up.add(at); return up; };
+  const isBack = (from: string, action: string): boolean => action === 'back' || isBackLabel(graph.screens.find((s) => s.id === from)?.actions.find((a) => a.id === action)?.label ?? '');
+  for (const e of graph.history) if (!('launch' in e) && e.arrived !== graph.root && !isBack(e.from, e.action) && e.from !== OUTSIDE_APP && seen.has(e.arrived) && seen.has(e.from) && !out.has(e.arrived) && !parents(e.from).has(e.arrived)) out.set(e.arrived, { from: e.from, action: e.action });
   // 옛 기록에는 순서(history)가 없다: 이동으로 시작 화면에서부터 잇는다
   for (let more = true; more;) {
     more = false;
     for (const m of graph.moves) if (m.to !== OUTSIDE_APP && !seen.has(m.to) && seen.has(m.from)) { seen.add(m.to); out.set(m.to, { from: m.from, action: m.action }); more = true; }
   }
   return out;
+}
+/** 누른 버튼을 몰라 선이 없는 화면은 어떻게 나왔나. 선이 있거나 시작 화면이면 undefined */
+export function cameBy(graph: ScreenGraph, screen: string, first = firstMoves(graph)): 'launch' | 'outside' | 'unknown' | undefined {
+  if (screen === graph.root || first.has(screen)) return undefined;
+  const e = graph.history.find((x) => x.arrived === screen);
+  return !e ? 'unknown' : 'launch' in e ? 'launch' : e.from === OUTSIDE_APP ? 'outside' : 'unknown';
 }
 /** 시작 화면에서 그 화면까지 처음 간 길의 이동들 */
 export function firstPath(graph: ScreenGraph, screen: string): Array<FirstMove & { to: string }> {

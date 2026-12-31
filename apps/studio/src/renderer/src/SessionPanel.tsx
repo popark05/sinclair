@@ -46,9 +46,9 @@ export function resultView(r: SessionResult, seconds?: number): { status: 'succe
 
 /** 세션이 지나간 화면을 이은 지도 한 줄 */
 export function mapText(map: NonNullable<SessionResult['map']>): string {
-  if ('failed' in map) return `지나간 화면을 지도에 잇지 못했어요 · ${map.failed}`;
+  if ('failed' in map) return `지나간 화면을 화면 흐름에 잇지 못했어요 · ${map.failed}`;
   const more = [map.screens && !map.isNew ? `새 화면 ${map.screens}개` : '', map.problems ? `오류 표시 ${map.problems}개` : ''].filter(Boolean);
-  return [map.isNew ? `지나간 화면 ${map.passed}개로 이 앱의 지도를 만들었어요` : `지나간 화면 ${map.passed}개를 이 앱의 지도에 이었어요`, ...more].join(' · ');
+  return [map.isNew ? `지나간 화면 ${map.passed}개로 이 앱의 화면 흐름을 만들었어요` : `지나간 화면 ${map.passed}개를 이 앱의 화면 흐름에 이었어요`, ...more].join(' · ');
 }
 
 export interface SessionPanelProps {

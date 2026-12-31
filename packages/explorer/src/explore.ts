@@ -201,7 +201,7 @@ class Explorer {
     this.faults = new FaultReader(logs, o.platform);
     const why = o.resume && whyNotResume(o.resume, { platform: o.platform, app: o.app, steps: o.maxSteps ?? DEFAULT_STEPS });
     if (why) throw new EngineError('unsupported-action', `이어서 할 수 없음: ${why}`);
-    if (o.only !== undefined && !o.resume?.screens.some((s) => s.id === o.only)) throw new EngineError('unsupported-action', `지도에 없는 화면: ${o.only}`);
+    if (o.only !== undefined && !o.resume?.screens.some((s) => s.id === o.only)) throw new EngineError('unsupported-action', `화면 흐름에 없는 화면: ${o.only}`);
     this.graph = o.resume ?? { schema: SCREEN_GRAPH_SCHEMA, app: { platform: o.platform, ...(o.name ? { name: o.name } : {}), ...(o.app ? { id: o.app } : {}) }, root: '', steps: 0, screens: [], moves: [], history: [] };
     ({ screens: this.screens, out: this.out, tabs: this.tabs, lastIn: this.lastIn, signatures: this.signatures, twins: this.twins, triedLabels: this.triedLabels, unreliable: this.unreliable } = remember(this.graph, o.settings));
     if (o.resume) {
@@ -723,7 +723,7 @@ class Explorer {
     const width = observation.root.rect?.width;
     if (this.width && width && Math.abs(width - this.width) > this.width * SAME_WIDTH) {
       this.graph.history.pop(); // 아무것도 하지 않았다
-      throw new EngineError('unsupported-action', `이어서 할 수 없음: 화면 너비가 지도와 다름(지도 ${this.width}, 지금 ${Math.round(width)}). 접거나 펴거나 돌려 맞춘 뒤 다시 하거나, 처음부터 새로 탐색한다`);
+      throw new EngineError('unsupported-action', `이어서 할 수 없음: 화면 너비가 앞의 탐색과 다름(앞 ${this.width}, 지금 ${Math.round(width)}). 접거나 펴거나 돌려 맞춘 뒤 다시 하거나, 처음부터 새로 탐색한다`);
     }
     this.width = undefined;
     return { view: viewOf(observation.root, platform, observation.location), observation };

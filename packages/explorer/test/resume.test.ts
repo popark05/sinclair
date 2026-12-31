@@ -61,7 +61,7 @@ describe('이어서 탐색하기', () => {
     const [was, now] = [tried(before), tried(r.graph)];
     expect(Object.keys(now).filter((id) => id !== only.id && (now[id] ?? 0) > (was[id] ?? 0))).toEqual([]);
     expect(r.graph.screens.filter((s) => s.id !== only.id && s.outOfReach)).toEqual([]);
-    await expect(explore(new ButtonApp(), { resume: reread(graph), only: 's99' })).rejects.toThrow('지도에 없는 화면');
+    await expect(explore(new ButtonApp(), { resume: reread(graph), only: 's99' })).rejects.toThrow('화면 흐름에 없는 화면');
   });
 
   it('해 본 것을 다시 하지 않는다: 두 번째는 안 해 본 것이 있는 곳으로 간다', async () => {
@@ -174,9 +174,9 @@ describe('이어서 탐색하기', () => {
     expect(whyNotResume({ ...graph, history: Array.from({ length: 49_950 }, () => graph.history[0]!) }, target)).toMatch('가득');
     const old = readScreenGraph(fs.readFileSync(new URL('../../screen-graph/test/fixtures/shop-graph.qa-factory.json', import.meta.url), 'utf8'));
     if (!old.ok) throw new Error(old.errors.join());
-    expect(whyNotResume(old.value, { platform: 'android', app: old.value.app.id })).toMatch('싱클레어가 탐색한 지도가 아님');
+    expect(whyNotResume(old.value, { platform: 'android', app: old.value.app.id })).toMatch('싱클레어가 탐색한 화면 흐름이 아님');
     const other = new ButtonApp();
-    await expect(explore(other, { app: 'com.example.other', resume: graph })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 지도');
+    await expect(explore(other, { app: 'com.example.other', resume: graph })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 화면 흐름');
     expect(other.launches).toBe(0);
   });
 
@@ -184,7 +184,7 @@ describe('이어서 탐색하기', () => {
     const { graph } = await explore(new ButtonApp(), { maxSteps: 3 });
     class Wide extends ButtonApp { override tree(): SemanticNode { return { ...super.tree(), rect: { x: 0, y: 0, width: 800, height: 720 } }; } }
     const resume = reread(graph), app = new Wide();
-    await expect(explore(app, { resume })).rejects.toThrow('화면 너비가 지도와 다름(지도 360, 지금 800)');
+    await expect(explore(app, { resume })).rejects.toThrow('화면 너비가 앞의 탐색과 다름(앞 360, 지금 800)');
     expect(app.sessionCalls).toEqual(['restart']);
     expect(resume).toEqual(reread(graph));
   });

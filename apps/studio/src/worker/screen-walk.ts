@@ -85,7 +85,7 @@ async function walkOnce(engine: Engine, { graph, path, app }: GraphStart, o: Wal
   const at = (id: string) => async (): Promise<boolean> => places.isAt((await engine.observe()).root, id);
   const where = async (): Promise<string> => {
     const s = await engine.observe().then((x) => places.nearest(x.root), () => undefined);
-    return !s ? '지금 화면은 지도에 없는 화면' : s.id !== path.screen.id && s.title === path.screen.title ? '제목은 같지만 버튼이 다른 화면으로 보임' : `지금은 '${line(s.title) || s.id}' 화면으로 보임`;
+    return !s ? '지금 화면은 화면 흐름에 없는 화면' : s.id !== path.screen.id && s.title === path.screen.title ? '제목은 같지만 버튼이 다른 화면으로 보임' : `지금은 '${line(s.title) || s.id}' 화면으로 보임`;
   };
 
   stopped();

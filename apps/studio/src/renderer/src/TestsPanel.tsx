@@ -195,7 +195,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
             {/* 파일 이름·저장·실행을 한 줄에. 가끔 쓰는 것(단계별 실행, 이름 바꾸기)은 '실행 옵션' 안에 */}
             <Stack as="section" aria-label="파일과 실행" direction="horizontal" gap={2} padding={1} style={styles.row}>
               <StackItem size="fill"><Text type="supporting" maxLines={1}>{open.file}{dirty ? ' ● 저장 안 됨' : ''}</Text></StackItem>
-              {onMap ? <Button label="지도에서 보기" size="sm" variant="ghost" onClick={() => onShowOnMap!(onMap.graphId, onMap.screen)} /> : null}
+              {onMap ? <Button label="화면 흐름에서 보기" size="sm" variant="ghost" onClick={() => onShowOnMap!(onMap.graphId, onMap.screen)} /> : null}
               <Button label="저장" size="sm" variant="secondary" isDisabled={!dirty} onClick={() => void save()} />
               {api.testRun ? (running
                 ? <Button label="중지" size="sm" variant="destructive" onClick={() => void run.stop()} />

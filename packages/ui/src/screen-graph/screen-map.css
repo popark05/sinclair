@@ -39,14 +39,15 @@
 .sm-mark.sm-guess { background: var(--sg-surface); border: 1.5px dashed var(--sg-bad); color: var(--sg-bad); }
 .sm-test { background: var(--sg-surface); border-color: var(--sg-muted); }
 .sm-card > .sm-count { position: absolute; right: -8px; bottom: 6px; }
-.sm-card:has(> .sm-count) .sm-name { margin-right: 28px; }
+.sm-card > .sm-test { position: absolute; right: -8px; bottom: 6px; } .sm-card > .sm-test.sm-above { bottom: calc(10px + var(--note) * 1.9); }
+.sm-card:has(> .sm-mark) .sm-name { margin-right: 28px; }
 .sm button.sm-on-card { padding: 0 .3em; font-size: var(--note); font-weight: 700; cursor: pointer; }
 .sm-after { padding: 3px 0 0 4px; color: var(--sg-bad); font-size: var(--note); font-weight: 600; white-space: nowrap; pointer-events: none; }
 .sm .sm-crash { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 4px; background: var(--sg-bad-bg); border: 2px solid var(--sg-bad); color: var(--sg-bad); }
-.sm-crash .sm-name { margin: 0; }
+.sm-crash .sm-name { max-width: 100%; margin: 0; }
 
 .sm-tile { display: flex; align-items: center; justify-content: center; padding: 0 8px; background: var(--sg-tile); border: 0; border-radius: 12px; cursor: pointer; white-space: nowrap; }
-.sm-tile-name { overflow: hidden; font-size: clamp(14px, calc(11.5px / var(--k)), 24px); font-weight: 600; text-overflow: ellipsis; }
+.sm-tile-name { overflow: hidden; font-size: clamp(14px, calc(11.5px / var(--k)), 34px); font-weight: 600; text-overflow: ellipsis; }
 .sm-tile-sign { font-size: 40px; line-height: 1; font-weight: 700; }
 .sm-tile-out { position: absolute; z-index: 1; left: calc(100% + 12px); font-size: min(88px, calc(11.5px / var(--k))); font-weight: 600; color: var(--sg-fg); -webkit-text-stroke: calc(4px / var(--k)) var(--sg-bg); paint-order: stroke fill; }
 .sm-left .sm-tile-out { left: auto; right: calc(100% + 12px); }
@@ -69,4 +70,5 @@
 .sm-legend li { display: flex; align-items: center; gap: 6px; }
 .sm-legend .sm-mark { min-width: 18px; height: 18px; padding: 0; font-size: 11px; }
 /* 좁은 자리에서는 설명이 크기 버튼을 가린다 */
+@container (max-width: 700px) { .sm-legend-note { display: none; } }
 @container (max-width: 460px) { .sm-legend { display: none; } }

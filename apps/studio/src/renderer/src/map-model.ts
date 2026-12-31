@@ -6,7 +6,7 @@ import type { GraphSummaryView } from '../../shared/studio-ipc.ts';
 import { whenText } from './labels.ts';
 import type { ExplorationState } from './useExploration.ts';
 
-export const mapLabel = (g: GraphSummaryView): string => `${g.app} · ${whenText(g.at)} 지도`;
+export const mapLabel = (g: GraphSummaryView): string => `${g.app} · ${whenText(g.at)}`;
 /** 이 앱을 탐색한 지도 가운데 이어서 할 수 있는 가장 최근 것 */
 export const latestFor = (maps: readonly GraphSummaryView[], app: string): GraphSummaryView | undefined => maps.filter((g) => g.resume?.appId === app).reduce<GraphSummaryView | undefined>((a, b) => (a && a.at >= b.at ? a : b), undefined);
 
@@ -40,7 +40,7 @@ export interface SessionStart { handle: string; screen: string; title: string; a
 /** 그 화면에서 세션을 시작할 수 있으면 시작할 자리, 아니면 까닭 */
 export function sessionStart(open: { handle: string; graph: ScreenGraph }, screen: string, avoid: string[]): { ok: true; start: SessionStart } | { ok: false; reason: string } {
   const { graph, handle } = open, { app } = graph, s = graph.screens.find((x) => x.id === screen);
-  if (!app.id || !s) return { ok: false, reason: '지도에 앱 id가 없어요' };
+  if (!app.id || !s) return { ok: false, reason: '화면 흐름에 앱 id가 없어요' };
   const found = pathTo(graph, screen, { from: restartScreen(graph), avoid });
   if (!found.ok) return { ok: false, reason: found.reason };
   return { ok: true, start: { handle, screen, title: s.title || s.id, appName: app.name ?? app.id, route: found.path.steps.filter((x) => x.tool !== 'scrollIntoView' && x.setup !== 'ready').map((x) => x.label), avoid } };

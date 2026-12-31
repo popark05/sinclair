@@ -13,11 +13,11 @@ export const signatureOfScreen = (s: GraphScreen): ReadonlySet<string> => new Se
 export interface ResumeTarget { platform: GraphPlatform; app?: string | undefined; /** 이번에 더 할 조작 수 */ steps?: number }
 /** 이 지도에서 이어서 할 수 없는 까닭. 할 수 있으면 undefined */
 export function whyNotResume(graph: ScreenGraph, { platform, app, steps = 0 }: ResumeTarget): string | undefined {
-  if (graph.app.platform !== platform) return `지도의 플랫폼이 다름: ${graph.app.platform}`;
-  if (app !== undefined && graph.app.id !== app) return `다른 앱의 지도: ${graph.app.id ?? '앱 id 없음'}`;
+  if (graph.app.platform !== platform) return `화면 흐름의 플랫폼이 다름: ${graph.app.platform}`;
+  if (app !== undefined && graph.app.id !== app) return `다른 앱의 화면 흐름: ${graph.app.id ?? '앱 id 없음'}`;
   // 화면을 알아보는 규칙이 다른 지도(옛 QA Factory)에 이어 하면 아는 화면이 모두 새 화면이 된다
-  if (!graph.screens.some((s) => s.fingerprints.includes(fingerprintOf(platform === 'web' ? s.location ?? '' : '', signatureOfScreen(s))))) return '싱클레어가 탐색한 지도가 아님(화면을 알아보는 규칙이 다름)';
-  if (graph.history.length + steps * EVENTS_PER_STEP > SCREEN_GRAPH_LIMITS.history) return '지도의 기록이 가득 참. 처음부터 새로 탐색한다';
+  if (!graph.screens.some((s) => s.fingerprints.includes(fingerprintOf(platform === 'web' ? s.location ?? '' : '', signatureOfScreen(s))))) return '싱클레어가 탐색한 화면 흐름이 아님(화면을 알아보는 규칙이 다름)';
+  if (graph.history.length + steps * EVENTS_PER_STEP > SCREEN_GRAPH_LIMITS.history) return '화면 흐름의 기록이 가득 참. 처음부터 새로 탐색한다';
   return undefined;
 }
 

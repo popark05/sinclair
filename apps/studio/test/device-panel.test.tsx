@@ -74,7 +74,7 @@ describe('DevicePanel', () => {
     await waitFor(() => expect(calls).toEqual(['key SER1 tab']));
   });
 
-  it.each([['session', /세션이.*한 단계가/], ['tests', /테스트가.*멈추거나 끝나면/], ['recordings', /녹화를 재생/], ['explore', /탐색이.*지도에 파란 테두리/]] as const)('기기를 쓰는 일이 %s 이면 그 이름으로 말한다', (usedBy, text) => {
+  it.each([['session', /세션이.*한 단계가/], ['tests', /테스트가.*멈추거나 끝나면/], ['recordings', /녹화를 재생/], ['explore', /탐색이.*화면 흐름에서 파란 테두리/]] as const)('기기를 쓰는 일이 %s 이면 그 이름으로 말한다', (usedBy, text) => {
     setup({ usedBy } as never);
     expect(screen.getByRole('region', { name: '기기' }).textContent).toMatch(text);
   });

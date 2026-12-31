@@ -79,7 +79,7 @@ describe('createExplorationManager', () => {
     await first.finished;
     const only = saved(exploreId).screens.find((s) => s.actions.some((a) => !s.tried.includes(a.id)))!.id;
     const next = setup(app);
-    await expect(next.start({ resume: exploreId, only: 's99' })).rejects.toThrow('지도에 없는 화면');
+    await expect(next.start({ resume: exploreId, only: 's99' })).rejects.toThrow('화면 흐름에 없는 화면');
     await next.start({ resume: exploreId, only });
     expect(await next.finished).toMatchObject({ endedBy: 'done' });
     const s = saved(exploreId).screens.find((x) => x.id === only)!;
@@ -97,7 +97,7 @@ describe('createExplorationManager', () => {
     await next.start({ resume: exploreId });
     expect(await next.finished).toEqual({ type: 'error', message: '앱이 없음', saved: true });
     expect(saved(exploreId).screens).toEqual(before.screens);
-    await expect(next.start({ resume: exploreId, app: 'com.example.other' })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 지도');
+    await expect(next.start({ resume: exploreId, app: 'com.example.other' })).rejects.toThrow('이어서 할 수 없음: 다른 앱의 화면 흐름');
     await expect(next.start({ resume: '20260101-000000-aaaaaa' })).rejects.toThrow('그래프가 없음');
     expect(next.m.busy()).toBe(false);
     expect(saved(exploreId).screens).toEqual(before.screens);

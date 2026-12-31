@@ -12,7 +12,7 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { isGuess, OUTSIDE_APP, type GraphProblem, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
-import { actionLabel, GUESSED_FROM, MapMark, movesOf, OUTSIDE_NAME, PROBLEM_TEXT, problemsOn, screenName, ScreenShot, untried, type TestState, type WeakKind, type WeakSpot } from '@sinclair/ui';
+import { actionLabel, cameBy, GUESSED_FROM, MapMark, movesOf, OUTSIDE_NAME, PROBLEM_TEXT, problemsOn, screenName, ScreenShot, untried, type TestState, type WeakKind, type WeakSpot } from '@sinclair/ui';
 import { endText, eventText, flowTo, labelOf, tapsTo } from './map-model.ts';
 import type { ExplorationState } from './useExploration.ts';
 
@@ -22,6 +22,8 @@ const styles: Record<string, CSSProperties> = {
   half: { flex: '1 1 0', minWidth: 0 },
   excerpt: { background: 'var(--color-neutral)', borderRadius: 'var(--radius-element)', font: '12px/1.5 ui-monospace, "SF Mono", Monaco, Consolas, monospace', overflowWrap: 'anywhere' },
 };
+/** 시작 화면에서 눌러 가는 길이 없는 화면은 어떻게 나왔나 */
+const CAME = { root: '시작 화면', launch: '앱을 켰을 때 바로 나왔어요', outside: '앱 밖에 나갔다가 돌아왔을 때 나왔어요', unknown: '어떻게 왔는지 기록이 없어요' } as const;
 type Urls = Readonly<Record<string, string>>;
 
 export function PanelHead({ title, sub, onClose, leading }: { title: string; sub?: string | undefined; onClose?: (() => void) | undefined; leading?: ReactNode }) {
@@ -87,7 +89,7 @@ export function WeakOverview({ graph, weak, filter, onFilter, onPick, hasTests }
       ))}
       {shown.length ? <List density="compact" aria-label="약한 곳">{shown.map((w) => <ListItem key={w.node} label={w.title} description={w.reasons.map((r) => r.text).join(' · ')} onClick={() => onPick(w.node)} endContent={<MapMark tone={w.tone} sign={w.sign} />} />)}</List> : <Text color="secondary">여기에 드는 곳이 없어요</Text>}
       <Collapsible defaultIsOpen={false} trigger={<Text type="supporting">약한 곳을 고르는 기준</Text>}>
-        <Text type="supporting" color="secondary">오류가 났거나, 테스트가 실패했거나 없거나, 안 눌러 본 버튼이 4개 이상인 화면이에요{hasTests ? '' : '. 이 지도로 만든 테스트가 테스트 폴더에 없어서 지금은 테스트를 따지지 않아요'}</Text>
+        <Text type="supporting" color="secondary">오류가 났거나, 테스트가 실패했거나 없거나, 안 눌러 본 버튼이 4개 이상인 화면이에요{hasTests ? '' : '. 이 화면 흐름으로 만든 테스트가 테스트 폴더에 없어서 지금은 테스트를 따지지 않아요'}</Text>
       </Collapsible>
     </>
   );
@@ -109,7 +111,7 @@ export function ScreenDetail({ graph, screen: s, image, onClose, onSelect, onPro
   const others = (s.titles ?? []).filter((t) => t !== s.title);
   return (
     <>
-      <PanelHead title={s.title || s.id} sub={[`방문 ${s.visits}번`, taps ? `시작에서 ${taps}번 누르면 나와요` : '시작 화면'].join(' · ')} onClose={onClose} />
+      <PanelHead title={s.title || s.id} sub={[`방문 ${s.visits}번`, taps ? `시작에서 ${taps}번 누르면 나와요` : CAME[cameBy(graph, s.id) ?? 'root']].join(' · ')} onClose={onClose} />
       <Stack direction="vertical" gap={2}>
         <Button label="여기서 세션 시작" size="sm" variant="primary" width="100%" isDisabled={isBusy || !!noSession} onClick={onSession} />
         {noSession ? <Text type="supporting" color="secondary">여기서는 시작할 수 없어요: {noSession}</Text> : null}

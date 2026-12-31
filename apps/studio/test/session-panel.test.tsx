@@ -149,12 +149,12 @@ describe('SessionPanel', () => {
       await push({ type: 'done', result: { ok: true, turns: 1, modelCalls: 1, ...(map ? { map } : {}) } });
       return screen.getByRole('status', { name: '세션 결과' }).textContent!;
     };
-    expect(await run({ graph: 'g1', isNew: false, passed: 4, path: [10, 14], screens: 2, moves: 3, problems: 1 })).toContain('지나간 화면 4개를 이 앱의 지도에 이었어요 · 새 화면 2개 · 오류 표시 1개');
+    expect(await run({ graph: 'g1', isNew: false, passed: 4, path: [10, 14], screens: 2, moves: 3, problems: 1 })).toContain('지나간 화면 4개를 이 앱의 화면 흐름에 이었어요 · 새 화면 2개 · 오류 표시 1개');
     fireEvent.click(screen.getByRole('button', { name: '이 순서만 보기' }));
     expect(opened).toEqual(['g1']);
-    expect(await run({ graph: 'g2', isNew: true, passed: 3, path: [0, 3], screens: 3, moves: 2, problems: 0 })).toContain('지나간 화면 3개로 이 앱의 지도를 만들었어요이 순서만 보기');
-    expect(await run({ failed: '공간이 없음' })).toContain('지나간 화면을 지도에 잇지 못했어요 · 공간이 없음');
-    expect(await run(undefined)).not.toContain('지도');
+    expect(await run({ graph: 'g2', isNew: true, passed: 3, path: [0, 3], screens: 3, moves: 2, problems: 0 })).toContain('지나간 화면 3개로 이 앱의 화면 흐름을 만들었어요이 순서만 보기');
+    expect(await run({ failed: '공간이 없음' })).toContain('지나간 화면을 화면 흐름에 잇지 못했어요 · 공간이 없음');
+    expect(await run(undefined)).not.toContain('화면 흐름');
     expect(screen.queryByRole('button', { name: '이 순서만 보기' })).toBeNull();
   });
 

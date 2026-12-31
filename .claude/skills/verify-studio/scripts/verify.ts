@@ -234,7 +234,7 @@ async function main(): Promise<void> {
   // Inspector 는 테스트 탭에서만 보인다(고른 노드는 탭을 옮겨도 남는다)
   const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
   // 세션은 지도 탭의 옆 칸에 있다
-  const openSession = async (): Promise<void> => { await tab('지도'); const open = win.getByRole('button', { name: '새 세션', exact: true }); if (!(await win.getByLabel('목표').isVisible())) await open.click(); };
+  const openSession = async (): Promise<void> => { await tab('화면 흐름'); const open = win.getByRole('button', { name: '새 세션', exact: true }); if (!(await win.getByLabel('목표').isVisible())) await open.click(); };
   await tab('테스트');
   const candidates = win.getByRole('list', { name: '요소 찾는 코드' });
   await win.getByRole('radio', { name: '속성' }).or(win.getByRole('tab', { name: '속성' })).or(win.getByText('속성', { exact: true })).first().click();
