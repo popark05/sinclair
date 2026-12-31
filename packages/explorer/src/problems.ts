@@ -8,8 +8,8 @@ export type Fault = Pick<GraphProblem, 'by' | 'summary'> & { kind: 'crash' | 'an
 
 // ---- 앱이 죽음 ----
 
-/** iPhone 은 기기가 적은 시각을 이 컴퓨터의 시각과 견주므로 조작보다 조금 앞에서부터 읽는다. Android 는 기기의 시계로 재고, 초 아래를 버려 이미 1초까지 앞이다 */
-const IOS_MARGIN_MS = 1_000;
+/** 기록은 조작보다 조금 앞에서부터 읽는다. Android 는 묻는 데 걸리는 시간만큼 늦게 재기 때문이고(초 아래는 버려 1초까지 더 앞이다), iPhone 은 기기가 적은 시각을 이 컴퓨터의 시각과 견주기 때문이다 */
+const MARGIN_MS = 250, IOS_MARGIN_MS = 1_000;
 /** 기기가 답하지 않아도 탐색을 오래 붙잡지 않는다. iPhone 은 기록이 생기기를 6초까지 기다린다 */
 const READ_TIMEOUT_MS = 15_000;
 
@@ -17,7 +17,7 @@ const READ_TIMEOUT_MS = 15_000;
 export class FaultReader {
   private readonly told = new Set<string>();
   private readonly margin: number;
-  constructor(private readonly engine: Engine, platform: GraphPlatform) { this.margin = platform === 'ios' ? IOS_MARGIN_MS : 0; }
+  constructor(private readonly engine: Engine, platform: GraphPlatform) { this.margin = platform === 'ios' ? IOS_MARGIN_MS : MARGIN_MS; }
   /** startedAt(ms) 뒤에 새로 생긴 기록. 읽을 수 없으면 undefined */
   async since(startedAt: number): Promise<Fault[] | undefined> {
     if (!this.engine.diagnostics) return undefined;

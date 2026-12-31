@@ -11,6 +11,7 @@ const told = (g: ScreenGraph): string[] => (g.problems ?? []).map((p) => {
   const s = g.screens.find((x) => x.id === p.from);
   return `${s?.title ?? '?'} --${s?.actions.find((a) => a.id === p.action)?.label ?? '?'}--> ${p.screen ? `${g.screens.find((x) => x.id === p.screen)!.title} ` : ''}${p.kind}/${p.by} ${p.summary}${p.count > 1 ? ` x${p.count}` : ''}`;
 });
+const later = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
 const ok = (g: ScreenGraph): void => expect(parseScreenGraph(JSON.parse(JSON.stringify(g)))).toMatchObject({ ok: true });
 
 const CRASH = '<crash>', RESTARTS = '<crash-restarts>', DIALOG = '<crash-dialog>', OTHERS = '<other-dialog>', ANR = '<anr>', EXIT = '<exit>', LATE = '<late>';
@@ -127,7 +128,9 @@ describe('앱이 죽음', () => {
   });
 
   it('앱 밖으로 나가지 않아 놓친 크래시는 끝에서 찾아 버튼 없이 남긴다', async () => {
-    class Hidden extends Fragile { override go(to: string | null | undefined): void { if (to === CRASH) { this.crash(); this.stack = ['splash']; } else super.go(to); } }
+    class Hidden extends Fragile { override go(to: string | null | undefined): void { if (to === CRASH) { this.crash(); this.stack = ['splash']; this.slow = true; } else super.go(to); }
+      slow = false;
+      override async observe(o?: Parameters<Fragile['observe']>[0]) { if (this.slow) { this.slow = false; await later(300); } return super.observe(o); } } // 조작 하나는 실제로 1초쯤 걸린다
     const { graph } = await explore(new Hidden({ ...app(CRASH), splash: ['Welcome back', [['Start', 'home']]] }));
     expect(told(graph)).toEqual(['? --?--> crash/record java.lang.IllegalStateException: 1번째']);
     ok(graph);
@@ -142,6 +145,7 @@ describe('앱이 죽음', () => {
     const engine = new Fragile(app(CRASH));
     const first = await explore(engine, { maxSteps: 6 });
     expect(told(first.graph)).toHaveLength(1);
+    await later(300);
     const { graph } = await explore(engine, { resume: JSON.parse(JSON.stringify(first.graph)) as ScreenGraph });
     expect(told(graph)).toEqual(told(first.graph));
     expect(engine.pressed.filter((p) => p === 'Broken')).toHaveLength(1);
