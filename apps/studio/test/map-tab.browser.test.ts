@@ -147,6 +147,15 @@ it.skipIf(!choice)('지도 탭에서 앱을 돌며 지도가 자라고, 겹치�
 
     // 처음에는 넣어 둔 지도가 저절로 열려 있다
     await checkMap('home', read.value.screens.length + 1, 10); // 앱이 꺼진 곳 포함
+    // 카드에는 줄인 그림을 쓰고, 크게 확대하면 보이는 카드만 원본으로 바뀐다
+    const widths = async (): Promise<number[]> => [...new Set(await page.evaluate(`[...document.querySelectorAll('.sm-card img')].map((i) => i.naturalWidth)`) as number[])].sort((a, b) => a - b);
+    const full = read.value.screens[0]!.size!.width;
+    expect(await widths()).toEqual([480]);
+    for (let i = 0; i < 12; i++) await button('확대').click();
+    await expect.poll(widths).toEqual([480, full]);
+    await shot('sharp');
+    await button('전체 보기').click();
+    await expect.poll(widths).toEqual([480]);
     await checkDetail('home');
     // 만난 오류: 옆 칸에서 누르면 그 상세로 가고, 로그가 지도 아래에 열린다
     await side.getByRole('button', { name: /앱이 꺼졌어요/ }).click();

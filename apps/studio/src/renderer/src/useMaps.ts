@@ -70,16 +70,40 @@ function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** 카드에 쓰는 그림의 폭. 카드에서 그림의 폭은 160 이라, 2배 화면에서 1.5배로 확대할 때까지 또렷하다(ScreenMap 은 그보다 크게 보면 원본을 쓴다) */
+const SMALL_WIDTH = 480;
+/** PNG 머리에 적힌 폭. PNG 가 아니면 모른다 */
+const pngWidth = (b: Uint8Array<ArrayBuffer>): number | undefined => (b.length > 24 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? new DataView(b.buffer).getUint32(16) : undefined);
+/** 카드에 쓸 작은 그림. 폰 화면의 원본(4백만 점)을 그대로 쓰면 확대할 때마다 다시 풀어 줄이느라 끊기고 한 장이 16MB 를 차지한다. 이미 작거나 줄일 수 없으면 undefined */
+async function shrink(blob: Blob, width: number | undefined): Promise<Blob | undefined> {
+  if ((width !== undefined && width <= SMALL_WIDTH) || typeof createImageBitmap === 'undefined' || typeof OffscreenCanvas === 'undefined') return undefined;
+  try {
+    const small = await createImageBitmap(blob, { resizeWidth: SMALL_WIDTH, resizeQuality: 'medium' });
+    const canvas = new OffscreenCanvas(small.width, small.height);
+    canvas.getContext('2d')!.drawImage(small, 0, 0);
+    small.close();
+    return await canvas.convertToBlob({ type: 'image/webp', quality: 0.85 });
+  } catch { return undefined; }
+}
+
+export interface Shots { /** 원본 */ urls: Readonly<Record<string, string>>; /** 카드에 쓰는 작은 그림. 줄이지 않은 것은 원본과 같다 */ small: Readonly<Record<string, string>> }
+const NO_SHOTS: Shots = { urls: {}, small: {} };
+/** 그림이 올 때마다 다시 그리지 않고 이만큼 모아서 보인다 */
+const SHOW_EVERY_MS = 100;
+interface Made { of: string; urls: Map<string, string>; small: Map<string, string>; /** 모아 둔 것을 보일 때 */ due?: ReturnType<typeof setTimeout> | undefined }
+const nothing = (of: string): Made => ({ of, urls: new Map(), small: new Map() });
+const release = (m: Made): void => { clearTimeout(m.due); for (const u of new Set([...m.urls.values(), ...m.small.values()])) URL.revokeObjectURL(u); };
+
 /** 연 지도의 화면 그림을 하나씩 받아 주소로. 같은 지도가 자라는 동안은 받은 것을 두고, 다른 지도를 열면 놓는다 */
-export function useShots(api: StudioApi, open: OpenMap | undefined): Readonly<Record<string, string>> {
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const made = useRef<{ of: string; urls: Map<string, string> }>({ of: '', urls: new Map() });
+export function useShots(api: StudioApi, open: OpenMap | undefined): Shots {
+  const [shots, setShots] = useState<Shots>(NO_SHOTS);
+  const made = useRef<Made>(nothing(''));
   useEffect(() => {
     const of = open ? open.id || open.handle : '';
     if (made.current.of !== of) {
-      for (const u of made.current.urls.values()) URL.revokeObjectURL(u);
-      made.current = { of, urls: new Map() };
-      setUrls({});
+      release(made.current);
+      made.current = nothing(of);
+      setShots(NO_SHOTS);
     }
     if (!open) return;
     const mine = made.current;
@@ -89,16 +113,20 @@ export function useShots(api: StudioApi, open: OpenMap | undefined): Readonly<Re
       for (let id = waiting.shift(); id !== undefined && alive; id = waiting.shift()) {
         const shot = await api.graphs!.shot(open.handle, id).catch(() => null); // 못 읽은 그림은 '그림 없음'
         if (!shot || !alive) continue;
-        const url = URL.createObjectURL(new Blob([bytesOf(shot.data)], { type: shot.type }));
+        const bytes = bytesOf(shot.data), original = new Blob([bytes], { type: shot.type }), small = await shrink(original, pngWidth(bytes));
+        // 줄이는 사이 지도가 자랐으면(alive 가 아니어도) 받은 것을 쓰고, 다른 지도를 열었으면 버린다
+        if (made.current !== mine || mine.urls.has(id)) continue;
+        const url = URL.createObjectURL(original);
         mine.urls.set(id, url);
-        setUrls((u) => ({ ...u, [id]: url }));
+        mine.small.set(id, small ? URL.createObjectURL(small) : url);
+        mine.due ??= setTimeout(() => { mine.due = undefined; setShots({ urls: Object.fromEntries(mine.urls), small: Object.fromEntries(mine.small) }); }, SHOW_EVERY_MS);
       }
     };
     void Promise.all(Array.from({ length: SHOTS_AT_ONCE }, work));
     return () => { alive = false; };
   }, [api, open]);
-  useEffect(() => () => { for (const u of made.current.urls.values()) URL.revokeObjectURL(u); }, []);
-  return urls;
+  useEffect(() => () => { release(made.current); made.current = nothing(''); }, []);
+  return shots;
 }
 
 /** Studio 에서 돌린 테스트의 마지막 결과. runId 가 있으면 이번에 켠 뒤 돌린 것이라 트레이스를 열 수 있다 */
