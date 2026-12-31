@@ -59,7 +59,7 @@ export function flowTo(graph: ScreenGraph, node: string): Flow {
   } else {
     const path = firstPath(graph, target);
     steps.push({ node: path[0]?.from ?? target, acts: [] });
-    for (const m of path) put([{ label: labelOf(graph, m.from, m.action), action: m.action }], m.to);
+    for (const m of path) put(m.action === undefined ? [] : [{ label: labelOf(graph, m.from, m.action), action: m.action }], m.to);
   }
   if (problem?.action && i !== undefined) put([{ label: labelOf(graph, target, problem.action), action: problem.action }], problem.kind === 'crash' ? crashNode(i) : problem.screen ?? target);
   const named = (id: string): string => { const s = graph.screens.find((x) => x.id === id); return s ? screenName(s) : id; }, taps = steps.reduce((n, s) => n + s.acts.length, 0);

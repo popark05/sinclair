@@ -312,6 +312,7 @@ class Explorer {
       const arrived = await this.look(launched || !from ? 0 : from.depth + 1, from && action ? { screen: from, action, before: before! } : undefined, places, from && !action && !launched ? { screen: from, view: before! } : undefined);
       outside = !arrived;
       if (event) event.arrived = arrived?.id ?? OUTSIDE_APP;
+      else if (arrived && from) this.cameAfter(arrived, from);
       if (from && action && arrived !== from) this.move(from.id, arrived?.id ?? OUTSIDE_APP, action.id);
       if (arrived) {
         graph.root ||= arrived.id;
@@ -368,6 +369,7 @@ class Explorer {
       this.moments.pop();
       if (!walking) { current.tried.pop(); if (newLabel) this.triedLabels.delete(label); }
       this.startedAt = previousAt;
+      this.stats.moved++;
       return this.cameLate(current, previous);
     }
     this.loose = false;
@@ -377,12 +379,11 @@ class Explorer {
       this.log(`[${n}] ${current.id}: '${action.label}' 을(를) 할 수 없어 건너뜀`);
       // 화면에 없던 것이면 보던 그대로다. 기기가 거절했으면 화면이 달라졌을 수 있어 다시 본다
       if (did === 'absent') return current;
-      const now = await this.look(current.depth);
-      if (now) return now;
-      // 앞에서 한 조작이 늦게 앱을 죽였으면 누를 것이 없어 거절된다
-      const died = await this.whyGone(previousAt);
-      if (died) this.problem(died, previous?.screen === current ? previous : { screen: current });
-      return this.launch(false);
+      // 앞에서 한 조작이 늦게 앱을 죽였거나 다음 화면을 열었으면 누를 것이 없어 거절된다
+      this.startedAt = previousAt;
+      const now = await this.cameLate(current, previous);
+      this.loose = false;
+      return now;
     }
     const changed = this.seen?.changed, at = Date.now();
     const arrived = await this.look(current.depth + 1, { screen: current, action, before }, action.id === BACK.id ? (this.trail.at(-1) === current.id ? [this.trail.at(-2)] : []) : [...expected]);
@@ -426,12 +427,11 @@ class Explorer {
   }
 
   /**
-   * 화면이 저절로 바뀌어 누르지 않았다. 바로 앞의 조작이 이 화면에 머물렀었다면(아무 일 없었거나, 넘어가기 시작한 모습을 이 화면의 다른 상태로 봤다)
+   * 화면이 저절로 바뀌어 누르지 않았거나 기기가 거절했다. 바로 앞의 조작이 이 화면에 머물렀었다면(아무 일 없었거나, 넘어가기 시작한 모습을 이 화면의 다른 상태로 봤다)
    * 그 조작의 화면이 늦게 뜬 것이다: 그 조작의 이동으로 적는다. 적지 않으면 가는 길이 없는 화면이 된다.
-   * 아니면(광고·새로고침) 지금 화면을 다시 볼 뿐이다
+   * 아니면(광고·새로고침·넘겨주는 웹 페이지) 지금 화면을 다시 보고, 처음 보는 화면이면 어느 화면을 보다 나왔는지만 적는다
    */
   private async cameLate(current: GraphScreen, previous: Done | undefined): Promise<GraphScreen> {
-    this.stats.moved++;
     const left = { screen: current, view: this.view! };
     const late = previous && previous.screen === current && previous.event.arrived === current.id && (!previous.changed || Date.now() - previous.at < LATE_MS) ? previous : undefined;
     const arrived = await this.look(late ? current.depth + 1 : current.depth, late && { screen: late.screen, action: late.action, before: late.before }, [], late ? undefined : left);
@@ -449,9 +449,12 @@ class Explorer {
     this.log(`${current.id}: 누르기 전에 화면이 바뀜 → ${arrived ? `${to} (${this.view!.title})` : '앱 밖'}${late ? `, '${late.action.label}' 이(가) 늦게 연 것` : ''}`);
     if (late) { late.event.arrived = to; this.move(current.id, to, late.action.id); this.streak.set(current.id, 0); }
     if (!arrived) return this.returnToApp(left);
-    if (late) this.follow(late.action, to); else this.trail = [to];
+    if (late) this.follow(late.action, to); else { this.trail = [to]; this.cameAfter(arrived, current); }
     return arrived;
   }
+
+  /** 누른 버튼 없이 current 다음에 처음 나온 화면이면 그렇다고 적는다. 적지 않으면 어디서 왔는지 모르는 화면이 된다 */
+  private cameAfter(arrived: GraphScreen, current: GraphScreen): void { if (arrived !== current && arrived.visits === 1) arrived.after = current.id; }
 
   /** 엔진의 act. 돌려준 화면은 다음 읽기가 쓴다. 못 하는 엔진·조작이면 undefined(아무것도 하지 않았다) */
   private async settled(what: SettledAction, options: SettledOptions = {}): Promise<SettledScreen | undefined> {

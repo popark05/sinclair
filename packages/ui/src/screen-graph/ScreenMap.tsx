@@ -130,12 +130,13 @@ const Glyph = ({ d }: { d: string }) => <svg className="sm-glyph" viewBox="0 0 1
 function Legend({ graph, weak, folded, loose }: { graph: ScreenGraph; weak: readonly WeakSpot[]; folded: boolean; loose: boolean }) {
   const has = (tone: WeakSpot['tone']): boolean => weak.some((w) => w.tone === tone);
   const problems = graph.problems ?? [];
-  const hasLoose = useMemo(() => { const first = firstMoves(graph); return graph.screens.some((s) => cameBy(graph, s.id, first)); }, [graph]);
+  const came = useMemo(() => { const first = firstMoves(graph); return new Set(graph.screens.map((s) => cameBy(graph, s.id, first))); }, [graph]);
   const items: Array<[show: boolean, cls: string, sign: string, text: string]> = [
     [folded ? has('untried') : graph.screens.some((s) => untried(s).length), 'sm-count', '', folded ? '버튼 많이 남음' : '안 눌러 본 버튼 수'],
     [problems.some((p) => !isGuess(p)), 'sm-sure', '!', '오류'], [problems.some(isGuess), 'sm-guess', '?', '추측'],
     [folded ? has('failed') : weak.some((w) => w.test === 'failed'), 'sm-test', '×', '테스트 실패'], [folded ? has('untested') : weak.some((w) => w.test === 'none'), 'sm-test', '–', '테스트 없음'],
-    [loose && hasLoose, '', '', '선이 없으면 버튼을 누르지 않고 나온 화면'],
+    [loose && came.has('after'), '', '', '점선은 누른 버튼이 기록되지 않은 이동'],
+    [loose && (came.has('launch') || came.has('outside') || came.has('unknown')), '', '', '선이 없으면 온 길이 기록되지 않은 화면'],
   ];
   const shown = items.filter(([show]) => show);
   return shown.length ? <ul className="sm-legend" aria-label="표시 설명">{shown.map(([, cls, sign, text]) => <li key={text} className={cls ? undefined : 'sm-legend-note'}>{cls ? <i className={`sm-mark ${cls}`} aria-hidden="true">{sign}</i> : null}{text}</li>)}</ul> : null;
@@ -157,7 +158,7 @@ const Nodes = memo(function Nodes({ graph, imageUrl, selected, onSelectProblem, 
   const touching = useMemo(() => (selected === undefined ? [] : movesOf(graph).filter(({ move, action }) => action.tool !== 'back' && move.from !== move.to && (move.from === selected || move.to === selected) && boxes.has(move.to))), [graph, selected, boxes]);
   const named = new Map(graph.screens.map((s) => [s.id, s]));
   /** 처음 간 길. 고른 화면에 닿는 것은 아래에서 이름과 함께 그린다 */
-  const tree = [...boxes].flatMap(([id, b]) => (b.from && !touching.some((t) => t.move.from === b.from && t.move.to === id) ? [{ id, d: branch(boxes.get(b.from)!, b), bad: problemOf(id) !== undefined }] : []));
+  const tree = [...boxes].flatMap(([id, b]) => (b.from && !touching.some((t) => t.move.from === b.from && t.move.to === id) ? [{ id, d: branch(boxes.get(b.from)!, b), bad: problemOf(id) !== undefined, unpressed: b.unpressed }] : []));
   const spots = new Map(weak.map((w) => [w.node, w]));
   const problems = (graph.problems ?? []).flatMap((p, i) => { const node = nodeOfProblem(graph, i); return node ? [{ p, i, node }] : []; });
   return (
@@ -165,7 +166,7 @@ const Nodes = memo(function Nodes({ graph, imageUrl, selected, onSelectProblem, 
       {/* 선은 눈으로 보는 것이고, 같은 내용이 옆의 상세에 글로 있다 */}
       <svg className="sm-lines" aria-hidden="true">
         <Markers id={arrow} />
-        {tree.map((l) => <path key={l.id} d={l.d} className={`sm-line${folded ? ' sm-line-thin' : l.bad ? ' sm-line-bad' : ''}`} {...(folded ? {} : { markerEnd: `url(#${arrow}${l.bad ? '-bad' : ''})` })} />)}
+        {tree.map((l) => <path key={l.id} d={l.d} className={`sm-line${folded ? ' sm-line-thin' : l.bad ? ' sm-line-bad' : ''}${l.unpressed ? ' sm-line-unpressed' : ''}`} {...(folded ? {} : { markerEnd: `url(#${arrow}${l.bad ? '-bad' : ''})` })} />)}
         {touching.map(({ move, action }, i) => {
           const a = boxes.get(move.from)!, b = boxes.get(move.to)!, c = curve(a, b), straight = b.from === move.from;
           const mid = straight ? [(a.x + a.w / 2 + b.x + b.w / 2) / 2, (a.y + a.h / 2 + b.y + b.h / 2) / 2] : c.mid;

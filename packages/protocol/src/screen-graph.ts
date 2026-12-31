@@ -70,6 +70,8 @@ export interface GraphScreen {
   firstSeen?: number;
   /** 버튼은 같고 이름만 다른 화면(다른 주제)이면, 그 가운데 처음 본 화면의 id */
   like?: string;
+  /** 처음 나왔을 때 바로 앞에 보던 화면의 id. 저절로 바뀌었거나 버튼으로 적지 않는 조작(글자 넣기 등)으로 넘어와, history 에 온 길이 없을 때만 있다 */
+  after?: string;
   /** 해 보지 않은 조작이 남았는데, 마지막으로 끝까지 돌았을 때 할 수 없었다: 갈 길이 없거나(한 번만 뜨는 안내) 그 버튼이 보이지 않았다. 이 화면을 다시 보면 지운다 */
   outOfReach?: true;
   /** 처음 본 순간의 요소 */
@@ -173,7 +175,7 @@ function checkElement(e: unknown, at: string, errors: string[]): void {
 function checkScreen(s: unknown, at: string, errors: string[]): s is GraphScreen {
   if (!isRecord(s)) { errors.push(`${at}: 객체여야 함`); return false; }
   const before = errors.length;
-  keys(s, ['id', 'title', 'titles', 'location', 'size', 'depth', 'visits', 'screenshot', 'fingerprints', 'selections', 'loading', 'firstSeen', 'like', 'outOfReach', 'elements', 'actions', 'tried'], at, errors);
+  keys(s, ['id', 'title', 'titles', 'location', 'size', 'depth', 'visits', 'screenshot', 'fingerprints', 'selections', 'loading', 'firstSeen', 'like', 'after', 'outOfReach', 'elements', 'actions', 'tried'], at, errors);
   if (typeof s.id !== 'string' || !SCREEN_ID.test(s.id) || s.id === OUTSIDE_APP) errors.push(`${at}.id: 영문·숫자·_·- 64자 이하여야 함('${OUTSIDE_APP}' 는 쓸 수 없음)`);
   if (!label(s.title)) errors.push(`${at}.title: 문자열이어야 함`);
   const strings = (v: unknown): boolean => Array.isArray(v) && v.every(label);
@@ -241,7 +243,7 @@ export function parseScreenGraph(input: unknown): ScreenGraphParse {
   if (errors.length) return { ok: false, errors };
 
   const place = (v: unknown): boolean => v === OUTSIDE_APP || actions.has(v as string);
-  (input.screens as GraphScreen[]).forEach((s, i) => { if (s.like !== undefined && (!actions.has(s.like) || s.like === s.id)) errors.push(`screens[${i}].like: 다른 화면의 id 여야 함: ${String(s.like)}`); });
+  (input.screens as GraphScreen[]).forEach((s, i) => { for (const k of ['like', 'after'] as const) if (s[k] !== undefined && (!actions.has(s[k]) || s[k] === s.id)) errors.push(`screens[${i}].${k}: 다른 화면의 id 여야 함: ${String(s[k])}`); });
   if (!actions.has(input.root as string)) errors.push(`root: 없는 화면: ${String(input.root)}`);
   (input.moves as unknown[]).forEach((m, i) => {
     const at = `moves[${i}]`;

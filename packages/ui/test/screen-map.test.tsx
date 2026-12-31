@@ -64,6 +64,23 @@ describe('자리', () => {
     expect(cameBy({ ...g, history: [] }, 'b')).toBe('unknown');
   });
 
+  it('어떻게 왔는지 모르는 화면에서 누른 것도 선이 되고, 누른 버튼 없이 나온 화면은 앞 화면에 점선으로 잇는다', () => {
+    const s = (id: string, after?: string) => ({ ...graph.screens[0]!, id, ...(after ? { after } : {}) });
+    const g: ScreenGraph = { ...graph, root: 'a', screens: [s('a'), s('b'), s('c'), s('d', 'c'), s('e'), s('f', 'e')], problems: [], moves: [], history: [
+      { launch: true, reset: true, arrived: 'a' }, { from: 'b', action: 'x', arrived: 'c' }, { from: 'd', action: 'y', arrived: 'e' }, { from: 'f', action: 'z', arrived: 'e' },
+    ] };
+    expect([...firstMoves(g)]).toEqual([['c', { from: 'b', action: 'x' }], ['e', { from: 'd', action: 'y' }], ['d', { from: 'c' }], ['f', { from: 'e' }]]);
+    expect(g.screens.map((x) => cameBy(g, x.id))).toEqual([undefined, 'unknown', undefined, 'after', undefined, 'after']);
+    const places = placeScreens(g, { ...SIZE, maxRows: 4 });
+    expect(['b', 'c', 'd'].map((id) => [places.get(id)!.from, places.get(id)!.unpressed])).toEqual([[undefined, undefined], ['b', undefined], ['c', true]]);
+    // 서로가 서로의 앞이면 돌지 않는다. 순서가 없는 옛 기록에서도 시작 화면과 떨어진 이동을 버리지 않는다
+    expect(firstMoves({ ...g, screens: [s('a'), s('b', 'c'), s('c', 'b')], history: [] }).size).toBe(1);
+    expect([...firstMoves({ ...g, history: [], moves: [{ from: 'b', to: 'c', action: 'x', count: 1 }] })].slice(0, 1)).toEqual([['c', { from: 'b', action: 'x' }]]);
+    const { container } = render(<ScreenMap graph={g} imageUrl={() => undefined} onSelect={() => {}} onSelectProblem={() => {}} />);
+    expect(container.querySelectorAll('.sm-line-unpressed')).toHaveLength(2);
+    expect(screen.getByRole('list', { name: '표시 설명' }).textContent).toMatch(/점선은 누른 버튼이 기록되지 않은 이동선이 없으면 온 길이 기록되지 않은 화면$/);
+  });
+
   it('펼쳐지며 키우기: 가리킨 상자의 같은 곳이 그대로 있고, 줄이면 돌아온다', () => {
     const at = (h: number): Boxes => new Map([0, 1, 2].map((i) => [`s${i}`, { x: 0, y: i * (h + 40), w: 176, h }]));
     const small = at(54), tall = at(200), boxesAt = (k: number): Boxes => (k < 0.6 ? small : tall);

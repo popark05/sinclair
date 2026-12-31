@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { runTests } from '@sinclair/runner';
-import { OUTSIDE_APP, parseScreenGraph, type Engine, type ScreenGraph, type SemanticNode, type SettledAction, type SettledOptions, type SettledScreen } from '@sinclair/protocol';
+import { EngineError, OUTSIDE_APP, parseScreenGraph, type Engine, type ScreenGraph, type SemanticNode, type SettledAction, type SettledOptions, type SettledScreen } from '@sinclair/protocol';
 import { screenTests } from '@sinclair/screen-graph';
 import { exploreApp, viewOf, type ExploreAppOptions } from '../src/index.ts';
 import { leavesTitle } from '../src/view.ts';
@@ -180,6 +180,39 @@ describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
     expect(r.stats.moved).toBe(1);
     expect(r.graph.moves.find((m) => r.graph.screens.find((s) => s.id === m.to)?.title === 'Alpha page')).toMatchObject({ action: expect.stringContaining('Alpha') });
     expect(unreached(r.graph)).toEqual([]);
+  });
+
+  it('누른 것 없이 저절로 넘어간 화면은 어느 화면을 보다 나왔는지 적고, 거기서 누른 것도 이동으로 남긴다', async () => {
+    /** 목록을 열고 나서 누르기 직전에 안내 페이지로 넘어간다(다른 주소로 넘겨주는 웹 페이지). refuses 면 기기는 화면이 바뀐 것을 모르고 누를 것이 없다고만 한다 */
+    class Redirect extends FastApp {
+      armed = true;
+      constructor(readonly refuses: boolean) { super({ ...small, moved: ['Moved here', [['Terms', 'terms']]], terms: ['Terms page', []] }); }
+      override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> {
+        if (this.armed && this.at === 'list' && what.action !== 'wait') { this.armed = false; this.go('moved'); this.setRoot(this.tree()); if (this.refuses) throw new EngineError('not-actionable', '없음'); return { ...(await this.observe({ foreground: true })), outcome: 'moved', changed: true }; }
+        return super.act(what, o);
+      }
+    }
+    for (const refuses of [false, true]) {
+      const { graph } = await explore(new Redirect(refuses), { maxSteps: 40 });
+      const id = (t: string): string => graph.screens.find((s) => s.title === t)!.id;
+      expect(graph.screens.find((s) => s.title === 'Moved here')!.after, String(refuses)).toBe(id('List'));
+      expect(graph.screens.filter((s) => s.after)).toHaveLength(1);
+      expect(named(graph)).toContain('Moved here --Terms--> Terms page');
+      // 누르지 않은 것을 누른 것으로 적지 않는다
+      expect(graph.moves.filter((m) => m.to === id('Moved here') && m.action !== 'back')).toEqual([]);
+      expect(parseScreenGraph(JSON.parse(JSON.stringify(graph)))).toMatchObject({ ok: true });
+      expect(parseScreenGraph({ ...JSON.parse(JSON.stringify(graph)), screens: graph.screens.map((s) => (s.after ? { ...s, after: 's99' } : s)) })).toMatchObject({ ok: false });
+    }
+  });
+
+  it('기기가 거절한 까닭이 앞에서 누른 것이 늦게 연 화면이면, 그 이동으로 적는다', async () => {
+    const engine = new FastApp(small), act = engine.act.bind(engine);
+    engine.late = { label: 'Alpha', shows: 'before' };
+    engine.act = async (what, o) => { const got = await act(what, o); if (got.outcome === 'moved') throw new EngineError('not-actionable', '없음'); return got; };
+    const r = await explore(engine, { maxSteps: 40 });
+    expect(named(r.graph)).toContain('List --Alpha--> Alpha page');
+    expect(unreached(r.graph)).toEqual([]);
+    expect(r.graph.screens.some((s) => s.after)).toBe(false);
   });
 
   it('다시 띄우거나 뒤로 가거나 또 눌러서 온 곳은 내용이 달라졌어도 같은 화면이다. 제목이나 고른 탭이 다르면 아니다', async () => {

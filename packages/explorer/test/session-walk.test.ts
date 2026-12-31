@@ -54,6 +54,15 @@ describe('세션을 지도에 잇기', () => {
     ok(more.graph);
   });
 
+  it('버튼으로 적지 않는 조작(글자 넣고 Enter)으로 바뀐 화면은 어느 화면 다음에 나왔는지 적는다', async () => {
+    const app = await started(new ButtonApp());
+    const got = await join(await session(app, ['Settings', async (e) => { await e.perform('b0', 'press', 'Enter'); app.go('licenses'); app.setRoot(app.tree()); }]));
+    const by = (t: string) => got.graph.screens.find((s) => s.title === t)!;
+    expect(by('Open source licenses').after).toBe(by('Settings').id);
+    expect(told(got.graph)).toEqual(['For you --Settings--> Settings']);
+    ok(got.graph);
+  });
+
   it('앱 밖으로 나갔다 온 것은 앱 밖으로, 다시 띄운 것은 띄운 것으로 적는다', async () => {
     const got = await join(await session(await started(new ButtonApp()), ['Settings', 'Privacy policy', 'back', async (e) => { await e.session!.restart('com.example.app'); }, 'Search']));
     expect(told(got.graph)).toEqual(['For you --Settings--> Settings', `Settings --Privacy policy--> ${OUTSIDE_APP}`, 'For you --Search--> Search']);

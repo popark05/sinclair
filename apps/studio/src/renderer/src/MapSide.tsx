@@ -23,7 +23,7 @@ const styles: Record<string, CSSProperties> = {
   excerpt: { background: 'var(--color-neutral)', borderRadius: 'var(--radius-element)', font: '12px/1.5 ui-monospace, "SF Mono", Monaco, Consolas, monospace', overflowWrap: 'anywhere' },
 };
 /** 시작 화면에서 눌러 가는 길이 없는 화면은 어떻게 나왔나 */
-const CAME = { root: '시작 화면', launch: '앱을 켰을 때 바로 나왔어요', outside: '앱 밖에 나갔다가 돌아왔을 때 나왔어요', unknown: '어떻게 왔는지 기록이 없어요' } as const;
+const CAME = { root: '시작 화면', after: '앞 화면 다음에 나왔지만 누른 버튼은 기록에 없어요', launch: '앱을 켰을 때 바로 나왔어요', outside: '앱 밖에 나갔다가 돌아왔을 때 나왔어요', unknown: '어떻게 왔는지 기록이 없어요' } as const;
 type Urls = Readonly<Record<string, string>>;
 
 export function PanelHead({ title, sub, onClose, leading }: { title: string; sub?: string | undefined; onClose?: (() => void) | undefined; leading?: ReactNode }) {
@@ -105,13 +105,13 @@ export interface ScreenDetailProps {
 }
 export function ScreenDetail({ graph, screen: s, image, onClose, onSelect, onProblem, isBusy, onSession, noSession, onExplore, onFlow, test, onTrace }: ScreenDetailProps) {
   const [pointed, setPointed] = useState<string>();
-  const left = untried(s), taps = tapsTo(graph, s.id), moves = movesOf(graph), problems = problemsOn(graph, s.id).map((p) => graph.problems!.indexOf(p));
+  const left = untried(s), taps = tapsTo(graph, s.id), came = s.id === graph.root ? undefined : cameBy(graph, s.id), moves = movesOf(graph), problems = problemsOn(graph, s.id).map((p) => graph.problems!.indexOf(p));
   const named = (id: string): string => { const x = graph.screens.find((y) => y.id === id); return x ? screenName(x) : id === OUTSIDE_APP ? OUTSIDE_NAME : id; };
   const around = [...moves.filter((m) => m.move.from === s.id && m.move.to !== s.id).map((m) => ({ m, sign: '→', other: m.move.to })), ...moves.filter((m) => m.move.to === s.id && m.move.from !== s.id).map((m) => ({ m, sign: '←', other: m.move.from }))];
   const others = (s.titles ?? []).filter((t) => t !== s.title);
   return (
     <>
-      <PanelHead title={s.title || s.id} sub={[`방문 ${s.visits}번`, taps ? `시작에서 ${taps}번 누르면 나와요` : CAME[cameBy(graph, s.id) ?? 'root']].join(' · ')} onClose={onClose} />
+      <PanelHead title={s.title || s.id} sub={[`방문 ${s.visits}번`, came && (came === 'after' || !taps) ? CAME[came] : taps ? `시작에서 ${taps}번 누르면 나와요` : CAME.root].join(' · ')} onClose={onClose} />
       <Stack direction="vertical" gap={2}>
         <Button label="여기서 세션 시작" size="sm" variant="primary" width="100%" isDisabled={isBusy || !!noSession} onClick={onSession} />
         {noSession ? <Text type="supporting" color="secondary">여기서는 시작할 수 없어요: {noSession}</Text> : null}

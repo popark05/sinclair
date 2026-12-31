@@ -19,6 +19,7 @@
 .sm-line-on { stroke: var(--sg-accent); stroke-width: 3; }
 .sm-line-bad { stroke: var(--sg-bad); stroke-width: 2.5; }
 .sm-line-thin { stroke: var(--sg-border); stroke-width: 4; }
+.sm-line-unpressed { stroke-dasharray: 7 6; }
 .sm-arrow { fill: var(--sg-line); } .sm-arrow-on { fill: var(--sg-accent); } .sm-arrow-bad { fill: var(--sg-bad); }
 .sm-line-label { font-size: var(--note); font-weight: 600; fill: var(--sg-accent); paint-order: stroke; stroke: var(--sg-bg); stroke-width: 6px; stroke-linejoin: round; }
 
@@ -70,5 +71,5 @@
 .sm-legend li { display: flex; align-items: center; gap: 6px; }
 .sm-legend .sm-mark { min-width: 18px; height: 18px; padding: 0; font-size: 11px; }
 /* 좁은 자리에서는 설명이 크기 버튼을 가린다 */
-@container (max-width: 700px) { .sm-legend-note { display: none; } }
+@container (max-width: 820px) { .sm-legend-note { display: none; } }
 @container (max-width: 460px) { .sm-legend { display: none; } }
