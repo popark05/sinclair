@@ -22,8 +22,8 @@ function inputFor(e: SeenElement, inputs: NonNullable<AppSettings['inputs']>): s
   return Object.entries(inputs).find(([k]) => k !== 'default' && name.includes(k.toLowerCase()))?.[1] ?? inputs.default ?? 'test';
 }
 
-/** 켜진 버튼 누르기, 빈 칸에 글자 넣기, 스크롤 영역마다 한 번 밀기, 뒤로. find 는 기록할 때 붙인다 */
-export function candidates(view: View, settings: AppSettings = {}): GraphAction[] {
+/** 켜진 버튼 누르기, 빈 칸에 글자 넣기, 스크롤 영역마다 한 번 밀기, 뒤로. find 는 기록할 때 붙인다. readOnly: 글이 담겨 있으면 입력칸으로 보지 않을 모양(signatureOf) */
+export function candidates(view: View, settings: AppSettings = {}, readOnly: ReadonlySet<string> = new Set()): GraphAction[] {
   const avoid = new Set((settings.avoid ?? []).map((a) => a.trim().toLowerCase()));
   const similar = new Map<string, number>();
   const out: GraphAction[] = [];
@@ -37,7 +37,7 @@ export function candidates(view: View, settings: AppSettings = {}): GraphAction[
       if (n <= MAX_SIMILAR) out.push({ id: `tap:${e.key}`, tool: 'tap', label: clip(name), element: e.key });
     }
     // 비밀번호 칸에는 넣지 않는다: 넣은 글자가 기록과 만든 테스트에 남는다. 로그인이 필요한 앱은 로그인해 두고 데이터를 지우지 않은 채 돈다
-    if (e.does.includes('type') && !e.node.states?.secure) {
+    if (e.does.includes('type') && !e.node.states?.secure && !(e.node.value && readOnly.has(signatureOf(e)))) {
       const text = inputFor(e, settings.inputs ?? {});
       if (e.node.value !== text) out.push({ id: `type:${e.key}`, tool: 'type', label: clip(`'${text}' 입력: ${name}`), element: e.key, text: clip(text) });
     }

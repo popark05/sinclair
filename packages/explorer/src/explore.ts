@@ -13,7 +13,7 @@ import {
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, samePage, sameScreenOtherState, tabOf, viewOf, type View } from './view.ts';
+import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, samePage, sameScreenOtherState, signatureOf, tabOf, viewOf, type View } from './view.ts';
 
 const MAX_ACTIONS_PER_SCREEN = 40;
 /** 한 화면에서 잇따라 새것을 못 찾은 조작이 이만큼이면 미뤄 둔다 */
@@ -136,6 +136,8 @@ class Explorer {
   private readonly streak = new Map<string, number>();
   /** 기록된 곳으로 가지 않은 적이 있는 이동 */
   private readonly unreliable = new Set<string>();
+  /** 입력을 거절하고 담긴 글도 그대로인 칸의 모양: 고칠 수 없는 글이다(iOS 의 TextView). 다른 화면의 글이 담긴 같은 모양에는 입력하지 않는다 */
+  private readonly readOnly = new Set<string>();
   /** 앞 화면 앱을 알려 주는 엔진에서, 우리 앱으로 확인된 적이 있는가 */
   private appKnown = false;
   /** 닫아도 떠 있다고 하는 키보드는 다시 닫지 않는다(뒤로 버튼이라 화면을 떠난다) */
@@ -245,7 +247,13 @@ class Explorer {
       this.unreliable.add(pair(current.id, action.id));
       this.log(`[${n}] ${current.id}: '${action.label}' 을(를) 할 수 없어 건너뜀`);
       // 화면에 없던 것이면 보던 그대로다. 기기가 거절했으면 화면이 달라졌을 수 있어 다시 본다
-      return did === 'absent' ? current : (await this.look(current.depth)) ?? this.launch(false);
+      if (did === 'absent') return current;
+      const now = await this.look(current.depth);
+      if (now && action.tool === 'type') {
+        const [was, is] = [before, this.view!].map((v) => v.elements.find((e) => e.key === action.element));
+        if (was?.node.value && was.node.value === is?.node.value) this.readOnly.add(signatureOf(was));
+      }
+      return now ?? this.launch(false);
     }
     const changed = this.seen?.changed, at = Date.now();
     const arrived = await this.look(current.depth + 1, { screen: current, action, before }, action.id === BACK.id ? (this.trail.at(-1) === current.id ? [this.trail.at(-2)] : []) : [...expected]);
@@ -558,7 +566,7 @@ class Explorer {
     screen.depth = Math.min(screen.depth, depth);
     // 볼 때마다 내용이 다를 수 있다(민 목록): 처음 보는 조작을 더한다
     const known = new Set(screen.actions.map((a) => a.id));
-    for (const a of candidates(view, this.o.settings)) {
+    for (const a of candidates(view, this.o.settings, this.readOnly)) {
       if (known.has(a.id) || screen.actions.length >= MAX_ACTIONS_PER_SCREEN) continue;
       screen.actions.push(withFind(view, a));
       this.foundNew = true;
