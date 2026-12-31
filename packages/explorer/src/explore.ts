@@ -117,6 +117,8 @@ export interface ExploreStats {
   /** act 로 한 조작 수 */
   settled: number;
   launches: number;
+  /** 처음 말고, 도중에 앱을 다시 띄우는 데 든 시간 */
+  relaunchMs: number;
   /** 화면이 넘어가거나 멎기를 더 기다린 시간 */
   waitedMs: number;
   /** 누르기 직전에 화면이 바뀌어 누르지 않은 횟수 */
@@ -173,7 +175,7 @@ class Explorer {
   private appKnown = false;
   /** 닫아도 떠 있다고 하는 키보드는 다시 닫지 않는다(뒤로 버튼이라 화면을 떠난다) */
   private keyboardStays = false;
-  private readonly stats: ExploreStats = { ms: 0, steps: 0, settled: 0, launches: 0, waitedMs: 0, moved: 0, rechecked: 0, corrected: 0 };
+  private readonly stats: ExploreStats = { ms: 0, steps: 0, settled: 0, launches: 0, relaunchMs: 0, waitedMs: 0, moved: 0, rechecked: 0, corrected: 0 };
   /** 엔진의 act 가 이 기기에서 된 적이 있는가. 그때만 뒤로 길·다시 해 보기를 쓴다 */
   private fast = false;
   /** act 가 돌려준, 아직 보지 않은 화면 */
@@ -249,6 +251,10 @@ class Explorer {
           if (!relaunched && !this.graph.screens.some((s) => this.open(s)) && this.unpark()) continue;
           // 뒤로 누르면 앱을 나가는 첫 화면이면 다시 띄워도 여기다. 이 화면만 다시 연다: 남은 탭이 다른 화면으로 데려간다
           if (this.fast && !relaunched && this.leaves(current.id) && this.untriedOf(current).length && this.streak.delete(current.id)) continue;
+          // 다시 띄우는 것은 조작 서넛만큼 걸린다. 미뤄 둔 이 화면에 해 보지 않은 탭이나 뒤로가 있으면 그것이 나가는 길이고, 어차피 해 볼 것이다
+          action = this.fast && !relaunched && !this.o.only ? this.wayOut(current) : undefined;
+        }
+        if (!action) {
           if (relaunched) {
             if (this.unpark()) continue; // 미뤄 둔 화면만 남았다
             if (this.suspects.length) { current = await this.recheck(current, maxSteps); relaunched = false; continue; }
@@ -257,7 +263,9 @@ class Explorer {
             return await this.end('done');
           }
           const stuck = current.id;
+          const at = Date.now();
           current = await this.restart();
+          this.stats.relaunchMs += Date.now() - at;
           this.log(`${this.o.only ? '고른 화면으로 다시 감' : '앱을 다시 띄움'}: ${stuck} 에서 더 해 볼 것이 없음, 지금 ${current.id} (${current.title})`);
           relaunched = true;
           continue;
@@ -861,7 +869,10 @@ class Explorer {
       const back = acted && (acted.action.id === BACK.id || isBackLabel(acted.action.label)) ? this.graph.moves.filter((m) => m.to === acted.screen.id).map((m) => m.from) : [];
       // 이름 없는 화살표도 지나온 화면으로 간다. 어느 버튼이 그것인지는 모르니 꽤 닮아야 한다. 탭이 다시 연 화면에서는 지나온 길이 끊겨 있어, 그 화면으로 간 적이 있는 화면도 본다
       const arrow = acted?.action.tool === 'tap' && NAMELESS.has(acted.action.label) ? this.graph.moves.filter((m) => m.to === acted.screen.id).map((m) => m.from) : [];
-      screen = known([...places, ...tab, ...back]).find((s) => this.isSamePlace(view, s, acted?.screen))
+      screen = known([...places, ...tab, ...back]).find((s) => this.isSamePlace(view, s, acted?.screen));
+      // 첫 화면은 여럿일 수 있다(고르기 전과 뒤): 마지막에 뜬 것이 아니라 지금 모습과 가장 닮은 것이다
+      if (screen && !acted && screen.id === this.home) screen = this.closest(view, screen);
+      screen = screen
         ?? (acted?.action.tool === 'tap' ? known([...[...this.trail].reverse(), ...arrow]).find((s) => s !== acted.screen && this.isSamePlace(view, s, acted.screen, LOOK_ALIKE)) : undefined)
         // 이름으로 연 화면은 어디서 열었든 그 이름의 화면이다. 그 사이 여러 주제를 팔로우했으면 버튼의 글자가 많이 다르다
         ?? (named ? this.graph.screens.find((s) => s !== acted!.screen && this.isSamePlace(view, s, undefined) && this.isKin(view, s, LOOK_ALIKE_OTHER_TITLE)) : undefined);
@@ -954,6 +965,12 @@ class Explorer {
     // 떠난 화면도 제목이 같으면(창만 닫힌 것일 수 있다) 더 닮은 쪽이다
     const like = (s: GraphScreen): number => likeness(this.signatures.get(s.id)!, view.signature).labels;
     return like(to) >= alike && (!from?.titles!.includes(view.title) || like(to) > like(from));
+  }
+
+  /** 제목과 고른 탭이 s 와 같은 화면들 가운데 지금 모습과 가장 닮은 것. 똑같이 닮았으면 s */
+  private closest(view: View, s: GraphScreen): GraphScreen {
+    const like = (x: GraphScreen): number => likeness(this.signatures.get(x.id)!, view.signature).labels;
+    return this.graph.screens.filter((x) => this.isSamePlace(view, x, undefined)).reduce((best, x) => (like(x) > like(best) ? x : best), s);
   }
 
   /** 보던 화면인가: 제목이 같고 닮았거나, 있던 것의 일부만 먼저 왔다. 민 목록도 있어 처음 본 모습이 아니라 마지막에 본 모습과 견준다. 따로 적으면 가는 이동이 없는 화면이 된다 */
@@ -1058,6 +1075,13 @@ class Explorer {
 
   /** 믿을 수 있는 아는 길로, 해 볼 것이 남은 가장 가까운 화면을 향한 첫 조작 */
   private towardOpen(start: string): GraphAction | undefined { return this.path(start, (id) => id !== start && this.open(this.screens.get(id)!))?.first; }
+
+  /** 해 보지 않은 조작 가운데 이 화면을 떠날 것: 다른 화면에서 해 볼 것이 남은 쪽으로 데려간 것(탭), 없으면 뒤로 */
+  private wayOut(current: GraphScreen): GraphAction | undefined {
+    const left = this.untriedOf(current);
+    const leads = (a: GraphAction): boolean => this.graph.moves.some((m) => m.action === a.id && m.to !== current.id && m.to !== OUTSIDE_APP && !this.unreliable.has(pair(m.from, m.action)) && (this.open(this.screens.get(m.to)!) || this.towardOpen(m.to) !== undefined));
+    return left.find((a) => a.tool === 'tap' && !isBackLabel(a.label) && !NAMELESS.has(a.label) && leads(a)) ?? left.find((a) => a.id === BACK.id);
+  }
 
   /**
    * 가는 길의 버튼이 지금 없거나 꺼져 있으면, 그것을 켤 만한 조작을 먼저 다시 한다. 다시 띄우면 칸은 비고 고른 것은 풀려 있어, 그러지 않으면 그 뒤의 화면에 다시 갈 수 없다.

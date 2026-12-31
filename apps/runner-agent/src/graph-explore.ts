@@ -163,7 +163,7 @@ export async function graphExplore(argv: string[], env: NodeJS.ProcessEnv, deps:
     if (before) log(`이어서 ${stats.steps}번 함: 화면 ${before.screens} → ${now.screens}개, 해 보지 않은 조작 ${before.untried} → ${now.untried}개`);
     if (now.untried) log(`해 보지 않은 조작 ${now.untried}개${now.outOfReach ? `(그 가운데 ${now.outOfReach}개는 지금 갈 길이 없거나 보이지 않음)` : ''}${now.outOfReach < now.untried ? '. --resume on 으로 이어서 할 수 있다' : ''}`);
     for (const p of graph.problems ?? []) log(problemLine(graph, p));
-    log(`걸린 시간 ${(stats.ms / 1000).toFixed(0)}초, 조작 한 번에 ${(stats.ms / 1000 / Math.max(1, stats.steps)).toFixed(2)}초 · 앱 띄우기 ${stats.launches}번${stats.settled ? ` · 화면이 멎기를 더 기다린 시간 ${(stats.waitedMs / 1000).toFixed(0)}초 · 한 번에 조작하고 보기 ${stats.settled}번, 누르기 전에 화면이 바뀜 ${stats.moved}번, 다시 해 본 이동 ${stats.rechecked}개 가운데 ${stats.corrected}개 고침` : ' · 예전 방식'}`);
+    log(`걸린 시간 ${(stats.ms / 1000).toFixed(0)}초, 조작 한 번에 ${(stats.ms / 1000 / Math.max(1, stats.steps)).toFixed(2)}초 · 앱 띄우기 ${stats.launches}번${stats.settled ? ` · 화면이 멎기를 더 기다린 시간 ${(stats.waitedMs / 1000).toFixed(0)}초 · 한 번에 조작하고 보기 ${stats.settled}번, 누르기 전에 화면이 바뀜 ${stats.moved}번, 다시 해 본 이동 ${stats.rechecked}개 가운데 ${stats.corrected}개 고침` : ' · 예전 방식'}${stats.relaunchMs ? ` · 도중에 앱을 다시 띄우는 데 ${(stats.relaunchMs / 1000).toFixed(0)}초` : ''}`);
     return endedBy === 'stopped' ? EXIT.cancelled : endedBy === 'system-alert' ? EXIT.blocked : EXIT.ok;
   } catch (err) {
     if (err instanceof ModelConfigError) throw err;
