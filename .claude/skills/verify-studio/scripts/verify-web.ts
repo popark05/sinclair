@@ -106,6 +106,8 @@ async function main(): Promise<void> {
   const screen = win.getByRole('img', { name: /^실시간 화면 Chromium/ });
   await screen.waitFor({ timeout: 30_000 });
   const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
+  // 세션은 지도 탭의 옆 칸에 있다
+  const openSession = async (): Promise<void> => { await tab('지도'); const open = win.getByRole('button', { name: '새 세션', exact: true }); if (!(await win.getByLabel('목표').isVisible())) await open.click(); };
   await tab('테스트'); // Inspector 는 테스트 탭에서만 보인다(고른 노드는 탭을 옮겨도 남는다)
   await win.waitForFunction(() => document.querySelector('section[aria-label="Inspector"]')?.textContent?.includes('로그인'), undefined, { timeout: 30_000 });
   /** canvas 가 실제로 그렸는지: 크기와 칠해진 픽셀 수, 내용 지문 */
@@ -162,7 +164,7 @@ async function main(): Promise<void> {
   const t = await candidates.innerText();
   check('트리 검색 → 노드 선택 → 역할+이름 locator', /getByRole\('button', \{ name: '로그인'/.test(t), t.split('\n')[0]);
 
-  await tab('세션');
+  await openSession();
 
   // ───────────── 에이전트 세션: 처음부터 = 그 URL 을 새 탭으로 ─────────────
   const ready = win.getByText(/^AI 연결됨/);
@@ -179,6 +181,7 @@ async function main(): Promise<void> {
   check('세션 성공(턴 타임라인 + 결과)', resultText.startsWith('성공'), `${resultText.replace(/\s+/g, ' ').slice(0, 100)} | 턴: ${turns.map((s) => s.split('\n')[0]).join(' / ')}`);
   await shot('02-session');
 
+  await win.getByRole('button', { name: '지금 화면 확인하기' }).click();
   await win.getByPlaceholder(/지금 화면이 어때야 하나요/).fill(statement);
   await win.getByRole('button', { name: '화면 확인', exact: true }).click();
   const judged = win.getByRole('list', { name: '확인한 것' }).getByRole('listitem').first();
@@ -188,7 +191,7 @@ async function main(): Promise<void> {
   await win.getByText('화면 트리', { exact: true }).first().click();
   await win.getByPlaceholder('역할·이름·testId').fill('환영');
   await win.locator('section[aria-label="Inspector"]').getByText(/heading "환영합니다"/).first().click();
-  await tab('세션');
+  await openSession();
   await win.getByRole('button', { name: '요소 확인' }).click();
   const elementItem = win.getByRole('list', { name: '확인한 것' }).getByRole('listitem').nth(1);
   await elementItem.waitFor({ timeout: 15_000 });

@@ -20,7 +20,7 @@ export interface ExplorationDeps {
   /** 새 화면을 다시 읽기까지 ms(테스트용) */
   settleMs?: number;
 }
-export interface ExplorationStart { deviceId: string; app: string; steps: number; avoid: string[]; graphsDir: string; /** 이 그래프에 이어서. 같은 폴더를 고쳐 쓴다 */ resume?: string }
+export interface ExplorationStart { deviceId: string; app: string; steps: number; avoid: string[]; graphsDir: string; /** 이 그래프에 이어서. 같은 폴더를 고쳐 쓴다 */ resume?: string; /** 이 화면에서 안 눌러 본 것만 */ only?: string }
 
 const PLATFORMS: readonly string[] = ['android', 'ios', 'web'] satisfies GraphPlatform[];
 const two = (n: number): string => String(n).padStart(2, '0');
@@ -44,6 +44,7 @@ export function createExplorationManager(deps: ExplorationDeps) {
         const prior = input.resume === undefined ? undefined : await readGraphDir(path.join(input.graphsDir, input.resume));
         const why = prior && whyNotResume(prior, { platform: platform as GraphPlatform, app: input.app, steps: input.steps });
         if (why) throw new Error(`이어서 할 수 없음: ${why}`);
+        if (input.only !== undefined && !prior?.screens.some((s) => s.id === input.only)) throw new Error(`지도에 없는 화면: ${input.only}`);
         const engine = await deps.engineFor(input.deviceId);
         const exploreId = input.resume ?? newExploreId();
         const dir = path.join(input.graphsDir, exploreId);
@@ -68,7 +69,7 @@ export function createExplorationManager(deps: ExplorationDeps) {
     let end: ExploreEvent;
     try {
       const { graph, endedBy, detail } = await exploreApp({
-        engine, platform, app: input.app, maxSteps: input.steps, signal, settings: { avoid: input.avoid }, ...(prior ? { resume: prior } : {}),
+        engine, platform, app: input.app, maxSteps: input.steps, signal, settings: { avoid: input.avoid }, ...(prior ? { resume: prior } : {}), ...(input.only !== undefined ? { only: input.only } : {}),
         ...(deps.mask ? { mask: deps.mask } : {}),
         ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}),
         log: (line) => deps.emit(exploreId, { type: 'log', line }),

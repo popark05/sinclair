@@ -40,19 +40,19 @@ describe('탭의 점과 아래 상태 줄', () => {
     render(<Workspace api={{
       ...api({ state: 'ready' }), listDevices: async () => [{ id: 'DEVICE0001', platform: 'android', model: '예시폰', osVersion: '16', state: 'device' }], snapshot: async () => { throw new Error('없음'); },
       onEvent: (cb: (e: StudioEvent) => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; }, onCommand: (cb: (c: string) => void) => { const old = command as undefined | typeof command; command = (c) => { old?.(c); cb(c); }; return () => {}; },
-      graphs: { list: async () => [], explore: async () => ({ exploreId: 'e1' }), stop: async () => {} },
+      recordings: { list: async () => [] }, graphs: { list: async () => [], load: async () => { throw new Error('아직 없음'); }, explore: async () => ({ exploreId: 'e1' }), stop: async () => {} },
     } as unknown as StudioApi} />);
     const bar = await screen.findByRole('region', { name: '상태' });
     await waitFor(() => expect(bar.textContent).toMatch(/예시폰.*연결됨/));
-    await act(async () => { command('tab:explore'); });
+    await act(async () => { command('tab:map'); });
     fireEvent.change(screen.getByRole('textbox', { name: '앱 id' }), { target: { value: 'com.example.shop' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '탐색 시작' })); });
-    await act(async () => { command('tab:session'); });
+    await act(async () => { command('tab:recordings'); });
     await act(async () => { push({ kind: 'explore', exploreId: 'e1', payload: { type: 'progress', steps: 3, screens: 2, moves: 1 } }); });
     expect(bar.textContent).toMatch(/탐색 · 탐색.*화면 2개/);
-    expect(screen.getAllByRole('img', { name: '실행 중' }).length).toBe(2); // 탐색 탭 이름 옆과 상태 줄의 점
-    await act(async () => { fireEvent.click(within(bar).getByRole('button', { name: '탐색 탭으로 이동' })); });
-    expect(screen.getByRole('region', { name: '탐색' })).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: '실행 중' }).length).toBe(2); // 지도 탭 이름 옆과 상태 줄의 점
+    await act(async () => { fireEvent.click(within(bar).getByRole('button', { name: '지도 탭으로 이동' })); });
+    expect(screen.getByRole('region', { name: '지도' })).toBeTruthy();
     await act(async () => { push({ kind: 'explore', exploreId: 'e1', payload: { type: 'done', endedBy: 'done', steps: 3, screens: 2, moves: 1 } }); });
     expect(bar.textContent).toMatch(/대기 중/); // 보고 있던 탭에서 끝난 일은 남겨 두지 않는다
   });
@@ -74,21 +74,23 @@ describe('Inspector 가 보이는 탭', () => {
   const inspector = () => screen.queryByRole('region', { name: 'Inspector' });
   const tab = (name: string) => act(async () => { fireEvent.click(screen.getAllByText(name)[0]!); });
 
-  it('테스트 탭에서만 보이고 세션·녹화·탐색·그래프 탭에서는 없다', async () => {
+  it('테스트 탭에서만 보이고 지도·녹화 탭에서는 없다', async () => {
     render(<Workspace api={full()} />);
-    await screen.findByRole('region', { name: '세션' });
-    for (const name of ['세션', '녹화', '탐색', '그래프', '트레이스']) { await tab(name); expect(inspector(), name).toBeNull(); }
+    await screen.findByRole('region', { name: '지도' });
+    for (const name of ['지도', '녹화', '트레이스']) { await tab(name); expect(inspector(), name).toBeNull(); }
     await tab('테스트');
     expect(await within(inspector()!).findByText('button "결제하기"')).toBeTruthy();
   });
 
-  it('테스트 탭의 트리에서 고른 노드는 세션 탭의 요소 확인 대상으로 남는다', async () => {
+  it('테스트 탭의 트리에서 고른 노드는 세션의 요소 확인 대상으로 남는다', async () => {
     render(<Workspace api={full()} />);
-    await screen.findByText(/기기 화면에서 요소를 누르면/);
+    await screen.findByRole('region', { name: '지도' });
     await tab('테스트');
     fireEvent.click(await within(inspector()!).findByText('button "결제하기"'));
-    await tab('세션');
+    await tab('지도');
     expect(inspector()).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '새 세션' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '지금 화면 확인하기' })); });
     expect((await screen.findByRole('region', { name: '요소 확인' })).textContent).toMatch(/getByRole\('button', \{ name: '결제하기'/);
   });
 
@@ -114,7 +116,7 @@ describe('Inspector 가 보이는 탭', () => {
     await act(async () => { fireEvent.doubleClick(screen.getByRole('separator', { name: 'Inspector 크기 조절' })); });
     expect(inspector()).toBeNull();
     expect(reopen()).toBeTruthy();
-    await tab('세션');
+    await tab('지도');
     expect(reopen()).toBeNull();
     await tab('테스트');
     await act(async () => { fireEvent.click(reopen()!); });

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { whyNotResume } from '@sinclair/explorer';
-import { countsOf, readScreenGraph } from '@sinclair/screen-graph';
+import { countsOf, graphId, readScreenGraph } from '@sinclair/screen-graph';
 import type { ScreenGraph } from '@sinclair/protocol';
 import type { GraphLoad, GraphShotView, GraphSummaryView } from '../shared/studio-ipc.ts';
 
@@ -26,7 +26,7 @@ export async function readGraphDir(dir: string): Promise<ScreenGraph> {
 }
 const summaryOf = (id: string, g: ScreenGraph, at: string): GraphSummaryView => {
   const { screens, moves, untried, outOfReach } = countsOf(g), { platform, id: appId } = g.app;
-  return { id, app: g.app.name ?? appId ?? id, platform, screens, moves, steps: g.steps, at, ...(appId && !whyNotResume(g, { platform, app: appId }) ? { resume: { appId, untried, outOfReach } } : {}) };
+  return { id, graphId: graphId(g), app: g.app.name ?? appId ?? id, platform, screens, moves, steps: g.steps, at, ...(appId && !whyNotResume(g, { platform, app: appId }) ? { resume: { appId, untried, outOfReach } } : {}) };
 };
 
 /** 그래프 폴더 안의 파일. 없거나 너무 크면 undefined. 형식 검사가 상대 경로만 받지만, 링크로 폴더 밖을 가리킬 수도 있다 */
@@ -55,7 +55,7 @@ export function createGraphReader() {
       const handle = randomUUID();
       opened.set(handle, { dir, graph, shots: new Map(graph.screens.flatMap((s) => (s.screenshot ? [[s.id, s.screenshot]] : []))) });
       while (opened.size > GRAPH_HANDLES) opened.delete(opened.keys().next().value!);
-      return { handle, graph };
+      return { handle, graphId: graphId(graph), graph };
     },
     /** 연 그래프. 손잡이가 오래됐으면 던진다 */
     graph(handle: string): ScreenGraph {

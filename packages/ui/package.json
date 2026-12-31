@@ -14,7 +14,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./screen-graph.css": "./src/screen-graph/screen-graph.css"
+    "./screen-graph.css": "./src/screen-graph/screen-graph.css",
+    "./screen-map.css": "./src/screen-graph/screen-map.css"
   },
   "peerDependencies": {
     "react": "19.1.1"

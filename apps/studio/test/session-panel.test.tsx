@@ -140,22 +140,22 @@ describe('SessionPanel', () => {
     expect(screen.getByText(/웹 콘솔에서 열었어요 · Console · 로그인 @smoke/)).toBeTruthy();
   });
 
-  it('지나간 화면을 이은 지도를 한 줄로 알리고, 누르면 그 지도를 연다. 잇지 못했으면 까닭을 말한다', async () => {
+  it('지나간 화면을 이은 지도를 한 줄로 알리고, 누르면 세션이 간 순서만 본다. 잇지 못했으면 까닭을 말한다', async () => {
     const opened: string[] = [];
-    const { push } = setup({}, 'SER1', undefined, { onOpenGraph: (id: string) => opened.push(id) } as never);
+    const { push } = setup({}, 'SER1', undefined, { onShowPath: (m: { graph: string }) => opened.push(m.graph) } as never);
     const run = async (map: SessionResult['map']): Promise<string> => {
       fireEvent.change(await screen.findByRole('textbox', { name: '목표' }), { target: { value: '검색' } });
       await act(async () => { screen.getByRole('button', { name: '실행' }).click(); });
       await push({ type: 'done', result: { ok: true, turns: 1, modelCalls: 1, ...(map ? { map } : {}) } });
       return screen.getByRole('status', { name: '세션 결과' }).textContent!;
     };
-    expect(await run({ graph: 'g1', isNew: false, passed: 4, screens: 2, moves: 3, problems: 1 })).toContain('지나간 화면 4개를 이 앱의 지도에 이었어요 · 새 화면 2개 · 오류 표시 1개');
-    fireEvent.click(screen.getByRole('button', { name: '지도 보기' }));
+    expect(await run({ graph: 'g1', isNew: false, passed: 4, path: [10, 14], screens: 2, moves: 3, problems: 1 })).toContain('지나간 화면 4개를 이 앱의 지도에 이었어요 · 새 화면 2개 · 오류 표시 1개');
+    fireEvent.click(screen.getByRole('button', { name: '이 순서만 보기' }));
     expect(opened).toEqual(['g1']);
-    expect(await run({ graph: 'g2', isNew: true, passed: 3, screens: 3, moves: 2, problems: 0 })).toContain('지나간 화면 3개로 이 앱의 지도를 만들었어요지도 보기');
+    expect(await run({ graph: 'g2', isNew: true, passed: 3, path: [0, 3], screens: 3, moves: 2, problems: 0 })).toContain('지나간 화면 3개로 이 앱의 지도를 만들었어요이 순서만 보기');
     expect(await run({ failed: '공간이 없음' })).toContain('지나간 화면을 지도에 잇지 못했어요 · 공간이 없음');
     expect(await run(undefined)).not.toContain('지도');
-    expect(screen.queryByRole('button', { name: '지도 보기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '이 순서만 보기' })).toBeNull();
   });
 
   it('도는 동안 지금 단계를, 끝나면 결과를 알리고(탭의 점·상태 줄), 코드는 눌러야 펼친다', async () => {

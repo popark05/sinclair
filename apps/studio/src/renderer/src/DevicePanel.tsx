@@ -2,12 +2,13 @@
 // 웹 기기(studio-web 02)는 위에 주소 칸, 홈 대신 '처음 페이지'(드래그는 작업 프로세스에서 스크롤).
 // 라이브 화면은 미디어라 astryx 컴포넌트가 아닌 <img>(object-fit: contain)를 쓴다 — 좌표 변환은 device-coords.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
-import { Stack } from '@astryxdesign/core/Layout';
+import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Icon } from '@astryxdesign/core/Icon';
-import { DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+import { ChevronDoubleLeftIcon, DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { WEB_DEVICE_ID, type StudioApi, type StudioKey, type StudioSnapshot } from '../../shared/studio-ipc.ts';
@@ -28,10 +29,11 @@ export const addressOf = (text: string): string => { const t = text.trim(); retu
 const KEY_MAP: Record<string, StudioKey> = { Enter: 'enter', Backspace: 'backspace', Escape: 'escape', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
 const styles: Record<string, CSSProperties> = {
-  panel: { padding: 'var(--spacing-4)', height: '100%' },
+  panel: { padding: 'var(--spacing-3) var(--spacing-4)', height: '100%' },
   // 너비도 채운다: 가로 화면(웹 1280×800)은 너비가 한계라, 줄어든 틀이면 그림이 패널의 일부로만 그려졌다(세로 폰은 높이가 한계라 안 보였다)
   frame: { position: 'relative', flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch' },
   screen: { width: '100%', height: '100%', objectFit: 'contain', touchAction: 'none', cursor: 'pointer', outlineOffset: 2, display: 'block' },
+  keep: { flexShrink: 0 },
   highlight: HIGHLIGHT_BOX,
 };
 
@@ -41,7 +43,7 @@ const USE_TEXT: Record<DeviceUse, [string, string]> = {
   session: ['세션이 이 기기를 쓰고 있어요', '화면은 한 단계가 끝날 때마다 바뀌어요'],
   tests: ['테스트가 이 기기를 쓰고 있어요', '화면은 테스트가 멈추거나 끝나면 바뀌어요'],
   recordings: ['녹화를 재생하고 있어요', '화면은 재생이 끝나면 바뀌어요'],
-  explore: ['탐색이 이 기기를 쓰고 있어요', '화면은 탐색이 끝나면 바뀌어요'],
+  explore: ['탐색이 이 기기를 쓰고 있어요', '지금 화면은 지도에 파란 테두리로 보여요'],
 };
 
 export interface DevicePanelProps {
@@ -63,11 +65,13 @@ export interface DevicePanelProps {
   inUse?: boolean;
   /** 실시간 화면이 켜지고 꺼질 때(live-stream 04 — 그동안 트리 폴링을 늦춘다) */
   onLiveChange?: (on: boolean) => void;
+  /** 패널을 접는다. 없으면 접는 버튼이 없다 */
+  onCollapse?: () => void;
   /** 재생기(테스트에서 바꿔 끼운다). 기본 WebCodecs 재생기 */
   livePlayer?: (o: LivePlayerOptions) => { stop(): void; done: Promise<void> };
 }
 
-export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, error, selectedRef, onSelectNode, usedBy, inUse, onLiveChange, livePlayer }: DevicePanelProps) {
+export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, error, selectedRef, onSelectNode, usedBy, inUse, onLiveChange, onCollapse, livePlayer }: DevicePanelProps) {
   const img = useRef<HTMLImageElement>(null);
   // 실시간 화면(live-stream 04): 설정이 오면 canvas 로 그린다. 좌표·하이라이트는 설정의 기기 크기로(영상이 줄어 있어도). 끊기면 스냅샷으로
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -205,7 +209,10 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
   return (
     <Stack as="section" aria-label="기기" direction="vertical" gap={3} style={styles.panel}>
       <Stack direction="vertical" gap={1}>
-        <Heading level={2} maxLines={1}>기기</Heading>
+        <Stack direction="horizontal" gap={2} vAlign="center">
+          <StackItem size="fill"><Heading level={2} maxLines={1}>기기</Heading></StackItem>
+          {onCollapse ? <IconButton label="기기 패널 접기" tooltip="기기 패널 접기" size="sm" variant="ghost" icon={<Icon icon={ChevronDoubleLeftIcon} size="sm" />} onClick={onCollapse} /> : null}
+        </Stack>
         {deviceLabel ? <Text type="supporting" color="secondary" maxLines={1}>{deviceLabel}</Text> : null}
         {inUse ? <Text type="supporting" color="secondary" maxLines={2}>다른 테스트 실행이 이 기기를 쓰고 있어요{live ? '' : '. 화면은 10초마다 바뀌어요'}</Text> : null}
         {usedBy ? <Text type="supporting" color="secondary" maxLines={3}>{USE_TEXT[usedBy][0]}{live ? '' : `. ${USE_TEXT[usedBy][1]}`}</Text> : null}
@@ -215,7 +222,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
           <TextInput label="주소" isLabelHidden size="sm" placeholder="https://… 넣고 Enter" value={address}
             onChange={(v) => { editing.current = true; setAddress(v); }}
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }} />
-          <Button label="이동" size="sm" variant="secondary" isDisabled={!address.trim()} onClick={go} />
+          <Button label="이동" size="sm" variant="secondary" style={styles.keep} isDisabled={!address.trim()} onClick={go} />
         </Stack>
       ) : null}
       {live || snapshot ? (

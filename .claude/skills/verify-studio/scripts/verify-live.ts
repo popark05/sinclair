@@ -57,7 +57,9 @@ async function main(): Promise<void> {
     win = await e.firstWindow();
   }
   try {
-    await win.getByText('직접 연결됨', { exact: true }).waitFor({ timeout: 60_000 });
+    await win.getByRole('region', { name: '상태' }).getByText(/연결됨$/).waitFor({ timeout: 60_000 });
+    await win.getByRole('button', { name: '새로 고침' }).hover(); // 연결 방식은 '새로 고침' 의 도움말에 있다
+    await win.getByText(/직접 연결됨$/).first().waitFor({ timeout: 10_000 });
     // Android 기기 고르기(툴바 라벨은 모델·끝 4자리)
     const combo = win.getByRole('combobox', { name: '기기' });
     await combo.click();

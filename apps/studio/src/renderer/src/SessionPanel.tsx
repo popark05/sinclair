@@ -10,7 +10,7 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
 import { Selector } from '@astryxdesign/core/Selector';
-import { isStartApp, SECRET_NAME_RE, type AgentStatus, type Judgment, type SessionResult, type StudioApi, type TurnView } from '../../shared/studio-ipc.ts';
+import { isStartApp, SECRET_NAME_RE, type AgentStatus, type Judgment, type SessionMapView, type SessionResult, type StudioApi, type TurnView } from '../../shared/studio-ipc.ts';
 import { EXPECT_MATCHERS, expectCode, locatorCode, type ExpectMatcher, type JudgeQuery } from '../../shared/expect-judge.ts';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -20,7 +20,7 @@ import { explain, ProblemBanner, type Problem } from './problem.tsx';
 import { stepText } from './step-text.ts';
 import { useCommands } from './useCommands.ts';
 import { ExportPanel } from './ExportPanel.tsx';
-import type { SessionStart } from './GraphPanel.tsx';
+import type { SessionStart } from './map-model.ts';
 
 export interface SessionRecord { goal: string; turns: TurnView[]; /** 단계마다 걸린 ms(화면에 보이는 용도) */ took?: number[]; /** 전체 걸린 초 */ seconds?: number; startedAt?: number; result?: SessionResult; judgments: Judgment[] }
 /** 요소 판정의 대상(Inspector·화면에서 고른 노드의, 그 화면에서 하나로 정해지는 첫 locator 후보) */
@@ -30,9 +30,8 @@ export interface JudgeTarget { query: JudgeQuery; code: string; text?: string; v
 export const judgmentText = (j: Judgment): string => (j.kind === 'expect' ? `${j.pass ? '맞아요' : '달라요'} · ${expectCode(locatorCode(j.query), j.matcher, j.expected)}` : `${j.pass ? '맞아요' : '달라요'} · ${j.statement}`);
 
 const styles: Record<string, CSSProperties> = {
-  // 높이를 채우지 않는다: 채우면 아래 칸(코드 내보내기 등)이 길어질 때 단계 목록이 0px 로 눌렸다. 넘치면 탭이 스크롤한다
-  panel: { padding: 'var(--spacing-4)' },
   row: { alignItems: 'center' },
+  keep: { flexShrink: 0 },
   options: { paddingTop: 'var(--spacing-2)' },
 };
 
@@ -66,21 +65,27 @@ export interface SessionPanelProps {
   deviceLabel?: string;
   /** Console 의 열기 요청(studio-console 06): 목표를 채우고 출처를 보인다(실행은 사람이). nonce 가 바뀔 때마다 */
   goalRequest?: { goal: string; label: string; nonce: number };
-  /** 그래프 탭에서 고른 화면(studio-graph 06): 실행하면 그 화면까지 간 뒤 목표를 시작한다 */
+  /** 지도에서 고른 화면(studio-graph 06): 실행하면 그 화면까지 간 뒤 목표를 시작한다 */
   startFrom?: SessionStart;
   onClearStart?: () => void;
   /** 탭의 점과 아래 상태 줄 */
   onActivity?: (a: Activity | undefined) => void;
   /** 보이는 탭인가(메뉴·단축키) */
   active?: boolean;
+  /** 옆 칸의 맨 앞에 있는가: 가려져 있으면 메뉴·단축키의 '실행' 은 받지 않는다('중지' 는 받는다) */
+  isFront?: boolean;
+  /** 탐색이 이 기기를 쓰는 중 */
+  isExploring?: boolean;
   onOpenSettings?: () => void;
-  /** 지나간 화면을 이은 지도를 그래프 탭에서 연다 */
-  onOpenGraph?: (id: string) => void;
+  /** 지나간 화면을 지도에 이었다. 연 지도를 다시 읽는다 */
+  onMapped?: (map: SessionMapView) => void;
+  /** 세션이 간 순서만 지도에서 본다 */
+  onShowPath?: (map: SessionMapView) => void;
   /** 저장한 테스트를 테스트 탭에서 연다 */
   onOpenTest?: (file: string) => void;
 }
 
-export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, onOpenSettings, onOpenTest, onOpenGraph }: SessionPanelProps) {
+export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, isFront = true, isExploring, onOpenSettings, onOpenTest, onMapped, onShowPath }: SessionPanelProps) {
   const [matcher, setMatcher] = useState<ExpectMatcher>('visible');
   const [expected, setExpected] = useState('');
   // 대상이 바뀌면 값 칸을 그 노드의 글자·값으로 채운다(글자·값 검사의 출발점)
@@ -90,6 +95,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   // 비밀값(agent-secrets 03): 값은 이 화면의 메모리에만(저장하지 않는다), 목록에는 이름만. 실행할 때 작업 프로세스로 넘긴다
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
   const [secretName, setSecretName] = useState('');
   const [secretValue, setSecretValue] = useState('');
   const [openedFrom, setOpenedFrom] = useState('');
@@ -129,8 +135,8 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
     });
     if (p.type === 'turn') { turnAt.current = at; onTurn?.(); }
     if (p.type === 'done' && p.result.blocked?.secret) { setSecretName(p.result.blocked.secret); setOptionsOpen(true); }
-    if (p.type === 'done') { current.current = undefined; setSessionId(undefined); }
-  }), [api, onRecord, onTurn]);
+    if (p.type === 'done') { current.current = undefined; setSessionId(undefined); if (p.result.map && 'graph' in p.result.map) onMapped?.(p.result.map); }
+  }), [api, onRecord, onTurn, onMapped]);
 
   const running = sessionId !== undefined;
   const elapsed = useElapsed(running);
@@ -142,7 +148,8 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
   useEffect(() => { onBusyChange?.(running); }, [running, onBusyChange]);
   const canRestart = !!appId && isStartApp(appId);
   const restartApp = !startFrom && canRestart && fresh ? appId : undefined;
-  const canRun = !!deviceId && !!status?.ready && !!goal.trim() && !running && !deviceInUse;
+  const isTaken = !!deviceInUse || !!isExploring;
+  const canRun = !!deviceId && !!status?.ready && !!goal.trim() && !running && !isTaken;
   const addSecret = (): void => {
     const name = secretName.trim();
     if (!SECRET_NAME_RE.test(name)) { setProblem({ title: '비밀값 이름은 영어 대문자로 시작하고 대문자, 숫자, 밑줄(_)만 쓸 수 있어요. 예: SIMPLE_PIN' }); return; }
@@ -167,7 +174,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
       setSessionId(id);
     } catch (err) { setRecord(undefined); setProblem({ title: '세션을 시작하지 못했어요', error: err }); }
   };
-  useCommands(api, active !== false, { run: () => { if (canRun) void run(); }, stop: () => { if (sessionId) void api.stopSession(sessionId); } });
+  useCommands(api, active !== false, { run: () => { if (canRun && isFront) void run(); }, stop: () => { if (sessionId) void api.stopSession(sessionId); } });
   const judge = async (): Promise<void> => {
     const st = statement.trim();
     if (!st || !deviceId) return;
@@ -188,18 +195,18 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
     } catch (err) { setProblem({ title: '지금 화면을 확인하지 못했어요', error: err }); }
   };
 
-  const why = !deviceId ? '위에서 기기를 골라 주세요' : deviceInUse ? '다른 테스트 실행이 이 기기를 쓰고 있어요. 끝나면 실행할 수 있어요' : undefined;
+  const why = !deviceId ? '위에서 기기를 골라 주세요' : deviceInUse ? '다른 테스트 실행이 이 기기를 쓰고 있어요. 끝나면 실행할 수 있어요' : isExploring ? '탐색이 이 기기를 쓰고 있어요. 끝나거나 중지하면 실행할 수 있어요' : undefined;
   return (
-    <Stack as="section" aria-label="세션" direction="vertical" gap={3} style={styles.panel}>
+    <Stack as="section" aria-label="세션" direction="vertical" gap={3}>
       {openedFrom ? <Text type="supporting" color="secondary">웹 콘솔에서 열었어요 · {openedFrom}. 목표를 확인하고 실행해 주세요</Text> : null}
-      <TextArea label="목표" value={goal} onChange={(v) => setGoal(v)} rows={2} placeholder='예: YouTube 앱에서 "florence guerin 영화" 를 검색해 결과 목록을 연다' />
+      <TextArea label="목표" value={goal} onChange={(v) => setGoal(v)} rows={3} placeholder='예: YouTube 앱에서 "florence guerin 영화" 를 검색해 결과 목록을 연다' />
       {startFrom ? (
         <Stack as="section" aria-label="시작할 화면" direction="horizontal" gap={2}>
           <StackItem size="fill">
-            <Text>시작할 화면: {startFrom.title}</Text>
-            <Text type="supporting" color="secondary">{startFrom.appName} 앱을 다시 켜고 {startFrom.route.length ? `${startFrom.route.join(' → ')} 순서로 눌러 그 화면까지 간 뒤` : '그 화면이 보이면'} 목표를 시작해요</Text>
+            <Text display="block">시작할 화면: {startFrom.title}</Text>
+            <Text type="supporting" color="secondary" display="block">{startFrom.appName} 앱을 다시 켜고 {startFrom.route.length ? `${startFrom.route.join(' → ')} 순서로 눌러 그 화면까지 간 뒤` : '그 화면이 보이면'} 목표를 시작해요</Text>
           </StackItem>
-          <Button label="빼기" aria-label="시작할 화면 빼기" size="sm" variant="ghost" isDisabled={running} onClick={() => onClearStart?.()} />
+          <Button label="빼기" style={styles.keep} aria-label="시작할 화면 빼기" size="sm" variant="ghost" isDisabled={running} onClick={() => onClearStart?.()} />
         </Stack>
       ) : null}
       {/* 가끔 바꾸는 것은 접어 두고, 지금 값은 줄에 보인다. 비밀값을 넣어야 하면 스스로 펼친다 */}
@@ -213,7 +220,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
             isDisabled={!canRestart || running}
           />}
           <Stack as="section" aria-label="비밀값 칸" direction="vertical" gap={1}>
-            <Stack direction="horizontal" gap={2}>
+            <Stack direction="vertical" gap={2}>
               <TextInput label="비밀값 이름" isLabelHidden size="sm" placeholder="비밀값 이름 (예: SIMPLE_PIN)" value={secretName} onChange={(v) => setSecretName(v.toUpperCase())} />
               <TextInput label="비밀값 값" isLabelHidden size="sm" type="password" placeholder="값 (저장하지 않아요)" value={secretValue} onChange={(v) => setSecretValue(v)} />
               <Button label="비밀값 추가" size="sm" variant="secondary" isDisabled={!secretName.trim() || !secretValue || running} onClick={addSecret} />
@@ -240,7 +247,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
           {record.result?.map ? (
             <Stack direction="horizontal" gap={2} style={styles.row}>
               <StackItem size="fill"><Text type="supporting" color="secondary">{mapText(record.result.map)}</Text></StackItem>
-              {'graph' in record.result.map && onOpenGraph ? <Button label="지도 보기" size="sm" variant="ghost" onClick={() => { const m = record.result!.map!; if ('graph' in m) onOpenGraph(m.graph); }} /> : null}
+              {'graph' in record.result.map && record.result.map.path[1] > record.result.map.path[0] && onShowPath ? <Button label="이 순서만 보기" size="sm" variant="secondary" style={styles.keep} onClick={() => { const m = record.result!.map!; if ('graph' in m) onShowPath(m); }} /> : null}
             </Stack>
           ) : null}
         </Stack>
@@ -257,22 +264,26 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
           {running ? <ListItem startContent={<OutcomeIcon outcome="running" />} label={walk ? '시작할 화면으로 가고 있어요' : '다음에 할 일을 정하고 있어요'} /> : null}
         </List>
       ) : null}
-      <Stack direction="horizontal" gap={2}>
-        <StackItem size="fill">
-          <TextInput label="확인할 문장" isLabelHidden size="sm" width="100%" placeholder="지금 화면이 어때야 하나요? 예: 검색 결과 목록이 열려 있다" value={statement} onChange={(v) => setStatement(v)} />
-        </StackItem>
-        <Button label="화면 확인" size="sm" variant="secondary" isDisabled={!deviceId || !status?.ready || running || !!deviceInUse || !statement.trim()} onClick={() => void judge()} />
-      </Stack>
-      {target ? (
-        <Stack as="section" aria-label="요소 확인" direction="vertical" gap={1}>
-          <Text type="supporting" color="secondary" maxLines={2}>고른 요소: {target.code}</Text>
+      <Collapsible isOpen={checkOpen} onOpenChange={setCheckOpen} trigger={<Text weight="semibold">지금 화면 확인하기</Text>}>
+        <Stack direction="vertical" gap={2} style={styles.options}>
           <Stack direction="horizontal" gap={2}>
-            <Selector label="검사 종류" isLabelHidden size="sm" variant="secondary" options={Object.entries(EXPECT_MATCHERS).map(([value, m]) => ({ value, label: m.label }))} value={matcher} onChange={(v) => { if (v) setMatcher(v as ExpectMatcher); }} />
-            {needsValue ? <StackItem size="fill"><TextInput label="기대하는 값" isLabelHidden size="sm" width="100%" placeholder="기대하는 글자나 값" value={expected} onChange={(v) => setExpected(v)} /></StackItem> : null}
-            <Button label="요소 확인" size="sm" variant="secondary" isDisabled={!deviceId || running || !!deviceInUse} onClick={() => void judgeElement()} />
+            <StackItem size="fill">
+              <TextInput label="확인할 문장" isLabelHidden size="sm" width="100%" placeholder="지금 화면이 어때야 하나요? 예: 검색 결과 목록이 열려 있다" value={statement} onChange={(v) => setStatement(v)} />
+            </StackItem>
+            <Button label="화면 확인" size="sm" variant="secondary" isDisabled={!deviceId || !status?.ready || running || isTaken || !statement.trim()} onClick={() => void judge()} />
           </Stack>
+          {target ? (
+            <Stack as="section" aria-label="요소 확인" direction="vertical" gap={1}>
+              <Text type="supporting" color="secondary" maxLines={2}>고른 요소: {target.code}</Text>
+              <Stack direction="horizontal" gap={2}>
+                <Selector label="검사 종류" isLabelHidden size="sm" variant="secondary" options={Object.entries(EXPECT_MATCHERS).map(([value, m]) => ({ value, label: m.label }))} value={matcher} onChange={(v) => { if (v) setMatcher(v as ExpectMatcher); }} />
+                {needsValue ? <StackItem size="fill"><TextInput label="기대하는 값" isLabelHidden size="sm" width="100%" placeholder="기대하는 글자나 값" value={expected} onChange={(v) => setExpected(v)} /></StackItem> : null}
+                <Button label="요소 확인" size="sm" variant="secondary" isDisabled={!deviceId || running || isTaken} onClick={() => void judgeElement()} />
+              </Stack>
+            </Stack>
+          ) : <Text type="supporting" color="secondary">기기 화면에서 요소를 누르면 그 요소의 글자나 값도 AI 없이 확인할 수 있어요</Text>}
         </Stack>
-      ) : <Text type="supporting" color="secondary">기기 화면에서 요소를 누르면 그 요소의 글자나 값도 AI 없이 확인할 수 있어요</Text>}
+      </Collapsible>
       <List aria-label="확인한 것">
         {(record?.judgments ?? []).map((j, i) => <ListItem key={i} label={judgmentText(j)} description={j.reason} />)}
       </List>

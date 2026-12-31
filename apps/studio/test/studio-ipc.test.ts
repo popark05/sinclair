@@ -112,6 +112,8 @@ describe('studio IPC 계약', () => {
   it('탐색·그래프(studio-graph): 앱은 꼭 있어야 하고, 렌더러가 보낸 폴더는 버린다', () => {
     const start = { kind: 'explore-start', deviceId: 'D', app: 'com.example.shop', steps: 60, avoid: ['로그아웃'] };
     expect(parseStudioRequest({ ...start, resume: '20261230-130000-ab12cd' })).toEqual({ ...start, resume: '20261230-130000-ab12cd' });
+    expect(parseStudioRequest({ ...start, resume: 'g1', only: 's3' })).toEqual({ ...start, resume: 'g1', only: 's3' });
+    for (const bad of [{ only: 's3' }, { resume: 'g1', only: '../x' }]) expect(parseStudioRequest({ ...start, ...bad })).toBeUndefined();
     for (const resume of ['../x', '', 3]) expect(parseStudioRequest({ ...start, resume })).toBeUndefined();
     expect(parseStudioRequest({ kind: 'graph-log', handle: 'h-1', problem: 0 })).toEqual({ kind: 'graph-log', handle: 'h-1', problem: 0 });
     for (const problem of [-1, 1.5, '0', undefined]) expect(parseStudioRequest({ kind: 'graph-log', handle: 'h-1', problem })).toBeUndefined();

@@ -36,7 +36,7 @@ export function useExploration(api: StudioApi) {
     else early.current?.push(ev);
   })), [api]);
 
-  const start = useCallback(async (input: { deviceId: string; app: string; steps: number; avoid: string[]; resume?: string }): Promise<void> => {
+  const start = useCallback(async (input: { deviceId: string; app: string; steps: number; avoid: string[]; resume?: string; only?: string }): Promise<void> => {
     early.current = [];
     current.current = undefined;
     setState({ ...IDLE, running: true, max: input.steps });

@@ -18,7 +18,7 @@ const COL_GAP = 140, ROW_GAP = 48;
 const MAX_ROWS = 3;
 const OUTSIDE_H = 64;
 /** 끝까지 이어 찍은 웹 화면처럼 아주 긴 그림이 열을 잡아먹지 않게 */
-const MAX_SHOT_RATIO = 2.5;
+export const MAX_SHOT_RATIO = 2.5;
 export const MIN_ZOOM = 0.1, MAX_ZOOM = 2.5;
 
 export const shotHeight = (s: GraphScreen): number => (s.size?.width ? Math.round((CARD_W - CARD_PAD) * Math.min(s.size.height / s.size.width, MAX_SHOT_RATIO)) : 0);

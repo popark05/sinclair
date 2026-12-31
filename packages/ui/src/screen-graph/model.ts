@@ -38,6 +38,8 @@ export const PROBLEM_LABEL: Record<GraphProblem['kind'], string> = { crash: '앱
 export const problemLabel = (p: GraphProblem): string => `${PROBLEM_LABEL[p.kind]}${isGuess(p) ? ' (짐작)' : ''}`;
 /** 무엇을 보고 짐작했나. 확실한 것이면 빈 글 */
 export const GUESSED_FROM: Record<GraphProblem['by'], string> = { record: '', dialog: '', words: '화면에 적힌 글로 짐작한 것이에요', empty: '화면에 보이는 것이 거의 없어서 짐작한 것이에요', log: '화면은 평소 같고 앱 로그에만 남아 있어, 문제가 아닐 수도 있어요' };
+/** 문장으로 말할 때. '같아요' 는 짐작이라 틀릴 수 있다 */
+export const PROBLEM_TEXT: Record<GraphProblem['kind'], string> = { crash: '앱이 꺼졌어요', anr: '응답이 없었어요', 'error-screen': '오류 화면 같아요', blank: '빈 화면 같아요', 'log-error': '로그에 오류가 남았어요' };
 /** 이 화면에서 났거나(누른 버튼이 여기 있다) 이 화면에 보인 오류 */
 export const problemsOn = (graph: ScreenGraph, screen: string): GraphProblem[] => (graph.problems ?? []).filter((p) => p.from === screen || p.screen === screen);
 /** 어느 버튼을 눌렀을 때인가 */

@@ -29,11 +29,12 @@ export async function mapSession({ graphsDir, platform, walk, app: given, isSyst
   const id = found?.id ?? newExploreId(), to = graphWriter(path.join(graphsDir, id));
   // 먼저 모아 두었다가, 남길 것이 있을 때만 쓴다: 화면 하나만 본 세션이 새 지도를 만들지 않게
   const files = new Map<string, string | Uint8Array>(), keep = async (p: string, data: string | Uint8Array): Promise<void> => { files.set(p, data); };
+  const before = found?.graph.history.length ?? 0; // joinSession 은 받은 지도에 더한다
   const joined = await joinSession({ walk, platform, app: found?.graph.app.id ?? app, ...(found ? { graph: found.graph } : {}), ...(mask ? { mask } : {}), saveScreenshot: keep, saveLog: keep });
   if (!joined || (!found && !joined.moves)) return undefined;
   for (const [p, data] of files) await (typeof data === 'string' ? to.saveLog(p, data) : to.saveScreenshot(p, data));
   await to.save(joined.graph);
-  return { graph: id, isNew: !found, passed: joined.passed, screens: joined.screens, moves: joined.moves, problems: joined.problems };
+  return { graph: id, isNew: !found, passed: joined.passed, path: [before, joined.graph.history.length], screens: joined.screens, moves: joined.moves, problems: joined.problems };
 }
 
 /** 최근에 고친 것부터 보아 처음 맞는 지도. 읽지 못하는 폴더는 건너뛴다 */

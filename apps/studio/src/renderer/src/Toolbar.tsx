@@ -1,6 +1,6 @@
-// 툴바(studio 02): 기기 연결 방식(데몬·직접·없음), 기기 선택, 앱 id(현재 앱으로 채우기). AppShell 의 topNav 슬롯에 놓는다.
+// 맨 윗줄(studio 02): 이름과 탭, 오른쪽에 기기 선택, 앱 id(현재 앱으로 채우기), 설정. 기기 연결은 문제가 있을 때만 말로 보인다. AppShell 의 topNav 슬롯에 놓는다.
 // 기기 시리얼은 화면에 원시로 보이지 않게 끝 4자리만(Console 과 같은 규칙).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import { Selector } from '@astryxdesign/core/Selector';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -9,6 +9,9 @@ import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
+import { Icon } from '@astryxdesign/core/Icon';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { ArrowPathIcon, Cog6ToothIcon, ViewfinderCircleIcon } from '@heroicons/react/24/outline';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import type { StudioSettings } from '../../shared/settings.ts';
 import type { AgentStatus, ConnectionInfo, StudioApi, StudioDevice } from '../../shared/studio-ipc.ts';
@@ -64,7 +67,7 @@ export const deviceLabel = (d: StudioDevice): string => (d.platform === 'web' ? 
 /** Console 의 열기 요청(studio-console 06): 그 기기를 고르고 앱 id 를 채운다. nonce 가 바뀔 때마다 */
 export interface SelectRequest { deviceId: string; app?: string; nonce: number }
 
-export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, settingsRequest = 0 }: { /** 알림의 '설정 열기'. 바뀔 때마다 설정 창을 연다 */ settingsRequest?: number; api: StudioApi; onDeviceChange: (id: string, label?: string) => void; onAppChange: (app: string) => void; selectRequest?: SelectRequest }) {
+export function Toolbar({ api, tabs, onDeviceChange, onAppChange, selectRequest, settingsRequest = 0 }: { /** 알림의 '설정 열기'. 바뀔 때마다 설정 창을 연다 */ settingsRequest?: number; /** 이름 옆에 놓는 탭 */ tabs?: ReactNode; api: StudioApi; onDeviceChange: (id: string, label?: string) => void; onAppChange: (app: string) => void; selectRequest?: SelectRequest }) {
   const [conn, setConn] = useState<ConnectionInfo>();
   const [devices, setDevices] = useState<StudioDevice[]>([]);
   const [device, setDevice] = useState('');
@@ -177,18 +180,24 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, setti
     <TopNav
       label="Studio 툴바"
       heading={<TopNavHeading heading="Sinclair Studio" />}
-      startContent={
-        <Stack direction="horizontal" gap={2}>
+      startContent={tabs}
+      endContent={
+        <Stack direction="horizontal" gap={2} vAlign="center">
+          <Stack as="output" aria-label="툴바 상태" role="status"><Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>{note}</Text></Stack>
+          {update?.state === 'available' ? <Button label={`업데이트 ${update.version}`} size="sm" variant="primary" onClick={() => void installUpdate()} /> : null}
+          {update && (update.state === 'downloading' || update.state === 'installing' || (update.state === 'error' && update.version)) ? <Stack as="output" aria-label="업데이트 상태" role="status"><Text type="supporting" color="secondary" maxLines={1}>{updateLine(update)}</Text></Stack> : null}
+          {update?.state === 'error' && update.version ? <Button label="다시 시도" size="sm" variant="ghost" onClick={() => void checkUpdate()} /> : null}
+          {conn?.mode === 'none' || problem ? <Text type="supporting" color="secondary" maxLines={1} hasTruncateTooltip>{problem || [MODE.none, conn?.detail].filter(Boolean).join(' · ')}</Text> : null}
           <Selector
             label="기기" isLabelHidden size="sm" variant="secondary" placeholder={devices.length ? '기기 선택' : '기기 없음'}
             options={devices.map((d) => ({ value: d.id, label: deviceLabel(d), description: stateText(d), disabled: d.state !== 'device' }))}
             value={device} onChange={(v) => { if (v) pickDevice(v); }}
             isDisabled={devices.length === 0}
           />
-          <TextInput label={isWeb ? '시작 주소' : '앱 id'} isLabelHidden size="sm" placeholder={isWeb ? 'https://…' : 'com.example.app'} value={app} onChange={(v) => changeApp(v)} />
-          <Button label="현재 앱" size="sm" variant="secondary" isDisabled={!device} onClick={() => void fillForeground()} />
-          <Button label="새로 고침" size="sm" variant="ghost" onClick={() => void load(true)} />
-          <Button label="설정" size="sm" variant="ghost" onClick={() => void openSettings()} />
+          <TextInput label={isWeb ? '시작 주소' : '앱 id'} isLabelHidden size="sm" width={176} placeholder={isWeb ? 'https://…' : 'com.example.app'} value={app} onChange={(v) => changeApp(v)} />
+          <IconButton label="현재 앱" tooltip={isWeb ? '지금 페이지로 채우기' : '지금 앱으로 채우기'} size="sm" variant="secondary" icon={<Icon icon={ViewfinderCircleIcon} size="sm" />} isDisabled={!device} onClick={() => void fillForeground()} />
+          <IconButton label="새로 고침" tooltip={`기기 다시 찾기${conn ? ` · ${MODE[conn.mode]}` : ''}`} size="sm" variant="ghost" icon={<Icon icon={ArrowPathIcon} size="sm" />} onClick={() => void load(true)} />
+          <IconButton label="설정" tooltip="설정" size="sm" variant="ghost" icon={<Icon icon={Cog6ToothIcon} size="sm" />} onClick={() => void openSettings()} />
           <Dialog isOpen={settingsOpen} onOpenChange={setSettingsOpen} width={520} aria-label="Studio 설정">
             <DialogHeader title="설정" onOpenChange={setSettingsOpen} />
             <Stack direction="vertical" gap={3} style={{ padding: 'var(--spacing-4)' }}>
@@ -206,16 +215,6 @@ export function Toolbar({ api, onDeviceChange, onAppChange, selectRequest, setti
               ) : null}
             </Stack>
           </Dialog>
-          <Stack as="output" aria-label="툴바 상태" role="status"><Text type="supporting" color="secondary" maxLines={1}>{note}</Text></Stack>
-        </Stack>
-      }
-      endContent={
-        <Stack direction="horizontal" gap={2}>
-          {update?.state === 'available' ? <Button label={`업데이트 ${update.version}`} size="sm" variant="primary" onClick={() => void installUpdate()} /> : null}
-          {update && (update.state === 'downloading' || update.state === 'installing' || (update.state === 'error' && update.version)) ? <Stack as="output" aria-label="업데이트 상태" role="status"><Text type="supporting" color="secondary" maxLines={1}>{updateLine(update)}</Text></Stack> : null}
-          {update?.state === 'error' && update.version ? <Button label="다시 시도" size="sm" variant="ghost" onClick={() => void checkUpdate()} /> : null}
-          {conn ? <Text type="supporting" color={conn.mode === 'none' ? 'secondary' : 'primary'} maxLines={1}>{MODE[conn.mode]}</Text> : null}
-          {conn?.mode === 'none' || problem ? <Text type="supporting" color="secondary" maxLines={1}>{problem || conn?.detail}</Text> : null}
         </Stack>
       }
     />

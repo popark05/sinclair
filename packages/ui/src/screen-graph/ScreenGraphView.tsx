@@ -1,9 +1,10 @@
 // 화면 그래프: 왼쪽은 화면 카드와 이동 선(끌기·확대), 오른쪽은 고른 화면의 상세. 그래프·그림 주소·표시는 모두 앱이 준다.
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isGuess, OUTSIDE_APP, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
-import { fitView, layoutGraph, linesOf, narrow, reveal, shotHeight, zoomAt, type Box, type Room, type View } from './layout.ts';
+import { fitView, layoutGraph, linesOf, narrow, reveal, shotHeight, type Box, type View } from './layout.ts';
 import { actionLabel, cardLabel, IMPACT_LABEL, OUTSIDE_NAME, problemCause, problemCount, problemFlag, problemLabel, problemsOn, screenName, short, untried, type ScreenMark } from './model.ts';
 import { ScreenPanel } from './ScreenPanel.tsx';
+import { useCanvas } from './useCanvas.ts';
 
 export interface ScreenGraphViewProps {
   /** 바뀌면(다른 객체면) 자리를 새로 잡는다 */
@@ -22,22 +23,17 @@ export interface ScreenGraphViewProps {
   renderLink?(href: string, children: ReactNode): ReactNode;
 }
 
-/** 이보다 덜 움직였으면 끈 것이 아니라 누른 것 */
-const DRAG_MIN = 4;
-const PAN_STEP = 60, MOVE_STEP = 20;
-
 export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelect, renderActions, loadLog, renderLink = (href, children) => <a href={href}>{children}</a> }: ScreenGraphViewProps) {
   const [boxes, setBoxes] = useState<ReadonlyMap<string, Box>>(() => layoutGraph(graph));
-  const [view, setView] = useState<View>({ x: 40, y: 40, k: 1 });
   const [showBack, setShowBack] = useState(false);
   const [showProblems, setShowProblems] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const viewport = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ id?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean }>(undefined);
   const arrow = `sg-${useId().replace(/\W/g, '')}`;
-  const room = (): Room => [viewport.current?.clientWidth ?? 0, viewport.current?.clientHeight ?? 0];
+  const { view, setView, viewport, room, zoom, fitAll, handlers } = useCanvas({
+    boxes, onMove: (id, to) => setBoxes((all) => new Map(all).set(id, { ...all.get(id)!, ...to })), onPress: (id) => onSelect(id === OUTSIDE_APP ? undefined : id),
+  });
 
-  const tidy = useCallback(() => { const next = layoutGraph(graph); setBoxes(next); setView(fitView(next, ...room())); }, [graph]);
+  const tidy = useCallback(() => { const next = layoutGraph(graph); setBoxes(next); setView(fitView(next, ...room())); }, [graph, room, setView]);
   useLayoutEffect(tidy, [tidy]);
   const chosen = graph.screens.find((s) => s.id === selected);
   const last = useRef<{ graph: ScreenGraph; open: boolean }>(undefined);
@@ -60,58 +56,6 @@ export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelec
     if (box) setView((v) => reveal(v, box, ...room()));
     /* 카드를 끌 때는 따라가지 않는다 */
   }, [selected, graph]);
-  // React 의 onWheel 은 passive 라 페이지가 함께 스크롤된다
-  useEffect(() => {
-    const el = viewport.current!;
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top));
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
-
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>): void => {
-    if (e.button !== 0) return;
-    const id = (e.target as Element).closest<HTMLElement>('[data-screen]')?.dataset.screen;
-    const box = id ? boxes.get(id) : undefined;
-    drag.current = { ...(id && box ? { id, ox: box.x, oy: box.y } : { ox: view.x, oy: view.y }), sx: e.clientX, sy: e.clientY, moved: false };
-  };
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
-    const d = drag.current;
-    if (!d || !(e.buttons & 1)) return;
-    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
-    if (!d.moved) {
-      if (Math.hypot(dx, dy) < DRAG_MIN) return;
-      d.moved = true;
-      viewport.current?.setPointerCapture?.(e.pointerId); // 누르기만 했을 때 잡으면 카드가 click 을 받지 못한다
-    }
-    if (d.id) { const { id } = d; setBoxes((all) => new Map(all).set(id, { ...all.get(id)!, x: d.ox + dx / view.k, y: d.oy + dy / view.k })); }
-    else setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
-  };
-  const onClick = (e: { target: EventTarget }): void => {
-    if (drag.current?.moved) return; // 끌기를 마친 것
-    const id = (e.target as Element).closest<HTMLElement>('[data-screen]')?.dataset.screen;
-    onSelect(id === OUTSIDE_APP ? undefined : id);
-  };
-  const zoom = (factor: number): void => { const [w, h] = room(); setView((v) => zoomAt(v, factor, w / 2, h / 2)); };
-  const onKeyDown = (e: KeyboardEvent): void => {
-    const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    const id = (e.target as HTMLElement).dataset?.screen;
-    if (by && e.shiftKey && id) setBoxes((all) => { const b = all.get(id)!; return new Map(all).set(id, { ...b, x: b.x + by[0]! * MOVE_STEP, y: b.y + by[1]! * MOVE_STEP }); });
-    else if (by) setView((v) => ({ ...v, x: v.x - by[0]! * PAN_STEP, y: v.y - by[1]! * PAN_STEP }));
-    else if (e.key === '+' || e.key === '=') zoom(1.25);
-    else if (e.key === '-') zoom(0.8);
-    else if (e.key === '0') setView(fitView(boxes, ...room()));
-    else return;
-    e.preventDefault();
-  };
-  /** 키보드로 옮겨 간 카드를 보이게. 마우스로 누를 때 움직이면 다른 것이 눌린다 */
-  const onFocus = (e: { target: EventTarget }): void => {
-    const el = e.target as HTMLElement, box = el.dataset?.screen ? boxes.get(el.dataset.screen) : undefined;
-    if (box && !drag.current) setView((v) => reveal(v, box, ...room()));
-  };
   const close = (): void => {
     const card = selected && root.current?.querySelector<HTMLElement>(`[data-screen="${selected}"]`);
     onSelect(undefined);
@@ -130,7 +74,7 @@ export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelec
         <label><input type="checkbox" checked={showBack} onChange={(e) => setShowBack(e.target.checked)} /> 뒤로 가기 이동 표시</label>
         <button type="button" onClick={() => zoom(0.8)} aria-label="축소">−</button>
         <button type="button" onClick={() => zoom(1.25)} aria-label="확대">+</button>
-        <button type="button" onClick={() => setView(fitView(boxes, ...room()))}>전체 보기</button>
+        <button type="button" onClick={fitAll}>전체 보기</button>
         <button type="button" onClick={tidy}>자동 정렬</button>
       </div>
       {showProblems && problems.length ? (
@@ -143,7 +87,7 @@ export function ScreenGraphView({ graph, imageUrl, marks = {}, selected, onSelec
       ) : null}
       <div className="sg-main">
         <div className="sg-viewport" ref={viewport} role="group" tabIndex={0} aria-label="화면 그래프. 화살표로 옮기고 + 와 - 로 확대·축소, 0 은 전체 보기. 카드에서 Shift 와 화살표는 카드를 옮긴다"
-          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { setTimeout(() => { drag.current = undefined; }); /* click 이 먼저 온다 */ }} onPointerCancel={() => { drag.current = undefined; }} onClick={onClick} onKeyDown={onKeyDown} onFocus={onFocus}>
+          {...handlers}>
           <div className="sg-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
             {/* 선은 눈으로 보는 것이고, 같은 내용이 상세의 '나가는·들어오는 이동' 에 글로 있다 */}
             <svg className="sg-lines" aria-hidden="true">

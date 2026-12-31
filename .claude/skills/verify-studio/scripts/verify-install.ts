@@ -107,7 +107,11 @@ async function main(): Promise<void> {
   check('웹 기기: 설치본 작업 프로세스가 Chromium 을 띄워 주소 칸의 페이지를 스냅샷·트리로(동봉 playwright-core)', webOk && webSize === '1280×800', webSize || '스냅샷 없음');
 
   // 기기: 데몬이 있으면 발견 파일로 붙는다
-  const daemon = await win.getByText('실행기로 연결됨', { exact: true }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  const daemon = await (async () => {
+    await win.getByRole('region', { name: '상태' }).getByText(/연결됨$/).waitFor({ timeout: 15_000 });
+    await win.getByRole('button', { name: '새로 고침' }).hover(); // 연결 방식은 '새로 고침' 의 도움말에 있다
+    await win.getByText(/실행기로 연결됨$/).first().waitFor({ timeout: 5_000 });
+  })().then(() => true, () => false);
   let deviceId: string | undefined;
   if (daemon) {
     const devices = await fetch(`${controlPlane}/fleet`).then((r) => r.json() as Promise<{ nodes: Array<{ online: boolean; devices: Array<{ id: string; state: string }> }> }>).catch(() => undefined);

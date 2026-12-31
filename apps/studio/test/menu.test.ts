@@ -17,6 +17,6 @@ describe('menuTemplate', () => {
   it('누르면 명령을 보낸다', () => {
     const sent: string[] = [];
     for (const i of flat(menuTemplate({ mac: true, dev: false, appName: 'S', send: (c) => sent.push(c) }))) (i.click as (() => void) | undefined)?.();
-    expect(sent).toEqual(['save', 'run', 'stop', 'device-tab', 'tab:session', 'tab:tests', 'tab:trace', 'tab:recordings', 'tab:explore', 'tab:graph']);
+    expect(sent).toEqual(['save', 'run', 'stop', 'device-tab', 'tab:map', 'tab:tests', 'tab:trace', 'tab:recordings']);
   });
 });

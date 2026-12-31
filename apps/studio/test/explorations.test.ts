@@ -73,6 +73,19 @@ describe('createExplorationManager', () => {
     expect(fs.readdirSync(graphsDir)).toEqual([exploreId]);
   });
 
+  it('고른 화면만 이어서: 그 화면에 남은 것만 해 본다. 지도에 없는 화면이면 시작하지 않는다', async () => {
+    const app = new ButtonApp(), first = setup(app);
+    const { exploreId } = await first.start({ steps: 6 });
+    await first.finished;
+    const only = saved(exploreId).screens.find((s) => s.actions.some((a) => !s.tried.includes(a.id)))!.id;
+    const next = setup(app);
+    await expect(next.start({ resume: exploreId, only: 's99' })).rejects.toThrow('지도에 없는 화면');
+    await next.start({ resume: exploreId, only });
+    expect(await next.finished).toMatchObject({ endedBy: 'done' });
+    const s = saved(exploreId).screens.find((x) => x.id === only)!;
+    expect(s.actions.filter((a) => !s.tried.includes(a.id))).toEqual([]);
+  });
+
   it('이어서 하다 앱이 뜨지 않거나, 이어 할 수 없는 지도여도 앞의 지도를 지우지 않는다', async () => {
     const first = setup();
     const { exploreId } = await first.start({ steps: 5 });

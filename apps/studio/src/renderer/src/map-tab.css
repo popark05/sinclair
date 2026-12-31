@@ -1,0 +1,6 @@
+/* 공용 지도(@sinclair/ui)를 Studio 의 색으로. .sm 의 기본값은 :where 라 여기 것이 이긴다 */
+.studio-map, .studio-map .sm {
+  --sg-bg: var(--color-background-body); --sg-surface: var(--color-background-surface); --sg-fg: var(--color-text-primary); --sg-muted: var(--color-text-secondary);
+  --sg-border: var(--color-border-emphasized); --sg-line: var(--color-icon-disabled); --sg-tile: var(--color-accent-muted); --sg-start: var(--color-accent);
+  --sg-accent: var(--color-info); --sg-bad: var(--color-error); --sg-bad-bg: var(--color-background-red); --sg-warn: var(--color-text-warning); --sg-warn-bg: var(--color-background-yellow); --sg-on-color: var(--color-on-error);
+}

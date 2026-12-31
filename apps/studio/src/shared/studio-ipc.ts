@@ -43,7 +43,7 @@ export const STUDIO_CHANNELS = {
   testsRename: 'studio:tests-rename',
   /** Trace Viewer(studio-2 06): 트레이스 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽는다) */
   traceOpenDir: 'studio:trace-open-dir',
-  /** 그래프 탭(studio-graph 02): 탐색 결과 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽는다) */
+  /** 지도 탭(studio-graph 02): 탐색 결과 폴더 고르기(메인 대화상자 → 작업 프로세스가 읽는다) */
   graphOpenDir: 'studio:graph-open-dir',
 } as const;
 
@@ -88,7 +88,7 @@ export type StudioRequest =
   | { kind: 'trace-file'; handle: string; attemptId: string; file: string }
   | { kind: 'test-run-stop'; runId: string }
   // 탐색·화면 그래프(studio-graph): graphsDir 는 메인이 userData 에서, 임의 폴더(dir)는 메인의 폴더 선택 대화상자로만 넣는다
-  | { kind: 'explore-start'; deviceId: string; app: string; steps: number; avoid: string[]; /** 이 그래프(목록의 id)에 이어서 */ resume?: string; graphsDir?: string }
+  | { kind: 'explore-start'; deviceId: string; app: string; steps: number; avoid: string[]; /** 이 그래프(목록의 id)에 이어서 */ resume?: string; /** 그 그래프의 이 화면에서 안 눌러 본 것만 */ only?: string; graphsDir?: string }
   | { kind: 'explore-stop'; exploreId: string }
   | { kind: 'graph-list'; graphsDir?: string }
   | { kind: 'graph-load'; id?: string; graphsDir?: string; dir?: string }
@@ -132,8 +132,8 @@ export interface SessionResult { ok: boolean; summary?: string; reason?: string;
 export interface SessionFromGraph { handle: string; screen: string; avoid?: string[] }
 /** 그 화면까지 간 길. code 는 내보낸 테스트에 그대로 넣는 줄(await 없이) */
 export interface SessionFrom { app: string; screen: string; title: string; code: string[] }
-/** 세션이 지나간 화면을 이은 지도(그래프 목록의 id)와 더한 수. passed 는 지나간 화면 수 */
-export interface SessionMapView { graph: string; isNew: boolean; passed: number; screens: number; moves: number; problems: number }
+/** 세션이 지나간 화면을 이은 지도(그래프 목록의 id)와 더한 수. passed 는 지나간 화면 수, path 는 기록(history)에 더한 토막의 처음과 끝(세션이 간 순서) */
+export interface SessionMapView { graph: string; isNew: boolean; passed: number; path: [from: number, to: number]; screens: number; moves: number; problems: number }
 export type SessionEvent = { type: 'walk'; /** 가는 길의 몇 번째 조작(1부터) */ step: number; total: number; label: string } | { type: 'turn'; index: number; turn: TurnView } | { type: 'done'; result: SessionResult };
 /** 작업 프로세스 → 메인 → 렌더러 푸시 */
 /** 연 트레이스: 손잡이(파일을 하나씩 받을 때)·시도(시작 순)·건너뛴 깨진 시도 */
@@ -160,10 +160,10 @@ export type ExploreEvent =
 /** 탐색 한 번의 조작 수 상한(CLI graph-explore 와 같다) */
 export const MAX_EXPLORE_STEPS = 2000;
 /** 저장된 그래프 한 줄. id 는 폴더 이름 */
-export interface GraphSummaryView { id: string; app: string; platform: GraphPlatform; screens: number; moves: number; steps: number; at: string;
+export interface GraphSummaryView { id: string; /** 내용에서 정해진 id: 화면별 테스트의 이름(@graph-…)이 이 지도로 만든 것인지 */ graphId: string; app: string; platform: GraphPlatform; screens: number; moves: number; steps: number; at: string;
   /** 이어서 할 수 있는 그래프면: 그 앱의 id, 안 해 본 조작 수와 그 가운데 지금 할 수 없던 수 */
   resume?: { appId: string; untried: number; outOfReach: number } }
-export interface GraphLoad { handle: string; graph: ScreenGraph }
+export interface GraphLoad { handle: string; graphId: string; graph: ScreenGraph }
 export interface GraphShotView { type: 'image/png' | 'image/jpeg'; data: string }
 export type StudioEvent = { kind: 'session'; sessionId: string; payload: SessionEvent } | { kind: 'test-run'; runId: string; payload: TestRunEvent } | { kind: 'explore'; exploreId: string; payload: ExploreEvent };
 export interface JudgeView { pass: boolean; reason: string }
@@ -287,8 +287,8 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   if (v.kind === 'explore-start') {
     // 앱은 꼭 있어야 한다: 없으면 지금 앞에 있는 아무 앱이나 누르고 다닌다
     const ok = typeof v.deviceId === 'string' && v.deviceId && isStartApp(v.app) && Number.isInteger(v.steps) && (v.steps as number) >= 1 && (v.steps as number) <= MAX_EXPLORE_STEPS
-      && isAvoid(v.avoid) && (v.resume === undefined || isRunId(v.resume));
-    return ok ? { kind: 'explore-start', deviceId: v.deviceId as string, app: v.app as string, steps: v.steps as number, avoid: v.avoid as string[], ...(v.resume ? { resume: v.resume as string } : {}) } : undefined;
+      && isAvoid(v.avoid) && (v.resume === undefined || isRunId(v.resume)) && (v.only === undefined || (isRunId(v.only) && v.resume !== undefined));
+    return ok ? { kind: 'explore-start', deviceId: v.deviceId as string, app: v.app as string, steps: v.steps as number, avoid: v.avoid as string[], ...(v.resume ? { resume: v.resume as string } : {}), ...(v.only ? { only: v.only as string } : {}) } : undefined;
   }
   // 녹화 편집(recording-edit 03): 키는 64자 16진수, 항목 본문은 작업 프로세스가 parseCacheEntry 로 다시 검사한다
   const cacheKeyOk = (k: unknown): k is string => typeof k === 'string' && /^[0-9a-f]{64}$/.test(k);
@@ -389,9 +389,9 @@ export interface StudioApi {
     openDir(): Promise<TraceLoad | null>;
     file(handle: string, attemptId: string, file: string): Promise<TraceFileView>;
   };
-  /** 탐색·그래프 탭(studio-graph). 진행·끝은 onEvent 의 explore. 선택 — 없으면 두 탭이 없다 */
+  /** 화면 탐색과 지도(studio-graph). 진행·끝은 onEvent 의 explore. 선택 — 없으면 지도 탭에는 세션만 있다 */
   graphs?: {
-    explore(input: { deviceId: string; app: string; steps: number; avoid: string[]; resume?: string }): Promise<{ exploreId: string }>;
+    explore(input: { deviceId: string; app: string; steps: number; avoid: string[]; resume?: string; only?: string }): Promise<{ exploreId: string }>;
     stop(exploreId: string): Promise<void>;
     list(): Promise<GraphSummaryView[]>;
     load(id: string): Promise<GraphLoad>;

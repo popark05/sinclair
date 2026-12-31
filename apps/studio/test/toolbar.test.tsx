@@ -15,6 +15,9 @@ const api = (over: Partial<StudioApi> = {}): StudioApi => ({
   ...over,
 }) as unknown as StudioApi;
 
+/** 기기 목록을 불러와 기기가 골라졌다 */
+const loaded = () => waitFor(() => { const b = screen.getByRole('button', { name: '현재 앱' }) as HTMLButtonElement; expect(b.disabled || b.getAttribute('aria-disabled') === 'true').toBe(false); });
+
 describe('Toolbar', () => {
   it('연결하는 중인 기기는 끝날 때까지 스스로 다시 보고, 되면 고른다 — 한 번 읽은 상태가 그대로 남아 새로 고침을 눌러야 했다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -60,7 +63,7 @@ describe('Toolbar', () => {
     let selected = '';
     render(<Toolbar api={api()} onDeviceChange={(id) => { selected = id; }} onAppChange={() => {}} />);
     const nav = await screen.findByRole('navigation', { name: 'Studio 툴바' });
-    await screen.findByText('실행기로 연결됨');
+    await loaded();
     expect(nav.textContent).toMatch(/SM-N981N.*…XLZW/);
     expect(nav.textContent).not.toContain('R3CN30ABCD');
     expect(selected).toBe('R3CN30ABCDXLZW');
@@ -79,7 +82,7 @@ describe('Toolbar', () => {
     const apps: string[] = [];
     let selected = '';
     render(<Toolbar api={api({ listDevices: async () => [{ id: 'IPHONE0000002E', platform: 'ios', model: 'iPhone11,6', osVersion: '17.6.1', state: 'device' }, { id: 'R3CN30ABCDXLZW', platform: 'android', model: 'SM-N981N', osVersion: '13', state: 'device' }, { id: 'R3CN30ABCD0002', platform: 'android', model: 'SM-F936N', osVersion: '14', state: 'device' }] } as never)} onDeviceChange={(id) => { selected = id; }} onAppChange={(a) => { apps.push(a); }} />);
-    await screen.findByText('실행기로 연결됨');
+    await loaded();
     expect(selected).toBe('IPHONE0000002E');
     const box = screen.getByRole('textbox', { name: '앱 id' }) as HTMLInputElement;
     fireEvent.change(box, { target: { value: 'com.apple.Preferences' } });
@@ -100,7 +103,7 @@ describe('Toolbar', () => {
 
   it('현재 앱을 알 수 없으면 버튼 옆에 사유, 새로 고침은 결과(기기 수)를 버튼 옆에 보인다', async () => {
     render(<Toolbar api={api({ foregroundApp: async () => null })} onDeviceChange={() => {}} onAppChange={() => {}} />);
-    await screen.findByText('실행기로 연결됨'); // 기기 목록을 불러와 기기가 골라진 뒤
+    await loaded(); // 기기 목록을 불러와 기기가 골라진 뒤
     const fg = await screen.findByRole('button', { name: '현재 앱' });
     await act(async () => { fg.click(); });
     const status = screen.getByRole('status', { name: '툴바 상태' });
@@ -138,7 +141,7 @@ describe('Toolbar', () => {
   it('열기 요청(studio-console 06): selectRequest 로 그 기기를 고르고 앱 id 를 채운다', async () => {
     const picked: string[] = []; let app = '';
     const { rerender } = render(<Toolbar api={api()} onDeviceChange={(id) => picked.push(id)} onAppChange={(a) => { app = a; }} />);
-    await screen.findByText('실행기로 연결됨');
+    await loaded();
     rerender(<Toolbar api={api({ listDevices: async () => [{ id: 'R3CN30ABCDXLZW', model: 'SM-N981N', osVersion: '13', state: 'device' }, { id: 'PIXEL0000007', model: 'Pixel 7', osVersion: '14', state: 'device' }] })} onDeviceChange={(id) => picked.push(id)} onAppChange={(a) => { app = a; }} selectRequest={{ deviceId: 'PIXEL0000007', app: 'com.example.app', nonce: 1 }} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(picked.at(-1)).toBe('PIXEL0000007');
@@ -149,7 +152,7 @@ describe('Toolbar', () => {
     let app = '';
     render(<Toolbar api={api({ listDevices: async () => [{ id: 'web', platform: 'web', model: 'Chromium', osVersion: '158.0.8127.37', state: 'device' }], foregroundApp: async () => 'https://shop.example.com/cart' })} onDeviceChange={() => {}} onAppChange={(a) => { app = a; }} />);
     const nav = await screen.findByRole('navigation', { name: 'Studio 툴바' });
-    await screen.findByText('실행기로 연결됨');
+    await loaded();
     expect(nav.textContent).toContain('Chromium 158.0.8127.37');
     expect(nav.textContent).not.toContain('…web');
     expect((screen.getByRole('textbox', { name: '시작 주소' }) as HTMLInputElement).placeholder).toBe('https://…');
@@ -160,7 +163,7 @@ describe('Toolbar', () => {
 
   it('연결이 없으면 사유를 보인다', async () => {
     render(<Toolbar api={api({ connection: async () => ({ mode: 'none', detail: 'USB 를 열 수 없음' }), listDevices: async () => [] })} onDeviceChange={() => {}} onAppChange={() => {}} />);
-    expect(await screen.findByText('기기 연결 없음')).toBeTruthy(); // 불러온 뒤에 나타난다(툴바 자체는 먼저 그려진다)
+    expect(await screen.findByText(/^기기 연결 없음/)).toBeTruthy(); // 불러온 뒤에 나타난다(툴바 자체는 먼저 그려진다)
     expect(await screen.findByText(/USB 를 열 수 없음/)).toBeTruthy();
   });
 });

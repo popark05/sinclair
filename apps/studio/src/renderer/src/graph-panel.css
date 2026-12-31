@@ -1,7 +1,0 @@
-/* 공용 화면 그래프(@sinclair/ui)를 Studio 의 색으로. .sg 의 기본값은 :where 라 여기 것이 이긴다 */
-.studio-graph { height: 100%; min-height: 0; display: grid; }
-.studio-graph > .sg {
-  --sg-bg: var(--color-background-body); --sg-surface: var(--color-background-surface); --sg-fg: var(--color-text-primary); --sg-muted: var(--color-text-secondary); --sg-border: var(--color-border-emphasized);
-  --sg-accent: var(--color-text-info); --sg-good: var(--color-text-success); --sg-bad: var(--color-text-error); --sg-warn: var(--color-text-warning); --sg-on-color: var(--color-background-surface);
-  border-width: 1px 0 0; border-radius: 0;
-}

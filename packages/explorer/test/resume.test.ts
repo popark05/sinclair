@@ -50,6 +50,20 @@ describe('이어서 탐색하기', () => {
     }
   });
 
+  it('고른 화면만: 그 화면에 남은 것을 다 해 보고 끝난다. 새 화면은 지도에 더하지만 거기서 더 하지 않는다', async () => {
+    const { graph } = await explore(new ButtonApp(), { maxSteps: 6 });
+    const before = reread(graph), only = before.screens.find((s) => s.id !== before.root && s.actions.some((a) => a.id !== 'back' && !s.tried.includes(a.id)))!;
+    const tried = (g: ScreenGraph) => Object.fromEntries(g.screens.map((s) => [s.id, s.tried.length]));
+    const r = await explore(new ButtonApp(), { resume: reread(graph), only: only.id });
+    expect(r.endedBy).toBe('done');
+    const after = r.graph.screens.find((s) => s.id === only.id)!;
+    expect(after.actions.filter((a) => !after.tried.includes(a.id))).toEqual([]);
+    const [was, now] = [tried(before), tried(r.graph)];
+    expect(Object.keys(now).filter((id) => id !== only.id && (now[id] ?? 0) > (was[id] ?? 0))).toEqual([]);
+    expect(r.graph.screens.filter((s) => s.id !== only.id && s.outOfReach)).toEqual([]);
+    await expect(explore(new ButtonApp(), { resume: reread(graph), only: 's99' })).rejects.toThrow('지도에 없는 화면');
+  });
+
   it('해 본 것을 다시 하지 않는다: 두 번째는 안 해 본 것이 있는 곳으로 간다', async () => {
     const first = await explore(new ButtonApp(), { maxSteps: 5 });
     const was = new Set(first.graph.screens.flatMap((s) => s.tried.map((t) => `${s.id} ${t}`))), at = first.graph.history.length;

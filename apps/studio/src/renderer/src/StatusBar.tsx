@@ -1,5 +1,5 @@
 // 아래 한 줄 상태: 기기 연결, 지금 하는 일(다른 탭이면 바로 가기), 로그 보기. 세 탭이 같은 한 줄만 보이던 로그 드로어 대신이다.
-// 로그는 이 창에서 있었던 일(탭마다 상태가 바뀔 때)과 작업 프로세스 상태.
+// 로그는 이 창에서 있었던 일(하는 일마다 상태가 바뀔 때)과 작업 프로세스 상태.
 import type { CSSProperties } from 'react';
 import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
@@ -10,7 +10,10 @@ import { TAB_LABEL, type TabId } from '../../shared/commands.ts';
 import type { WorkerStatus } from '../../shared/studio-ipc.ts';
 import { ActivityDot, OutcomeIcon, type Activity } from './activity.tsx';
 
-export interface LogEntry { n: number; at: string; tab: TabId; activity: Activity }
+/** Studio 가 하는 일의 종류와, 그것을 볼 수 있는 탭 */
+export const JOBS = { explore: { name: '탐색', tab: 'map' }, session: { name: '세션', tab: 'map' }, tests: { name: '테스트', tab: 'tests' }, recordings: { name: '녹화', tab: 'recordings' } } as const satisfies Record<string, { name: string; tab: TabId }>;
+export type JobId = keyof typeof JOBS;
+export interface LogEntry { n: number; at: string; job: JobId; activity: Activity }
 /** 남기는 로그 줄 수 */
 export const LOG_MAX = 300;
 
@@ -33,7 +36,7 @@ export function LogView({ entries, worker }: { entries: LogEntry[]; worker: Work
         <ListItem label={`작업 프로세스 ${workerStatusText(worker)}`} />
         {/* 최근 것이 위로 */}
         {entries.toReversed().map((e) => (
-          <ListItem key={e.n} startContent={<OutcomeIcon outcome={e.activity.state === 'running' ? 'skipped' : e.activity.state} />} label={`${TAB_LABEL[e.tab]} · ${e.activity.text}`} endContent={<Text type="supporting" color="secondary" hasTabularNumbers>{e.at}</Text>} />
+          <ListItem key={e.n} startContent={<OutcomeIcon outcome={e.activity.state === 'running' ? 'skipped' : e.activity.state} />} label={`${JOBS[e.job].name} · ${e.activity.text}`} endContent={<Text type="supporting" color="secondary" hasTabularNumbers>{e.at}</Text>} />
         ))}
       </List>
     </Stack>
@@ -41,8 +44,9 @@ export function LogView({ entries, worker }: { entries: LogEntry[]; worker: Work
 }
 
 export function StatusBar({ deviceLabel, worker, current, activeTab, onGo, isLogOpen, onToggleLog }: {
-  deviceLabel: string; worker: WorkerStatus; /** 도는 일이나 멈춘 일(없으면 방금 끝난 일) */ current?: { tab: TabId; activity: Activity } | undefined; activeTab: TabId; onGo(tab: TabId): void; isLogOpen: boolean; onToggleLog(): void;
+  deviceLabel: string; worker: WorkerStatus; /** 도는 일이나 멈춘 일(없으면 방금 끝난 일) */ current?: { job: JobId; activity: Activity } | undefined; activeTab: TabId; onGo(tab: TabId): void; isLogOpen: boolean; onToggleLog(): void;
 }) {
+  const tab = current && JOBS[current.job].tab;
   return (
     <Stack as="section" aria-label="상태" direction="horizontal" gap={4} style={styles.bar}>
       <Stack direction="horizontal" gap={2} style={styles.group}>
@@ -52,8 +56,8 @@ export function StatusBar({ deviceLabel, worker, current, activeTab, onGo, isLog
       <StackItem size="fill">
         <Stack direction="horizontal" gap={2} style={styles.group}>
           {current ? <ActivityDot state={current.activity.state} /> : null}
-          <Text role="status" aria-label="지금 하는 일" type="supporting" color={current ? 'primary' : 'secondary'} maxLines={1}>{current ? `${TAB_LABEL[current.tab]} · ${current.activity.text}` : '대기 중'}</Text>
-          {current && current.tab !== activeTab ? <Button label={`${TAB_LABEL[current.tab]} 탭으로 이동`} size="sm" variant="ghost" onClick={() => onGo(current.tab)}>이동</Button> : null}
+          <Text role="status" aria-label="지금 하는 일" type="supporting" color={current ? 'primary' : 'secondary'} maxLines={1}>{current ? `${JOBS[current.job].name} · ${current.activity.text}` : '대기 중'}</Text>
+          {tab && tab !== activeTab ? <Button label={`${TAB_LABEL[tab]} 탭으로 이동`} size="sm" variant="ghost" onClick={() => onGo(tab)}>이동</Button> : null}
         </Stack>
       </StackItem>
       <Button label={isLogOpen ? '로그 닫기' : '로그 보기'} size="sm" variant="ghost" aria-expanded={isLogOpen} onClick={onToggleLog} />

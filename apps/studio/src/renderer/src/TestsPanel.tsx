@@ -21,6 +21,7 @@ import { outcomeOf, RunPanel, statusText } from './RunPanel.tsx';
 import { RESULT_LABEL } from './labels.ts';
 import type { LineMark } from './CodeEditor.tsx';
 import { ProblemBanner, type Problem } from './problem.tsx';
+import { screenOfTest } from '@sinclair/protocol';
 import type { StudioApi, TestRunResultView } from '../../shared/studio-ipc.ts';
 // Monaco 는 크다(TS 워커 12MB): 파일을 처음 열 때 불러온다
 const CodeEditor = lazy(() => import('./CodeEditor.tsx').then((m) => ({ default: m.CodeEditor })));
@@ -49,7 +50,7 @@ export const pausedText = (p: { reason: 'step' | 'failure'; at: { testId: string
   `‘${p.at.testId}’${p.at.attemptNo > 1 ? ` ${p.at.attemptNo}번째 시도` : ''}${p.at.instruction ? ` · ${p.at.instruction}` : ''}${p.at.error ? ` · ${p.at.error}` : ''}`;
 export const pausedTitle = (reason: 'step' | 'failure'): string => (reason === 'step' ? '다음 단계 앞에서 멈췄어요' : '실패한 자리에서 멈췄어요');
 
-export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpenTrace, active, openRequest, onOpenSettings }: { /** 열 파일. nonce 가 바뀔 때마다 */ openRequest?: { file: string; nonce: number } | undefined; onOpenSettings?: () => void; api: StudioApi; /** 탭이 보이는가 — 다시 보일 때 목록을 새로 읽는다(그 사이 'Cycle 로 실행'·밖에서 만든 파일) */ active?: boolean; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void; /** 탭의 점과 아래 상태 줄 */ onActivity?: (a: Activity | undefined) => void; /** 끝난 실행의 트레이스 열기(06) */ onOpenTrace?: (runId: string) => void }) {
+export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpenTrace, onResults, onShowOnMap, active, openRequest, onOpenSettings }: { /** 끝난 테스트들의 결과(지도의 약한 곳이 쓴다) */ onResults?: (runId: string | undefined, tests: TestRunResultView[]) => void; /** 화면별 테스트가 어느 화면의 것인지 지도에서 본다 */ onShowOnMap?: (graphId: string, screen: string) => void; /** 열 파일. nonce 가 바뀔 때마다 */ openRequest?: { file: string; nonce: number } | undefined; onOpenSettings?: () => void; api: StudioApi; /** 탭이 보이는가 — 다시 보일 때 목록을 새로 읽는다(그 사이 'Cycle 로 실행'·밖에서 만든 파일) */ active?: boolean; /** 실행할 기기(툴바에서 고른 것) */ deviceId?: string; /** 실행 중 여부(Workspace 가 화면 폴링을 멈춘다) */ onBusyChange?: (busy: boolean) => void; /** 탭의 점과 아래 상태 줄 */ onActivity?: (a: Activity | undefined) => void; /** 끝난 실행의 트레이스 열기(06) */ onOpenTrace?: (runId: string) => void }) {
   const tests = api.tests!;
   const [dir, setDir] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -76,6 +77,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
     if (!finished || !runFile) return;
     // 중지해서 돌지 않은 것은 앞 결과를 둔다
     const ran = finished.tests.filter((t) => t.errorCode !== 'cancelled' && t.errorCode !== 'stopped');
+    onResults?.(finished.traceDir ? run.state.runId : undefined, ran);
     setResults((r) => ({ ...r, [runFile]: { ...r[runFile], ...Object.fromEntries(ran.map((t) => [t.name, t])) } }));
   }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
   const [stepMode, setStepMode] = useState(false);
@@ -116,7 +118,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
   const runFromKeys = (): void => { if (paused) void run.resume('continue'); else if (!running) void startRun(pick ? [pick] : undefined); };
   useCommands(api, active !== false, { save: () => { if (dirty) void save(); }, run: runFromKeys, stop: () => { if (running) void run.stop(); } });
   const create = (): Promise<void> => attempt('파일을 만들지 못했어요', async () => { const file = toTestPath(newName); await tests.create(file, NEW_TEST_TEMPLATE); setNewName(''); setCreating(false); await refresh(); await openFile(file); });
-  // 세션 탭의 '테스트 탭에서 열기'
+  // 세션의 '테스트 탭에서 열기'
   useEffect(() => { if (openRequest) void refresh().then(() => openFile(openRequest.file)); }, [openRequest?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   const rename = (): Promise<void> => attempt('이름을 바꾸지 못했어요', async () => {
     if (!open) return;
@@ -146,6 +148,8 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
     for (const r of run.state.rows) { if (r.header) { at = r.testId ?? ''; live.set(at, 'passed'); } else if (r.failed) live.set(at, 'failed'); }
     if (runningTest) live.delete(runningTest);
   }
+  /** 고른 테스트가 지도의 한 화면으로 만든 것이면 그 자리 */
+  const onMap = onShowOnMap && pick ? screenOfTest(pick) : undefined;
   const testRow = (name: string) => {
     const done = live.get(name);
     const r = done ? { result: done } : openResults[name];
@@ -191,6 +195,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
             {/* 파일 이름·저장·실행을 한 줄에. 가끔 쓰는 것(단계별 실행, 이름 바꾸기)은 '실행 옵션' 안에 */}
             <Stack as="section" aria-label="파일과 실행" direction="horizontal" gap={2} padding={1} style={styles.row}>
               <StackItem size="fill"><Text type="supporting" maxLines={1}>{open.file}{dirty ? ' ● 저장 안 됨' : ''}</Text></StackItem>
+              {onMap ? <Button label="지도에서 보기" size="sm" variant="ghost" onClick={() => onShowOnMap!(onMap.graphId, onMap.screen)} /> : null}
               <Button label="저장" size="sm" variant="secondary" isDisabled={!dirty} onClick={() => void save()} />
               {api.testRun ? (running
                 ? <Button label="중지" size="sm" variant="destructive" onClick={() => void run.stop()} />

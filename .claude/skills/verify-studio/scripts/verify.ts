@@ -176,7 +176,9 @@ async function main(): Promise<void> {
   cleanups.unshift(() => studio.close().catch(() => {}));
   const win = await studio.firstWindow();
   const shot = async (name: string) => { if (!DEVICE) await win.screenshot({ path: path.join(shotDir, `${name}.png`) }); };
-  await win.getByText('실행기로 연결됨', { exact: true }).waitFor({ timeout: 30_000 });
+  await win.getByRole('region', { name: '상태' }).getByText(/연결됨$/).waitFor({ timeout: 30_000 });
+  await win.getByRole('button', { name: '새로 고침' }).hover(); // 연결 방식은 '새로 고침' 의 도움말에 있다
+  await win.getByText(/실행기로 연결됨$/).first().waitFor({ timeout: 10_000 });
   check('작업 프로세스가 발견 파일로 디바이스 RPC 에 붙음(툴바 "데몬")', true);
   if (platform) {
     // 툴바 기본은 목록의 첫 기기 — 그 플랫폼 기기를 고른다(라벨은 모델·마스킹 시리얼)
@@ -231,6 +233,8 @@ async function main(): Promise<void> {
   }
   // Inspector 는 테스트 탭에서만 보인다(고른 노드는 탭을 옮겨도 남는다)
   const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
+  // 세션은 지도 탭의 옆 칸에 있다
+  const openSession = async (): Promise<void> => { await tab('지도'); const open = win.getByRole('button', { name: '새 세션', exact: true }); if (!(await win.getByLabel('목표').isVisible())) await open.click(); };
   await tab('테스트');
   const candidates = win.getByRole('list', { name: '요소 찾는 코드' });
   await win.getByRole('radio', { name: '속성' }).or(win.getByRole('tab', { name: '속성' })).or(win.getByText('속성', { exact: true })).first().click();
@@ -249,7 +253,7 @@ async function main(): Promise<void> {
     check('트리 검색 → 노드 선택 → 역할+이름 locator', /getByRole\('button', \{ name: '로그인'/.test(t), t.split('\n')[0]);
   }
 
-  await tab('세션');
+  await openSession();
 
   // ───────────── 에이전트 세션 ─────────────
   const ready = win.getByText(/^AI 연결됨/);
@@ -270,6 +274,7 @@ async function main(): Promise<void> {
   check('세션 성공(턴 타임라인 + 결과)', resultText.startsWith('성공'), `${resultText.replace(/\s+/g, ' ').slice(0, 120)} | 턴: ${turnItems.map((s) => s.split('\n')[0]).join(' / ')}`);
   await shot('02-session');
 
+  await win.getByRole('button', { name: '지금 화면 확인하기' }).click();
   await win.getByPlaceholder(/지금 화면이 어때야 하나요/).fill(statement);
   await win.getByRole('button', { name: '화면 확인', exact: true }).click();
   const judged = win.getByRole('list', { name: '확인한 것' }).getByRole('listitem').first();
@@ -277,7 +282,7 @@ async function main(): Promise<void> {
   const judgedText = await judged.innerText();
   check('지금 화면 판정 = 참', judgedText.startsWith('맞아요'), judgedText.split('\n')[0]);
 
-  // 요소 판정(studio 09): 테스트 탭의 트리 검색으로 노드를 고르고(화면 탭 없이) 세션 탭으로 돌아와 "보인다" 를 모델 없이 판정
+  // 요소 판정(studio 09): 테스트 탭의 트리 검색으로 노드를 고르고(화면 탭 없이) 세션으로 돌아와 "보인다" 를 모델 없이 판정
   await tab('테스트');
   await win.getByText('화면 트리', { exact: true }).first().click();
   // 요소 판정 대상: --element 가 있으면 트리 검색어(그 글자를 담은 첫 줄), 없으면 YouTube 검색어 노드(실기)·환영 글자(fake)
@@ -286,7 +291,7 @@ async function main(): Promise<void> {
   // Inspector 안에서만(판정 결과 문장도 같은 글자를 담을 수 있다)
   const hit = win.locator('section[aria-label="Inspector"]').getByText(element ? new RegExp(`"${element.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`) : DEVICE ? /· search_query/ : /text "환영합니다"/).first();
   await hit.click();
-  await tab('세션');
+  await openSession();
   const fakeJudgeBefore = fakeApi?.judgeCalls ?? 0;
   await win.getByRole('button', { name: '요소 확인' }).click();
   const elementItem = win.getByRole('list', { name: '확인한 것' }).getByRole('listitem').nth(1);

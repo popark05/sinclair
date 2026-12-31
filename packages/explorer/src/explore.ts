@@ -81,6 +81,8 @@ export interface ExploreAppOptions {
   reset?: boolean;
   /** 이 지도에 이어서 한다. 받은 그래프를 고친다. 이어 할 수 없는 지도면 던진다(whyNotResume) */
   resume?: ScreenGraph;
+  /** 이 화면의 안 해 본 조작만 한다(resume 과 함께). 새 화면을 만나면 지도에 더하지만 거기서 더 하지는 않는다. 지도에 없는 화면이면 던진다 */
+  only?: string;
   /** 조작 수 상한. 이어서 할 때는 이번에 더 할 수 */
   maxSteps?: number;
   /** 처음 보는 화면을 다시 읽기까지 기다리는 시간 ms */
@@ -199,6 +201,7 @@ class Explorer {
     this.faults = new FaultReader(logs, o.platform);
     const why = o.resume && whyNotResume(o.resume, { platform: o.platform, app: o.app, steps: o.maxSteps ?? DEFAULT_STEPS });
     if (why) throw new EngineError('unsupported-action', `이어서 할 수 없음: ${why}`);
+    if (o.only !== undefined && !o.resume?.screens.some((s) => s.id === o.only)) throw new EngineError('unsupported-action', `지도에 없는 화면: ${o.only}`);
     this.graph = o.resume ?? { schema: SCREEN_GRAPH_SCHEMA, app: { platform: o.platform, ...(o.name ? { name: o.name } : {}), ...(o.app ? { id: o.app } : {}) }, root: '', steps: 0, screens: [], moves: [], history: [] };
     ({ screens: this.screens, out: this.out, tabs: this.tabs, lastIn: this.lastIn, signatures: this.signatures, twins: this.twins, triedLabels: this.triedLabels, unreliable: this.unreliable } = remember(this.graph, o.settings));
     if (o.resume) {
@@ -236,8 +239,8 @@ class Explorer {
           if (relaunched) {
             if (this.unpark()) continue; // 미뤄 둔 화면만 남았다
             if (this.suspects.length) { current = await this.recheck(current, maxSteps); relaunched = false; continue; }
-            this.log('시작 화면에서 갈 수 있는 곳을 다 해 봤다');
-            for (const s of this.graph.screens) if (leftOn(s).length) s.outOfReach = true;
+            this.log(this.o.only ? '고른 화면에서 할 수 있는 것을 다 해 봤다' : '시작 화면에서 갈 수 있는 곳을 다 해 봤다');
+            for (const s of this.graph.screens) if (this.wanted(s) && leftOn(s).length) s.outOfReach = true;
             return await this.end('done');
           }
           const stuck = current.id;
@@ -936,8 +939,9 @@ class Explorer {
 
   // ---- 고르기 ----
 
+  private wanted(s: GraphScreen): boolean { return this.o.only === undefined || s.id === this.o.only; }
   /** 이번에 할 수 있는, 해 보지 않은 조작 */
-  private untriedOf(s: GraphScreen): GraphAction[] { return leftOn(s).filter((a) => !this.hidden.has(pair(s.id, a.id))); }
+  private untriedOf(s: GraphScreen): GraphAction[] { return !this.wanted(s) ? [] : leftOn(s).filter((a) => !this.hidden.has(pair(s.id, a.id))); }
   private open(s: GraphScreen): boolean { return this.untriedOf(s).length > 0 && !(this.twinsWait && this.twins.has(s.id)) && (this.streak.get(s.id) ?? 0) < PARK_AFTER; }
 
   private async next(current: GraphScreen): Promise<GraphAction | undefined> {

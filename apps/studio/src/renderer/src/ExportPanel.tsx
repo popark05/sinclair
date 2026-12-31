@@ -108,7 +108,7 @@ export function ExportPanel({ api, record, appId, deviceId, deviceLabel, onOpenS
     <Stack as="section" aria-label="코드로 내보내기" direction="vertical" gap={2}>
       <Stack direction="horizontal" gap={2} style={{ alignItems: 'center' }}>
         <StackItem size="fill"><TextInput label="테스트 이름" isLabelHidden size="sm" width="100%" placeholder="테스트 이름" value={name} onChange={(v) => { setName(v); setSavedFile(''); }} /></StackItem>
-        {api.tests ? <Button label="테스트로 저장" size="sm" variant="primary" onClick={() => void saveToTests()} /> : <Button label="파일로 저장" size="sm" variant="primary" onClick={() => void saveToFile()} />}
+        {api.tests ? <Button label="테스트로 저장" size="sm" variant="primary" style={{ flexShrink: 0 }} onClick={() => void saveToTests()} /> : <Button label="파일로 저장" size="sm" variant="primary" style={{ flexShrink: 0 }} onClick={() => void saveToFile()} />}
         <MoreMenu label="다른 방법" size="sm" items={items} alignment="end" />
       </Stack>
       {record.result?.startHome && !record.result.from ? <Text type="supporting" color="secondary">홈 화면에서 시작한 세션이에요. 저장한 테스트는 홈 화면의 첫 페이지에서 시작해요. 다른 페이지나 앱 목록에서 시작했다면 어긋날 수 있어요</Text>

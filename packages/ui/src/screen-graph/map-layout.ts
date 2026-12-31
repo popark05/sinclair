@@ -1,0 +1,82 @@
+// 지도(ScreenMap)의 자리: 화면마다 처음 간 이동 하나로 나무를 만들어 놓는다. 부모 순서대로 놓으므로 그 선끼리는 서로 넘지 않는다. 순수 함수.
+import { OUTSIDE_APP, type ScreenGraph } from '@sinclair/protocol';
+import type { Box } from './layout.ts';
+
+/** 처음 그 화면에 간 이동 */
+export interface FirstMove { from: string; action: string }
+/** 화면 id → 처음 간 이동. 앱을 띄워서 처음 본 화면에는 없다 */
+export function firstMoves(graph: ScreenGraph): Map<string, FirstMove> {
+  const out = new Map<string, FirstMove>();
+  const seen = new Set([graph.root]);
+  for (const e of graph.history) {
+    if (!e.arrived || e.arrived === OUTSIDE_APP || seen.has(e.arrived)) continue;
+    seen.add(e.arrived);
+    // 먼저 본 화면에서만: 앱 밖이나 기록하지 못한 화면에서 온 것은 어디서 왔는지 모른다
+    if (!('launch' in e) && e.from !== e.arrived && seen.has(e.from)) out.set(e.arrived, { from: e.from, action: e.action });
+  }
+  // 옛 기록에는 순서(history)가 없다: 이동으로 시작 화면에서부터 잇는다
+  for (let more = true; more;) {
+    more = false;
+    for (const m of graph.moves) if (m.to !== OUTSIDE_APP && !seen.has(m.to) && seen.has(m.from)) { seen.add(m.to); out.set(m.to, { from: m.from, action: m.action }); more = true; }
+  }
+  return out;
+}
+/** 시작 화면에서 그 화면까지 처음 간 길의 이동들 */
+export function firstPath(graph: ScreenGraph, screen: string): Array<FirstMove & { to: string }> {
+  const first = firstMoves(graph), path: Array<FirstMove & { to: string }> = [];
+  for (let to = screen, m = first.get(to); m; to = m.from, m = first.get(to)) path.unshift({ ...m, to });
+  return path;
+}
+
+/** 앱이 꺼진 곳의 자리 이름. 화면 id 에는 쓸 수 없는 글자라 겹치지 않는다 */
+export const crashNode = (problem: number): string => `!${problem}`;
+export const problemOf = (node: string): number | undefined => (node.startsWith('!') ? Number(node.slice(1)) : undefined);
+/** 오류를 어디에 보일까: 꺼진 것은 따로 한 자리, 나머지는 그 화면. 어느 화면인지 모르면 없다 */
+export function nodeOfProblem(graph: ScreenGraph, i: number): string | undefined {
+  const p = graph.problems?.[i];
+  return p?.kind === 'crash' ? (p.from ? crashNode(i) : undefined) : p?.screen ?? p?.from;
+}
+
+export interface Place extends Box { /** 시작 화면의 왼쪽으로 뻗은 쪽 */ left: boolean; /** 이어진 앞자리. 시작 화면과, 어디서 왔는지 모르는 화면에는 없다 */ from?: string }
+export interface PlaceOptions { width: number; height: number; crashHeight: number; colGap: number; rowGap: number; /** 한 열이 이보다 길면 시작 화면의 양쪽으로 나눈다 */ maxRows: number }
+
+export function placeScreens(graph: ScreenGraph, o: PlaceOptions): Map<string, Place> {
+  const first = firstMoves(graph), kids = new Map<string, string[]>();
+  const add = (parent: string, id: string): void => { kids.set(parent, [...(kids.get(parent) ?? []), id]); };
+  for (const s of graph.screens) if (s.id !== graph.root) add(first.get(s.id)?.from ?? graph.root, s.id);
+  (graph.problems ?? []).forEach((p, i) => { if (p.kind === 'crash' && p.from) add(p.from, crashNode(i)); });
+  const heightOf = (id: string): number => (problemOf(id) === undefined ? o.height : o.crashHeight);
+  const levelsOf = (top: string[]): string[][] => { const out: string[][] = []; for (let l = top; l.length; l = l.flatMap((id) => kids.get(id) ?? [])) out.push(l); return out; };
+  const sizeOf = (id: string): number => 1 + (kids.get(id) ?? []).reduce((n, k) => n + sizeOf(k), 0);
+
+  const top = kids.get(graph.root) ?? [];
+  let sides: [right: string[], left: string[]] = [top, []];
+  if (top.length > 1 && levelsOf(top).some((l) => l.length > o.maxRows)) {
+    const load = [0, 0];
+    sides = [[], []];
+    for (const id of top.toSorted((a, b) => sizeOf(b) - sizeOf(a))) { const s = load[1]! < load[0]! ? 1 : 0; load[s]! += sizeOf(id); sides[s].push(id); }
+  }
+  const places = new Map<string, Place>([[graph.root, { x: 0, y: -o.height / 2, w: o.width, h: o.height, left: false }]]);
+  const middle = (id: string): number => { const p = places.get(id)!; return p.y + p.h / 2; };
+  sides.forEach((group, side) => {
+    levelsOf(group).forEach((level, depth) => {
+      // 부모 옆에 놓되, 겹치면 아래로 밀고 열 전체를 그만큼 되올린다
+      const parentOf = (id: string): string => (problemOf(id) !== undefined ? graph.problems![problemOf(id)!]!.from! : first.get(id)?.from ?? graph.root);
+      const pitch = o.height + o.rowGap, wanted: number[] = [], got: number[] = [];
+      let bottom = -Infinity;
+      level.forEach((id, i) => {
+        const parent = parentOf(id), sisters = level.filter((x) => parentOf(x) === parent), h = heightOf(id);
+        const want = middle(parent) + (sisters.indexOf(id) - (sisters.length - 1) / 2) * pitch - h / 2;
+        wanted[i] = want;
+        got[i] = Math.max(want, bottom + o.rowGap);
+        bottom = got[i]! + h;
+      });
+      const lift = got.reduce((sum, y, i) => sum + y - wanted[i]!, 0) / level.length;
+      level.forEach((id, i) => {
+        const from = problemOf(id) !== undefined ? parentOf(id) : first.get(id)?.from;
+        places.set(id, { x: (side ? -1 : 1) * (depth + 1) * (o.width + o.colGap), y: got[i]! - lift, w: o.width, h: heightOf(id), left: side === 1, ...(from ? { from } : {}) });
+      });
+    });
+  });
+  return places;
+}
