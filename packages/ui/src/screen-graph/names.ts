@@ -112,7 +112,8 @@ function build(graph: ScreenGraph): Map<string, ShownName> {
   const named = (s: GraphScreen): string => {
     // 글자가 하나도 없는 화면의 제목은 'screen' 으로 적힌다
     const titles = [s.title, ...otherTitles(s)].filter((t) => !saysNothing(t) && (t !== 'screen' || s.elements.some((e) => wordOf(e) === t)));
-    const sure = titles.find((t) => !isDoubtful(s, t)), rest = titles.length > 1 ? ` 외 ${titles.length - 1}개` : '';
+    // 제목이 여럿이면 나머지는 같은 모양의 다른 항목에서 본 것이라 이 화면의 이름을 대신하지 못한다
+    const sure = titles.length > 1 || (titles[0] && !isDoubtful(s, titles[0])) ? titles[0] : undefined, rest = titles.length > 1 ? ` 외 ${titles.length - 1}개` : '';
     if (sure) return withoutCode(sure) + rest;
     // 시작 화면은 앱이나 사이트의 이름이 제목이어도 된다
     if (titles[0] && s.id === graph.root) return withoutCode(titles[0]) + rest;
