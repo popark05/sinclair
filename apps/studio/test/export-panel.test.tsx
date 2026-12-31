@@ -80,6 +80,15 @@ describe('ExportPanel', () => {
     expect(await screen.findByText(/앱의 처음 화면에서 시작하지 않았어요/)).toBeTruthy();
   });
 
+  it('홈 화면에서 시작한 세션: 앱 칸에 앱이 있어도 app.home() 으로 저장하고, 어디서 시작하는지 알려 준다', async () => {
+    setup({ ...record, result: { ...record.result!, startHome: true } });
+    expect(await screen.findByText(/홈 화면의 첫 페이지에서 시작해요/)).toBeTruthy();
+    expect(screen.queryByText(/앱의 처음 화면에서 시작하지 않았어요/)).toBeNull();
+    await more('코드 보기');
+    expect(screen.getByRole('region', { name: '내보낼 코드' }).textContent).toMatch(/app\.home\(\)/);
+    expect(screen.getByRole('region', { name: '내보낼 코드' }).textContent).not.toMatch(/app\.restart/);
+  });
+
   it('처음부터 시작한 세션이면 경고 없음', async () => {
     setup({ ...record, result: { ...record.result!, freshStart: true } });
     await screen.findByRole('button', { name: '다른 방법' });

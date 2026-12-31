@@ -53,6 +53,13 @@ describe('현재 앱', () => {
     const c = await open({ ...fakeBackend('OWN0000002', 'SM-N981N'), foregroundApp: async () => 'com.sec.android.app.launcher', dumpUi: async () => ({ ref: '@e0', role: 'root', children: [{ ref: '@e1', role: 'button', testId: 'com.sec.android.app.launcher:id/icon' }] }) } as unknown as DeviceBackend);
     expect(await c.foregroundApp('OWN0000002')).toBeNull();
   });
+  it('onHome: 앞 화면이 홈 화면 앱이면 참. 다른 앱이거나 기기가 모르면 거짓', async () => {
+    const at = async (foregroundApp: () => Promise<string | undefined>) => (await open({ ...fakeBackend('OWN0000002', 'SM-N981N'), foregroundApp } as unknown as DeviceBackend)).onHome('OWN0000002');
+    expect(await at(async () => 'com.sec.android.app.launcher')).toBe(true);
+    expect(await at(async () => 'com.android.settings')).toBe(false);
+    expect(await at(async () => undefined)).toBe(false);
+    expect(await at(async () => { throw new Error('기기가 답하지 않음'); })).toBe(false);
+  });
   it('기기 목록에 플랫폼을 싣는다(툴바가 플랫폼이 바뀐 기기 전환을 안다)', async () => {
     const c = await open(fakeBackend('OWN0000002', 'Pixel 7'));
     expect(await c.listDevices()).toEqual([expect.objectContaining({ id: 'OWN0000002', platform: 'android' })]);

@@ -185,6 +185,19 @@ export function engineContractSuite(name: string, { makeEngine, scenario, navTim
       expect(await e.locate(scenario.afterNav), 'restart 뒤 전환 화면은 사라짐').toHaveLength(0);
     });
 
+    it('session.home() 은 앱을 떠나고, restart(appId) 로 돌아온다(선택)', async (ctx) => {
+      const e = await fresh();
+      if (!e.session?.home || !scenario.appId) return ctx.skip();
+      await e.session.home();
+      const left = Date.now() + navTimeoutMs;
+      while ((await e.locate(scenario.navButton)).length > 0 && Date.now() < left) await new Promise((r) => setTimeout(r, NAV_POLL_MS));
+      expect(await e.locate(scenario.navButton), 'home 뒤 앱의 화면은 보이지 않음').toHaveLength(0);
+      await e.session.restart(scenario.appId);
+      const back = Date.now() + navTimeoutMs;
+      while ((await e.locate(scenario.navButton)).length === 0 && Date.now() < back) await new Promise((r) => setTimeout(r, NAV_POLL_MS));
+      expect(await e.locate(scenario.navButton), 'restart 뒤 처음 화면').toHaveLength(1);
+    });
+
     it('편집할 수 없는 노드에 type 하면 not-actionable 이다', async () => {
       const e = await fresh();
       const n = await only(e, scenario.nonEditable, 'nonEditable');

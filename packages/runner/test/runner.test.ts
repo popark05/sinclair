@@ -123,6 +123,18 @@ describe('runTests', () => {
     vexpect(engine.sessionCalls).toEqual(['open', 'restart']);
   });
 
+  it('app.home() 은 홈 화면으로 간다. 홈 화면이 없는 엔진(웹)이면 사유와 함께 실패한다', async () => {
+    const homeScreen = { ref: '@h0', role: 'root', children: [{ ref: '@h1', role: 'button', name: '설정' }] };
+    const engine = new FakeEngine({ root: LOGIN_SCREEN, homeScreen });
+    const report = await runTests([fixture('home-start.sinclair.ts')], { engine, artifactsDir, timeoutMs: 500 });
+    vexpect(report.tests[0]).toMatchObject({ result: 'passed' });
+    vexpect(engine.sessionCalls).toEqual(['open', 'home']);
+    const web = new FakeEngine({ root: LOGIN_SCREEN });
+    delete (web.session as { home?: unknown }).home;
+    const failed = await runTests([fixture('home-start.sinclair.ts')], { engine: web, artifactsDir, timeoutMs: 500 });
+    vexpect(failed.tests[0]).toMatchObject({ result: 'failed', errorCode: 'unsupported-action' });
+  });
+
   it('secure 입력값은 스텝 instruction 에 남지 않는다', async () => {
     const engine = engineWithApps();
     const report = await runTests([fixture('secure.sinclair.ts')], { engine, timeoutMs: 200 });

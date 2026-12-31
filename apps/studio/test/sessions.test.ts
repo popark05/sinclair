@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing';
 import { scriptedExecutor, type StepExecutor } from '@sinclair/agent';
 import { createSessionManager } from '../src/worker/sessions.ts';
-import type { SessionEvent } from '../src/shared/studio-ipc.ts';
+import type { SessionEvent, SessionResult } from '../src/shared/studio-ipc.ts';
 
 const login = () => new FakeEngine({ root: LOGIN_SCREEN, onTap: (n) => (n.name === '로그인' ? HOME_SCREEN : undefined) });
 const script = () => scriptedExecutor([{ name: 'type', input: { ref: '@e2', text: 'qa' } }, { name: 'tap', input: { ref: '@e4' } }, { name: 'done', input: { summary: '환영합니다' } }]);
@@ -68,6 +68,22 @@ describe('createSessionManager', () => {
     const end = await done(sessionId);
     expect(engine.sessionCalls).toEqual([]);
     expect((end as { result: { freshStart?: boolean } }).result.freshStart).toBeUndefined();
+  });
+
+  it('홈 화면에서 시작하면 결과에 startHome — 앱에서 시작하거나, 앱을 다시 띄우거나, 물어보지 못하면 없음', async () => {
+    const run = async (onHome: () => Promise<boolean>, opts?: { restartApp: string }) => {
+      let end: ((r: SessionResult) => void) | undefined;
+      const result = new Promise<SessionResult>((r) => { end = r; });
+      const m = createSessionManager({ engineFor: async () => login(), agent: async () => ({ executor: script() }), onHome, emit: (_, e) => { if (e.type === 'done') end!(e.result); } });
+      await m.start('SER1', '로그인', opts);
+      return result;
+    };
+    expect(await run(async () => true)).toMatchObject({ ok: true, startHome: true });
+    expect(await run(async () => false)).not.toHaveProperty('startHome');
+    expect(await run(async () => { throw new Error('기기가 답하지 않음'); })).not.toHaveProperty('startHome');
+    expect(await run(async () => true, { restartApp: 'com.app' })).not.toHaveProperty('startHome');
+    // 앱 칸에 홈 화면 앱을 직접 넣은 경우
+    expect(await run(async () => false, { restartApp: 'com.sec.android.app.launcher' })).toMatchObject({ startHome: true });
   });
 
   it('restart 가 실패하면 목표를 돌리지 않고 done(ok false, 이유)', async () => {

@@ -66,6 +66,10 @@ describe('Studio 녹화 라이브러리', () => {
     const ok = await replayHere(engine, entry, {});
     expect(ok).toMatchObject({ outcome: 'replayed', executed: 2, total: 2 });
     expect(engine.sessionCalls).toContain('restart');
+    // 시작 앱이 없는 녹화(홈 화면에서 시작): 홈 화면에서 재생한다. 앱 없이 restart 하면 모바일 엔진은 거부한다
+    const home = new FakeEngine({ root: HOME_SCREEN, homeScreen: LOGIN_SCREEN, onTap: (n) => (n.name === '로그인' ? HOME_SCREEN : undefined) });
+    expect(await replayHere(home, { ...entry, start: {} }, {})).toMatchObject({ outcome: 'replayed', executed: 2 });
+    expect(home.sessionCalls).toEqual(['home']);
     const broken = { ...entry, actions: [{ ...entry.actions[1]!, target: { role: 'button', label: '없는 버튼' } }] };
     const r = await replayHere(new FakeEngine({ root: LOGIN_SCREEN }), broken, { findTimeoutMs: 200 });
     expect(r).toMatchObject({ outcome: 'missed', executed: 0, reason: expect.stringMatching(/찾지 못함/) });

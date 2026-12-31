@@ -5,6 +5,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing';
+import type { SemanticNode } from '@sinclair/protocol';
 import { scriptedExecutor, type StepExecutor } from '@sinclair/agent';
 import { runTests } from '@sinclair/runner';
 import { exportTest, type SessionExportInput } from '../src/shared/export.ts';
@@ -62,6 +63,34 @@ describe('내보낸 코드 왕복', () => {
     const file = write(exportTest(r, { style: 'deterministic', testName: '로그인', appId: 'com.example.app' }));
     const report = await runTests([file], { engine: loginEngine(), timeoutMs: 2_000, secrets: { get: (n) => (n === 'QA_PASSWORD' ? 'pw-1' : undefined) } });
     expect(report.tests.map((t) => [t.name, t.result])).toEqual([['로그인', 'passed']]);
+  });
+});
+
+// 홈 화면에서 시작한 세션(실기 SM-F936N: 시작 앱이 홈 화면 앱으로 적혀 저장한 테스트가 첫 줄에서 실패했다)
+describe('내보낸 코드 왕복 · 홈 화면에서 시작', () => {
+  const homeScreen: SemanticNode = { ref: '@h0', role: 'root', children: [{ ref: '@h1', role: 'button', testId: '설정', name: '설정' }] };
+  const settings: SemanticNode = { ref: '@s0', role: 'root', children: [{ ref: '@s1', role: 'button', name: '일반' }] };
+  const general: SemanticNode = { ref: '@g0', role: 'root', children: [{ ref: '@g1', role: 'text', text: '키보드' }] };
+  const rec: SessionExportInput = {
+    goal: '설정 앱에서 "일반" 화면을 연다',
+    turns: [
+      { tool: 'tap', target: '@h1', result: 'ok', locator: "screen.getByTestId('설정')" },
+      { tool: 'tap', target: '@s1', result: 'ok', locator: "screen.getByRole('button', { name: '일반', exact: true })" },
+      { tool: 'done', result: 'ok' },
+    ],
+    result: { ok: true, turns: 3, modelCalls: 3, startHome: true, recording: { actions: [
+      { tool: 'tap', target: { role: 'button', testId: '설정', label: '설정' }, summary: 'tap' },
+      { tool: 'tap', target: { role: 'button', label: '일반' }, summary: 'tap' },
+    ], end: { anchors: [] } } },
+    judgments: [{ kind: 'expect', query: { text: '키보드', exact: true }, matcher: 'visible', pass: true, reason: '통과' }],
+  };
+  it('결정적: 기본 앱이 있는 엔진(서버에서 실행)에서도, 앱 칸에 다른 앱이 있어도 홈 화면에서 시작해 통과', async () => {
+    const file = write(exportTest(rec, { style: 'deterministic', testName: '일반', appId: 'com.example.app' }));
+    // session.open 은 기본 앱(로그인 화면)을 띄운다: 홈 화면으로 가지 않으면 '설정' 이 없다
+    const engine = new FakeEngine({ root: LOGIN_SCREEN, homeScreen, onTap: (n) => (n.name === '설정' ? settings : n.name === '일반' ? general : undefined) });
+    const report = await runTests([file], { engine, timeoutMs: 1_000 });
+    expect(report.tests.map((t) => [t.name, t.result])).toEqual([['일반', 'passed']]);
+    expect(engine.sessionCalls).toEqual(['open', 'home']);
   });
 });
 

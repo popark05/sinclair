@@ -426,6 +426,13 @@ describe('createMobileEngine', () => {
     await expect(engine.session!.restart()).rejects.toMatchObject({ code: 'unsupported-action' });
   });
 
+  it('session.home() 은 홈 버튼을 두 번 누른다: 앱에서 누르면 마지막에 보던 페이지로, 홈에서 한 번 더 누르면 첫 페이지로 간다', async () => {
+    const { backend, engine } = setup();
+    await engine.session!.home!();
+    expect(backend.calls).toEqual(['button home', 'button home']);
+    expect(await engine.locate({ role: 'button', name: '설정' })).toHaveLength(1);
+  });
+
   it('keyboard.shown 은 device.io.keyboard 를 묻고, 모르면(null) false — 근거 없이 키보드를 내리지 않게', async () => {
     const { backend, engine } = setup();
     expect(await engine.keyboard!.shown!()).toBe(false); // 시나리오 백엔드는 모른다

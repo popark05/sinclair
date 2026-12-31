@@ -36,6 +36,22 @@ test('YouTube 검색', async ({ app, agent }) => {
 `);
   });
 
+  it('홈 화면에서 시작한 세션은 app.home() 으로 시작한다(고른 앱이나 홈 화면 앱을 켜지 않는다). 그래프의 화면에서 시작했으면 그 길이 먼저', () => {
+    const home = { ...record, result: { ...record.result!, startHome: true } };
+    for (const style of ['natural', 'deterministic'] as const) {
+      for (const appId of [undefined, 'com.sec.android.app.launcher', 'com.example.shop']) {
+        const code = exportTest(home, { style, testName: 'x', ...(appId ? { appId } : {}) });
+        expect(code).toContain('  await app.home();\n');
+        expect(code).toMatch(/async \(\{ app, /);
+        expect(code).not.toContain('app.restart');
+      }
+    }
+    const from = { app: 'com.app', screen: 's2', title: '둘째', code: ["screen.getByText('둘째').tap()"] };
+    const code = exportTest({ ...home, result: { ...home.result, from } }, { style: 'deterministic', testName: 'x' });
+    expect(code).toContain("app.restart('com.app')");
+    expect(code).not.toContain('app.home');
+  });
+
   it('결정적: 스크롤 뒤의 대상은 그 방향으로 찾아 스크롤한 다음 누른다(이어진 스크롤은 한 번)', () => {
     const tap = "screen.getByText('화면 자동 꺼짐 시간', { exact: true })";
     const scroll = { tool: 'scroll', target: { role: 'list' }, summary: 'scroll' } as const;

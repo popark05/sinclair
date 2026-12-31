@@ -72,6 +72,8 @@ export class FakeAndroid {
   };
   /** screencap -p 가 돌려줄 PNG. 시그니처 + 멀티바이트 안전성 확인용 0x80 이상 바이트를 포함한다. */
   screenshotPng: Buffer = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from([0xff, 0xfe, 0x00, 0xc3, 0x28, 0x80])]);
+  /** 기본 홈 화면 앱(패키지) */
+  homeApp: string | undefined = 'com.sec.android.app.launcher';
   /** getprop 응답. */
   readonly props = new Map<string, string>([['ro.product.model', 'Fake Pixel'], ['ro.build.version.release', '14']]);
   /** root: 응답. "restarting"으로 시작하면 root 상태로 바꾸고 onAdbdRestart를 호출. */
@@ -162,6 +164,8 @@ export class FakeAndroid {
       if (this.packages.has(m[1]!)) return { stdout: 'Events injected: 1\n' };
       return { stderr: `** No activities found to run, monkey aborted.\n`, exit: 252 };
     }
+    // 홈 화면 앱(기본): 실제 폰(SM-F936N)처럼 LAUNCHER 카테고리 화면이 없어 monkey 로는 켜지지 않는다
+    if (command === 'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME') return { stdout: this.homeApp ? `priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\n${this.homeApp}/.activities.LauncherActivity\n` : 'No activity found\n' };
     if (/^am force-stop '[^']+'$/.test(command)) return {};
     if ((m = /^am start -W -a android\.intent\.action\.VIEW -d '([^']+)'$/.exec(command))) {
       // 실제 am 은 처리할 액티비티가 없어도 종료 코드 0 으로 "Error: ..." 만 출력한다. Android 17(SM-F956N)은 1 로 끝난다(nothing17).

@@ -354,6 +354,15 @@ describe('createIosBackend', () => {
     expect(runner.state.apps).toEqual([{ action: 'launch', bundleId: 'com.apple.Preferences' }, { action: 'launch', bundleId: 'com.unknown.app' }]);
   });
 
+  it('홈 화면(springboard)은 켜거나 끄지 않는다: 켜기는 홈 버튼, 끄기는 아무것도 하지 않는다', async () => {
+    const { backend, runner } = await setup();
+    await backend.listDevices();
+    await backend.terminateApp(UDID, 'com.apple.springboard');
+    await backend.launchApp(UDID, 'com.apple.springboard');
+    expect(runner.state.apps).toEqual([]);
+    expect(runner.state.actions).toEqual([{ action: 'button', button: 'home' }]);
+  });
+
   it('앞 화면 앱: 설치 앱 목록(installedApps)을 후보로 러너에 넘겨, 러너가 띄우지 않은 앱(사람이 연 앱)도 안다', async () => {
     const runner = fakeRunner();
     const fake = await startFakeUsbmuxd([{ deviceId: 1, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }), 22087: runner.handler } }]);

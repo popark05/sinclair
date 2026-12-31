@@ -398,6 +398,16 @@ describe('AndroidBackend 앱·URL·스크린샷 (adb shell 경로)', () => {
     await expect(backend.launchApp('PHONE1', 'com.missing')).rejects.toThrow(/No activities found|com\.missing/);
   });
 
+  it('launchApp 에 홈 화면 앱을 주면 홈으로 간다: 홈 화면 앱은 monkey 로 켜지지 않아, 그 앱으로 시작하는 저장된 테스트가 첫 줄에서 실패했다(실기 SM-F936N)', async () => {
+    const { backend, phone } = await ready();
+    await backend.launchApp('PHONE1', 'com.sec.android.app.launcher');
+    expect(phone.shellCommands.at(-1)).toBe('input keyevent KEYCODE_HOME');
+    // 지금 홈 화면 앱이 아니면 그대로 오류다(다른 폰의 홈 화면 앱, 패키지 이름이 그 이름으로 시작하는 앱)
+    for (const other of ['com.google.android.apps.nexuslauncher', 'com.sec.android.app']) await expect(backend.launchApp('PHONE1', other)).rejects.toThrow(/No activities found/);
+    phone.homeApp = undefined;
+    await expect(backend.launchApp('PHONE1', 'com.sec.android.app.launcher')).rejects.toThrow(/No activities found/);
+  });
+
   it('openUrl 은 VIEW 인텐트로 열고, am 이 Error 를 출력하면(종료 코드 0이어도) 오류를 낸다', async () => {
     const { backend, phone } = await ready();
     await backend.openUrl('PHONE1', 'myapp://home?x=1&y=2');

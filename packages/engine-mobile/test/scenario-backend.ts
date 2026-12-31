@@ -119,6 +119,7 @@ export class ScenarioBackend implements DeviceBackend {
   }
   async button(_: string, b: string) {
     this.calls.push(`button ${b}`);
+    if (b === 'home') this.screen = { ref: '@h0', role: 'root', children: [{ ref: '@h1', role: 'button', name: '설정', rect: { x: 0, y: 0, width: 200, height: 200 } }] }; // 폰의 홈 화면
     if (b === 'back' && this.screen?.ref === HOME_SCREEN.ref) this.screen = structuredClone(LOGIN_SCREEN);
   }
   async launchApp(_: string, a: string) {
