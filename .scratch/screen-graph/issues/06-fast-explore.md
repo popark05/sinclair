@@ -43,7 +43,38 @@ grep "걸린 시간" $OUT.log
 
 실제 차·결제·계정이 연결된 앱으로는 먼저 돌리지 않는다.
 
+## 다시 볼 것: 주제마다 다른 화면 (2026-12-31, 브랜치 named-screens)
+
+모델을 부르지 않는다. 헬퍼는 0.3.0 그대로라 새로 깔 것이 없다. 앱 데이터를 지우지 않고, 폰의 애니메이션 설정도 바꾸지 않는다. 폰에서 12분쯤.
+
+준비: 브랜치를 받아 `pnpm install --frozen-lockfile`, `pnpm check`. Studio 를 끄고, 떠 있는 동영상 창을 닫고, `adb kill-server`. Interests 의 팔로우를 앱의 버튼으로 모두 끄고 테마를 Default 로(지난번 잴 때와 같은 처음 상태).
+
+1. **폰 없이: 전의 그래프로.** 지난번 `fast` 그래프 둘로 `graph-tests`. 통과: `만들지 못함` 0.
+2. **두 번 탐색.** 두 번째 앞에도 준비를 다시 한다.
+   ```bash
+   A="node apps/runner-agent/bin/sinclair-agent.mjs"; APP=<앱 id>; OUT=$HOME/sinclair-named-screens
+   for N in 1 2; do ${=A} graph-explore --app $APP --steps 60 --pace fast --reset off --out $OUT/$N-fast | tee -a $OUT.log; ${=A} graph-tests --graph $OUT/$N-fast --out $OUT/tests/$N-fast | tee -a $OUT.log; done
+   node -e 'for (const f of process.argv.slice(1)) { const g = JSON.parse(require("fs").readFileSync(f + "/graph.json", "utf8")); console.log(f); for (const s of g.screens) console.log(" ", s.id, s.titles.join(" / "), "| 탭", JSON.stringify((s.selections || [])[0])); }' $OUT/1-fast $OUT/2-fast
+   ```
+   `${=A}` 는 맥의 zsh 에서 값을 낱말로 나눈다(bash 면 `$A`).
+
+   | 볼 것 | 지난번(지도 1·2) | 통과 |
+   | --- | --- | --- |
+   | 조작 한 번에 | 1.45초·1.44초 | 둘 다 1.50초 이하 |
+   | 앱 띄우기 | 1번·1번 | 2번 이하 |
+   | `만들지 못함` | 0·0 | 0·0 |
+   | 주제가 둘 이상 적힌 화면 | 2개·1개 | 0·0. 민 뒤의 `For you` 나 기사 글자가 함께 적힌 것은 괜찮다 |
+   | 탭이 Interests 인 `Interests` | 2개·1개 | 1개·1개 |
+   | `Now in Android` 와 `Saved` 가 한 화면 | 없음 | 없음(`Done` 을 누른 지도여야 확인된다) |
+   | 화면 수 | 14·13 | 13개 이상 |
+3. **만든 테스트를 한 번씩 `run`.** 통과: 실패가 모두 앱 상태(팔로우·북마크·테마) 탓이고, 다른 주제나 다른 화면에 도착한 것이 0. 주제 화면의 테스트는 제목도 확인한다.
+4. **손으로: 뒤로 버튼.** For you 에서 기사의 주제 버튼으로 주제 화면을 열고 → Saved 탭 → For you 탭(주제 화면이 다시 열린다) → 화면 안 왼쪽 위 뒤로 버튼. 세 번 한다. 첫 화면으로 가는지, 그대로인지와, 그대로일 때 폰의 뒤로(밀기)는 되는지 적는다. 그대로면 앱의 동작이고 지도가 맞다. 매번 첫 화면으로 가면 탐색이 너무 일찍 눌렀을 수 있다.
+
+나빠진 것이 있으면 합치지 않는다: 그래프, 로그, 그 화면의 그림을 남긴다.
+
 ## Comments
+
+- 2026-12-31: 서로 다른 주제가 한 화면으로 묶이는 것과 Interests 가 둘로 나뉘는 것을 고쳤다(specs/0011 "주제마다 다른 화면"). 흉내 앱에서만 봤다. 실기에서 볼 순서는 위.
 
 - 2026-12-30: 폴더블 실기(Now in Android, 60번씩 두 번) 결과는 specs/0011. 남은 것: 화면별 테스트 실패 11개의 원인, 다른 앱·다른 기기.
 - 2026-12-31: 위를 실기에서 봤다(번당 1.48·1.50초). 새로 보인 지도 오류 둘을 고쳤다(specs/0011 "그 실기 지도에서 틀린 곳"). (그 뒤 실기에서 봤다: 둘 다 없어졌고 번당 1.45·1.44초. 남은 것은 specs/0011.) 다시 볼 것: 제목이 `Saved/Now in Android` 처럼 섞인 화면이 없는가(첫 화면에서 `Done` 을 누른 지도여야 확인된다), 탭을 누른 이동이 떠난 화면으로 가지 않는가, 번당 1.5초쯤인가.

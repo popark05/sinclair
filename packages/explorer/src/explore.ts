@@ -13,7 +13,7 @@ import {
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, samePage, sameScreenOtherState, tabOf, viewOf, type View } from './view.ts';
+import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, opensByName, samePage, sameScreenOtherState, tabOf, viewOf, type SeenElement, type View } from './view.ts';
 
 const MAX_ACTIONS_PER_SCREEN = 40;
 /** 한 화면에서 잇따라 새것을 못 찾은 조작이 이만큼이면 미뤄 둔다 */
@@ -26,6 +26,12 @@ const LOOK_ALIKE = 0.6;
 /** 항목 이름이 제목인 화면(상품 상세)은 값을 보이는 글자가 달라 덜 겹친다. 대신 조작 대상의 종류가 거의 같아야 한다 */
 const LOOK_ALIKE_OTHER_TITLE = 0.4;
 const SAME_SHAPE = 0.8;
+/** 이름으로 연 닮은 화면(주제들)은 이만큼까지 따로 둔다. 그 뒤로는 하나로 본다: 이름이 수백 개인 목록이 지도를 채우지 않게 */
+const MAX_NAMED = 20;
+/** 이름도 글자도 없는 버튼에 남는 이름 */
+const NAMELESS = new Set(['button', 'link', 'checkbox', 'switch', 'radio', 'tab', 'menuitem', 'option']);
+/** 켜고 끄는 것 */
+const TOGGLES = new Set(['checkbox', 'switch']);
 /** 아무 일 없던 조작 뒤 이만큼 안에 다음 조작이 화면을 바꿨으면, 앞 조작의 화면이 늦게 뜬 것일 수 있다 */
 const LATE_MS = 3_000;
 /** 의심 가는 이동을 다시 해 보는 데 쓰는 조작 수의 상한(전체의 몫) */
@@ -126,6 +132,9 @@ class Explorer {
   private readonly lastIn = new Map<string, string>();
   /** 화면 → 처음 본 조작 대상들 */
   private readonly signatures = new Map<string, ReadonlySet<string>>();
+  /** 이름만 다른 닮은 화면(다른 주제) → 그 가운데 처음 본 화면. 조작은 처음 본 화면에서 해 보고, 이 화면들의 것은 다른 곳에 남은 것이 없을 때 한다 */
+  private readonly twins = new Map<string, string>();
+  private twinsWait = true;
   private readonly log: (line: string) => void;
   /** 마지막으로 읽은 화면 */
   private view: View | undefined;
@@ -184,6 +193,10 @@ class Explorer {
         } else walking = 0;
         if (!action) {
           walking = 0;
+          // 미뤄 둔 화면만 남았으면 앱을 다시 띄워도 갈 곳이 늘지 않는다: 여기서 이어 한다
+          if (!relaunched && !this.graph.screens.some((s) => this.open(s)) && this.unpark()) continue;
+          // 뒤로 누르면 앱을 나가는 첫 화면이면 다시 띄워도 여기다. 이 화면만 다시 연다: 남은 탭이 다른 화면으로 데려간다
+          if (this.fast && !relaunched && this.leaves(current.id) && untriedOf(current).length && this.streak.delete(current.id)) continue;
           if (relaunched) {
             if (this.unpark()) continue; // 미뤄 둔 화면만 남았다
             if (this.suspects.length) { current = await this.recheck(current, maxSteps); relaunched = false; continue; }
@@ -260,7 +273,15 @@ class Explorer {
       this.move(current.id, OUTSIDE_APP, action.id);
       this.log(`[${n}] ${current.id} --${action.label}--> 앱 밖`);
       // 뒤로 나갔으면 뒤로 돌아올 수 없다
-      return this.fast && action.id === BACK.id ? this.reopen([current.id]) : this.returnToApp();
+      if (this.fast && action.id === BACK.id) return this.reopen([current.id]);
+      const back = await this.returnToApp();
+      // 처음 보는 화면으로 돌아왔으면, 앞에서 누른 것이 늦게 연 화면에서 나갔던 것이다: 그 이동으로 적는다. 적지 않으면 가는 길이 없는 화면이 된다
+      if (!walking && previous && !previous.changed && previous.screen === current && previous.action.tool === 'tap' && at - previous.at < LATE_MS && back.visits === 1 && !('launch' in this.graph.history.at(-1)!)) {
+        previous.event.arrived = back.id;
+        this.forget(this.out.get(current.id)!.find((m) => m.action === action.id && m.to === OUTSIDE_APP)!);
+        this.move(current.id, back.id, previous.action.id);
+      }
+      return back;
     }
     if (arrived.id !== current.id) this.move(current.id, arrived.id, action.id);
     this.follow(action, arrived.id);
@@ -491,6 +512,8 @@ class Explorer {
     let view!: View, picture: Picture | undefined, screen: GraphScreen | undefined;
     let stillAs = '';
     const from = this.view; // 떠난 화면
+    const pressed = acted?.action.tool === 'tap' ? acted.before.elements.find((e) => e.key === acted.action.element) : undefined;
+    let named = false, twin: GraphScreen | undefined;
     for (let read = 0; read < MAX_READS; read++) {
       const got = await this.read(read > 0);
       this.foundNew = false;
@@ -504,10 +527,13 @@ class Explorer {
         const more = await this.settled({ action: 'wait', changeMs: this.untilArrived() });
         if (more) continue;
       }
-      screen = this.identify(view);
+      named = !web && pressed !== undefined && acted!.before.title !== view.title && opensByName(pressed, view.title);
+      screen = this.identify(view, acted);
+      twin = undefined;
+      if (screen && named && !screen.titles!.includes(view.title)) [twin, screen] = [screen, undefined]; // 버튼이 모두 같은 다른 주제
       if (!screen && acted && acted.screen.location === (view.location || undefined)) {
         const { tool } = acted.action;
-        if (tool === 'scroll' || ((tool === 'tap' || tool === 'type') && sameScreenOtherState(acted.before, view, web))) {
+        if (tool === 'scroll' || ((tool === 'tap' || tool === 'type') && (sameScreenOtherState(acted.before, view, web) || (!web && pressed !== undefined && this.toggled(pressed, acted.before, view))))) {
           screen = acted.screen;
           this.alias(screen, view);
           // 처음 보는 상태는 나아간 것이다: 여러 번 골라야 넘어가는 첫 실행 화면을 미뤄 두지 않게
@@ -531,13 +557,26 @@ class Explorer {
       // 탭은 그 탭에서 마지막에 본 화면이나, 어느 화면에서든 전에 그 탭으로 간 곳을 연다. 그 사이 담거나 팔로우해서 달라졌어도 같은 곳이다
       const tab = acted?.action.tool === 'tap' && tabOf(view) === acted.action.label ? [this.lastIn.get(tabOf(view)), ...this.graph.moves.filter((m) => m.action === acted.action.id).map((m) => m.to)] : [];
       const back = acted && (acted.action.id === BACK.id || isBackLabel(acted.action.label)) ? this.graph.moves.filter((m) => m.to === acted.screen.id).map((m) => m.from) : [];
-      // 이름 없는 화살표도 지나온 화면으로 간다. 어느 버튼이 그것인지는 모르니 꽤 닮아야 한다
+      // 이름 없는 화살표도 지나온 화면으로 간다. 어느 버튼이 그것인지는 모르니 꽤 닮아야 한다. 탭이 다시 연 화면에서는 지나온 길이 끊겨 있어, 그 화면으로 간 적이 있는 화면도 본다
+      const arrow = acted?.action.tool === 'tap' && NAMELESS.has(acted.action.label) ? this.graph.moves.filter((m) => m.to === acted.screen.id).map((m) => m.from) : [];
       screen = known([...places, ...tab, ...back]).find((s) => this.isSamePlace(view, s, acted?.screen))
-        ?? (acted?.action.tool === 'tap' ? known([...this.trail].reverse()).find((s) => s !== acted.screen && this.isSamePlace(view, s, acted.screen, LOOK_ALIKE)) : undefined);
+        ?? (acted?.action.tool === 'tap' ? known([...[...this.trail].reverse(), ...arrow]).find((s) => s !== acted.screen && this.isSamePlace(view, s, acted.screen, LOOK_ALIKE)) : undefined)
+        // 이름으로 연 화면은 어디서 열었든 그 이름의 화면이다. 그 사이 여러 주제를 팔로우했으면 버튼의 글자가 많이 다르다
+        ?? (named ? this.graph.screens.find((s) => s !== acted!.screen && this.isSamePlace(view, s, undefined) && this.isKin(view, s, LOOK_ALIKE_OTHER_TITLE)) : undefined);
       if (screen) this.alias(screen, view);
     }
     if (!screen) {
-      screen = acted && this.sibling(view, acted.screen, acted.action);
+      screen = twin ?? (acted && this.sibling(view, acted.screen, acted.action, named));
+      if (screen && named && !screen.titles!.includes(view.title)) {
+        // 다른 주제: 화면은 따로 두되 조작은 처음 본 주제에서 해 본다
+        const first = this.twins.get(screen.id) ?? screen.id;
+        if ([...this.twins.values()].filter((id) => id === first).length + 1 < MAX_NAMED) {
+          twin = this.create(view, depth, picture);
+          this.twins.set(twin.id, first);
+          this.foundNew = false; // 목록의 주제를 하나씩 여느라 조작 수를 다 쓰지 않게: 새것으로 세지 않는다
+          screen = undefined;
+        } else { twin = undefined; screen = this.screens.get(first)!; }
+      } else twin = undefined;
       if (screen) {
         // 같은 종류의 다른 항목(목록의 다음 상품): 화면 하나가 모두를 대신하고, 조작은 첫 항목에서 해 본다
         this.alias(screen, view);
@@ -549,7 +588,7 @@ class Explorer {
       if (web) screen = this.graph.screens.find((s) => s.location === (view.location || undefined) && s.titles?.includes(view.title) && (likeness(this.signatures.get(s.id)!, view.signature).labels >= LOOK_ALIKE || samePage(this.signatures.get(s.id)!, view.signature)));
       if (screen) this.alias(screen, view);
     }
-    if (!screen) screen = this.create(view, depth, picture);
+    screen ??= twin ?? this.create(view, depth, picture);
     screen.visits++;
     this.remember(screen, view);
     this.tabs.set(screen.id, (this.tabs.get(screen.id) ?? new Set()).add(tabOf(view)));
@@ -561,7 +600,7 @@ class Explorer {
     for (const a of candidates(view, this.o.settings)) {
       if (known.has(a.id) || screen.actions.length >= MAX_ACTIONS_PER_SCREEN) continue;
       screen.actions.push(withFind(view, a));
-      this.foundNew = true;
+      if (screen !== twin) this.foundNew = true;
     }
     return screen;
   }
@@ -610,27 +649,47 @@ class Explorer {
     if (!screen.titles!.includes(title) && screen.titles!.length < MAX_TITLES) screen.titles!.push(title);
   }
 
-  /** 조작 대상이 같아도 두 화면일 수 있다(빈 찜 탭과 아직 비어 있는 홈). 제목과 고른 탭이 둘 다 다를 때 가른다 — 하나만으로는 한 화면 안에서도 달라진다 */
-  private identify(view: View): GraphScreen | undefined {
-    return this.graph.screens.find((s) => s.fingerprints.includes(view.fingerprint) && (s.titles!.includes(view.title) || s.selections!.some((x) => x.join('\n') === view.selection.join('\n'))));
+  /**
+   * 조작 대상이 같아도 두 화면일 수 있다(빈 찜 탭과 아직 비어 있는 홈). 제목과 고른 탭이 둘 다 다를 때 가른다 — 하나만으로는 한 화면 안에서도 달라진다.
+   * 버튼이 모두 같은 여러 주제 가운데서는 제목이 같은 것이다. 밀어서 제목이 가려졌으면 밀던 것이다
+   */
+  private identify(view: View, acted?: { screen: GraphScreen; action: GraphAction }): GraphScreen | undefined {
+    const alike = this.graph.screens.filter((s) => s.fingerprints.includes(view.fingerprint));
+    const found = alike.find((s) => s.titles!.includes(view.title)) ?? alike.find((s) => s.selections!.some((x) => x.join('\n') === view.selection.join('\n')));
+    const first = (s: GraphScreen): string => this.twins.get(s.id) ?? s.id;
+    return found && acted?.action.tool === 'scroll' && first(found) === first(acted.screen) ? acted.screen : found;
   }
 
-  /** 방금 누른 것의 형제(같은 화면의 같은 종류, 다른 글자)가 갔던 화면 가운데 이 화면과 닮은 것. 고른 탭이 다르면 형제가 아니다(첫 화면의 '완료' 와 보관함 탭). 다르게 온 화면은 닮아도 따로 둔다 */
-  private sibling(view: View, from: GraphScreen, action: GraphAction): GraphScreen | undefined {
+  /** 방금 누른 것의 형제(같은 화면의 같은 종류, 다른 글자)가 갔던 화면 가운데 이 화면과 닮은 것. 고른 탭이 다르면 형제가 아니다(첫 화면의 '완료' 와 보관함 탭). 다르게 온 화면은 닮아도 따로 둔다. 이름으로 연 화면(named)은 떠난 화면의 형제일 수도 있다(주제에서 다른 주제로) */
+  private sibling(view: View, from: GraphScreen, action: GraphAction, named: boolean): GraphScreen | undefined {
     if (action.tool !== 'tap') return undefined;
+    if (named && this.isKin(view, from)) return from;
     const kind = kindOfKey(action.element!);
     for (const m of this.out.get(from.id) ?? []) {
       const s = this.screens.get(m.to), by = from.actions.find((a) => a.id === m.action);
-      if (!s || s === from || by?.tool !== 'tap' || by.id === action.id || kindOfKey(by.element!) !== kind || !this.tabs.get(s.id)?.has(tabOf(view)) || s.location !== (view.location || undefined)) continue;
-      const { labels, shape } = likeness(this.signatures.get(s.id)!, view.signature);
-      if (s.titles!.includes(view.title) ? labels >= LOOK_ALIKE : labels >= LOOK_ALIKE_OTHER_TITLE && shape >= SAME_SHAPE) return s;
+      if (!s || s === from || by?.tool !== 'tap' || by.id === action.id || kindOfKey(by.element!) !== kind) continue;
+      if (this.isKin(view, s)) return s;
     }
     return undefined;
   }
 
+  /** 같은 종류의 화면인가: 고른 탭과 주소가 같고 조작 대상이 닮았다 */
+  private isKin(view: View, s: GraphScreen, titled = LOOK_ALIKE): boolean {
+    if (!this.tabs.get(s.id)?.has(tabOf(view)) || s.location !== (view.location || undefined)) return false;
+    const { labels, shape } = likeness(this.signatures.get(s.id)!, view.signature);
+    return (labels >= LOOK_ALIKE_OTHER_TITLE && shape >= SAME_SHAPE && (titled < LOOK_ALIKE || !s.titles!.includes(view.title))) || (s.titles!.includes(view.title) && labels >= titled);
+  }
+
+  /** 켜고 끄는 것을 눌러 이름이 같은 화면의 버튼 몇이 함께 바뀌었는가: 팔로우 하나가 그 주제를 적은 버튼 모두를 바꾼다 */
+  private toggled(pressed: SeenElement, before: View, after: View): boolean {
+    if ((!TOGGLES.has(pressed.role) && pressed.node.states?.checked === undefined) || before.title !== after.title || tabOf(before) !== tabOf(after)) return false;
+    const { labels, shape } = likeness(before.signature, after.signature);
+    return labels >= LOOK_ALIKE || shape >= SAME_SHAPE;
+  }
+
   // ---- 고르기 ----
 
-  private open(s: GraphScreen): boolean { return untriedOf(s).length > 0 && (this.streak.get(s.id) ?? 0) < PARK_AFTER; }
+  private open(s: GraphScreen): boolean { return untriedOf(s).length > 0 && !(this.twinsWait && this.twins.has(s.id)) && (this.streak.get(s.id) ?? 0) < PARK_AFTER; }
 
   private async next(current: GraphScreen): Promise<GraphAction | undefined> {
     if (!this.open(current)) return this.towardOpen(current.id);
@@ -657,11 +716,12 @@ class Explorer {
     return untried.reduce((best, a) => (rank(a) < rank(best) ? a : best));
   }
 
-  /** 미뤄 둔 화면을 다시 연다. 남은 것이 있는 화면이 없었으면 false */
+  /** 미뤄 둔 화면을 다시 연다. 이름만 다른 화면은 그것도 다 한 뒤에 연다. 남은 것이 있는 화면이 없었으면 false */
   private unpark(): boolean {
-    const parked = this.graph.screens.some((s) => untriedOf(s).length > 0 && (this.streak.get(s.id) ?? 0) >= PARK_AFTER);
+    const left = this.graph.screens.filter((s) => untriedOf(s).length > 0 && !this.open(s));
+    if (left.length && left.every((s) => this.twinsWait && this.twins.has(s.id))) this.twinsWait = false;
     this.streak.clear();
-    return parked;
+    return left.length > 0;
   }
 
   /** 믿을 수 있는 아는 길로, 해 볼 것이 남은 가장 가까운 화면을 향한 첫 조작 */
@@ -673,12 +733,22 @@ class Explorer {
     // 뒤로 k 번 간 곳에서 이어지는 길이 더 짧은가. 뒤로가 짐작과 다른 곳으로 갔던 화면에서는 쓰지 않는다
     for (let i = this.trail.length - 1, k = 1; i > 0; i--, k++) {
       const leaving = this.trail[i]!, at = this.trail[i - 1]!;
-      if (this.unreliable.has(pair(leaving, BACK.id)) || (this.out.get(leaving) ?? []).some((m) => m.action === BACK.id && m.to === OUTSIDE_APP)) break;
+      if (this.unreliable.has(pair(leaving, BACK.id)) || this.leaves(leaving)) break;
       const rest = isGoal(at) ? 0 : this.forward(at, isGoal)?.length;
       if (rest !== undefined && (!best || k + rest < best.length)) best = { first: BACK, length: k + rest };
     }
     return best;
   }
+
+  /** 이름만 다른 화면(둘째 주제)에서 아직 해 보지 않은 탭은 처음 본 주제에서 간 곳으로 갈 것이다. 이것이 없으면 거기서 나갈 길이 앱을 다시 띄우는 것뿐일 수 있다 */
+  private borrowed(at: string): GraphMove[] {
+    const first = this.twins.get(at), s = this.screens.get(at);
+    if (first === undefined || !s) return [];
+    return (this.out.get(first) ?? []).filter((m) => m.to !== at && s.actions.some((a) => a.id === m.action && !isBackLabel(a.label) && !NAMELESS.has(a.label)) && !s.tried.includes(m.action));
+  }
+
+  /** 뒤로 눌러 앱을 나간 적이 있는 화면인가 */
+  private leaves(id: string): boolean { return (this.out.get(id) ?? []).some((m) => m.action === BACK.id && m.to === OUTSIDE_APP); }
 
   /** 누른 이동만으로 가는 가장 짧은 길 */
   private forward(start: string, isGoal: (id: string) => boolean): { first: GraphAction; length: number } | undefined {
@@ -686,11 +756,11 @@ class Explorer {
     const seen = new Set([start]);
     for (let q = queue.shift(); q; q = queue.shift()) {
       if (q.first && isGoal(q.at)) return { first: q.first, length: q.length };
-      for (const m of this.out.get(q.at) ?? []) {
+      for (const m of [...(this.out.get(q.at) ?? []), ...this.borrowed(q.at)]) {
         // 뒤로는 어떻게 왔는지에 따라 가는 곳이 다르다
         if (seen.has(m.to) || m.to === OUTSIDE_APP || m.action === BACK.id || this.unreliable.has(pair(m.from, m.action))) continue;
         seen.add(m.to);
-        queue.push({ at: m.to, length: q.length + 1, first: q.first ?? this.screens.get(m.from)!.actions.find((a) => a.id === m.action)! });
+        queue.push({ at: m.to, length: q.length + 1, first: q.first ?? this.screens.get(q.at)!.actions.find((a) => a.id === m.action)! });
       }
     }
     return undefined;

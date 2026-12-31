@@ -48,6 +48,8 @@ const IOS_WORDLESS: ReadonlySet<string> = new Set(['group', 'image', 'view', 'li
 const KEYBOARD_KEYS = 20;
 
 const hasDigit = (s: string): boolean => /\d/.test(s);
+/** 화면의 것으로 볼, 다음에 봐도 같을 이름인가 */
+const steadyName = (s: string): boolean => s.length > 0 && s.length <= MAX_STABLE_LABEL && !hasDigit(s);
 const own = (n: SemanticNode): string => (n.name || n.text || '').trim();
 const some = (n: SemanticNode, test: (x: SemanticNode) => boolean): boolean => (n.children ?? []).some((c) => test(c) || some(c, test));
 const count = (n: SemanticNode, test: (x: SemanticNode) => boolean): number => (n.children ?? []).reduce((a, c) => a + (test(c) ? 1 : 0) + count(c, test), 0);
@@ -83,7 +85,7 @@ export function routeOf(url: string): string {
 
 /** 요소가 화면의 정체에 드는 방식: id(번호 빼고)·역할·바뀌지 않을 글자 */
 export const signatureOf = (e: SeenElement): string => {
-  const label = !e.does.includes('type') && e.label.length <= MAX_STABLE_LABEL && !hasDigit(e.label) ? e.label : '';
+  const label = !e.does.includes('type') && steadyName(e.label) ? e.label : '';
   return `${idOf(e.node.testId).replace(/\d+/g, '')}|${e.role}|${label}`;
 };
 const idOf = (testId: string | undefined): string => (testId ?? '').split('-').map((p) => (looksGenerated(p) ? '0' : p)).join('-').replace(/\|/g, '/');
@@ -236,6 +238,17 @@ export const onlyTabMoved = (before: Pick<View, 'elements'>, after: Pick<View, '
   if (tabOf(before) === tabOf(after)) return false;
   const tabs = new Set([...tabOf(before).split('\n'), ...tabOf(after).split('\n')]), now = new Set(after.elements.map((e) => e.key));
   return before.elements.every((e) => tabs.has(e.label) || now.has(e.key));
+};
+
+/**
+ * 누른 것이 이름이 고정된 버튼이고, 열린 화면의 제목이 그 이름인가(주제 'Compose' 나 'Compose is followed' → Compose 화면). 이런 화면은 생김새가 같아도 이름마다 다른 화면이다.
+ * 번호가 든 id 나 가격처럼 숫자를 담은 카드는 목록의 내용(상품)이라 아니다: 화면 하나가 모두를 대신한다
+ */
+export const opensByName = (pressed: SeenElement, title: string): boolean => {
+  if (!steadyName(title) || hasDigit(pressed.label) || hasDigit(idOf(pressed.node.testId)) || some(pressed.node, (n) => hasDigit(own(n)))) return false;
+  const at = pressed.label.toLowerCase().indexOf(title.toLowerCase());
+  const inWord = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+  return at >= 0 && !inWord(pressed.label[at - 1]) && !inWord(pressed.label[at + title.length]);
 };
 
 /** 떠난 화면의 제목이 아직 있거나, 새 화면의 제목이 둘인가: 두 화면이 겹쳐 있을 수 있다. 아니면 버튼이 많이 같아도(늘 있는 탭·검색) 다 넘어온 것이다 */

@@ -86,7 +86,11 @@ function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll
   const there = graph.screens.find((s) => s.id === to);
   const first = graph.history.findIndex((e) => e.arrived === to);
   const came = graph.history[first];
-  if (visits[0] && there && there.fingerprints.length > 1 && came && !('launch' in came) && came.from === from && came.action === action) return { before: usable(visits[0], ['tap', 'type']), scroll: false, setup: 'look' };
+  if (visits[0] && there && there.fingerprints.length > 1 && came && !('launch' in came) && came.from === from && came.action === action) {
+    // 이 화면에 다시 왔을 때 남아 있던 상태를 되돌린 것('팔로우 취소')은 뺀다: 처음 모습에 없던 버튼이라, 새로 띄운 앱에는 없다
+    const at = visits[0].findIndex((a) => hop.screen.elements.some((e) => e.key === a.element));
+    return { before: at < 0 ? [] : usable(visits[0].slice(at), ['tap', 'type']), scroll: false, setup: 'look' };
+  }
   const typed = visits.map((v) => usable(v, ['type']));
   return { before: typed.some((t) => !t.length) ? [] : (typed[0] ?? []), scroll: false };
 }
@@ -105,6 +109,17 @@ function restoresLast(graph: ScreenGraph, { move, action }: Hop): boolean {
   const times = new Map<string, number>();
   for (const m of graph.moves) if (m.action === move.action) times.set(m.to, (times.get(m.to) ?? 0) + m.count);
   return [...times.values()].some((n) => n > times.get(move.to)!);
+}
+
+/**
+ * 여러 항목(상품, 주제)을 대신하는 화면에, 처음 본 것과 다른 항목으로 간 이동인가. 확인하는 것은 처음 본 항목의 모습이라 그 길로 가면 어긋난다.
+ * 처음 간 이동이거나 누른 것의 이름에 그 화면의 제목이 있으면(다른 화면에서 연 같은 주제) 아니다
+ */
+function opensAnother(graph: ScreenGraph, { move, action }: Hop): boolean {
+  const to = graph.screens.find((s) => s.id === move.to);
+  if (!to || (to.titles?.length ?? 0) < 2 || action.label.toLowerCase().includes(to.title.toLowerCase())) return false;
+  const came = graph.history.find((e) => e.arrived === to.id);
+  return came !== undefined && !('launch' in came) && (came.from !== move.from || came.action !== move.action);
 }
 
 const KIND: Readonly<Record<string, string>> = { button: '버튼', link: '링크', checkbox: '체크박스', switch: '스위치', radio: '선택 버튼', tab: '탭', menuitem: '메뉴', option: '항목' };
@@ -157,7 +172,7 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
   const screen = graph.screens.find((s) => s.id === target);
   if (!screen) return { ok: false, reason: `그래프에 없는 화면: ${target}` };
   if (screen.loading) return { ok: false, reason: '불러오는 중에 기록된 화면이라 다시 만들 수 없음' };
-  const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length + (restoresLast(graph, hop) ? RESTORES_COST : 0) });
+  const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length + (restoresLast(graph, hop) || opensAnother(graph, hop) ? RESTORES_COST : 0) });
   if (!route) return { ok: false, reason: options.avoid?.length && routeTo(graph, target, { ...options, avoid: [] }) ? '누르지 않을 버튼을 눌러야만 갈 수 있음' : '시작 화면에서 가는 기록된 길이 없음(뒤로 가기로만 갔거나, 가는 길의 버튼을 테스트로 찾을 수 없음)' };
   const checks = checksOf(settledLook(graph, screen));
   if (!checks.length) return { ok: false, reason: '다시 봐도 같을 제목이나 버튼이 없음' };

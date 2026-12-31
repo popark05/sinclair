@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SemanticNode } from '@sinclair/protocol';
 import { candidates, findOf } from '../src/actions.ts';
-import { folded, looksGenerated, routeOf, viewOf } from '../src/view.ts';
+import { elementsOf, folded, looksGenerated, opensByName, routeOf, viewOf } from '../src/view.ts';
 
 const at = (y: number, h = 40, x = 0, w = 360): NonNullable<SemanticNode['rect']> => ({ x, y, width: w, height: h });
 const root = (...children: SemanticNode[]): SemanticNode => ({ ref: '@', role: 'root', rect: at(0, 720), children });
@@ -16,6 +16,23 @@ describe('웹 주소의 화면', () => {
     expect(routeOf('앱')).toBe('');
   });
   it.each([['1042', true], ['tsHF6_D5oQ', true], ['Ec6hHyL6SC2F', true], ['3f2a9c1be', true], ['settings', false], ['step2', false], ['new-arrivals', false], ['signIn', false], ['myOrders', false]])('%s → 만들어 낸 값 %s', (t, is) => expect(looksGenerated(t)).toBe(is));
+});
+
+describe('이름으로 여는 버튼', () => {
+  const pressed = (n: Partial<SemanticNode>) => elementsOf(root({ ref: 'b', role: 'button', rect: at(0), ...n }), 'android')[0]!;
+  const word = (text: string): SemanticNode => ({ ref: `t-${text}`, role: 'text', text, rect: at(5, 20) });
+  it.each<[string, Partial<SemanticNode>, string, boolean]>([
+    ['누른 글자가 제목', { text: 'Compose' }, 'Compose', true],
+    ['이름 안에 제목', { children: [{ ref: 'v', role: 'view', name: 'Headlines is followed', rect: at(5, 20) }] }, 'Headlines', true],
+    ['대소문자는 보지 않는다', { text: 'COMPOSE' }, 'Compose', true],
+    ['한글', { text: '주문 내역' }, '주문 내역', true],
+    ['낱말의 일부', { text: 'Build' }, 'UI', false],
+    ['제목이 이름에 없다', { text: 'Classic' }, 'The Classic', false],
+    ['가격이 적힌 카드', { children: [word('머그컵'), word('12,000원')] }, '머그컵', false],
+    ['번호가 든 id', { text: '머그컵', testId: 'card:7' }, '머그컵', false],
+    ['숫자가 든 제목', { text: '주문 1042' }, '주문 1042', false],
+    ['긴 제목(기사)', { text: 'State holders and UI state page' }, 'State holders and UI state page', false],
+  ])('%s', (_, node, title, is) => expect(opensByName(pressed(node), title)).toBe(is));
 });
 
 describe('화면 읽기', () => {
