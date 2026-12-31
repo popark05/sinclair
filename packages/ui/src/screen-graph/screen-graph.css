@@ -35,6 +35,7 @@
 .sg-card:hover { border-color: var(--sg-accent); }
 .sg-selected { border-color: var(--sg-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sg-accent) 30%, transparent); }
 .sg-broken { border: 2px solid var(--sg-bad); padding: 6px; }
+.sg-doubt { border: 2px dashed var(--sg-warn); padding: 6px; }
 .sg-result-failed { border: 2px solid var(--sg-bad); padding: 6px; }
 .sg-impact-high { background: color-mix(in srgb, var(--sg-bad) 8%, var(--sg-surface)); }
 .sg-impact-medium, .sg-impact-low { background: color-mix(in srgb, var(--sg-warn) 8%, var(--sg-surface)); }
@@ -53,10 +54,11 @@
 .sg-flag-result { right: -8px; bottom: -8px; }
 .sg-flag-problem { left: 50%; top: 24px; transform: translateX(-50%); max-width: 90%; overflow: hidden; text-overflow: ellipsis; }
 .sg .sg-flag-problem { background: var(--sg-bad); }
+.sg .sg-doubt .sg-flag-problem { background: var(--sg-warn); }
 .sg-flag-compare { left: -8px; bottom: -8px; }
 .sg-result-passed .sg-flag-result, .sg-compare-good .sg-flag-compare, .sg-pill-passed, .sg-pill-good { background: var(--sg-good); }
 .sg-result-failed .sg-flag-result, .sg-impact-high .sg-flag-impact, .sg-compare-bad .sg-flag-compare, .sg-pill-failed, .sg-pill-bad { background: var(--sg-bad); }
-.sg-impact-medium .sg-flag-impact, .sg-compare-warn .sg-flag-compare, .sg-pill-warn { background: var(--sg-warn); }
+.sg-impact-medium .sg-flag-impact, .sg-compare-warn .sg-flag-compare, .sg-pill-warn, .sg-pill-guess { background: var(--sg-warn); }
 
 .sg-panel { position: relative; flex: none; width: 340px; max-width: 50%; padding: 16px; overflow-y: auto; border-left: 1px solid var(--sg-border); }
 .sg-panel h2 { margin: 0 32px 2px 0; font-size: 16px; overflow-wrap: anywhere; }

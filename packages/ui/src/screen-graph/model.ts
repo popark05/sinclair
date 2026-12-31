@@ -1,5 +1,5 @@
 // 화면 그래프를 그리는 데 필요한 말과 찾기. 그래프 안의 글자는 시험 대상 앱에서 온 것이라 늘 글자로만 그린다.
-import { OUTSIDE_APP, type GraphAction, type GraphMove, type GraphProblem, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { isGuess, OUTSIDE_APP, type GraphAction, type GraphMove, type GraphProblem, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 
 /** 그 화면 테스트의 최근 결과. none 은 돌았지만 결과가 없는 것(막힘·건너뜀) */
 export interface ResultMark { state: 'passed' | 'failed' | 'none'; label: string; /** 무엇의 결과인지(빌드·기기) */ detail?: string; href?: string }
@@ -33,7 +33,11 @@ export function movesOf(graph: ScreenGraph): DrawnMove[] {
 }
 export const leavesApp = (graph: ScreenGraph): boolean => graph.moves.some((m) => m.to === OUTSIDE_APP);
 
-export const PROBLEM_LABEL: Record<GraphProblem['kind'], string> = { crash: '앱이 죽음', anr: '앱이 멈춤', 'error-screen': '오류 화면' };
+export const PROBLEM_LABEL: Record<GraphProblem['kind'], string> = { crash: '앱이 죽음', anr: '앱이 멈춤', 'error-screen': '오류 화면', blank: '빈 화면', 'log-error': '로그에 오류' };
+/** 짐작이면 그렇다고 붙인 이름 */
+export const problemLabel = (p: GraphProblem): string => `${PROBLEM_LABEL[p.kind]}${isGuess(p) ? ' (짐작)' : ''}`;
+/** 무엇을 보고 짐작했나. 확실한 것이면 빈 글 */
+export const GUESSED_FROM: Record<GraphProblem['by'], string> = { record: '', dialog: '', words: '화면에 적힌 글로 짐작한 것이에요', empty: '화면에 보이는 것이 거의 없어서 짐작한 것이에요', log: '화면은 평소 같고 앱 로그에만 남아 있어, 문제가 아닐 수도 있어요' };
 /** 이 화면에서 났거나(누른 버튼이 여기 있다) 이 화면에 보인 오류 */
 export const problemsOn = (graph: ScreenGraph, screen: string): GraphProblem[] => (graph.problems ?? []).filter((p) => p.from === screen || p.screen === screen);
 /** 어느 버튼을 눌렀을 때인가 */
@@ -42,10 +46,16 @@ export function problemCause(graph: ScreenGraph, p: GraphProblem): string {
   if (!from) return p.screen ? '앱을 켰을 때' : '어느 버튼에서 났는지 몰라요';
   return action ? `${from.title || from.id} → ${actionLabel(action)}` : `${from.title || from.id}에 있을 때`;
 }
-/** 카드에 붙일 말: 죽음이 오류 화면보다 먼저 */
+/** 카드에 붙일 말: 확실한 것이 짐작보다 먼저 */
 export function problemFlag(problems: readonly GraphProblem[]): string {
-  const first = problems.find((p) => p.kind !== 'error-screen') ?? problems[0];
-  return first ? `${PROBLEM_LABEL[first.kind]}${problems.length > 1 ? ` 외 ${problems.length - 1}` : ''}` : '';
+  const first = problems.find((p) => !isGuess(p)) ?? problems[0];
+  return first ? `${problemLabel(first)}${problems.length > 1 ? ` 외 ${problems.length - 1}` : ''}` : '';
+}
+
+/** 도구 막대의 말: 확실한 것과 짐작을 따로 센다 */
+export function problemCount(problems: readonly GraphProblem[]): string {
+  const guesses = problems.filter(isGuess).length, sure = problems.length - guesses;
+  return [sure ? `오류 ${sure}개` : '', guesses ? `오류로 짐작 ${guesses}개` : ''].filter(Boolean).join(' · ');
 }
 
 /** 화면 읽기 프로그램이 읽을 카드 한 줄 */

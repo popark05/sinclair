@@ -106,7 +106,7 @@ describe('sinclair-agent graph-explore', () => {
 
   it('만난 오류를 버튼과 함께 알린다', async () => {
     const r = await go(APP, { app: new ButtonApp({ home: ['홈', [['주문 내역', 'broken']]], broken: ['문제가 발생했습니다', [['다시 시도', null]]] }, 'home', false) });
-    expect(r.log).toContain("오류로 보이는 화면: s1 홈 에서 '주문 내역' — 문제가 발생했습니다");
+    expect(r.log).toContain("오류로 보이는 화면(짐작): s1 홈 에서 '주문 내역' — 문제가 발생했습니다");
   });
 
   it('신호를 받으면 지금 조작까지만 하고 5, 그때까지의 그래프가 남는다', async () => {

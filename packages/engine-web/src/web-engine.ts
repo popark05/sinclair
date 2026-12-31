@@ -3,6 +3,7 @@
 import { CHECKABLE_ROLES, EngineError, isChecked, NODE_ACTIONS, locateInTree, parseScrollArg, redactTree, type Engine, type LocatorQuery, type NodeAction, type Observation, type ObserveOptions, type SemanticNode } from '@sinclair/protocol';
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core';
 import { findBrowser, launchBrowser, NO_BROWSER } from './browser.ts';
+import { PageLog } from './page-log.ts';
 import { buildTree, seenArea, type AxNode, type DomDoc, type LayoutMetrics } from './tree.ts';
 
 export interface WebEngineOptions {
@@ -93,9 +94,11 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
     });
     await c.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: viewport.width, maxHeight: viewport.height });
   };
+  const log = new PageLog();
   const openPage = async (): Promise<void> => {
     page = await context.newPage();
     page.on('dialog', (d) => { void (opts.dialogs === 'dismiss' ? d.dismiss() : d.accept()).catch(() => {}); });
+    log.watch(page);
     cdp = await context.newCDPSession(page);
     if (castListener) await startCast(cdp).catch(() => {});
   };
@@ -352,6 +355,9 @@ export async function createWebEngine(opts: WebEngineOptions = {}): Promise<WebE
         if (next) { await goto(next); await dump(); }
       },
     },
+
+    /** 콘솔·예외·실패한 응답. 앱 밖(다른 사이트)의 것도 그대로 온다: 어느 화면의 것인지는 시각으로 가른다 */
+    diagnostics: async ({ sinceMs }: { sinceMs: number }) => { assertOpen(); return log.read(sinceMs, page.url()); },
 
     async screencast(onFrame) {
       assertOpen();

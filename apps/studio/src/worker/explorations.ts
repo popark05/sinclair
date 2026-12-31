@@ -14,6 +14,8 @@ export interface ExplorationDeps {
   /** 그 기기의 플랫폼. 목록에 없으면 undefined */
   platformOf(deviceId: string): Promise<string | undefined>;
   emit(exploreId: string, ev: ExploreEvent): void;
+  /** 기록에서 개인정보를 가린다 */
+  mask?: (text: string) => string;
   /** 새 화면을 다시 읽기까지 ms(테스트용) */
   settleMs?: number;
 }
@@ -67,6 +69,7 @@ export function createExplorationManager(deps: ExplorationDeps) {
     try {
       const { graph, endedBy, detail } = await exploreApp({
         engine, platform, app: input.app, maxSteps: input.steps, signal, settings: { avoid: input.avoid }, ...(prior ? { resume: prior } : {}),
+        ...(deps.mask ? { mask: deps.mask } : {}),
         ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}),
         log: (line) => deps.emit(exploreId, { type: 'log', line }),
         saveScreenshot: (to, png) => fs.writeFile(path.join(dir, to), png),

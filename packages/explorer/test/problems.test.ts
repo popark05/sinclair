@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { OUTSIDE_APP, parseScreenGraph, type AppCrash, type DeviceLogsResult, type ScreenGraph, type SemanticNode, type SettledAction, type SettledScreen } from '@sinclair/protocol';
 import { exploreApp, viewOf, type ExploreAppOptions } from '../src/index.ts';
-import { errorNotice } from '../src/problems.ts';
+import { errorNotice, hideTokens, looksEmpty, looksPlain, msBefore } from '../src/problems.ts';
 import { button, ButtonApp, OUT, text, type Buttons } from '../src/testing/apps.ts';
 
 const explore = (engine: ButtonApp, o: Partial<ExploreAppOptions> = {}) => exploreApp({ engine, platform: 'android', app: engine.appId, settleMs: 0, maxSteps: 100, ...o });
@@ -190,5 +190,75 @@ describe('오류 화면', () => {
     expect(errorNotice(page(['도움말'], ['오류가 발생했습니다']))).toBeUndefined();
     expect(errorNotice(page(['결제 중 오류가 발생했어요']), { pressed: '3. 결제 중 오류가 발생했어요' })).toBeUndefined();
     expect(errorNotice(page([`오류가 발생했습니다. ${'긴 기사의 본문입니다. '.repeat(12)}`]))).toBeUndefined();
+  });
+});
+
+/** 조작마다 앱 로그를 적는 앱. 시각은 이 컴퓨터의 것(Android 의 로그와 같은 형식) */
+class Logging extends ButtonApp {
+  lines: Array<{ time: number; text: string; error?: string }> = [];
+  reads = 0;
+  write(text: string, error?: string): void { this.lines.push({ time: Date.now(), text, ...(error ? { error } : {}) }); }
+  diagnostics = async ({ sinceMs }: { sinceMs: number }): Promise<DeviceLogsResult> => {
+    this.reads++;
+    const now = Date.now(), seen = this.lines.filter((l) => l.time >= now - sinceMs), stamp = (t: number): string => new Date(t).toISOString().slice(5, 23).replace('T', ' ');
+    const errors = seen.flatMap((l) => (l.error ? [{ at: stamp(l.time), summary: l.error }] : []));
+    return { appId: this.appId, crashes: [], text: seen.map((l) => `${stamp(l.time)} ${l.text}`).join('\n'), truncated: false, now: stamp(now), ...(errors.length ? { errors } : {}) };
+  };
+  override async perform(...a: Parameters<ButtonApp['perform']>): Promise<void> { await later(120); this.write(`press ${a[0]}`); await super.perform(...a); }
+}
+const list = (names: string[]): Buttons => ({ home: ['Home', names.map((n): [string, string | null] => [n, null])] });
+
+describe('그 순간의 로그', () => {
+  it('화면은 그대로인데 로그에만 남은 오류를, 시각으로 그 버튼에 붙인다. 기록은 그 조작 동안의 것이고 가려서 남긴다', async () => {
+    class Shop extends Logging { override tapped(n: SemanticNode): void { if (n.text === 'Broken') { this.write('GET /orders?token=abc123 kim@example.com', 'HTTP 500 https://api.example.com/orders?token=abc123'); } super.tapped(n); } }
+    const engine = new Shop(list(['Alpha', 'Broken', 'Beta', 'Gamma', 'Delta', 'Share', 'Copy', 'Print', 'Zoom', 'Rotate', 'Flip', 'Crop']), 'home', false);
+    const logs = new Map<string, string>();
+    const { graph } = await explore(engine, { mask: (t) => t.replaceAll('kim@example.com', '<이메일>'), saveLog: async (to, t) => { logs.set(to, t); } });
+    expect(told(graph)).toEqual(['Home --Broken--> Home log-error/log HTTP 500 https://api.example.com/orders?token=<가림>']);
+    expect(logs.get(graph.problems![0]!.log!)).toMatch(/press b1\n\S+ \S+ GET \/orders\?token=<가림> <이메일>/);
+    expect(logs.get(graph.problems![0]!.log!)).not.toMatch(/press b[4-9]/);
+    expect(engine.reads).toBeLessThan(graph.steps / 2); // 조작마다 묻지 않는다
+    ok(graph);
+  }, 20_000);
+
+  it('되풀이되는 같은 오류는 처음 난 곳 하나로 센다. 앱을 켤 때 난 것이면 버튼이 없다', async () => {
+    class Polling extends Logging { override launch(r: boolean): void { super.launch(r); this.write('poll', 'HTTP 503 https://api.example.com/ping/1'); } override tapped(n: SemanticNode): void { this.write('poll', `HTTP 503 https://api.example.com/ping/${this.lines.length}`); super.tapped(n); } }
+    const { graph } = await explore(new Polling(list(['Alpha', 'Beta']), 'home', false), { maxSteps: 3 });
+    expect(graph.problems).toHaveLength(1);
+    expect(graph.problems![0]).toMatchObject({ kind: 'log-error', screen: 's1', count: expect.any(Number) });
+    expect(graph.problems![0]!.count).toBeGreaterThan(1);
+    expect(graph.problems![0]!.from).toBeUndefined();
+  }, 20_000);
+
+  it('화면에도 보인 오류면 그 하나에 로그를 붙이고 따로 적지 않는다', async () => {
+    class Down extends Logging { override go(to: string | null | undefined): void { if (to === 'broken') this.write('boom', 'java.io.IOException: down'); super.go(to); } }
+    const logs = new Map<string, string>();
+    const { graph } = await explore(new Down({ home: ['Home', [['Orders', 'broken'], ['Help', 'help']]], broken: ['주문을 불러오지 못했습니다', [['다시 시도', null]]], help: ['Help', [['Contact', null]]] }, 'home', false), { saveLog: async (to, t) => { logs.set(to, t); } });
+    expect(told(graph)[0]).toBe('Home --Orders--> 주문을 불러오지 못했습니다 error-screen/words 주문을 불러오지 못했습니다');
+    expect(graph.problems!.filter((p) => p.action === graph.problems![0]!.action)).toHaveLength(1);
+    expect(logs.get('logs/p1.txt')).toMatch(/boom/);
+  }, 20_000);
+
+  it('보이는 것이 거의 없는 화면은 빈 화면으로 짐작한다. 그림이 차 있으면(게임, 지도) 아니다', async () => {
+    const png = (bytes: number): Uint8Array => { const b = Buffer.alloc(bytes); b.set([0x89, 0x50, 0x4e, 0x47]); b.writeUInt32BE(360, 16); b.writeUInt32BE(720, 20); return b; };
+    const app: Buttons = { home: ['Home', [['Orders', 'blank'], ['Help', 'help']]], blank: ['Orders', []], help: ['Help', [['Contact', null]]] };
+    const run = async (bytes: number) => told((await explore(new (class extends ButtonApp { override async observe(o?: Parameters<ButtonApp['observe']>[0]) { return { ...(await super.observe(o)), ...(o?.pixels ? { pixels: png(bytes) } : {}) }; } })(app, 'home', false), { saveScreenshot: async () => {} })).graph);
+    expect(await run(2_000)).toEqual(['Home --Orders--> Orders blank/empty 보이는 것이 거의 없는 화면']);
+    expect(await run(200_000)).toEqual([]);
+    expect([looksPlain(png(2_000)), looksPlain(png(200_000)), looksPlain(new Uint8Array(100))]).toEqual([true, false, undefined]);
+    const page = (...children: SemanticNode[]) => viewOf({ ref: '@', role: 'root', rect: { x: 0, y: 0, width: 360, height: 720 }, children }, 'android');
+    expect([looksEmpty(page()), looksEmpty(page(button('b', '뒤로', 0), text('t', '주문', 60))), looksEmpty(page(text('t', '주문', 60), button('b', '담기', 120))), looksEmpty(page(text('t', '주문', 60), text('u', '없음', 120))), looksEmpty(page(text('t', '불러오는 중', 60))), looksEmpty(page(text('t', '내역이 없습니다', 360)))]).toEqual([true, true, false, false, false, false]);
+  });
+
+  it('로그에서 토큰·쿠키·질의 값·위치·차대번호를 지우고, 스택과 보통 글은 그대로 둔다', () => {
+    const hidden = hideTokens(['Authorization: Bearer abcdef123456', 'Set-Cookie: sid=1a2b3c; Path=/', '{"access_token":"a1b2c3","password" : "hunter2","name":"cart"}', 'GET https://x.example.com/a?user=kim&page=2', 'latitude=37.123456, lng: 127.5', 'vin KMHXX00XXXX000001', 'id 0123456789abcdef0123456789abcdef'].join('\n'));
+    for (const secret of ['abcdef123456', '1a2b3c', 'a1b2c3', 'hunter2', 'kim', '37.123456', '127.5', 'KMHXX00XXXX000001', '0123456789abcdef']) expect(hidden).not.toContain(secret);
+    expect(hidden).toContain('"name":"cart"');
+    const plain = 'java.lang.IllegalStateException: 빈 주문\n\tat com.example.shop.feature.orders.OrdersViewModel$load$1.invokeSuspend(OrdersViewModel.kt:42)\nHTTP 500 https://api.example.com/v1/orders';
+    expect(hideTokens(plain)).toBe(plain);
+  });
+
+  it('두 시각의 사이: 새해를 넘겨도', () => {
+    expect([msBefore('12-31 23:59:59.500', '01-01 00:00:00.250'), msBefore('03-02 10:00:00.000', '03-02 10:00:01.000 I x'), msBefore('Dec 1', '03-02 10:00:01.000')]).toEqual([750, 1000, undefined]);
   });
 });

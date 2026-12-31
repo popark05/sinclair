@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { createAndroidBackend, createDeviceServer, createIosBackend, defaultDiscoveryFile, devicectlApps, devicectlCrashes, devicectlLocked, iosLauncherFromEnv, iosSimulatorsFromEnv } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
-import { agentFromEnv, APP_NOTES_DIR, createAppNotes, claudeOptionsFromEnv, probeClaude, DEFAULT_AGENT_MODEL } from '@sinclair/agent';
+import { agentFromEnv, APP_NOTES_DIR, createAppNotes, createPiiFilter, claudeOptionsFromEnv, probeClaude, DEFAULT_AGENT_MODEL } from '@sinclair/agent';
 import type { Engine } from '@sinclair/protocol';
 import type { AgentStatus, FromWorker, StudioRequest, StudioResponses, ToWorker } from '../shared/studio-ipc.ts';
 import { connectDevices } from './device-session.ts';
@@ -95,9 +95,12 @@ const live = (): Promise<LiveServer> => (liveServer ??= startLiveServer({ openSt
 const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
 const graphs = createGraphReader();
 const platformOf = async (deviceId: string): Promise<string | undefined> => (await (await devices()).listDevices()).find((d) => d.id === deviceId)?.platform; // 웹 기기 포함 목록
+/** 앱 로그의 개인정보 가림. 화면을 모델에 보낼 때 가림을 껐어도 로그는 가린다 */
+const mask = createPiiFilter({ terms: (process.env.SINCLAIR_AGENT_PII_TERMS ?? '').split(',') }).redact;
 const explorations = createExplorationManager({
   engineFor,
   platformOf,
+  mask,
   emit: (exploreId, payload) => send({ type: 'event', event: { kind: 'explore', exploreId, payload } }),
 });
 

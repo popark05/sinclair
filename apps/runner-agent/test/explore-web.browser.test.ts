@@ -3,6 +3,8 @@
 // 조금 하다 멈춘 뒤 이어서 돈다. 데스크톱과 휴대폰 흉내 둘 다. 같은 상점을 흉내 낸 엔진으로 하는 확인은 packages/explorer 의 단위 테스트에 있다. 브라우저가 없으면 건너뛴다.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -61,4 +63,25 @@ describe.skipIf(!findBrowser(process.env))('샘플 웹 상점 탐색 (실제 Chr
       expect(got).toHaveLength(fs.readdirSync(tests).length);
     } finally { await cp.close(); }
   }, 300_000);
+
+  it('화면은 그대로인데 난 오류(예외, 실패한 요청)와 빈 화면을 그때의 로그와 함께 그 버튼에 붙인다', async () => {
+    const pages: Record<string, string> = {
+      '/': `<h1>주문</h1><p>오늘의 주문입니다</p><button onclick="this.dataset.n=1">새로 고침</button><button onclick="fetch('/api/orders?token=abc123')">불러오기</button><button onclick="setTimeout(()=>{throw new TypeError('빈 장바구니')})">담기</button><a href="/empty">내역</a>`,
+      '/empty': '<h1>내역</h1>',
+    };
+    const site = http.createServer((q, r) => { const at = new URL(q.url!, 'http://x').pathname, body = pages[at]; r.writeHead(body ? 200 : at.startsWith('/api') ? 500 : 404, { 'content-type': 'text/html; charset=utf-8' }); r.end(body ? `<!doctype html><meta charset="utf-8"><title>주문</title>${body}` : ''); });
+    await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
+    try {
+      const base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`, out = path.join(dir, 'logs-app'), lines: string[] = [];
+      expect(await graphExplore(['--engine', 'web', '--app', `${base}/`, '--out', out, '--steps', '30'], {}, { log: (l) => lines.push(l) }), lines.join('\n')).toBe(0);
+      const read = parseScreenGraph(JSON.parse(fs.readFileSync(path.join(out, 'graph.json'), 'utf8')));
+      if (!read.ok) throw new Error(read.errors.join('; '));
+      const label = (from?: string, action?: string): string | undefined => read.value.screens.find((s) => s.id === from)?.actions.find((a) => a.id === action)?.label;
+      const met = read.value.problems!.map((p) => [label(p.from, p.action), p.kind, p.summary]);
+      expect(met.sort(), lines.join('\n')).toEqual([['내역', 'blank', '보이는 것이 거의 없는 화면'], ['담기', 'log-error', 'TypeError: 빈 장바구니'], ['불러오기', 'log-error', `HTTP 500 GET ${base}/api/orders`]]);
+      const thrown = read.value.problems!.find((p) => p.summary.startsWith('TypeError'))!;
+      expect(fs.readFileSync(path.join(out, thrown.log!), 'utf8')).toMatch(/잡히지 않은 예외: TypeError: 빈 장바구니/);
+      expect(JSON.stringify(read.value) + fs.readdirSync(path.join(out, 'logs')).map((f) => fs.readFileSync(path.join(out, 'logs', f), 'utf8')).join('')).not.toContain('abc123');
+    } finally { site.closeAllConnections(); site.close(); }
+  }, 120_000);
 });

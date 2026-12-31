@@ -34,7 +34,7 @@ describe('createExplorationManager', () => {
     const end = await finished;
     const graph = saved(exploreId);
     expect(graph.screens).toHaveLength(Object.keys(DEMO).length);
-    expect(end).toEqual({ type: 'done', endedBy: 'done', steps: graph.steps, screens: graph.screens.length, moves: graph.moves.length });
+    expect(end).toEqual({ type: 'done', endedBy: 'done', steps: graph.steps, screens: graph.screens.length, moves: graph.moves.length, problems: 1 }); // 제목뿐인 'Open source licenses' 는 빈 화면으로 짐작한다
     expect(graph.app).toMatchObject({ platform: 'android', id: 'com.example.app' });
     expect(events.filter((e) => e.type === 'log').length).toBeGreaterThan(5);
     const steps = events.flatMap((e) => (e.type === 'progress' ? [e.steps] : []));
@@ -69,7 +69,7 @@ describe('createExplorationManager', () => {
     const graph = saved(exploreId);
     expect(graph.screens).toHaveLength(Object.keys(DEMO).length);
     expect(graph.screens.slice(0, before.screens.length).map((s) => s.id)).toEqual(before.screens.map((s) => s.id));
-    expect(end).toEqual({ type: 'done', endedBy: 'done', steps: graph.steps - 8, screens: graph.screens.length, moves: graph.moves.length });
+    expect(end).toEqual({ type: 'done', endedBy: 'done', steps: graph.steps - 8, screens: graph.screens.length, moves: graph.moves.length, problems: 1 });
     expect(fs.readdirSync(graphsDir)).toEqual([exploreId]);
   });
 

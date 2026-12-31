@@ -197,7 +197,7 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     await checkMap('graph-shop', read.value.screens.length + 1, 10); // 앱 밖 포함
     await checkDetail('graph-shop');
     // 만난 오류: 목록에서 누르면 그 화면으로 가고, 그때의 기록이 열린다
-    await page.getByRole('button', { name: '오류 2개' }).click();
+    await page.getByRole('button', { name: '오류 1개 · 오류로 짐작 1개' }).click();
     await page.getByRole('list', { name: '탐색하며 만난 오류' }).getByRole('button', { name: /빈 주문/ }).click();
     const met = page.getByRole('region', { name: '만난 오류' });
     await met.getByText('그때의 기록').click();

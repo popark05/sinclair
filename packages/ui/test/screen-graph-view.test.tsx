@@ -46,14 +46,16 @@ describe('화면 그래프', () => {
       { kind: 'crash', by: 'record', from: from.id, action, summary: 'java.lang.IllegalStateException: 빈 목록', log: 'logs/p1.txt', count: 2 },
       { kind: 'error-screen', by: 'words', from: from.id, action, screen: to.id, summary: '문제가 발생했습니다', count: 1 },
       { kind: 'crash', by: 'record', summary: '뒤늦게 찾은 크래시', count: 1 },
+      { kind: 'log-error', by: 'log', screen: G.root, summary: 'HTTP 500 https://shop.example.com/orders', log: 'logs/p4.txt', count: 1 },
     ] };
     render(<Host graph={graph} loadLog={async (n) => `기록 ${n}`} />);
     expect(card('내 정보').getAttribute('aria-label')).toMatch(/앱이 죽음 외 1/);
     expect(card('주문 내역').getAttribute('aria-label')).toMatch(/오류 화면/);
-    expect(document.querySelectorAll('.sg-broken')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: '오류 3개' }));
+    expect(document.querySelectorAll('.sg-broken')).toHaveLength(1);
+    expect(document.querySelectorAll('.sg-doubt')).toHaveLength(2); // 짐작뿐인 화면은 달리 보인다
+    fireEvent.click(screen.getByRole('button', { name: '오류 2개 · 오류로 짐작 2개' }));
     const list = screen.getByRole('list', { name: '탐색하며 만난 오류' });
-    expect(within(list).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['앱이 죽음 내 정보 → 주문 내역 java.lang.IllegalStateException: 빈 목록', '오류 화면 내 정보 → 주문 내역 문제가 발생했습니다', '앱이 죽음 어느 버튼에서 났는지 몰라요 뒤늦게 찾은 크래시']);
+    expect(within(list).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['앱이 죽음 내 정보 → 주문 내역 java.lang.IllegalStateException: 빈 목록', '오류 화면 (짐작) 내 정보 → 주문 내역 문제가 발생했습니다', '앱이 죽음 어느 버튼에서 났는지 몰라요 뒤늦게 찾은 크래시', '로그에 오류 (짐작) 앱을 켰을 때 HTTP 500 https://shop.example.com/orders']);
     fireEvent.click(within(list).getAllByRole('button')[0]!);
     const met = within(panel()).getByRole('region', { name: '만난 오류' });
     expect(within(met).getAllByRole('listitem')).toHaveLength(2);

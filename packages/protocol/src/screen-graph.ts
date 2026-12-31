@@ -83,19 +83,22 @@ export interface GraphMove { from: string; to: string; action: string; count: nu
 /** 한 일을 순서대로: 앱을 띄움(reset 은 데이터를 지우고) 또는 화면 from 에서 한 조작. arrived 는 도착한 화면(OUTSIDE_APP 가능, 기록하지 못했으면 빈 글) */
 export type GraphEvent = { launch: true; reset: boolean; arrived: string } | { from: string; action: string; arrived: string };
 
-/** crash·anr 은 앱이 죽거나 멈춘 것, error-screen 은 오류라고 말하는 화면 */
-export const GRAPH_PROBLEM_KINDS = ['crash', 'anr', 'error-screen'] as const;
-/** 무엇을 보고 알았나. record: 기기의 크래시 기록, dialog: 기기가 띄운 오류 창(기록은 읽지 못함), words: 화면에 적힌 문구로 짐작 */
-export const GRAPH_PROBLEM_SOURCES = ['record', 'dialog', 'words'] as const;
-/** 탐색하다 만난 오류 하나. 같은 버튼에서 또 나면 count 만 는다 */
+/** crash·anr 은 앱이 죽거나 멈춘 것, error-screen 은 오류라고 말하는 화면, blank 는 거의 아무것도 없는 화면, log-error 는 화면에는 없고 앱 로그에만 남은 오류 */
+export const GRAPH_PROBLEM_KINDS = ['crash', 'anr', 'error-screen', 'blank', 'log-error'] as const;
+/** 무엇을 보고 알았나. record: 기기의 크래시 기록, dialog: 기기가 띄운 오류 창(기록은 읽지 못함), words: 화면에 적힌 문구, empty: 화면에 보이는 것이 거의 없음, log: 앱 로그의 줄 */
+export const GRAPH_PROBLEM_SOURCES = ['record', 'dialog', 'words', 'empty', 'log'] as const;
+/** 짐작인 근거인가: 앱이 죽었다는 기록·창은 확실하고, 나머지는 사람이 봐야 안다 */
+export const isGuess = (p: Pick<GraphProblem, 'by'>): boolean => p.by !== 'record' && p.by !== 'dialog';
+const PROBLEM_BY: Record<GraphProblem['kind'], ReadonlyArray<GraphProblem['by']>> = { crash: ['record', 'dialog'], anr: ['record', 'dialog'], 'error-screen': ['words'], blank: ['empty'], 'log-error': ['log'] };
+/** 탐색하거나 세션을 돌다 만난 오류 하나. 같은 버튼에서 또 나면 count 만 는다 */
 export interface GraphProblem {
   kind: (typeof GRAPH_PROBLEM_KINDS)[number];
   by: (typeof GRAPH_PROBLEM_SOURCES)[number];
   /** 그때 있던 화면과 한 조작. 조작이 없으면 어느 버튼에서 났는지 모르거나(뒤늦게 기록에서 찾음) 앱을 띄울 때 난 것 */
   from?: string; action?: string;
-  /** error-screen: 오류가 보인 화면. from 과 같으면 그 화면 위에 뜬 창·안내 */
+  /** error-screen·blank: 그 화면(from 과 같으면 그 화면 위에 뜬 창·안내). log-error: 그때 도착한 화면(있으면) */
   screen?: string;
-  /** 예외 이름과 메시지, 또는 화면의 문구 */
+  /** 예외 이름과 메시지, 화면의 문구, 로그의 줄. 개인정보·토큰을 가린 것 */
   summary: string;
   /** 그때의 기록(스택 등)을 담은 파일. 그래프 폴더 기준 상대 경로. 로그에는 계정·토큰이 섞일 수 있어 그래프에는 넣지 않고, 그래프를 올릴 때도 함께 보내지 않는다 */
   log?: string;
@@ -271,7 +274,8 @@ export function parseScreenGraph(input: unknown): ScreenGraphParse {
     if (!(GRAPH_PROBLEM_SOURCES as readonly unknown[]).includes(p.by)) errors.push(`${at}.by: ${GRAPH_PROBLEM_SOURCES.join('|')} 중 하나여야 함`);
     if (p.from !== undefined && !actions.has(p.from as string)) errors.push(`${at}.from: 없는 화면: ${String(p.from)}`);
     if (p.action !== undefined && !actions.get(p.from as string)?.has(p.action as string)) errors.push(`${at}.action: ${String(p.from)} 에 없는 조작: ${String(p.action)}`);
-    if ((p.kind === 'error-screen') !== actions.has(p.screen as string)) errors.push(`${at}.screen: error-screen 에만, 있는 화면이어야 함`);
+    if ((GRAPH_PROBLEM_KINDS as readonly unknown[]).includes(p.kind) && !PROBLEM_BY[p.kind as GraphProblem['kind']].includes(p.by as GraphProblem['by'])) errors.push(`${at}.by: ${String(p.kind)} 의 근거가 아님: ${String(p.by)}`);
+    if (p.screen === undefined ? p.kind === 'error-screen' || p.kind === 'blank' : p.kind === 'crash' || p.kind === 'anr' || !actions.has(p.screen as string)) errors.push(`${at}.screen: 오류 화면·빈 화면에는 반드시, 앱이 죽은 것에는 없이, 있는 화면이어야 함`);
     if (typeof p.summary !== 'string' || !p.summary || p.summary.length > SCREEN_GRAPH_LIMITS.problemText) errors.push(`${at}.summary: 1~${SCREEN_GRAPH_LIMITS.problemText}자 문자열이어야 함`);
     if (p.log !== undefined && !insidePath(p.log)) errors.push(`${at}.log: 그래프 폴더 안의 상대 경로여야 함`);
     if (!count(p.count) || p.count === 0) errors.push(`${at}.count: 1 이상의 정수여야 함`);

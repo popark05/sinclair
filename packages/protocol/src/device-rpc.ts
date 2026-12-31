@@ -202,6 +202,14 @@ export interface AppCrash {
   detail: string;
 }
 
+/** 앱이 죽지는 않았지만 로그에 남은 오류: 잡아서 적은 예외, 실패한 요청. 보통의 경고는 넣지 않는다 */
+export interface AppLogError {
+  /** 로그 줄의 시각. text 의 줄 앞에 있는 것과 같은 형식(MM-DD HH:MM:SS.mmm) */
+  at: string;
+  /** 예외 이름과 메시지, 또는 응답 코드와 주소(질의는 뺀다) */
+  summary: string;
+}
+
 /** `device.logs` 결과: 그 앱의 로그와 크래시. 다른 앱의 로그는 싣지 않는다 */
 export interface DeviceLogsResult {
   appId: string;
@@ -209,6 +217,10 @@ export interface DeviceLogsResult {
   /** 앱 로그(오래된 것부터). 상한을 넘으면 뒤쪽만 남기고 truncated */
   text: string;
   truncated: boolean;
+  /** text 에서 찾은 오류(오래된 것부터). 가려내지 못하는 기기는 없다 */
+  errors?: AppLogError[];
+  /** 읽기 시작한 때의 기기 시각. 로그 줄의 시각과 같은 형식이라, 둘을 견주면 몇 초 전의 줄인지 안다 */
+  now?: string;
   /** 일부를 읽지 못한 이유(예: iOS 는 앱 로그를 주지 않음) */
   detail?: string;
 }

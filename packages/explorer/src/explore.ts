@@ -16,7 +16,7 @@ import {
 } from '@sinclair/protocol';
 import { restartScreen } from '@sinclair/screen-graph/path';
 import { avoidsLabel, BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { errorDialog, errorNotice, FaultReader, type Fault } from './problems.ts';
+import { errorDialog, errorNotice, FaultReader, hideTokens, looksEmpty, looksPlain, sameError, type Fault } from './problems.ts';
 import { pair, remember, whyNotResume, type Memory } from './resume.ts';
 import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, opensByName, repicked, samePage, sameScreenOtherState, tabOf, viewOf, type SeenElement, type View } from './view.ts';
 
@@ -52,6 +52,8 @@ const STILL_LEAVING = 0.5;
 const MAX_PERMISSIONS = 3;
 /** 앱 오류 창은 조작한 지 몇 초 뒤에 뜨기도 한다(응답 없음은 5초): 이만큼 앞의 기록까지 그 앱의 것인지 본다 */
 const DIALOG_LOOKBACK_MS = 30_000;
+/** 조작 몇 번마다 앱 로그를 모아 읽는다. Android 는 한 번 읽는 데 0.3초쯤 들어 조작마다 읽지 않는다 */
+const SWEEP_STEPS = 10;
 /** 지도의 화면 너비와 이만큼 넘게 다르면 다른 크기의 화면이다(접었다 편 폴더블, 돌린 폰, 다른 기기) */
 const SAME_WIDTH = 0.05;
 
@@ -91,6 +93,8 @@ export interface ExploreAppOptions {
   saveScreenshot?: (path: string, png: Uint8Array) => Promise<void>;
   /** 오류가 난 순간의 기록. path 는 graph.json 이 있는 폴더 기준. 없으면 기록을 남기지 않는다 */
   saveLog?: (path: string, text: string) => Promise<void>;
+  /** 기록과 오류의 사유에서 개인정보를 가린다(토큰·비밀번호는 탐색이 스스로 가린다) */
+  mask?: (text: string) => string;
   /** 조작마다 지금까지의 그래프(중간에 끊겨도 남게) */
   saveGraph?: (graph: ScreenGraph) => Promise<void>;
 }
@@ -117,6 +121,8 @@ export interface ExploreAppResult { graph: ScreenGraph; endedBy: ExploreEnd; det
 type ActionEvent = { from: string; action: string; arrived: string };
 /** 방금 한 조작 */
 interface Done { screen: GraphScreen; action: GraphAction; before: View; event: ActionEvent; at: number; changed: boolean }
+/** 언제 무엇을 했나: 로그의 오류가 어느 버튼의 것인지 시각으로 찾는다 */
+interface Moment { at: number; by?: { screen: GraphScreen; action: GraphAction }; arrived?: GraphScreen; /** 이 조작의 오류를 이미 남겼다(그 기록에 로그가 있다) */ marked?: boolean }
 /** 조작 없이 화면을 다시 보기 전에 보던 것 */
 interface Left { screen: GraphScreen; view: View }
 /** 늦게 뜬 화면을 잘못 적었을 수 있는 이동: missed 뒤에 아무 일이 없었고, 곧이어 한 blamed 가 to 를 연 것으로 적혔다 */
@@ -189,7 +195,12 @@ class Explorer {
   private dialog: Fault | undefined;
   /** 마지막 조작이나 띄우기를 시작한 때 */
   private startedAt = Date.now();
-  private readonly runAt = Date.now();
+  private readonly moments: Moment[] = [];
+  /** 여기까지의 로그는 모아 읽었다 */
+  private sweptAt = Date.now();
+  private sweptSteps = 0;
+  /** 화면 → 그림이 단색에 가까운가(이번에 처음 본 화면만) */
+  private readonly plain = new Map<string, Promise<boolean | undefined>>();
   /** 이어서 할 때, 처음 띄운 화면이 지도와 같은 너비인지 볼 값 */
   private width: number | undefined;
 
@@ -247,6 +258,7 @@ class Explorer {
         }
         relaunched = false;
         current = await this.step(current, action);
+        if (this.graph.steps - this.sweptSteps >= SWEEP_STEPS && this.o.platform !== 'ios') await this.sweep();
         await this.save();
       }
       return await this.end('budget');
@@ -264,8 +276,7 @@ class Explorer {
   }
 
   private async end(endedBy: ExploreEnd, detail?: string): Promise<ExploreAppResult> {
-    // 죽었다가 곧바로 앞 화면으로 다시 뜬 앱은 앱 밖으로 나가지 않는다: 놓친 기록을 끝에서 한 번 더 찾는다. 어느 버튼인지는 모른다
-    for (const f of (await this.faults.since(this.runAt)) ?? []) this.problem(f);
+    await this.sweep();
     return { graph: this.graph, endedBy, stats: this.stats, ...(detail ? { detail } : {}) };
   }
   private async save(): Promise<void> { if (this.graph.root) await this.o.saveGraph?.(this.graph); }
@@ -286,12 +297,14 @@ class Explorer {
     const previous = this.last;
     this.last = undefined;
     const previousAt = this.startedAt;
-    this.startedAt = Date.now();
+    const moment: Moment = { at: this.startedAt = Date.now(), by: { screen: current, action } };
+    this.moments.push(moment);
     const did = await this.act(action);
     if (did === 'moved') {
       // 누르지 않았다: 하지 않은 것으로 되돌리고 지금 화면부터 본다
       graph.steps--;
       graph.history.pop();
+      this.moments.pop();
       if (!walking) { current.tried.pop(); if (newLabel) this.triedLabels.delete(label); }
       this.startedAt = previousAt;
       return this.cameLate(current, previous);
@@ -323,6 +336,7 @@ class Explorer {
       return this.launch(false);
     }
     event.arrived = arrived?.id ?? OUTSIDE_APP;
+    if (arrived) moment.arrived = arrived;
     if (changed !== undefined) {
       this.last = { screen: current, action, before, event, at, changed: changed || arrived !== current };
       if (previous && !previous.changed && previous.screen === current && previous.action.tool === 'tap' && at - previous.at < LATE_MS && arrived !== current && !expected.has(event.arrived)) this.suspects.push({ missed: previous, blamed: this.last, to: event.arrived });
@@ -345,7 +359,7 @@ class Explorer {
     }
     if (arrived.id !== current.id) this.move(current.id, arrived.id, action.id);
     this.follow(action, arrived.id);
-    this.notice(arrived, before, { screen: current, action });
+    await this.notice(arrived, before, { screen: current, action });
     this.log(`[${n}] ${current.id} --${action.label}--> ${arrived.id} (${this.view!.title})`);
     return arrived;
   }
@@ -361,7 +375,7 @@ class Explorer {
     const late = previous && previous.screen === current && previous.event.arrived === current.id && (!previous.changed || Date.now() - previous.at < LATE_MS) ? previous : undefined;
     const arrived = await this.look(late ? current.depth + 1 : current.depth, late && { screen: late.screen, action: late.action, before: late.before }, [], late ? undefined : left);
     const by = late ?? (previous?.screen === current ? previous : { screen: current });
-    if (arrived) this.notice(arrived, left.view, by);
+    if (arrived) await this.notice(arrived, left.view, by);
     if (arrived === current) { this.loose = true; return current; }
     const died = arrived ? undefined : await this.whyGone(this.startedAt);
     if (died) {
@@ -405,25 +419,53 @@ class Explorer {
     return this.o.platform === 'android' && action.tool === 'tap' && to !== from && this.trail.lastIndexOf(to.id) >= 0 && !isBackLabel(action.label) && tabOf(this.view!) !== action.label;
   }
 
-  /** 오류라고 말하는 화면이면 남긴다 */
-  private notice(screen: GraphScreen, before: View | undefined, by?: { screen: GraphScreen; action?: GraphAction }): void {
+  /** 오류라고 말하거나 거의 빈 화면이면 그때의 로그와 함께 남긴다 */
+  private async notice(screen: GraphScreen, before: View | undefined, by?: { screen: GraphScreen; action?: GraphAction }): Promise<void> {
     const pressed = by?.action?.element === undefined ? undefined : before?.elements.find((e) => e.key === by.action!.element)?.label;
     const words = errorNotice(this.view!, { before, here: screen === by?.screen, pressed });
-    if (!words) return;
-    this.problem({ kind: 'error-screen', by: 'words', summary: words }, by, screen);
-    this.log(`    오류로 보이는 화면 ${screen.id}: ${words}`);
+    const empty = !words && screen !== by?.screen && await this.isEmpty(screen);
+    if (!words && !empty) return;
+    const detail = await this.faults.logSince(this.startedAt);
+    this.problem({ ...(words ? { kind: 'error-screen', by: 'words', summary: words } : { kind: 'blank', by: 'empty', summary: '보이는 것이 거의 없는 화면' }), ...(detail ? { detail } : {}) }, by, screen);
+    this.log(`    ${words ? '오류로 보이는' : '비어 보이는'} 화면 ${screen.id}${words ? `: ${words}` : ''}`);
+  }
+  private async isEmpty(screen: GraphScreen): Promise<boolean> {
+    if (!looksEmpty(this.view!)) return false;
+    // 그림은 처음 볼 때만 있다. 앞에서 본 화면이면 그때 정한 대로
+    const plain = this.plain.get(screen.id);
+    return plain ? (await plain.catch(() => undefined)) !== false : (this.graph.problems ?? []).some((p) => p.kind === 'blank' && p.screen === screen.id);
   }
 
-  private problem({ detail, ...what }: Fault | (Pick<GraphProblem, 'by' | 'summary'> & { kind: 'error-screen'; detail?: string }), by?: { screen: GraphScreen; action?: GraphAction }, screen?: GraphScreen): void {
+  /**
+   * 앱 로그를 모아 읽어, 화면만 보고는 몰랐던 것을 그때 누른 버튼에 붙인다: 로그에만 남은 오류와, 앱이 죽었다가 곧바로 다시 떠서 놓친 크래시.
+   * 마지막 조작의 것은 늦게 올 수 있어 다음에 한 번 더 읽는다
+   */
+  private async sweep(): Promise<void> {
+    // 이 컴퓨터의 시각으로 옮긴 값은 기기에 묻는 데 걸린 만큼(수십 ms) 이르다. 누르자마자 나는 오류는 앞 버튼의 것이기 쉬워 그대로 둔다
+    const at = (when: number): number => Math.max(0, this.moments.findLastIndex((m) => m.at < when));
+    const got = await this.faults.sweep(this.sweptAt, (when) => { const i = at(when); return [this.moments[i]?.at ?? when, this.moments[i + 1]?.at ?? Date.now()]; });
+    this.sweptAt = this.moments.at(-1)?.at ?? this.sweptAt;
+    this.sweptSteps = this.graph.steps;
+    for (const { at: when, ...fault } of got?.faults ?? []) this.problem(fault, when === undefined ? undefined : this.moments[at(when)]?.by);
+    for (const { at: when, summary, detail } of got?.errors ?? []) {
+      const m = this.moments[at(when)];
+      if (m?.marked) continue; // 화면에도 보인 오류다
+      this.problem({ kind: 'log-error', by: 'log', summary, detail }, m?.by, m?.arrived);
+    }
+  }
+
+  private problem({ detail, summary: said, ...what }: Pick<GraphProblem, 'kind' | 'by' | 'summary'> & { detail?: string }, by?: { screen: GraphScreen; action?: GraphAction }, screen?: GraphScreen): void {
+    const hide = (t: string): string => hideTokens(this.o.mask?.(t) ?? t), summary = hide(said).slice(0, SCREEN_GRAPH_LIMITS.problemText);
     const all = (this.graph.problems ??= []);
+    if (what.kind !== 'log-error') { const now = this.moments.at(-1); if (now) now.marked = true; }
     const at = { ...(by ? { from: by.screen.id } : {}), ...(by?.action ? { action: by.action.id } : {}), ...(screen ? { screen: screen.id } : {}) };
-    // 같은 버튼에서 또 난 것. 버튼을 모르면 사유까지 같아야 같은 것이다
-    const same = all.find((p) => p.kind === what.kind && p.from === at.from && p.action === at.action && p.screen === at.screen && (at.action !== undefined || p.summary === what.summary));
+    // 같은 버튼에서 또 난 것. 버튼을 모르면 사유까지 같아야 같은 것이다. 로그의 오류는 어디서든 같은 말이면 처음 난 곳의 것으로 센다: 되풀이해 묻는 요청이 모든 버튼에 붙지 않게
+    const same = all.find((p) => p.kind === what.kind && (p.kind === 'log-error' ? sameError(p.summary, summary) : p.from === at.from && p.action === at.action && p.screen === at.screen && (at.action !== undefined || p.summary === summary)));
     if (same) same.count++;
     else if (all.length < SCREEN_GRAPH_LIMITS.problems) {
       const log = detail && this.o.saveLog ? `logs/p${all.length + 1}.txt` : undefined;
-      if (log) { const saved = this.o.saveLog!(log, detail!); saved.catch(() => {}); this.writes.push(saved); }
-      all.push({ ...what, ...at, ...(log ? { log } : {}), count: 1 });
+      if (log) { const saved = this.o.saveLog!(log, hide(detail!)); saved.catch(() => {}); this.writes.push(saved); }
+      all.push({ ...what, summary, ...at, ...(log ? { log } : {}), count: 1 });
     }
   }
 
@@ -555,7 +597,8 @@ class Explorer {
     this.stats.launches++;
     this.last = undefined;
     this.seen = undefined;
-    this.startedAt = Date.now();
+    const moment: Moment = { at: this.startedAt = Date.now() };
+    this.moments.push(moment);
     if (reset) await session.reset(this.o.app); else await session.restart(this.o.app);
     const screen = await this.look(0, undefined, reset && !this.o.resume ? [] : [this.home]);
     if (!screen) {
@@ -566,7 +609,8 @@ class Explorer {
     event.arrived = screen.id;
     this.trail = [screen.id];
     this.home = screen.id;
-    this.notice(screen, undefined);
+    moment.arrived = screen;
+    await this.notice(screen, undefined);
     return screen;
   }
 
@@ -752,7 +796,10 @@ class Explorer {
     };
     // 그림은 뒤에서 받아 저장한다(다음 조작을 기다리게 하지 않는다). 못 받으면 그림 없는 화면이다
     if (screenshot) {
-      const saved = picture!().then(async (png) => { if (png?.length) await saveScreenshot!(screenshot, png); else delete screen.screenshot; });
+      const got = picture!();
+      this.plain.set(id, got.then((png) => (png?.length ? looksPlain(png) : undefined)));
+      this.plain.get(id)!.catch(() => {});
+      const saved = got.then(async (png) => { if (png?.length) await saveScreenshot!(screenshot, png); else delete screen.screenshot; });
       saved.catch(() => {}); // 저장 실패는 끝에서 기다릴 때 알린다. 여기서 잡지 않으면 그 전에 프로세스가 죽는다
       this.writes.push(saved);
     }

@@ -1,6 +1,6 @@
 // 화면 그래프 형식(spec 0007): 탐색·테스트 내보내기·그래프 화면이 같은 파일을 읽는다.
 import { describe, expect, it } from 'vitest';
-import { GRAPH_ID, hasAnyTag, OUTSIDE_APP, parseScreenGraph, SCREEN_GRAPH_SCHEMA, screenOfTest, screenTestTags, type ScreenGraph } from '../src/index.ts';
+import { GRAPH_ID, hasAnyTag, isGuess, OUTSIDE_APP, parseScreenGraph, SCREEN_GRAPH_SCHEMA, screenOfTest, screenTestTags, type ScreenGraph } from '../src/index.ts';
 
 const graph = (): ScreenGraph => ({
   schema: SCREEN_GRAPH_SCHEMA, app: { platform: 'android', name: '예시', id: 'com.example.a' }, root: 's1', steps: 3,
@@ -52,13 +52,17 @@ describe('화면 그래프 계약', () => {
       { kind: 'crash', by: 'record', from: 's1', action: 'tap:go', summary: 'java.lang.IllegalStateException: 빈 목록', log: 'logs/p1.txt', count: 2 },
       { kind: 'anr', by: 'dialog', summary: '예시가 응답하지 않음', count: 1 },
       { kind: 'error-screen', by: 'words', from: 's1', action: 'tap:go', screen: 's2', summary: '문제가 발생했습니다', count: 1 },
+      { kind: 'blank', by: 'empty', from: 's1', action: 'tap:go', screen: 's2', summary: '보이는 것이 거의 없음', count: 1 },
+      { kind: 'log-error', by: 'log', from: 's1', action: 'tap:go', screen: 's2', summary: 'HTTP 500 /orders', log: 'logs/p5.txt', count: 3 },
+      { kind: 'log-error', by: 'log', summary: 'java.io.IOException', count: 1 },
     ];
+    expect(g.problems!.map(isGuess)).toEqual([false, false, true, true, true, true]);
     expect(parseScreenGraph(JSON.parse(JSON.stringify(g)))).toEqual({ ok: true, value: g });
   });
 
   it.each<[string, Record<string, unknown>, RegExp]>([
     ['모르는 종류', { kind: 'slow' }, /kind/], ['모르는 근거', { by: 'model' }, /by/], ['없는 화면에서', { from: 's9' }, /from: 없는 화면/], ['없는 조작', { from: 's1', action: 'tap:x' }, /없는 조작/],
-    ['화면 없이 조작만', { from: undefined, action: 'tap:go' }, /없는 조작/], ['화면 없는 오류 화면', { kind: 'error-screen' }, /screen/], ['화면이 적힌 크래시', { screen: 's1' }, /screen/],
+    ['화면 없이 조작만', { from: undefined, action: 'tap:go' }, /없는 조작/], ['화면 없는 오류 화면', { kind: 'error-screen' }, /screen/], ['화면이 적힌 크래시', { screen: 's1' }, /screen/], ['화면 없는 빈 화면', { kind: 'blank', by: 'empty' }, /screen/], ['근거가 맞지 않는 종류', { by: 'words' }, /by: crash 의 근거가 아님/], ['없는 화면의 로그 오류', { kind: 'log-error', by: 'log', screen: 's9' }, /screen/],
     ['빈 사유', { summary: '' }, /summary/], ['폴더 밖의 기록', { log: '../../etc/passwd' }, /log/], ['0번 난 오류', { count: 0 }, /count/], ['모르는 필드', { at: 1 }, /at: 모르는 필드/],
   ])('오류 기록: %s 은 거부한다', (_n, over, want) => {
     expect(errorsAfter((g) => { g.problems = [{ kind: 'crash', by: 'record', from: 's1', action: 'tap:go', summary: '죽음', count: 1, ...over }]; }).join('\n')).toMatch(want);

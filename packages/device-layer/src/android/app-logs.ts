@@ -1,18 +1,20 @@
 // 앱 하나의 logcat 과 크래시(mobai-adoption 04). 다른 앱의 로그에는 남의 알림·계정이 섞여 있어 uid(또는 pid)로 거른 것만 가져온다.
-import type { AppCrash, DeviceLogsResult } from '@sinclair/protocol';
+import type { AppCrash, AppLogError, DeviceLogsResult } from '@sinclair/protocol';
 
 /** 앱 로그 상한: 넘으면 최근 것만(실패 직전이 필요하다) */
 const TEXT_BYTES = 256 * 1024;
 /** 크래시 버퍼·이벤트에서 읽는 상한 */
 const CRASH_BYTES = 128 * 1024;
 const CRASHES_MAX = 5;
+/** 한 번에 알리는 로그 오류 수 */
+const ERRORS_MAX = 50;
 const quote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
-interface Line { at: string; pid: number; tid: number; tag: string; text: string }
+interface Line { at: string; pid: number; tid: number; level: string; tag: string; text: string }
 /** threadtime: `12-25 13:34:46.123  1234  1240 E AndroidRuntime: 글` */
 function parseLine(raw: string): Line | undefined {
-  const m = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+(\d+)\s+[VDIWEFA]\s+(.*?)\s*: ?(.*)$/.exec(raw.trimEnd());
-  return m ? { at: m[1]!, pid: Number(m[2]), tid: Number(m[3]), tag: m[4]!, text: m[5]! } : undefined;
+  const m = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+(\d+)\s+([VDIWEFA])\s+(.*?)\s*: ?(.*)$/.exec(raw.trimEnd());
+  return m ? { at: m[1]!, pid: Number(m[2]), tid: Number(m[3]), level: m[4]!, tag: m[5]!, text: m[6]! } : undefined;
 }
 /** `com.app` 자신과 그 앱의 다른 프로세스(`com.app:remote`) */
 const ofApp = (process: string | undefined, appId: string): boolean => process === appId || process?.startsWith(`${appId}:`) === true;
@@ -59,8 +61,53 @@ export function parseAndroidCrashes(crashBuffer: string, eventLines: string, app
   return crashes.slice(-CRASHES_MAX).map(({ kind, at, summary, detail }) => ({ kind, ...(at ? { at } : {}), summary, detail }));
 }
 
+const FRAME = /^\s*at [\w$.<>/]+\(.*\)$/;
+const THROWN = /(?:^|\s)((?:[a-z][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable)\b.*)$/;
+/** 그만두라고 해서 그만둔 것은 오류가 아니다 */
+const NOT_ERROR = /Cancell?ation|CanceledException|InterruptedException/;
+/** 주소의 질의에는 값이 담긴다 */
+const noQuery = (s: string): string => s.replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1');
+
+/**
+ * 앱 로그에서 오류만. 앱 프로세스 안의 라이브러리도 E 로 많이 적어서(그래픽, 구글 서비스) 수준만으로는 고르지 않는다:
+ * 스택이 붙은 예외, 서버 오류나 끊긴 요청(OkHttp 의 로그), React Native 와 Flutter 가 오류라고 적은 것
+ */
+export function parseAndroidErrors(text: string): AppLogError[] {
+  const errors: AppLogError[] = [];
+  const add = (at: string, summary: string): void => { if (summary && !NOT_ERROR.test(summary)) errors.push({ at, summary: noQuery(summary.trim()) }); };
+  /** 쓰는 중인 덩어리: 한 번에 적은 글은 같은 스레드·태그·시각의 줄로 온다 */
+  const open = new Map<string, Line[]>();
+  const close = (key: string): void => {
+    const b = open.get(key);
+    open.delete(key);
+    if (!b) return;
+    const first = b[0]!, thrown = b.map((l) => THROWN.exec(l.text)?.[1]).find(Boolean);
+    if (first.tag === 'ReactNativeJS') add(first.at, first.text);
+    else if (b.some((l) => FRAME.test(l.text))) add(first.at, thrown ?? first.text);
+  };
+  for (const raw of text.split('\n')) {
+    const l = parseLine(raw);
+    if (!l) continue;
+    const key = `${l.pid}/${l.tid}/${l.tag}`;
+    const http = /^<-- (?:(5\d\d)\b.*?(https?:\/\/\S+)|HTTP FAILED: (.+))/.exec(l.text);
+    if (http) { add(l.at, http[1] ? `HTTP ${http[1]} ${http[2]}` : `요청 실패: ${http[3]}`); continue; }
+    if (l.tag === 'flutter' && /^The following .* (?:was thrown|raised)/.test(l.text)) { add(l.at, l.text); continue; }
+    // 죽은 것은 크래시 기록이 말한다
+    if ((l.level !== 'E' && l.level !== 'F') || l.tag === 'AndroidRuntime') continue;
+    const b = open.get(key);
+    // 긴 스택은 시각이 1~2ms 넘어가며 적히기도 한다: 스택의 줄이면 이어진 것이다
+    if (b && (b.at(-1)!.at === l.at || FRAME.test(l.text) || /^\s*(?:Caused by: |\.\.\. \d+ more)/.test(l.text))) { b.push(l); continue; }
+    close(key);
+    open.set(key, [l]);
+  }
+  for (const key of [...open.keys()]) close(key);
+  return errors.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-ERRORS_MAX);
+}
+
 export async function readAndroidLogs(sh: (command: string) => Promise<string>, appId: string, sinceMs: number): Promise<DeviceLogsResult> {
-  const now = Number((await sh('date +%s')).trim());
+  const clock = /^(\d+)(?: (\d\d-\d\d \d\d:\d\d:\d\d)(\.\d{3})?)?/.exec((await sh(`date '+%s %m-%d %H:%M:%S.%N'`)).trim()); // 나노초를 모르는 옛 기기는 초까지만
+  const now = Number(clock?.[1]);
+  const seen = clock?.[2] ? { now: `${clock[2]}${clock[3] ?? '.000'}` } : {};
   if (!Number.isFinite(now) || now <= 0) throw new Error('기기 시각을 읽지 못함');
   const since = `-T ${(now - sinceMs / 1000).toFixed(3)}`;
   // 이름은 부분 일치로 나온다: 정확히 그 패키지의 줄만
@@ -72,9 +119,10 @@ export async function readAndroidLogs(sh: (command: string) => Promise<string>, 
   // --uid 가 없는 옛 logcat 은 살아 있는 프로세스의 것만 거를 수 있다(죽은 앱의 앞선 로그는 못 얻는다)
   const pid = byUid ? undefined : (await sh(`pidof ${quote(appId)}`)).trim().split(/\s+/)[0];
   const filter = byUid ? `--uid=${uid}` : pid ? `--pid=${pid}` : undefined;
-  if (!filter) return { appId, crashes, text: '', truncated: false, detail: '실행 중인 앱 프로세스가 없어 앱 로그를 고를 수 없음' };
+  if (!filter) return { appId, crashes, text: '', truncated: false, ...seen, detail: '실행 중인 앱 프로세스가 없어 앱 로그를 고를 수 없음' };
   const out = await sh(`logcat -d -v threadtime ${since} ${filter} 2>/dev/null | tail -c ${TEXT_BYTES}`);
   const truncated = Buffer.byteLength(out) >= TEXT_BYTES;
   const text = (truncated ? out.slice(out.indexOf('\n') + 1) : out).split('\n').filter((l) => !l.startsWith('--------- ')).join('\n').trim();
-  return { appId, crashes, text, truncated };
+  const errors = parseAndroidErrors(text);
+  return { appId, crashes, text, truncated, ...(errors.length ? { errors } : {}), ...seen };
 }

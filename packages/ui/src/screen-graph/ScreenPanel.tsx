@@ -1,7 +1,7 @@
 // 고른 화면의 상세: 만난 오류, 테스트 결과, 재검증, 그림(이동·조작의 대상 표시), 변경 영향, 나가고 들어오는 이동, 아직 해 보지 않은 조작.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { OUTSIDE_APP, type GraphAction, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
-import { actionLabel, IMPACT_LABEL, movesOf, otherTitles, OUTSIDE_NAME, PROBLEM_LABEL, problemCause, problemsOn, untried, type ScreenMark } from './model.ts';
+import { isGuess, OUTSIDE_APP, type GraphAction, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { actionLabel, IMPACT_LABEL, movesOf, otherTitles, OUTSIDE_NAME, GUESSED_FROM, problemCause, problemLabel, problemsOn, untried, type ScreenMark } from './model.ts';
 
 interface Props {
   graph: ScreenGraph; screen: GraphScreen; mark: ScreenMark | undefined; image: string | undefined;
@@ -42,8 +42,8 @@ export function ScreenPanel({ graph, screen: s, mark, image, onSelect, onClose, 
         <Section name="만난 오류">
           <ul>{problems.map((p) => (
             <li key={graph.problems!.indexOf(p)} className="sg-problem" {...(p.from === s.id && p.action ? point(s.actions.find((a) => a.id === p.action)!) : {})}>
-              <span className="sg-pill sg-pill-bad">{PROBLEM_LABEL[p.kind]}</span> {problemCause(graph, p)}{p.count > 1 ? <span className="sg-muted"> {p.count}번</span> : null}
-              <p>{p.summary}{p.by === 'words' ? <span className="sg-muted"> 화면에 적힌 글로 짐작한 것이에요</span> : null}</p>
+              <span className={`sg-pill ${isGuess(p) ? 'sg-pill-guess' : 'sg-pill-bad'}`}>{problemLabel(p)}</span> {problemCause(graph, p)}{p.count > 1 ? <span className="sg-muted"> {p.count}번</span> : null}
+              <p>{p.summary}{GUESSED_FROM[p.by] ? <span className="sg-muted"> {GUESSED_FROM[p.by]}</span> : null}</p>
               {p.log && loadLog ? <Log load={() => loadLog(graph.problems!.indexOf(p))} /> : null}
             </li>
           ))}</ul>

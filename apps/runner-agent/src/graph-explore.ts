@@ -95,7 +95,7 @@ function priorGraph(text: string, file: string, target: Parameters<typeof whyNot
   return r.value;
 }
 
-const PROBLEM = { crash: '앱이 죽음', anr: '앱이 응답 없음', 'error-screen': '오류로 보이는 화면' } as const;
+const PROBLEM = { crash: '앱이 죽음', anr: '앱이 응답 없음', 'error-screen': '오류로 보이는 화면(짐작)', blank: '비어 보이는 화면(짐작)', 'log-error': '로그에만 남은 오류(짐작)' } as const;
 function problemLine(graph: ScreenGraph, p: GraphProblem): string {
   const from = graph.screens.find((s) => s.id === p.from), label = from?.actions.find((a) => a.id === p.action)?.label;
   return `${PROBLEM[p.kind]}: ${from ? `${from.id} ${from.title}${label ? ` 에서 '${label}'` : ''}` : '어느 버튼인지 모름'} — ${p.summary}${p.log ? ` [${p.log}]` : ''}${p.count > 1 ? ` (${p.count}번)` : ''}`;
@@ -148,6 +148,7 @@ export async function graphExplore(argv: string[], env: NodeJS.ProcessEnv, deps:
   try {
     await fs.mkdir(path.join(dir, 'screens'), { recursive: true });
     const { graph, endedBy, detail, stats } = await exploreApp({
+      mask: createPiiFilter({ terms: (env.SINCLAIR_AGENT_PII_TERMS ?? '').split(',') }).redact, // 앱 로그는 화면 가림을 껐어도 가린다
       engine: handle.engine, platform, app, settings, reset, pace, maxSteps: steps, log,
       ...(name ? { name } : {}), ...(hosts ? { hosts } : {}), ...(choose ? { choose } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}), ...(prior ? { resume: prior } : {}),
       saveScreenshot: (to, png) => fs.writeFile(path.join(dir, to), png),

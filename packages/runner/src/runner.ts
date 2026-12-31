@@ -778,6 +778,7 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
 
     // abandoned: 기한 뒤에 늦게 온 화면·로그는 이미 끝난 시도의 것이라 버린다
     async function captureLog(id: string, on: Engine): Promise<void> {
+      if (on.name === 'web') return; // 웹의 콘솔 로그는 탐색 지도에만 쓴다: 시도의 아티팩트는 서버로 올라간다
       const log = await readDeviceLog(on, Date.now() - started);
       if (!log || abandoned) return;
       appCrash = crashLine(log);
