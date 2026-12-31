@@ -2,12 +2,17 @@
 // 녹화(recording)는 결과에 실어 내보내기(06)가 쓴다 — 저장소에 쓰는 것은 내보낼 때.
 import { randomUUID } from 'node:crypto';
 import { isLauncherPackage, runAct, judgeAssert, SecretBox, type AppNotes, type AgentTurn, type PiiFilter, type StepExecutor, type VisionOptions } from '@sinclair/agent';
-import type { Engine, SemanticNode } from '@sinclair/protocol';
+import { watchSession } from '@sinclair/explorer';
+import type { Engine, GraphPlatform, SemanticNode } from '@sinclair/protocol';
+import { mapSession } from './session-map.ts';
 import { findNode, uniqueLocator } from '../shared/locators.ts';
 import { createScreen, expect as expectOn, type Locator, type Screen } from '@sinclair/runner';
 import { EXPECT_MATCHERS, type ExpectMatcher, type JudgeQuery } from '../shared/expect-judge.ts';
 import { walkToScreen, type GraphStart, type WalkOptions } from './screen-walk.ts';
 import type { JudgeView, SessionEvent, SessionResult, TurnView } from '../shared/studio-ipc.ts';
+
+/** 홈 화면, 권한 창·설치 창, 공유 창처럼 어느 앱을 하든 앞에 올 수 있는 것 */
+const isSystem = (app: string): boolean => isLauncherPackage(app) || /(?:permissioncontroller|packageinstaller|systemui|intentresolver)$/.test(app) || app === 'android';
 
 export interface SessionAgent { executor: StepExecutor; maxTurns?: number; timeoutMs?: number; pii?: PiiFilter; vision?: VisionOptions }
 export interface SessionDeps {
@@ -17,6 +22,9 @@ export interface SessionDeps {
   agent: () => Promise<SessionAgent>;
   /** 그 기기의 앞 화면이 홈 화면인가(없으면 묻지 않는다) */
   onHome?: (deviceId: string) => Promise<boolean>;
+  /** 지나간 화면을 지도에 이을 때: 그 기기의 플랫폼, 앱 로그의 개인정보 가림 */
+  platformOf?: (deviceId: string) => Promise<string | undefined>;
+  mask?: (text: string) => string;
   emit: (sessionId: string, event: SessionEvent) => void;
   /** 화면 그래프의 길을 가며 기다리는 상한(테스트용) */
   walk?: Pick<WalkOptions, 'waitMs' | 'passMs'>;
@@ -72,7 +80,7 @@ export function createSessionManager(deps: SessionDeps) {
     busy(): boolean { return running.size > 0 || starting > 0; },
     /** from: 화면 그래프의 그 화면까지 간 뒤 시작한다(앱을 다시 띄우는 것도 거기서). 도착하지 못하면 목표를 시작하지 않는다.
      * restartApp: 그 앱을 처음 상태로 다시 띄운 뒤 시작한다 — 내보낸 테스트(app.restart)와 같은 시작 화면이라야 녹화·locator 가 맞는다 */
-    async start(deviceId: string, goal: string, opts: { restartApp?: string; secrets?: Record<string, string>; appNotes?: AppNotes; from?: GraphStart } = {}): Promise<{ sessionId: string }> {
+    async start(deviceId: string, goal: string, opts: { /** 지나간 화면을 이을 지도들의 폴더. 없으면 잇지 않는다 */ graphsDir?: string; restartApp?: string; secrets?: Record<string, string>; appNotes?: AppNotes; from?: GraphStart } = {}): Promise<{ sessionId: string }> {
       // 비밀값: 이 세션 동안 메모리에만. 목표에 자리표시로 주어진 이름만 에이전트가 쓴다(러너와 같은 규칙)
       const secrets = opts.secrets && Object.keys(opts.secrets).length ? new SecretBox(Object.entries(opts.secrets)) : undefined;
       starting++;
@@ -86,6 +94,7 @@ export function createSessionManager(deps: SessionDeps) {
       running.set(sessionId, ac);
       void (async () => {
         let result: SessionResult;
+        let map: SessionResult['map'];
         try {
           const from = opts.from ? await walkToScreen(engine, opts.from, { ...deps.walk, signal: ac.signal, onStep: (step, total, label) => deps.emit(sessionId, { type: 'walk', step, total, label }) }) : undefined;
           if (opts.restartApp && !from) {
@@ -94,14 +103,25 @@ export function createSessionManager(deps: SessionDeps) {
           }
           // 앱을 다시 띄웠으면 그 앱에서 시작한다. 기기에 묻는 것이 실패해도 세션은 한다
           const startHome = !from && (opts.restartApp ? isLauncherPackage(opts.restartApp) : await (deps.onHome?.(deviceId) ?? Promise.resolve(false)).catch(() => false));
-          const r = await runAct(engine, goal, { executor: agent.executor, ...(agent.pii ? { pii: agent.pii } : {}), ...(agent.vision ? { vision: agent.vision } : {}), signal: ac.signal, ...(secrets ? { secrets } : {}), ...(opts.appNotes ? { appNotes: opts.appNotes } : {}), onTurn: (t, index, observed) => deps.emit(sessionId, { type: 'turn', index, turn: toTurnView(t, observed) }), ...(agent.maxTurns !== undefined ? { maxTurns: agent.maxTurns } : {}), ...(agent.timeoutMs !== undefined ? { timeoutMs: agent.timeoutMs } : {}) });
+          const platform = opts.graphsDir ? await deps.platformOf?.(deviceId).catch(() => undefined) : undefined;
+          const watch = platform === 'android' || platform === 'ios' || platform === 'web' ? watchSession(engine, platform) : undefined;
+          // 세션이 실패하거나 기기가 끊겨도 그때까지 지나간 화면은 남긴다. 지도에 잇지 못한 것이 세션의 결과를 바꾸지는 않는다
+          const intoMap = async (failed: boolean): Promise<void> => {
+            if (!watch) return;
+            try {
+              const restarted = from?.app ?? opts.restartApp;
+              map = await mapSession({ graphsDir: opts.graphsDir!, platform: platform as GraphPlatform, walk: await watch.finish({ failed }), ...(restarted && !isLauncherPackage(restarted) ? { app: restarted } : {}), isSystem, ...(deps.mask ? { mask: deps.mask } : {}) });
+            } catch (err) { map = { failed: err instanceof Error ? err.message : String(err) }; }
+          };
+          const r = await runAct(watch?.engine ?? engine, goal, { executor: agent.executor, ...(agent.pii ? { pii: agent.pii } : {}), ...(agent.vision ? { vision: agent.vision } : {}), signal: ac.signal, ...(secrets ? { secrets } : {}), ...(opts.appNotes ? { appNotes: opts.appNotes } : {}), onTurn: (t, index, observed) => deps.emit(sessionId, { type: 'turn', index, turn: toTurnView(t, observed) }), ...(agent.maxTurns !== undefined ? { maxTurns: agent.maxTurns } : {}), ...(agent.timeoutMs !== undefined ? { timeoutMs: agent.timeoutMs } : {}) }).catch(async (err: unknown) => { await intoMap(true); throw err; });
+          await intoMap(!r.ok);
           result = { ok: r.ok, turns: r.turns, modelCalls: r.modelCalls, ...(r.summary ? { summary: r.summary } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.usage ? { inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens } : {}), ...(r.recording ? { recording: r.recording } : {}), ...(r.startApp ? { startApp: r.startApp } : {}), ...(opts.restartApp || from ? { freshStart: true } : {}), ...(startHome ? { startHome: true } : {}), ...(from ? { from } : {}), ...(r.blocked ? { blocked: r.blocked } : {}) };
         } catch (err) {
           result = { ok: false, reason: err instanceof Error ? err.message : String(err), turns: 0, modelCalls: 0 };
         } finally {
           running.delete(sessionId);
         }
-        deps.emit(sessionId, { type: 'done', result });
+        deps.emit(sessionId, { type: 'done', result: map ? { ...result, map } : result });
       })();
       return { sessionId };
     },

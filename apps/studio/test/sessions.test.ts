@@ -1,6 +1,11 @@
 // @vitest-environment node
 // 에이전트 세션(studio 05): 작업 프로세스가 고른 기기의 엔진에서 runAct 를 돌리며 턴·끝을 이벤트로 밀고, 중지·판정을 받는다.
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, it, expect } from 'vitest';
+import { ButtonApp } from '@sinclair/explorer/testing';
+import { parseScreenGraph, type ScreenGraph } from '@sinclair/protocol';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing';
 import { scriptedExecutor, type StepExecutor } from '@sinclair/agent';
 import { createSessionManager } from '../src/worker/sessions.ts';
@@ -138,4 +143,49 @@ describe('createSessionManager', () => {
     const m = createSessionManager({ engineFor: async () => login(), agent: async () => { throw new Error('ANTHROPIC_API_KEY 없음'); }, emit: () => {} });
     await expect(m.start('SER1', '목표')).rejects.toThrow(/ANTHROPIC_API_KEY/);
   });
+});
+
+describe('지나간 화면을 지도에 잇기', () => {
+  const graphsDir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-session-map-'));
+  /** 모델이 생각하는 동안(0.2초) 앞 화면 앱을 읽는다 */
+  const script = (refs: string[]): StepExecutor => { const items = [...refs.map((ref) => ({ name: 'tap', input: { ref } })), { name: 'done', input: { summary: '봤음' } }]; return scriptedExecutor(async (_r, i) => { await new Promise((r) => { setTimeout(r, 200); }); return items[i]!; }); };
+  async function run(dir: string, app: ButtonApp, refs: string[], opts: Parameters<ReturnType<typeof createSessionManager>['start']>[2] = {}): Promise<SessionResult> {
+    let end = (_r: SessionResult): void => {};
+    const done = new Promise<SessionResult>((r) => { end = r; });
+    const m = createSessionManager({ engineFor: async () => app, platformOf: async () => 'android', agent: async () => ({ executor: script(refs) }), emit: (_id, e) => { if (e.type === 'done') { expect(m.busy()).toBe(false); end(e.result); } } });
+    await m.start('SER1', '설정을 본다', { graphsDir: dir, ...opts });
+    return done;
+  }
+  const read = (dir: string): ScreenGraph[] => fs.readdirSync(dir).map((d) => JSON.parse(fs.readFileSync(path.join(dir, d, 'graph.json'), 'utf8')) as ScreenGraph);
+
+  it('처음이면 지도를 만들고, 다음 세션은 같은 앱의 그 지도에 더한다', async () => {
+    const dir = graphsDir(), app = new ButtonApp();
+    // DEMO 의 단추는 위에서부터 b0, b1… : 설정은 넷째
+    expect(await run(dir, app, ['b3', 'b1'], { restartApp: 'com.example.app' })).toMatchObject({ ok: true, map: { isNew: true, passed: 3, screens: 3, moves: 2 } });
+    expect(await run(dir, app, ['b2'], { restartApp: 'com.example.app' })).toMatchObject({ map: { isNew: false, passed: 2, screens: 1, moves: 1 } });
+    const [graph, ...others] = read(dir);
+    expect(others).toEqual([]);
+    expect(graph!.screens.map((s) => s.title)).toEqual(['For you', 'Settings', 'Open source licenses', 'Search']);
+    expect(parseScreenGraph(graph)).toMatchObject({ ok: true });
+  }, 20_000);
+
+  it('앱을 띄우지 않고 시작해도 앞에 떠 있던 앱의 지도에 잇는다. 화면 하나만 보았으면 새 지도를 만들지 않는다', async () => {
+    const dir = graphsDir(), app = new ButtonApp();
+    await app.session!.restart();
+    expect((await run(dir, app, [])).map).toBeUndefined();
+    expect(fs.readdirSync(dir)).toEqual([]);
+    expect(await run(dir, app, ['b3'])).toMatchObject({ map: { isNew: true, passed: 2 } });
+    expect(read(dir)[0]!.app.id).toBe('com.example.app');
+  }, 20_000);
+
+  it('실패한 세션도 그때까지를 남기고, 지도를 쓰지 못해도 세션의 결과는 그대로다', async () => {
+    const dir = graphsDir(), app = new ButtonApp();
+    await app.session!.restart();
+    expect(await run(dir, app, ['b3', '없는 것', '없는 것', '없는 것'])).toMatchObject({ map: { passed: 2 } });
+    const file = path.join(dir, 'not-a-folder');
+    fs.writeFileSync(file, '');
+    await app.session!.restart();
+    const r = await run(file, app, ['b3']);
+    expect(r).toMatchObject({ ok: true, map: { failed: expect.any(String) } });
+  }, 20_000);
 });

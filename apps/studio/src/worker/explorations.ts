@@ -7,6 +7,7 @@ import { exploreApp, whyNotResume } from '@sinclair/explorer';
 import type { Engine, GraphPlatform, ScreenGraph } from '@sinclair/protocol';
 import { countsOf } from '@sinclair/screen-graph';
 import type { ExploreCounts, ExploreEvent } from '../shared/studio-ipc.ts';
+import { graphWriter } from './graph-dir.ts';
 import { readGraphDir } from './graph-reader.ts';
 
 export interface ExplorationDeps {
@@ -58,13 +59,12 @@ export function createExplorationManager(deps: ExplorationDeps) {
   };
 
   async function run(exploreId: string, dir: string, engine: Engine, platform: GraphPlatform, input: ExplorationStart, signal: AbortSignal, prior: ScreenGraph | undefined): Promise<ExploreEvent> {
-    const file = path.join(dir, 'graph.json');
+    const to = graphWriter(dir);
     const before = prior?.steps ?? 0;
     const countsNow = (g: ScreenGraph): ExploreCounts => { const { screens, moves, untried, problems } = countsOf(g); return { steps: g.steps - before, screens, moves, ...(untried ? { untried } : {}), ...(problems ? { problems } : {}) }; };
     let counts: ExploreCounts = prior ? countsNow(prior) : { steps: 0, screens: 0, moves: 0 };
     let saved = prior !== undefined; // 이어서 하던 것이면 무슨 일이 있어도 폴더를 지우지 않는다
-    // 쓰다가 끊겨도 앞의 그래프가 남게 옆에 쓰고 바꾼다
-    const save = async (g: ScreenGraph): Promise<void> => { await fs.writeFile(`${file}.tmp`, `${JSON.stringify(g)}\n`, 'utf8'); await fs.rename(`${file}.tmp`, file); saved = true; };
+    const save = async (g: ScreenGraph): Promise<void> => { await to.save(g); saved = true; };
     let end: ExploreEvent;
     try {
       const { graph, endedBy, detail } = await exploreApp({
@@ -72,8 +72,7 @@ export function createExplorationManager(deps: ExplorationDeps) {
         ...(deps.mask ? { mask: deps.mask } : {}),
         ...(deps.settleMs !== undefined ? { settleMs: deps.settleMs } : {}),
         log: (line) => deps.emit(exploreId, { type: 'log', line }),
-        saveScreenshot: (to, png) => fs.writeFile(path.join(dir, to), png),
-        saveLog: async (to, text) => { await fs.mkdir(path.dirname(path.join(dir, to)), { recursive: true }); await fs.writeFile(path.join(dir, to), text, 'utf8'); },
+        saveScreenshot: to.saveScreenshot, saveLog: to.saveLog,
         saveGraph: async (g) => {
           counts = countsNow(g);
           if (g.steps) await save(g);

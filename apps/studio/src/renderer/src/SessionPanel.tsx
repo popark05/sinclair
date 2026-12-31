@@ -45,6 +45,13 @@ export function resultView(r: SessionResult, seconds?: number): { status: 'succe
   return { status: 'error', title: '실패했어요', why: r.reason ? explain(r.reason).why : '', cost };
 }
 
+/** 세션이 지나간 화면을 이은 지도 한 줄 */
+export function mapText(map: NonNullable<SessionResult['map']>): string {
+  if ('failed' in map) return `지나간 화면을 지도에 잇지 못했어요 · ${map.failed}`;
+  const more = [map.screens && !map.isNew ? `새 화면 ${map.screens}개` : '', map.problems ? `오류 표시 ${map.problems}개` : ''].filter(Boolean);
+  return [map.isNew ? `지나간 화면 ${map.passed}개로 이 앱의 지도를 만들었어요` : `지나간 화면 ${map.passed}개를 이 앱의 지도에 이었어요`, ...more].join(' · ');
+}
+
 export interface SessionPanelProps {
   api: StudioApi; deviceId: string; appId?: string; onRecord?: (r: SessionRecord) => void;
   /** 세션이 기기를 쓰는 중인지(Workspace 가 화면 폴링을 멈춘다) */
@@ -67,11 +74,13 @@ export interface SessionPanelProps {
   /** 보이는 탭인가(메뉴·단축키) */
   active?: boolean;
   onOpenSettings?: () => void;
+  /** 지나간 화면을 이은 지도를 그래프 탭에서 연다 */
+  onOpenGraph?: (id: string) => void;
   /** 저장한 테스트를 테스트 탭에서 연다 */
   onOpenTest?: (file: string) => void;
 }
 
-export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, onOpenSettings, onOpenTest }: SessionPanelProps) {
+export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, onOpenSettings, onOpenTest, onOpenGraph }: SessionPanelProps) {
   const [matcher, setMatcher] = useState<ExpectMatcher>('visible');
   const [expected, setExpected] = useState('');
   // 대상이 바뀌면 값 칸을 그 노드의 글자·값으로 채운다(글자·값 검사의 출발점)
@@ -228,6 +237,12 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
         <Stack as="output" aria-label="세션 결과" direction="vertical" gap={2}>
           <Banner status={result.status} title={result.title} description={<Stack direction="vertical" gap={1}>{result.why ? <Text>{result.why}</Text> : null}<Text type="supporting" color="secondary">{result.cost}</Text></Stack>}
           />
+          {record.result?.map ? (
+            <Stack direction="horizontal" gap={2} style={styles.row}>
+              <StackItem size="fill"><Text type="supporting" color="secondary">{mapText(record.result.map)}</Text></StackItem>
+              {'graph' in record.result.map && onOpenGraph ? <Button label="지도 보기" size="sm" variant="ghost" onClick={() => { const m = record.result!.map!; if ('graph' in m) onOpenGraph(m.graph); }} /> : null}
+            </Stack>
+          ) : null}
         </Stack>
       ) : null}
       {record?.result?.ok && !running ? <ExportPanel key={record.startedAt} api={api} onOpenTest={onOpenTest} onOpenSettings={onOpenSettings} record={record} {...(appId ? { appId } : {})} deviceId={deviceId} {...(deviceLabel ? { deviceLabel } : {})} /> : null}

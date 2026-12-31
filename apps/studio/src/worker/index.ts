@@ -74,8 +74,12 @@ async function agentStatus(): Promise<AgentStatus> {
     return { ready: false, model, reason: err instanceof Error ? err.message : String(err) };
   }
 }
+const platformOf = async (deviceId: string): Promise<string | undefined> => (await (await devices()).listDevices()).find((d) => d.id === deviceId)?.platform; // 웹 기기 포함 목록
+/** 앱 로그의 개인정보 가림. 화면을 모델에 보낼 때 가림을 껐어도 로그는 가린다 */
+const mask = createPiiFilter({ terms: (process.env.SINCLAIR_AGENT_PII_TERMS ?? '').split(',') }).redact;
 const sessions = createSessionManager({
   engineFor: (deviceId) => engineFor(deviceId),
+  platformOf, mask,
   onHome: async (deviceId) => (await devices()).onHome(deviceId),
   agent,
   emit: (sessionId, payload) => send({ type: 'event', event: { kind: 'session', sessionId, payload } }),
@@ -94,9 +98,6 @@ let liveServer: Promise<LiveServer> | undefined;
 const live = (): Promise<LiveServer> => (liveServer ??= startLiveServer({ openStream: async (id) => { const c = await devices(); if (!c.openStream) throw new Error('실시간 화면이 없는 연결'); return c.openStream(id, { maxSize: 1280, bitRate: 6_000_000 }); } }));
 const testRuns = createTestRunManager({ engineFor, agent, emit: (runId, payload) => send({ type: 'event', event: { kind: 'test-run', runId, payload } }) });
 const graphs = createGraphReader();
-const platformOf = async (deviceId: string): Promise<string | undefined> => (await (await devices()).listDevices()).find((d) => d.id === deviceId)?.platform; // 웹 기기 포함 목록
-/** 앱 로그의 개인정보 가림. 화면을 모델에 보낼 때 가림을 껐어도 로그는 가린다 */
-const mask = createPiiFilter({ terms: (process.env.SINCLAIR_AGENT_PII_TERMS ?? '').split(',') }).redact;
 const explorations = createExplorationManager({
   engineFor,
   platformOf,
@@ -111,7 +112,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
   if (req.kind === 'session-start') {
     const from = req.from ? graphStart(graphs.graph(req.from.handle), req.from.screen, { platform: await platformOf(req.deviceId), ...(req.from.avoid ? { avoid: req.from.avoid } : {}) }) : undefined;
     const app = from?.app ?? req.restartApp;
-    return sessions.start(req.deviceId, req.goal, { ...(from ? { from } : req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}), ...(req.testsDir ? { appNotes: createAppNotes(path.join(req.testsDir, APP_NOTES_DIR), app ? { defaultApp: app } : {}) } : {}) });
+    return sessions.start(req.deviceId, req.goal, { ...(req.graphsDir ? { graphsDir: req.graphsDir } : {}), ...(from ? { from } : req.restartApp ? { restartApp: req.restartApp } : {}), ...(req.secrets ? { secrets: req.secrets } : {}), ...(req.testsDir ? { appNotes: createAppNotes(path.join(req.testsDir, APP_NOTES_DIR), app ? { defaultApp: app } : {}) } : {}) });
   }
   if (req.kind === 'session-stop') { await sessions.stop(req.sessionId); return null; }
   if (req.kind === 'session-assert') return sessions.assert(req.deviceId, req.statement);

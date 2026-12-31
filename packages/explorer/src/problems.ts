@@ -44,51 +44,77 @@ export interface LoggedError { at: number; summary: string; detail: string }
 /** 같은 오류인가: 번호·주소의 항목은 볼 때마다 다르다 */
 export const sameError = (a: string, b: string): boolean => a === b || a.replace(/\d+/g, '0') === b.replace(/\d+/g, '0');
 
+/** startedAt 뒤의 기록과, 물은 때(기록 속 시각을 이 컴퓨터의 시각으로 옮기는 기준). 읽을 수 없으면 undefined */
+export type LogSource = (startedAt: number) => Promise<{ log: DeviceLogsResult; askedAt: number } | undefined>;
+export const liveLogs = (engine: Engine, platform: GraphPlatform): LogSource => async (startedAt) => {
+  if (!engine.diagnostics) return undefined;
+  const askedAt = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), READ_TIMEOUT_MS); });
+  const log = await Promise.race([engine.diagnostics({ sinceMs: askedAt - startedAt + marginOf(platform) }), late]).catch(() => undefined).finally(() => clearTimeout(timer));
+  return log && { log, askedAt };
+};
+const marginOf = (platform: GraphPlatform): number => (platform === 'ios' ? IOS_MARGIN_MS : MARGIN_MS);
+
 /** 기기의 기록 읽기. 한 번 돌려준 크래시는 다시 주지 않는다(시각이 적힌 것만) */
 export class FaultReader {
+  /** 이미 알린 크래시와 오류 */
   private readonly told = new Set<string>();
   private readonly margin: number;
-  constructor(private readonly engine: Engine, private readonly platform: GraphPlatform) { this.margin = platform === 'ios' ? IOS_MARGIN_MS : MARGIN_MS; }
+  constructor(private readonly read: LogSource, private readonly platform: GraphPlatform) { this.margin = marginOf(platform); }
 
-  private async read(startedAt: number): Promise<DeviceLogsResult | undefined> {
-    if (!this.engine.diagnostics) return undefined;
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), READ_TIMEOUT_MS); });
-    return Promise.race([this.engine.diagnostics({ sinceMs: Date.now() - startedAt + this.margin }), late]).catch(() => undefined).finally(() => clearTimeout(timer));
-  }
-  private fresh(log: DeviceLogsResult, before = 0): Array<Fault & { at?: number }> {
+  private fresh(got: { log: DeviceLogsResult; askedAt: number }, span?: (at: number) => readonly [from: number, to: number]): Array<Fault & { at?: number }> {
+    const { log, askedAt } = got;
     return log.crashes.flatMap(({ kind, at, summary, detail }) => {
       const id = `${at}|${summary}`;
       if (at && this.told.has(id)) return [];
       this.told.add(id);
-      const ago = msBefore(at, log.now), all = [detail, log.text && `그때의 앱 로그\n${log.text}`].filter(Boolean).join('\n\n');
-      return [{ kind, by: 'record' as const, summary: cut(summary) || '사유가 적히지 않은 크래시', ...(all ? { detail: all } : {}), ...(before && ago !== undefined ? { at: before - ago } : {}) }];
+      const ago = msBefore(at, log.now), when = span && ago !== undefined ? askedAt - ago : undefined, text = when === undefined ? log.text : this.between(got, ...span!(when));
+      const all = [detail, text && `그때의 앱 로그\n${text}`].filter(Boolean).join('\n\n');
+      return [{ kind, by: 'record' as const, summary: cut(summary) || '사유가 적히지 않은 크래시', ...(all ? { detail: all } : {}), ...(when !== undefined ? { at: when } : {}) }];
     });
   }
   /** startedAt(ms) 뒤에 새로 생긴 크래시 기록. 읽을 수 없으면 undefined */
   async since(startedAt: number): Promise<Fault[] | undefined> {
-    const log = await this.read(startedAt);
-    return log && this.fresh(log);
+    const got = await this.read(startedAt);
+    return got && this.fresh(got);
   }
-  /** startedAt 뒤의 앱 로그. 없으면 undefined. iPhone 은 앱 로그를 주지 않고, 묻는 데만 몇 초가 든다 */
-  async logSince(startedAt: number): Promise<string | undefined> {
-    return this.platform === 'ios' ? undefined : (await this.read(startedAt))?.text || undefined;
+  /** 그 사이의 로그 줄. 시각이 없는 줄은 앞줄에 이어진 것이다 */
+  private between({ log, askedAt }: { log: DeviceLogsResult; askedAt: number }, from: number, to: number): string {
+    let last = from;
+    return log.text.split('\n').filter((l) => { const ago = msBefore(l, log.now); if (ago !== undefined) last = askedAt - ago; return last >= from - this.margin && last <= to + this.margin; }).join('\n');
   }
-  /** 그 사이의 크래시와, 로그에만 남은 오류를 난 때와 함께. from 은 그 때가 든 조작의 시작과 끝(로그를 거기만 잘라 준다) */
+  /** startedAt 부터 to(없으면 지금)까지의 앱 로그. 없으면 undefined. iPhone 은 앱 로그를 주지 않고, 묻는 데만 몇 초가 든다 */
+  async logSince(startedAt: number, to?: number): Promise<string | undefined> {
+    const got = this.platform === 'ios' ? undefined : await this.read(startedAt);
+    return (got && (to === undefined || !got.log.now ? got.log.text : this.between(got, startedAt, to))) || undefined;
+  }
+  /** 그 사이의 크래시와, 로그에만 남은 오류를 난 때와 함께. span 은 그 때가 든 조작의 시작과 끝(로그를 거기만 잘라 준다) */
   async sweep(startedAt: number, span: (at: number) => readonly [from: number, to: number]): Promise<{ faults: Array<Fault & { at?: number }>; errors: LoggedError[] } | undefined> {
-    const before = Date.now(), log = await this.read(startedAt);
-    if (!log) return undefined;
-    const whenOf = (at: string): number | undefined => { const ago = msBefore(at, log.now); return ago === undefined ? undefined : before - ago; };
+    const got = await this.read(startedAt);
+    if (!got) return undefined;
+    const { log, askedAt } = got;
     const errors = (log.errors ?? []).flatMap(({ at, summary }): LoggedError[] => {
-      const when = whenOf(at), id = `${at}|${summary}`;
-      if (when === undefined || when < startedAt - this.margin || this.told.has(id)) return [];
+      const ago = msBefore(at, log.now), when = askedAt - (ago ?? 0), id = `${at}|${summary}`;
+      if (ago === undefined || when < startedAt - this.margin || this.told.has(id)) return [];
       this.told.add(id);
-      const [from, to] = span(when);
-      let last = when; // 시각이 없는 줄은 앞줄에 이어진 것이다
-      return [{ at: when, summary: cut(summary), detail: log.text.split('\n').filter((l) => { last = whenOf(l) ?? last; return last >= from - this.margin && last <= to + this.margin; }).join('\n') }];
+      return [{ at: when, summary: cut(summary), detail: this.between(got, ...span(when)) }];
     });
-    return { faults: this.fresh(log, before), errors };
+    return { faults: this.fresh(got, span), errors };
   }
+}
+
+/** Android 권한 창의 허용 버튼. 글자는 언어마다 달라 id 로만 본다. "이번만" 은 다음 실행에 다시 물어 고르지 않는다 */
+const ALLOW = ['permission_allow_foreground_only_button', 'permission_allow_button'];
+export function permissionButton(root: SemanticNode): SemanticNode | undefined {
+  const found = new Map<string, SemanticNode>();
+  const visit = (n: SemanticNode): void => {
+    const m = /^[\w.]*\.(?:permissioncontroller|packageinstaller):id\/(\w+)$/.exec(n.testId ?? '');
+    if (m && !found.has(m[1]!)) found.set(m[1]!, n);
+    for (const c of n.children ?? []) visit(c);
+  };
+  visit(root);
+  return ALLOW.map((id) => found.get(id)).find((n) => n !== undefined);
 }
 
 export interface ErrorDialog { title: string; kind: Fault['kind']; /** 앱을 끝내는 버튼 */ close?: SemanticNode; /** 그대로 두는 버튼 */ wait?: SemanticNode }

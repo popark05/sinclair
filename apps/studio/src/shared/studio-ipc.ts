@@ -66,7 +66,7 @@ export type StudioRequest =
   | { kind: 'stream-open'; deviceId: string }
   // 에이전트 세션(studio 05)
   | { kind: 'agent-status' }
-  | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string>; /** 화면 그래프의 한 화면까지 간 뒤 시작(studio-graph 06). restartApp 과 함께 주지 않는다 */ from?: SessionFromGraph; /** 앱 노트를 찾을 테스트 폴더 — 메인이 설정에서 넣는다 */ testsDir?: string }
+  | { kind: 'session-start'; deviceId: string; goal: string; /** 이 앱을 처음 상태로 다시 띄운 뒤 시작(studio 08) */ restartApp?: string; /** 비밀값 이름 → 값(agent-secrets 03). 작업 프로세스 메모리에만 */ secrets?: Record<string, string>; /** 화면 그래프의 한 화면까지 간 뒤 시작(studio-graph 06). restartApp 과 함께 주지 않는다 */ from?: SessionFromGraph; /** 앱 노트를 찾을 테스트 폴더 — 메인이 설정에서 넣는다 */ testsDir?: string; /** 지나간 화면을 이을 지도들의 폴더 — 메인이 넣는다 */ graphsDir?: string }
   | { kind: 'session-stop'; sessionId: string }
   | { kind: 'session-assert'; deviceId: string; statement: string }
   /** 요소 판정(studio 09): 고른 노드의 질의로 러너 expect 를 지금 화면에서(모델 없음) */
@@ -124,12 +124,16 @@ export interface SessionResult { ok: boolean; summary?: string; reason?: string;
   startHome?: boolean;
   /** 화면 그래프의 화면까지 간 뒤 시작했다 */
   from?: SessionFrom;
+  /** 지나간 화면을 이은 지도. 잇지 못했으면 까닭 */
+  map?: SessionMapView | { failed: string };
   /** 에이전트가 blocked 로 멈춤(agent-secrets): 사유와 필요한 비밀값 이름 */
   blocked?: { reason: string; secret?: string } }
 /** 화면 그래프의 화면에서 시작: 연 그래프의 손잡이와 화면 id, 가는 길에 누르지 않을 버튼 */
 export interface SessionFromGraph { handle: string; screen: string; avoid?: string[] }
 /** 그 화면까지 간 길. code 는 내보낸 테스트에 그대로 넣는 줄(await 없이) */
 export interface SessionFrom { app: string; screen: string; title: string; code: string[] }
+/** 세션이 지나간 화면을 이은 지도(그래프 목록의 id)와 더한 수. passed 는 지나간 화면 수 */
+export interface SessionMapView { graph: string; isNew: boolean; passed: number; screens: number; moves: number; problems: number }
 export type SessionEvent = { type: 'walk'; /** 가는 길의 몇 번째 조작(1부터) */ step: number; total: number; label: string } | { type: 'turn'; index: number; turn: TurnView } | { type: 'done'; result: SessionResult };
 /** 작업 프로세스 → 메인 → 렌더러 푸시 */
 /** 연 트레이스: 손잡이(파일을 하나씩 받을 때)·시도(시작 순)·건너뛴 깨진 시도 */

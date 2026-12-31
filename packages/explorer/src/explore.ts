@@ -11,12 +11,13 @@
 // 앞의 지도(resume)를 주면 거기에 이어서 한다(resume.ts). 앱이 죽거나 오류 화면이 뜨면 누른 버튼과 함께 남긴다(problems.ts).
 import {
   EngineError, OUTSIDE_APP, SCREEN_GRAPH_LIMITS, SCREEN_GRAPH_SCHEMA, describeSystemAlert, isBackLabel, systemAlertOf,
-  type Engine, type GraphAction, type GraphMove, type GraphPlatform, type GraphProblem, type GraphScreen, type Observation, type ScreenGraph, type SemanticNode,
+  type Engine, type GraphAction, type GraphEvent, type GraphMove, type GraphPlatform, type GraphProblem, type GraphScreen, type Observation, type ScreenGraph, type SemanticNode,
   type SettledAction, type SettledOptions, type SettledScreen,
 } from '@sinclair/protocol';
 import { restartScreen } from '@sinclair/screen-graph/path';
 import { avoidsLabel, BACK, candidates, recorded, withFind, type AppSettings } from './actions.ts';
-import { errorDialog, errorNotice, FaultReader, hideTokens, looksEmpty, looksPlain, sameError, type Fault } from './problems.ts';
+import { errorDialog, errorNotice, FaultReader, liveLogs, permissionButton, type LogSource, hideTokens, looksEmpty, looksPlain, sameError, type Fault } from './problems.ts';
+import { hideTyped, withoutTyped, type Did, type SessionWalk } from './session-watch.ts';
 import { pair, remember, whyNotResume, type Memory } from './resume.ts';
 import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, opensByName, repicked, samePage, sameScreenOtherState, tabOf, viewOf, type SeenElement, type View } from './view.ts';
 
@@ -134,19 +135,6 @@ class CoveredByAlert extends Error {}
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
 const leftOn = (s: GraphScreen): GraphAction[] => s.actions.filter((a) => !s.tried.includes(a.id));
 
-/** Android 권한 창의 허용 버튼. 글자는 언어마다 달라 id 로만 본다. "이번만" 은 다음 실행에 다시 물어 고르지 않는다 */
-const ALLOW = ['permission_allow_foreground_only_button', 'permission_allow_button'];
-function permissionButton(root: SemanticNode): SemanticNode | undefined {
-  const found = new Map<string, SemanticNode>();
-  const visit = (n: SemanticNode): void => {
-    const m = /^[\w.]*\.(?:permissioncontroller|packageinstaller):id\/(\w+)$/.exec(n.testId ?? '');
-    if (m && !found.has(m[1]!)) found.set(m[1]!, n);
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(root);
-  return ALLOW.map((id) => found.get(id)).find((n) => n !== undefined);
-}
-
 class Explorer {
   private readonly graph: ScreenGraph;
   private readonly screens: Memory['screens'];
@@ -195,6 +183,8 @@ class Explorer {
   private dialog: Fault | undefined;
   /** 마지막 조작이나 띄우기를 시작한 때 */
   private startedAt = Date.now();
+  /** 지난 세션을 잇는 중이면 그 조작이 끝난 때 */
+  private endedAt: number | undefined;
   private readonly moments: Moment[] = [];
   /** 여기까지의 로그는 모아 읽었다 */
   private sweptAt = Date.now();
@@ -204,9 +194,9 @@ class Explorer {
   /** 이어서 할 때, 처음 띄운 화면이 지도와 같은 너비인지 볼 값 */
   private width: number | undefined;
 
-  constructor(private readonly o: ExploreAppOptions) {
+  constructor(private readonly o: ExploreAppOptions, logs: LogSource = liveLogs(o.engine, o.platform)) {
     this.log = o.log ?? (() => {});
-    this.faults = new FaultReader(o.engine, o.platform);
+    this.faults = new FaultReader(logs, o.platform);
     const why = o.resume && whyNotResume(o.resume, { platform: o.platform, app: o.app, steps: o.maxSteps ?? DEFAULT_STEPS });
     if (why) throw new EngineError('unsupported-action', `이어서 할 수 없음: ${why}`);
     this.graph = o.resume ?? { schema: SCREEN_GRAPH_SCHEMA, app: { platform: o.platform, ...(o.name ? { name: o.name } : {}), ...(o.app ? { id: o.app } : {}) }, root: '', steps: 0, screens: [], moves: [], history: [] };
@@ -279,7 +269,75 @@ class Explorer {
     await this.sweep();
     return { graph: this.graph, endedBy, stats: this.stats, ...(detail ? { detail } : {}) };
   }
+  /** 지금까지의 그래프와 이번에 지나간 화면 수(walk 뒤) */
+  get result(): ScreenGraph { return this.graph; }
+  get passed(): number { return new Set(this.moments.flatMap((m) => m.arrived ?? [])).size; }
   private async save(): Promise<void> { if (this.graph.root) await this.o.saveGraph?.(this.graph); }
+
+  // ---- 지난 세션을 잇기(session-watch.ts) ----
+
+  /** 세션이 지나간 화면과 한 조작을 지도에 더한다. 기기는 쓰지 않는다: 화면은 적어 둔 것에서 온다(o.engine 이 show 로 받은 것을 준다) */
+  async walk({ segments, endedAt, logs }: Omit<SessionWalk, 'typed'>, show: (o: Observation | undefined) => void): Promise<void> {
+    const { graph } = this;
+    this.sweptAt = segments[0]!.at;
+    let current: GraphScreen | undefined, outside = false;
+    for (const [i, s] of segments.entries()) {
+      const from = current, before = from && this.view, action = from && before ? this.actionOf(s.did, before) : undefined;
+      const moment: Moment = { at: this.startedAt = s.at, ...(from && action ? { by: { screen: from, action } } : {}) };
+      this.moments.push(moment);
+      this.endedAt = segments[i + 1]?.at ?? endedAt;
+      const launched = s.did?.tool === 'launch';
+      const event: GraphEvent | undefined = launched ? { launch: true, reset: false, arrived: '' } : from && action ? { from: from.id, action: action.id, arrived: '' } : outside && s.did?.tool === 'back' ? { from: OUTSIDE_APP, action: BACK.id, arrived: '' } : undefined;
+      if (event) graph.history.push(event);
+      if (from && action) {
+        graph.steps++;
+        if (!from.actions.some((a) => a.id === action.id)) from.actions.push(withFind(before!, action));
+        if (!from.tried.includes(action.id)) from.tried.push(action.id);
+        this.triedLabels.add(pair(action.tool, action.label));
+      }
+      if (s.dialog && !logs.length) this.problem({ kind: s.dialog.kind, by: 'dialog', summary: s.dialog.title }, moment.by); // 기록을 읽었으면 거기에 까닭이 있다
+      if (!s.seen) {
+        // 화면을 보지 못했다: 앱이 죽었거나, 화면을 보지 않고 이어서 조작했다
+        if (s.dialog && from && action) { if (event) event.arrived = OUTSIDE_APP; this.move(from.id, OUTSIDE_APP, action.id); }
+        current = undefined;
+        this.view = undefined;
+        continue;
+      }
+      show(s.seen);
+      const known = from && action ? (this.out.get(from.id) ?? []).filter((m) => m.action === action.id).map((m) => m.to) : [];
+      const places = launched ? [this.home] : action?.id === BACK.id ? [this.trail.at(-2), ...known] : known;
+      const arrived = await this.look(launched || !from ? 0 : from.depth + 1, from && action ? { screen: from, action, before: before! } : undefined, places, from && !action && !launched ? { screen: from, view: before! } : undefined);
+      outside = !arrived;
+      if (event) event.arrived = arrived?.id ?? OUTSIDE_APP;
+      if (from && action && arrived !== from) this.move(from.id, arrived?.id ?? OUTSIDE_APP, action.id);
+      if (arrived) {
+        graph.root ||= arrived.id;
+        moment.arrived = arrived;
+        if (from && action) this.follow(action, arrived.id); else this.trail = [arrived.id];
+        if (launched) this.home = arrived.id;
+        if (arrived !== from || action) await this.notice(arrived, before, from && { screen: from, ...(action ? { action } : {}) });
+      }
+      current = arrived;
+    }
+    await this.sweep();
+    const writes = await Promise.allSettled(this.writes);
+    const failed = writes.find((w) => w.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+
+  /** 세션의 조작을 지도의 조작으로. 누른 것이 안쪽 글자면 그것을 담은 버튼이다 */
+  private actionOf(did: Did | undefined, view: View): GraphAction | undefined {
+    if (did?.tool === 'back') return BACK;
+    if (did?.tool !== 'tap' && did?.tool !== 'scroll') return undefined;
+    const { tool, ref } = did, holding: string[] = [];
+    const to = (n: SemanticNode): boolean => { if (n.ref !== ref && !n.children?.some(to)) return false; holding.push(n.ref); return true; };
+    to(view.root); // 안쪽부터
+    const seen = holding.flatMap((r) => view.elements.find((e) => e.node.ref === r) ?? []);
+    const e = seen.find((x) => x.does.includes(tool)) ?? (tool === 'tap' ? seen[0] : view.elements.find((x) => x.role === 'root'));
+    if (!e) return undefined;
+    const id = `${tool}:${e.key}`, name = e.label || e.node.testId?.split('/').pop() || e.role;
+    return candidates(view).find((a) => a.id === id) ?? { id, tool, label: `${tool === 'scroll' ? '스크롤: ' : ''}${name}`.slice(0, SCREEN_GRAPH_LIMITS.label), element: e.key };
+  }
 
   // ---- 조작 하나 ----
 
@@ -425,7 +483,7 @@ class Explorer {
     const words = errorNotice(this.view!, { before, here: screen === by?.screen, pressed });
     const empty = !words && screen !== by?.screen && await this.isEmpty(screen);
     if (!words && !empty) return;
-    const detail = await this.faults.logSince(this.startedAt);
+    const detail = await this.faults.logSince(this.startedAt, this.endedAt);
     this.problem({ ...(words ? { kind: 'error-screen', by: 'words', summary: words } : { kind: 'blank', by: 'empty', summary: '보이는 것이 거의 없는 화면' }), ...(detail ? { detail } : {}) }, by, screen);
     this.log(`    ${words ? '오류로 보이는' : '비어 보이는'} 화면 ${screen.id}${words ? `: ${words}` : ''}`);
   }
@@ -443,7 +501,7 @@ class Explorer {
   private async sweep(): Promise<void> {
     // 이 컴퓨터의 시각으로 옮긴 값은 기기에 묻는 데 걸린 만큼(수십 ms) 이르다. 누르자마자 나는 오류는 앞 버튼의 것이기 쉬워 그대로 둔다
     const at = (when: number): number => Math.max(0, this.moments.findLastIndex((m) => m.at < when));
-    const got = await this.faults.sweep(this.sweptAt, (when) => { const i = at(when); return [this.moments[i]?.at ?? when, this.moments[i + 1]?.at ?? Date.now()]; });
+    const got = await this.faults.sweep(this.sweptAt, (when) => { const i = at(when); return [this.moments[i]?.at ?? when, this.moments[i + 1]?.at ?? this.endedAt ?? Date.now()]; });
     this.sweptAt = this.moments.at(-1)?.at ?? this.sweptAt;
     this.sweptSteps = this.graph.steps;
     for (const { at: when, ...fault } of got?.faults ?? []) this.problem(fault, when === undefined ? undefined : this.moments[at(when)]?.by);
@@ -987,3 +1045,44 @@ class Explorer {
 const isRefusal = (err: unknown): boolean => err instanceof EngineError && ['not-found', 'not-actionable', 'unsupported-action'].includes(err.code);
 
 export const exploreApp = async (options: ExploreAppOptions): Promise<ExploreAppResult> => new Explorer(options).run();
+
+export interface JoinSessionOptions extends Pick<ExploreAppOptions, 'platform' | 'app' | 'name' | 'settings' | 'hosts' | 'log' | 'saveScreenshot' | 'saveLog' | 'mask'> {
+  walk: SessionWalk;
+  /** 이 지도에 잇는다(고친다). 없으면 새 지도 */
+  graph?: ScreenGraph;
+}
+export interface JoinSessionResult { graph: ScreenGraph; /** 새로 더한 것 */ screens: number; moves: number; problems: number; /** 이 앱에서 지나간 화면 수 */ passed: number }
+
+/** 이 지도에 이 세션을 이을 수 있는가: 같은 앱의 지도이고 화면 너비가 같다(다르면 아는 화면이 모두 새 화면이 된다) */
+export function fitsSession(graph: ScreenGraph, walk: SessionWalk, target: { platform: GraphPlatform; app?: string | undefined }): boolean {
+  const width = walk.segments.map((s) => s.seen?.root.rect?.width).find(Boolean), of = graph.screens.find((s) => s.id === graph.root)?.size?.width;
+  return !whyNotResume(graph, { ...target, steps: walk.segments.length }) && (!width || !of || Math.abs(width - of) <= of * SAME_WIDTH);
+}
+
+/** 끝난 세션(watchSession 의 finish)을 지도에 잇는다. 지나간 화면이 없으면 undefined */
+export async function joinSession({ walk, graph: prior, mask, ...o }: JoinSessionOptions): Promise<JoinSessionResult | undefined> {
+  const segments = withoutTyped(walk);
+  if (!segments.some((s) => s.seen)) return undefined;
+  const before = { screens: prior?.screens.length ?? 0, moves: prior?.moves.length ?? 0, problems: prior?.problems?.length ?? 0 };
+  let shown: Observation | undefined;
+  const engine = { name: 'session', spiVersion: 1, actions: [], observe: async () => shown!, locate: async () => [], perform: async () => {} } as unknown as Engine;
+  const explorer = new Explorer({ ...o, engine, settleMs: 0, maxSteps: segments.length, ...(prior ? { resume: prior } : {}), mask: (t) => { const own = hideTyped(t, walk.typed); return mask?.(own) ?? own; } }, recordedLogs(walk));
+  await explorer.walk({ ...walk, segments }, (seen) => { shown = seen; });
+  const { result: graph, passed } = explorer;
+  return graph.root ? { graph, screens: graph.screens.length - before.screens, moves: graph.moves.length - before.moves, problems: (graph.problems?.length ?? 0) - before.problems, passed } : undefined;
+}
+
+/** 세션 동안 몇 번에 나눠 읽은 로그를 하나로. 겹쳐 읽은 줄은 한 번만 */
+function recordedLogs({ logs }: SessionWalk): LogSource {
+  const last = logs.at(-1);
+  if (!last) return async () => undefined;
+  const seen = new Set<string>(), lines: string[] = [];
+  for (const { log } of logs) {
+    const mine = new Set<string>();
+    let again = false; // 시각이 없는 줄은 앞줄에 이어진 것이다
+    for (const l of log.text.split('\n')) { if (/^\d\d-\d\d /.test(l)) { again = seen.has(l); mine.add(l); } if (!again) lines.push(l); }
+    for (const l of mine) seen.add(l);
+  }
+  const all = { ...last.log, text: lines.join('\n'), crashes: logs.flatMap((l) => l.log.crashes), errors: logs.flatMap((l) => l.log.errors ?? []) };
+  return async () => ({ log: all, askedAt: last.askedAt });
+}

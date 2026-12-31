@@ -116,6 +116,7 @@ export function Workspace({ api }: { api: StudioApi }) {
   // 탐색(studio-graph)도 기기를 혼자 쓴다
   const [exploreBusy, setExploreBusy] = useState(false);
   const [graphRequest, setGraphRequest] = useState<{ id: string; nonce: number }>();
+  const openGraph = (id: string): void => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); };
   // 그래프 탭에서 고른 화면에서 시작할 세션(studio-graph 06). 뺄 때까지 남아 같은 화면에서 거듭 시작할 수 있다
   const [sessionStart, setSessionStart] = useState<SessionStart>();
   const deviceBusy = sessionBusy || runBusy || replayBusy || exploreBusy;
@@ -211,7 +212,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                         {api.graphs ? (
                           <>
                             <StackItem size="fill" style={centerTab === 'explore' ? styles.editorArea : styles.hidden}>
-                              <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onActivity={reports.explore} onOpenSettings={openSettings} active={centerTab === 'explore'} onOpenGraph={(id) => { setGraphRequest({ id, nonce: Date.now() }); setCenterTab('graph'); }} />
+                              <ExplorePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} onBusyChange={setExploreBusy} onActivity={reports.explore} onOpenSettings={openSettings} active={centerTab === 'explore'} onOpenGraph={openGraph} />
                             </StackItem>
                             <StackItem size="fill" style={centerTab === 'graph' ? styles.editorArea : styles.hidden}>
                               <GraphPanel api={api} active={centerTab === 'graph'} openRequest={graphRequest} onStartSession={(s) => { setSessionStart(s); setCenterTab('session'); }} />
@@ -219,7 +220,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                           </>
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'session' ? styles.editorArea : styles.hidden}>
-                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onBusyChange={setSessionBusy} onActivity={reports.session} onOpenTest={(file) => { setTestRequest({ file, nonce: Date.now() }); go('tests'); }} onOpenSettings={openSettings} active={centerTab === 'session'} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
+                          <SessionPanel api={api} deviceId={deviceId} appId={appId} onOpenGraph={openGraph} onBusyChange={setSessionBusy} onActivity={reports.session} onOpenTest={(file) => { setTestRequest({ file, nonce: Date.now() }); go('tests'); }} onOpenSettings={openSettings} active={centerTab === 'session'} onTurn={onTurn} deviceInUse={deviceInUse} {...(deviceLabel ? { deviceLabel } : {})} {...(goalRequest ? { goalRequest } : {})} {...(sessionStart ? { startFrom: sessionStart, onClearStart: () => setSessionStart(undefined) } : {})} {...(target ? { target } : {})} />
                         </StackItem>
                       </Stack>
                     </LayoutContent>

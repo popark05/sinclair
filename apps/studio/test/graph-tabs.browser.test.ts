@@ -91,7 +91,7 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     const explorations = createExplorationManager({ engineFor: () => web.engine(), platformOf: async () => 'web', emit: (exploreId, payload) => emit({ kind: 'explore', exploreId, payload }) });
     // 모델 자리에는 대본: 도착한 화면을 보고 바로 끝낸다
     const executor = scriptedExecutor([{ name: 'done', input: { summary: '장바구니를 봤음' } }]);
-    const sessions = createSessionManager({ engineFor: () => web.engine(), agent: async () => ({ executor }), emit: (sessionId, payload) => emit({ kind: 'session', sessionId, payload }) });
+    const sessions = createSessionManager({ engineFor: () => web.engine(), agent: async () => ({ executor }), platformOf: async () => 'web', emit: (sessionId, payload) => emit({ kind: 'session', sessionId, payload }) });
     const answer = async (raw: unknown): Promise<unknown> => {
       const r = parseStudioRequest(raw);
       switch (r?.kind) {
@@ -100,7 +100,7 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
         case 'snapshot': return web.snapshot();
         case 'navigate': return web.navigate(r.url).then(() => null);
         case 'explore-start': return explorations.start({ ...r, graphsDir });
-        case 'session-start': return sessions.start(r.deviceId, r.goal, r.from ? { from: graphStart(graphs.graph(r.from.handle), r.from.screen, { platform: 'web', ...(r.from.avoid ? { avoid: r.from.avoid } : {}) }) } : {});
+        case 'session-start': return sessions.start(r.deviceId, r.goal, r.from ? { graphsDir, from: graphStart(graphs.graph(r.from.handle), r.from.screen, { platform: 'web', ...(r.from.avoid ? { avoid: r.from.avoid } : {}) }) } : {});
         case 'explore-stop': return explorations.stop(r.exploreId) ?? null;
         case 'graph-list': return graphs.list(graphsDir);
         case 'graph-load': return graphs.load(path.join(graphsDir, r.id!));
@@ -190,7 +190,10 @@ it.skipIf(!choice)('탐색 탭에서 앱을 돌고, 그래프 탭에서 겹치�
     expect(await web.currentUrl()).toMatch(/cart/);
     expect(executor.requests).toHaveLength(1);
     expect(executor.requests[0]!.observation).toContain('장바구니');
-    await tab('그래프');
+    // 세션이 지나간 화면은 그 지도에 이어진다. 아는 화면뿐이라 늘지 않는다
+    await ended.getByText(/^지나간 화면 1개를 이 앱의 지도에 이었어요/).waitFor();
+    expect(fs.readdirSync(graphsDir)).toHaveLength(2);
+    await ended.getByRole('button', { name: '지도 보기' }).click();
 
     await page.getByRole('combobox', { name: '탐색한 그래프' }).click();
     await page.getByRole('option', { name: /화면 10개/ }).click();
