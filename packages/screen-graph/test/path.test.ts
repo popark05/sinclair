@@ -163,6 +163,29 @@ describe('페이지를 덮는 메뉴(앱 안의 웹)', () => {
     expect(at(g, wrapped)).toEqual(['s3', 's3']);
   });
 
+  it('메뉴 화면의 제목이 버튼 안에만 있어도, 이름 하나가 달라졌다고 다른 화면으로 보지 않는다', () => {
+    // 건너뛰기 링크: 버튼과 그 안의 글자. 메뉴 화면에서는 이것이 제목이 된다
+    const link = [btn('본문으로', 0, skip.rect!), { ...skip }];
+    const title: GraphElement = { key: `|text|${TITLE}`, role: 'text', text: TITLE, rect: row(11), find: { text: TITLE, exact: true } };
+    const page2 = [page('한빛'), ...link, btn('메뉴 열기', 0), ...head, title, ...some(['시승 신청', '모델 보기'], 14)];
+    const over = [page2[0]!, backdrop, ...page2.slice(1), ...items];
+    const g = build(over);
+    g.screens[1] = scr('s2', TITLE, page2);
+    // 같은 머리글을 가진 다른 화면. 머리글에 '이벤트' 가 없다
+    g.screens[3] = scr('s4', '본문으로', [page('한빛'), backdrop, ...link, btn('메뉴 열기', 0), ...head.filter((e) => e.name !== '이벤트'), ...items.slice(0, 2), ...some(['산악', '도로', '접이식'], 14)]);
+    const nested = (els: GraphElement[]): SemanticNode => { const r = live(els), i = els.findIndex((e) => e.name !== undefined && els[els.indexOf(e) + 1]?.key === skip.key); const [text] = r.children!.splice(i + 1, 1); r.children![i] = { ...r.children![i]!, children: [text!] }; return r; };
+    expect(at(g, nested(over))).toEqual(['s3', 's3']);
+    expect(at(g, nested(page2))).toEqual(['s2', 's2']);
+    for (const e of over.filter((x) => x.name)) expect(at(g, nested(over.map((x) => (x.key === e.key ? { ...x, name: '바뀐 이름' } : x)))), e.key).toEqual(['s3', 's3']);
+    for (const e of page2.filter((x) => x.name)) expect(at(g, nested(page2.map((x) => (x.key === e.key ? { ...x, name: '바뀐 이름' } : x)))), e.key).toEqual(['s2', 's2']);
+    // 메뉴가 트리에서 먼저 오면 앞의 열 개가 메뉴의 것이다. 메뉴의 이름 둘이 달라져도 뒤의 페이지가 이기지 않는다
+    const many = [...items, ...some(['시승', '중고 매장', '부품', '커뮤니티', '언어', '로그인'], 7)];
+    const first = [page2[0]!, backdrop, ...link, btn('메뉴 열기', 0), ...many, ...page2.slice(4)], h = build(first);
+    h.screens[1] = g.screens[1]!;
+    expect(at(h, nested(first))).toEqual(['s3', 's3']);
+    many.forEach((e, n) => expect(at(h, nested(first.map((x) => (x.key === e.key || x.key === many[(n + 1) % many.length]!.key ? { ...x, name: `바뀐 이름 ${x.name}` } : x)))), e.key).toEqual(['s3', 's3']));
+  });
+
   it.each([
     ['판이 문서 제목의 자리까지 덮는다', open],
     ['문서 제목이 메뉴 화면의 기록에는 없다', [skip, btn('메뉴 열기', 0), ...items]],

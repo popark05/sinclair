@@ -289,21 +289,21 @@ export function placesOf(graph: ScreenGraph): Places {
   const written = graph.screens.map((s) => ({ title: s.title, words: freeWords(s) }));
   const telling = (t: string, of: GraphScreen): boolean => t !== '' && !written.some((w) => w.title !== of.title && w.words.has(t));
   const known = graph.screens.filter((s) => !s.loading).map((screen) => ({
-    screen, checks: checksOf(screen), all: allChecks(screen), tree: flatTree(screen.elements), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)),
+    screen, checks: checksOf(screen), all: allChecks(screen), tree: flatTree(screen.elements), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)), stands: written[graph.screens.indexOf(screen)]!.words,
     selections: (screen.selections ?? [screen.elements.filter((e) => e.states?.selected).map(labelOf)]).map((c) => c.map(same).filter(Boolean)).filter((c) => c.length),
   })).filter((k) => k.checks.length > 0);
   type Known = (typeof known)[number];
-  type Score = { of: Known; screen: GraphScreen; /** 제목이 보인다 */ titled: boolean; /** 가르는 제목이나 고른 탭이 다르다 */ denied: boolean; seen: ReadonlySet<GraphQuery>; sure: number; score: number; /** 줄이지 않고 센 값 */ full: number };
+  type Score = { of: Known; screen: GraphScreen; /** 제목이 보인다 */ titled: boolean; /** 가르는 제목이나 고른 탭이 다르다. 기록에서부터 버튼 안에만 있던 제목('본문으로' 링크)은 보이지 않는 것이 맞다 */ denied: boolean; seen: ReadonlySet<GraphQuery>; sure: number; score: number; /** 줄이지 않고 센 값 */ full: number };
   const scores = (whole: SemanticNode): Score[] => {
     const root = drawnOnly(whole, graph.app.platform === 'web'), now = readNow(root);
     const found = new Map<string, boolean>();
     const isSeen = (q: GraphQuery): boolean => { const k = JSON.stringify(q), v = found.get(k) ?? locateInTree(root, q).length > 0; found.set(k, v); return v; };
     return known.map((of) => {
-      const { screen, checks, all, titles, selections } = of;
+      const { screen, checks, all, titles, stands, selections } = of;
       const titled = titles.some((t) => now.words.has(t));
       const picked = now.selected.length > 0 && selections.some((c) => now.selected.every((s) => c.includes(s)));
       const seen = new Set(all.filter(isSeen));
-      return { of, screen, titled, denied: (titles.length > 0 && !titled) || (now.selected.length > 0 && selections.length > 0 && !picked), seen, sure: Number(titled) + Number(picked), score: 2 * checks.filter(isSeen).length - checks.length, full: 2 * seen.size - all.length };
+      return { of, screen, titled, denied: (!titled && titles.some((t) => stands.has(t))) || (now.selected.length > 0 && selections.length > 0 && !picked), seen, sure: Number(titled) + Number(picked), score: 2 * checks.filter(isSeen).length - checks.length, full: 2 * seen.size - all.length };
     });
   };
   /** 화면마다, 다른 화면의 기록에는 없는 확인할 것 */
@@ -331,7 +331,9 @@ export function placesOf(graph: ScreenGraph): Places {
   const ahead = (a: Score, b: Score): boolean => {
     if (a.sure !== b.sure) return a.sure > b.sure;
     const isShut = closed(b, a);
-    return isShut !== closed(a, b) ? isShut : a.score !== b.score ? a.score > b.score : a.full > b.full;
+    if (isShut !== closed(a, b)) return isShut;
+    // 버튼 하나만큼의 차이로는 앞의 열 개만으로 정하지 않는다
+    return Math.abs(a.score - b.score) > 2 || a.full === b.full ? a.score > b.score : a.full > b.full;
   };
   // 서로 덮은 것으로 보이면(둘 다 다 보인다) 제목과 버튼 수로 돌아간다
   const beats = (a: Score, b: Score): boolean => { const over = overlays(a, b), under = overlays(b, a); return over !== under ? over : ahead(a, b); };
