@@ -101,9 +101,11 @@ function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll
  * 간 화면에 그 버튼이 골라져 있으면 틀림없이 탭이다. 이때는 간 횟수와 상관없이 가장 먼저 간 곳이 그 탭의 첫 화면이다.
  * 화면 안의 '뒤로' 버튼도 온 곳으로 돌아갈 뿐이라, 새 화면으로 가는 길로는 탐색할 때만 통한 것이다
  */
-function restoresLast(graph: ScreenGraph, { move, action }: Hop): boolean {
+function restoresLast(graph: ScreenGraph, { move, action, screen }: Hop): boolean {
   const to = graph.screens.find((s) => s.id === move.to);
-  if (isBackLabel(action.label)) return true;
+  // 이름은 버튼이 아니라 그 안의 그림에 적혀 있기도 하다(Compose 의 화살표 버튼)
+  const button = screen.elements.find((e) => e.key === action.element);
+  if (isBackLabel(action.label) || (button && !labelOf(button) && screen.elements.some((e) => e !== button && isBackLabel(labelOf(e)) && covers(button, e)))) return true;
   if (to?.selections?.some((s) => s.includes(action.label))) return graph.moves.find((m) => m.action === move.action)!.to !== move.to;
   if (!to?.actions.some((a) => a.id === move.action)) return false;
   const times = new Map<string, number>();
