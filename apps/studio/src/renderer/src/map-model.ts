@@ -63,7 +63,7 @@ export function flowTo(graph: ScreenGraph, node: string): Flow {
   } else {
     const path = firstPath(graph, target);
     steps.push({ node: path[0]?.from ?? target, acts: [] });
-    for (const m of path) put(m.action === undefined ? [] : [{ label: labelOf(graph, m.from, m.action), action: m.action }], m.to);
+    for (const m of path) put(m.action === undefined ? [] : [{ label: `${labelOf(graph, m.from, m.action)}${m.outside ? ' (앱 밖을 거쳐)' : ''}`, action: m.action }], m.to);
   }
   if (problem?.action && i !== undefined) put([{ label: labelOf(graph, target, problem.action), action: problem.action }], problem.kind === 'crash' ? crashNode(i) : problem.screen ?? target);
   const named = (id: string): string => shownName(graph, id), taps = steps.reduce((n, s) => n + s.acts.length, 0);
@@ -83,5 +83,5 @@ export function sessionFlow(graph: ScreenGraph, from: number, to: number): Flow 
   return { title: '세션이 간 순서', sub: taps ? `${taps}번 눌렀어요` : '', steps };
 }
 export const labelOf = (graph: ScreenGraph, screen: string, action: string): string => { const a = graph.screens.find((s) => s.id === screen)?.actions.find((x) => x.id === action); return a ? actionLabel(a) : action; };
-/** 처음 몇 번 눌러 가는 화면인가 */
-export const tapsTo = (graph: ScreenGraph, screen: string): number => flowTo(graph, screen).steps.reduce((n, s) => n + s.acts.length, 0);
+/** 시작에서 몇 번 눌러 가는 화면인가. 시작에서 이어지는 길이 기록에 없으면 0 */
+export const tapsTo = (graph: ScreenGraph, screen: string): number => { const { steps } = flowTo(graph, screen); return steps[0]!.node === graph.root || steps[0]!.node === restartScreen(graph) ? steps.reduce((n, s) => n + s.acts.length, 0) : 0; };

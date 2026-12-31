@@ -39,15 +39,36 @@ describe('자리', () => {
     expect(sides(4)).toBe(4);
   });
 
-  it('처음 간 길: 순서(history)가 있으면 그대로, 없으면 이동으로 잇는다. 앱 밖을 거쳐 온 것은 어디서 왔는지 모른다', () => {
+  it('처음 간 길: 순서(history)가 있으면 그대로, 없으면 이동으로 잇는다', () => {
     const path = firstPath(graph, orders.id);
     expect(path[0]!.from).toBe(graph.root);
     expect(path.at(-1)!.to).toBe(orders.id);
     path.slice(1).forEach((m, i) => expect(m.from).toBe(path[i]!.to));
     const s = (id: string) => ({ ...graph.screens[0]!, id }), move = (from: string, to: string) => ({ ...graph.moves[0]!, from, to });
-    const through: ScreenGraph = { ...graph, root: 'a', screens: [s('a'), s('b')], moves: [], history: [{ launch: true, reset: true, arrived: 'a' }, { from: 'a', action: 'x', arrived: OUTSIDE_APP }, { from: OUTSIDE_APP, action: 'y', arrived: 'b' }] };
-    expect(firstMoves(through).size).toBe(0);
-    expect([...firstMoves({ ...through, screens: [s('a'), s('b'), s('c')], history: [], moves: [move('b', 'c'), move('a', 'b')] })].map(([to, m]) => `${m.from}>${to}`)).toEqual(['a>b', 'b>c']);
+    const plain: ScreenGraph = { ...graph, root: 'a', screens: [s('a'), s('b')], moves: [], history: [] };
+    expect([...firstMoves({ ...plain, screens: [s('a'), s('b'), s('c')], history: [], moves: [move('b', 'c'), move('a', 'b')] })].map(([to, m]) => `${m.from}>${to}`)).toEqual(['a>b', 'b>c']);
+  });
+
+  it('앱 밖에서 돌아온 화면과 거기서 간 화면들: 시작 쪽에서 눌러 간 적이 있으면 그 이동으로, 없으면 나가기 전 화면에 점선으로 잇고, 앱을 다시 켰으면 모르는 채로 둔다', () => {
+    const s = (id: string) => ({ ...graph.screens[0]!, id, actions: [{ id: 'web', tool: 'tap' as const, label: '도움말 사이트' }] });
+    const at = (from: string, arrived: string, action = 'x') => ({ from, action, arrived }), out = [at('b', OUTSIDE_APP, 'web'), at(OUTSIDE_APP, OUTSIDE_APP, 'back'), at(OUTSIDE_APP, 'm', 'back')];
+    const g = (...history: ScreenGraph['history']): ScreenGraph => ({ ...graph, root: 'a', screens: ['a', 'b', 'm', 'n', 'o'].map(s), problems: [], moves: [], history: [{ launch: true, reset: true, arrived: 'a' }, at('a', 'b'), ...history] });
+    const lines = (x: ScreenGraph) => [...firstMoves(x)].map(([to, m]) => `${m.from}${m.outside ? '~' : '>'}${to}`).toSorted();
+    const inside = [at('m', 'n'), at('n', 'o')];
+    // 뒤에 b 에서 n 을 눌러 갔고 o 에서 m 으로 갔다: 모두 누른 길로 시작까지 이어진다
+    const joined = g(...out, ...inside, at('b', 'n'), at('o', 'm'));
+    expect(lines(joined)).toEqual(['a>b', 'b>n', 'n>o', 'o>m']);
+    expect(firstPath(joined, 'm').map((m) => m.from)).toEqual(['a', 'b', 'n', 'o']);
+    // 누른 길이 없다. 뒤로 간 것은 길이 아니다
+    const detour = g(...out, ...inside, at('b', 'n', 'back'));
+    expect(lines(detour)).toEqual(['a>b', 'b~m', 'm>n', 'n>o']);
+    expect([cameBy(detour, 'm'), cameBy(detour, 'n'), firstMoves(detour).get('m')]).toEqual(['outside', undefined, { from: 'b', action: 'web', outside: true }]);
+    expect([...placeScreens(detour, { ...SIZE, maxRows: 4 })].filter(([, p]) => p.unpressed).map(([id]) => id)).toEqual(['m']);
+    const { container } = render(<ScreenMap graph={detour} imageUrl={() => undefined} onSelect={() => {}} onSelectProblem={() => {}} />);
+    expect(container.querySelectorAll('.sm-line-unpressed')).toHaveLength(1);
+    expect(screen.getByRole('list', { name: '표시 설명' }).textContent).toMatch(/점선은 앱 밖을 거쳤거나 누른 버튼이 기록되지 않은 이동$/);
+    // 앱을 다시 켠 뒤라면 나가기 전 화면에서 온 것이 아니다
+    expect(lines(g(out[0]!, { launch: true, reset: false, arrived: OUTSIDE_APP }, out[2]!, ...inside))).toEqual(['a>b', 'm>n', 'n>o']);
   });
 
   it('앱을 켜거나 앱 밖에서 돌아와 처음 본 화면: 나중에 버튼으로 간 적이 있으면 그 이동으로 잇고, 없으면 어떻게 나왔는지 말한다', () => {

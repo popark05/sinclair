@@ -299,6 +299,21 @@ describe('고른 것', () => {
     expect(within(side()).getByRole('heading', { name: '내 정보' })).toBeTruthy();
   });
 
+  it('화면: 앱 밖을 거쳐 온 길은 그렇다고 하고, 시작까지 이어지지 않으면 몇 번 누르면 나온다고 하지 않는다', async () => {
+    const cut = (relaunched: boolean): ScreenGraph => {
+      const i = graph.history.findIndex((e) => e.arrived === me.id), e = graph.history[i] as { from: string; action: string };
+      const history: ScreenGraph['history'] = [...graph.history.slice(0, i), { ...e, arrived: 'outside' }, ...(relaunched ? [{ launch: true as const, reset: false, arrived: me.id }] : [{ from: 'outside', action: 'back', arrived: me.id }]), ...graph.history.slice(i + 1).filter((x) => x.arrived !== me.id)];
+      return { ...graph, history, moves: graph.moves.filter((m) => m.to !== me.id) };
+    };
+    const look = async (g: ScreenGraph) => { const { api } = fake({ load: async (id) => ({ handle: `h-${id}`, graphId: GRAPH_ID, graph: g }) }), { unmount } = render(map(api)); await drawn(); await card('주문 내역'); const text = side().textContent!, way = within(side()).getByRole('navigation', { name: '온 길' }).textContent!; unmount(); return { text, way }; };
+    const detour = await look(cut(false));
+    expect(detour.way).toBe('관심사 고르기›오늘의 상품› 앱 밖 ›내 정보');
+    expect(detour.text).toMatch(/시작에서 3번 누르고 앱 밖을 거쳐 나왔어요/);
+    const lost = await look(cut(true));
+    expect(lost.way).toBe('여기까지 오는 길은 기록에 없어요 ›내 정보');
+    expect(lost.text).not.toContain('번 누르면 나와요');
+  });
+
   it('오른쪽 버튼 메뉴: 그 자리에서 할 수 있는 일만, 할 수 없는 것은 까닭과 함께', async () => {
     const { api, calls } = fake({ load: async (id) => ({ handle: `h-${id}`, graphId: GRAPH_ID, graph: troubled }) });
     render(map(api));

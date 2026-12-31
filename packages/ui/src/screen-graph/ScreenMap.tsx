@@ -5,7 +5,7 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, typ
 import { isGuess, type GraphElement, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
 import { curve, fitView, MAX_SHOT_RATIO, reveal, shotHeight, type Box, type Boxes, type Room, type View } from './layout.ts';
 import { leftOn, mostLeft } from './left.ts';
-import { cameBy, firstMoves, nodeOfProblem, placeScreens, problemOf, type Place } from './map-layout.ts';
+import { firstMoves, nodeOfProblem, placeScreens, problemOf, type Place } from './map-layout.ts';
 import { actionLabel, movesOf, PROBLEM_TEXT, screenName, short } from './model.ts';
 import { shownName, shownNames } from './names.ts';
 import { useCanvas } from './useCanvas.ts';
@@ -138,14 +138,14 @@ function Legend({ graph, weak, folded, loose }: { graph: ScreenGraph; weak: read
   const has = (tone: WeakSpot['tone']): boolean => weak.some((w) => w.tone === tone);
   const problems = graph.problems ?? [];
   const some = useMemo(() => [mostLeft(graph).size > 0, graph.screens.some((s) => leftOn(graph, s.id).own.length)] as const, [graph]);
-  const came = useMemo(() => { const first = firstMoves(graph); return new Set(graph.screens.map((s) => cameBy(graph, s.id, first))); }, [graph]);
+  const [dotted, isLost] = useMemo(() => { const first = firstMoves(graph), all = [...first.values()]; return [all.some((m) => m.outside) ? '점선은 앱 밖을 거쳤거나 누른 버튼이 기록되지 않은 이동' : all.some((m) => m.action === undefined) ? '점선은 누른 버튼이 기록되지 않은 이동' : '', graph.screens.some((s) => s.id !== graph.root && !first.has(s.id))] as const; }, [graph]);
   const items: Array<[show: boolean, cls: string, sign: string, text: string]> = [
     [some[0], 'sm-count', '', '버튼이 많이 남은 곳'],
     [!folded && some[1], '', '', '숫자는 안 눌러 본 버튼 수'],
     [problems.some((p) => !isGuess(p)), 'sm-sure', '!', '오류'], [problems.some(isGuess), 'sm-guess', '?', '추측'],
     [folded ? has('failed') : weak.some((w) => w.test === 'failed'), 'sm-test', '×', '테스트 실패'], [folded ? has('untested') : weak.some((w) => w.test === 'none'), 'sm-test', '–', '테스트 없음'],
-    [loose && came.has('after'), '', '', '점선은 누른 버튼이 기록되지 않은 이동'],
-    [loose && (came.has('launch') || came.has('outside') || came.has('unknown')), '', '', '선이 없으면 온 길이 기록되지 않은 화면'],
+    [loose && !!dotted, '', '', dotted],
+    [loose && isLost, '', '', '선이 없으면 온 길이 기록되지 않은 화면'],
   ];
   const shown = items.filter(([show]) => show);
   return shown.length ? <ul className="sm-legend" aria-label="표시 설명">{shown.map(([, cls, sign, text]) => <li key={text} className={cls ? undefined : 'sm-legend-note'}>{cls ? <i className={`sm-mark ${cls}`} aria-hidden="true">{sign}</i> : null}{text}</li>)}</ul> : null;

@@ -102,9 +102,10 @@ export function WeakOverview({ graph, weak, filter, onFilter, onPick, hasTests }
 /** 한 번에 보일 버튼 수 */
 const OWN_ROWS = 8;
 /** 시작 화면부터 바로 앞 화면까지. 누르면 그 화면으로 */
-const Way = ({ graph, way, onSelect }: { graph: ScreenGraph; way: readonly string[]; onSelect: (screen: string) => void }) => (
+const Way = ({ graph, way, onSelect }: { graph: ScreenGraph; way: ReturnType<typeof firstPath>; onSelect: (screen: string) => void }) => (
   <Stack as="nav" aria-label="온 길" direction="horizontal" gap={0} wrap="wrap" vAlign="center">
-    {way.map((id, i) => <Stack key={id} direction="horizontal" gap={0} vAlign="center" style={styles.crumb}>{i ? <Text type="supporting" color="secondary" aria-hidden="true">›</Text> : null}<Button label={shownName(graph, id)} size="sm" variant="ghost" onClick={() => onSelect(id)} /></Stack>)}
+    {way[0]!.from === graph.root ? null : <Text type="supporting" color="secondary">여기까지 오는 길은 기록에 없어요 ›</Text>}
+    {way.map(({ from }, i) => <Stack key={from} direction="horizontal" gap={0} vAlign="center" style={styles.crumb}>{i ? <Text type="supporting" color="secondary">{way[i - 1]!.outside ? '› 앱 밖 ›' : <span aria-hidden="true">›</span>}</Text> : null}<Button label={shownName(graph, from)} size="sm" variant="ghost" onClick={() => onSelect(from)} /></Stack>)}
   </Stack>
 );
 
@@ -120,7 +121,7 @@ export function ScreenDetail({ graph, screen: s, image, onClose, onSelect, onPro
   const [pointed, setPointed] = useState<string>();
   const left = untried(s), taps = tapsTo(graph, s.id), came = s.id === graph.root ? undefined : cameBy(graph, s.id), moves = movesOf(graph), problems = problemsOn(graph, s.id).map((p) => graph.problems!.indexOf(p));
   const names = shownNames(graph), { name, from } = names.get(s.id)!, named = (id: string): string => (id === OUTSIDE_APP ? OUTSIDE_NAME : shownName(graph, id));
-  const { own, shared } = leftOn(graph, s.id), way = firstPath(graph, s.id).map((m) => m.from), [isAll, setAll] = useState(false);
+  const { own, shared } = leftOn(graph, s.id), way = firstPath(graph, s.id), [isAll, setAll] = useState(false);
   // 화면 전체를 미는 조작을 두르면 그림이 통째로 칠해진다
   const outline = own.filter((a) => a.tool !== 'scroll').map((a) => a.id), isTall = !!s.size && s.size.height > s.size.width * 1.4;
   const row = (a: GraphAction): ReactNode => <ListItem key={a.id} label={actionLabel(a)} onMouseEnter={() => setPointed(a.id)} onMouseLeave={() => setPointed(undefined)} />;
@@ -128,7 +129,7 @@ export function ScreenDetail({ graph, screen: s, image, onClose, onSelect, onPro
   const others = (s.titles ?? []).filter((t) => !saysNothing(t) && t !== name && !name.startsWith(`${t} 외 `));
   return (
     <>
-      <PanelHead title={name} sub={[from, `방문 ${s.visits}번`, came && (came === 'after' || !taps) ? CAME[came] : taps ? `시작에서 ${taps}번 누르면 나와요` : CAME.root].filter(Boolean).join(' · ')} onClose={onClose} />
+      <PanelHead title={name} sub={[from, `방문 ${s.visits}번`, came && (came === 'after' || !taps) ? CAME[came] : taps ? `시작에서 ${taps}번 ${noSession && way.some((m) => m.outside) ? '누르고 앱 밖을 거쳐 나왔어요' : '누르면 나와요'}` : s.id === graph.root ? CAME.root : undefined].filter(Boolean).join(' · ')} onClose={onClose} />
       {way.length ? <Way graph={graph} way={way} onSelect={onSelect} /> : null}
       <Stack direction="vertical" gap={2}>
         <Button label="여기서 세션 시작" size="sm" variant="primary" width="100%" isDisabled={isBusy || !!noSession} onClick={onSession} />

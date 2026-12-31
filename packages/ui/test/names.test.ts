@@ -44,6 +44,36 @@ describe('보이는 이름', () => {
     expect(names({ ...lost, history: [], moves: [] })).toEqual(['홈', '≡']);
   });
 
+  it('역할 이름, 진행률, 켜고 끄는 상태는 이름이 아니다. 화면 번호는 떼고 보인다', () => {
+    expect(['button', 'Image', '버튼', '45%', '3 / 10', '72°F', '12:30', 'OFF', '불러오는 중…', 'loading...'].filter((t) => !saysNothing(t))).toEqual([]);
+    expect(['Button styles', '이미지 검색', '100% 환불', '24시간 상담', '3/4 분기 소식', 'On sale', '2026'].filter(saysNothing)).toEqual([]);
+    const g = graphOf(screen('s1', '홈'), ['s1', '가', screen('s2', 'ACC_010 내 정보')], ['s1', '나', screen('s3', '[M-12] 예약')], ['s1', '다', screen('s4', 'USB-C 충전기')], ['s1', '라', screen('s5', 'A_1')], ['s1', '마', screen('s6', '[공지] 휴무 안내')]);
+    expect(names(g)).toEqual(['홈', '내 정보', '예약', 'USB-C 충전기', '라', '[공지] 휴무 안내']);
+  });
+
+  it('뜻은 있어도 이 화면의 제목이 아니면 머리글이나 누른 버튼을 쓴다: 상표와 다른 탭, 버튼과 입력칸의 글, 읽을 글, 사이트 이름, 주소의 토막', () => {
+    const bar = [text('예시 상점', 10), text('찜', 20)], box = (e: GraphElement, does: 'tap' | 'type'): GraphElement => ({ ...e, key: `${e.key}-box`, role: 'button', text: '', name: '', does: [does] });
+    const g = graphOf(screen('s1', '예시 상점', { elements: bar }),
+      ['s1', '주문', screen('s2', '예시 상점', { titles: ['예시 상점'], elements: [] , location: '/a' })],
+      ['s1', '지도', screen('s3', '찜', { elements: bar })], ['s1', '장바구니', screen('s4', '장바구니', { elements: bar })], ['s1', '알림', screen('s5', '알림', { elements: [...bar, text('알림', 60)] })], ['s1', '쿠폰', screen('s6', '쿠폰', { elements: bar })],
+      ['s1', '검색', screen('s7', '무엇을 찾나요', { elements: [text('무엇을 찾나요', 50), box(text('무엇을 찾나요', 50), 'type')] })],
+      ['s1', '배송', screen('s8', '배송이 시작되면 알려 드려요', { elements: [text('배송이 시작되면 알려 드려요', 50)] })],
+      ['s1', '후기', screen('s9', 'rv-list', { location: '/shop/rv-list' })],
+      ['s1', '문의', screen('s10', '1대1 문의', { elements: [text('1대1 문의', 40)] })],
+      ['s1', '환불', screen('s11', '무엇이든 물어보세요', { elements: [text('무엇이든 물어보세요', 30, 'heading')] })]);
+    expect(names(g).slice(2)).toEqual(['지도', '장바구니', '알림', '쿠폰', '검색', '배송', '후기', '1대1 문의', '무엇이든 물어보세요']);
+    // 한 사이트의 여러 주소가 모두 사이트 이름을 제목으로 쓴다. 한 자리에서 상태만 다른 화면들의 제목은 그대로다
+    const site = (id: string, location: string) => screen(id, '예시 상점', { location, elements: [text('예시 상점', 10, 'heading')] });
+    expect(names(graphOf(site('s1', '/'), ['s1', '텐트', site('s2', '/tent')], ['s1', '침낭', site('s3', '/bag')], ['s1', '확인', site('s4', '/ok')]))).toEqual(['예시 상점', '텐트', '침낭', '예시 상점 | ‘확인’에서']);
+    const set = (id: string) => screen(id, '설정', { elements: [text('설정', 10)] });
+    expect(names(graphOf(screen('s1', '홈'), ['s1', '설정', set('s2')], ['s2', '밝기', set('s3')], ['s2', '소리', set('s4')]))).toEqual(['홈', '설정 | 홈에서', '설정 | ‘밝기’에서', '설정 | ‘소리’에서']);
+  });
+
+  it('무엇이 열리는지 말하지 않는 버튼으로 왔으면 그 버튼을 누른 뒤라고, 버튼도 모르면 앞 화면 다음이라고 한다', () => {
+    const g = graphOf(screen('s1', '홈'), ['s1', '확인', screen('s2', '45%')], ['s1', 'button', screen('s3', 'button')]);
+    expect(names(g)).toEqual(['홈', '‘확인’ 누른 뒤', '홈 다음 화면']);
+  });
+
   it('이름이 겹치면 누른 버튼을, 버튼도 같은 이름이면 앞 화면을 붙인다', () => {
     const g = graphOf(screen('s1', '홈'), ['s1', '내 정보', screen('s2', '내 정보')], ['s2', '로그인', screen('s3', '로그인')], ['s3', '다른 계정', screen('s4', '로그인')]);
     expect(names(g)).toEqual(['홈', '내 정보', '로그인 | 내 정보에서', '로그인 | ‘다른 계정’에서']);
