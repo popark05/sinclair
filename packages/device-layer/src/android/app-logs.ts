@@ -65,6 +65,8 @@ const FRAME = /^\s*at [\w$.<>/]+\(.*\)$/;
 const THROWN = /(?:^|\s)((?:[a-z][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable)\b.*)$/;
 /** 그만두라고 해서 그만둔 것은 오류가 아니다 */
 const NOT_ERROR = /Cancell?ation|CanceledException|InterruptedException/;
+/** 통계·크래시 수집 도구가 자기 일로 적은 것. 앱의 화면과 상관없이 켤 때마다 나기도 한다(실기: Now in Android 의 Crashlytics 설정 요청) */
+const TELEMETRY = /^(?:FirebaseCrashlytics|FirebaseSessions|FirebasePerformance|FA(?:-.*)?)$/;
 /** 주소의 질의에는 값이 담긴다 */
 const noQuery = (s: string): string => s.replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1');
 
@@ -93,7 +95,7 @@ export function parseAndroidErrors(text: string): AppLogError[] {
     if (http) { add(l.at, http[1] ? `HTTP ${http[1]} ${http[2]}` : `요청 실패: ${http[3]}`); continue; }
     if (l.tag === 'flutter' && /^The following .* (?:was thrown|raised)/.test(l.text)) { add(l.at, l.text); continue; }
     // 죽은 것은 크래시 기록이 말한다
-    if ((l.level !== 'E' && l.level !== 'F') || l.tag === 'AndroidRuntime') continue;
+    if ((l.level !== 'E' && l.level !== 'F') || l.tag === 'AndroidRuntime' || TELEMETRY.test(l.tag)) continue;
     const b = open.get(key);
     // 긴 스택은 시각이 1~2ms 넘어가며 적히기도 한다: 스택의 줄이면 이어진 것이다
     if (b && (b.at(-1)!.at === l.at || FRAME.test(l.text) || /^\s*(?:Caused by: |\.\.\. \d+ more)/.test(l.text))) { b.push(l); continue; }

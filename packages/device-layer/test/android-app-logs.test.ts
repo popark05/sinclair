@@ -116,6 +116,13 @@ describe('로그에만 남은 오류', () => {
       at(6, 'E', 'AndroidRuntime', 'java.lang.RuntimeException: x'), at(6, 'E', 'AndroidRuntime', '\tat com.shop.Main.a(Main.kt:1)'),
     ].join('\n'))).toEqual([]);
   });
+  it('통계·크래시 수집 도구가 자기 서버에 닿지 못한 것은 앱의 오류가 아니다', () => {
+    expect(parseAndroidErrors([
+      at(1, 'E', 'FirebaseCrashlytics', 'Settings request failed.'),
+      at(1, 'E', 'FirebaseCrashlytics', 'java.io.FileNotFoundException: https://firebase-settings.crashlytics.com/spi/v2/settings?instance=1'), at(1, 'E', 'FirebaseCrashlytics', '\tat com.google.firebase.crashlytics.internal.network.HttpGetRequest.execute(HttpGetRequest.java:84)'),
+      at(2, 'E', 'FirebaseAuth', 'java.io.IOException: 로그인하지 못함'), at(2, 'E', 'FirebaseAuth', '\tat com.shop.Login.go(Login.kt:3)'),
+    ].join('\n'))).toEqual([{ at: '12-31 09:00:00.002', summary: 'java.io.IOException: 로그인하지 못함' }]);
+  });
   it('기기 시각을 로그와 같은 형식으로 함께 준다', async () => {
     const sh = async (c: string): Promise<string> => (c.startsWith('date') ? '1000000 12-31 09:00:01.250123456\n' : c.startsWith('cmd') ? `package:${APP} uid:1\n` : c.startsWith('logcat --help') ? '1\n' : c.includes('-b ') ? '' : at(2, 'E', 'ReactNativeJS', '실패'));
     expect(await readAndroidLogs(sh, APP, 1000)).toMatchObject({ now: '12-31 09:00:01.250', errors: [{ at: '12-31 09:00:00.002', summary: '실패' }] });

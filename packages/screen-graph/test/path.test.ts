@@ -95,6 +95,24 @@ describe('같은 버튼을 나눠 가진 화면들(탭 이름이 제목인 앱)'
     expect(labels({ ...g9, moves: g9.moves.filter((m) => !m.action.endsWith('인물 보기')) })).toEqual(['주제', '역사', '둘러보기']);
   });
 
+  it("그림에만 '뒤로' 라고 적힌 이름 없는 버튼도, 온 곳으로 돌아갈 뿐이라 다른 길이 있으면 쓰지 않는다", () => {
+    const back = readerGraph();
+    const s3 = back.screens.find((s) => s.id === 's3')!;
+    const rect = { x: 0, y: 900, width: 100, height: 100 }, find = { role: 'button', near: { label: '검색', up: 1, offset: -1 } };
+    s3.elements.push({ key: '|button|#9', role: 'button', does: ['tap'], rect, find }, { key: '|image|뒤로 가기', role: 'image', name: '뒤로 가기', rect: { x: 20, y: 920, width: 60, height: 60 } });
+    s3.actions.push({ id: 'tap:|button|#9', tool: 'tap', label: 'button', element: '|button|#9', find });
+    const plain = { role: 'button', name: '모음집', exact: true };
+    for (const [from, to, action] of [['s6', 's8', 'tap:|button|모음집'], ['s3', 's8', 'tap:|button|#9']] as const) back.moves.push({ from, to, action, count: 1 });
+    const s6 = back.screens.find((s) => s.id === 's6')!;
+    s6.elements.push({ key: '|button|모음집', role: 'button', name: '모음집', does: ['tap'], find: plain });
+    s6.actions.push({ id: 'tap:|button|모음집', tool: 'tap', label: '모음집', element: '|button|모음집', find: plain });
+    back.screens.push({ ...back.screens[6]!, id: 's8', title: '모음집', elements: [{ key: '|text|모음집', role: 'text', text: '모음집', find: { text: '모음집', exact: true } }], actions: [] });
+    const r = pathTo({ ...back, moves: back.moves.filter((m) => m.to !== 's8' || m.from === 's3') }, 's8');
+    expect(r.ok && r.path.steps.at(-1)!.move!.from).toBe('s3'); // 그 길뿐이면 그 길로라도 간다
+    const other = pathTo(back, 's8');
+    expect(other.ok && other.path.steps.at(-1)!.move!.from).toBe('s6');
+  });
+
   it('지나지 않을 이동을 빼고 다시 찾는다', () => {
     const first = pathTo(g, 's3');
     if (!first.ok) throw new Error(first.reason);
