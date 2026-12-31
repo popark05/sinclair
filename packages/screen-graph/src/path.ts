@@ -22,13 +22,16 @@ const covers = (outer: GraphElement, inner: GraphElement): boolean => !!outer.re
 /** 요소의 id 와 역할(key 의 앞부분, `id|역할|글자`). id 가 없으면 '' */
 const kindOf = (key = ''): string => (key.startsWith('|') ? '' : key.split('|').slice(0, 2).join('|'));
 
+/** 눌러도 그 화면에 머문 조작들: `화면\n조작` */
+const stayedIn = (graph: ScreenGraph): ReadonlySet<string> => new Set(graph.history.flatMap((e) => ('launch' in e || e.from !== e.arrived ? [] : [`${e.from}\n${e.action}`])));
+
 /**
  * 누르면 이름이 바뀌는 버튼들(저장 ↔ 저장된 팁에서 제거): 화면에 하나뿐인 id 인데, 눌러도 그 화면에 머물렀고 처음에는 없던 다른 이름으로도 기록됐다.
  * 어느 이름인지는 앱에 남은 상태라 처음부터 다시 띄워도 기록과 다를 수 있다. id·역할 → 본 이름들
  */
 export function renamedOf(graph: ScreenGraph): ReadonlyMap<string, ReadonlySet<string>> {
   const out = new Map<string, Set<string>>();
-  const stayed = new Set(graph.history.flatMap((e) => ('launch' in e || e.from !== e.arrived ? [] : [`${e.from}\n${e.action}`])));
+  const stayed = stayedIn(graph);
   for (const s of graph.screens) {
     const taps = s.actions.filter((a) => a.tool === 'tap' && kindOf(a.element));
     for (const a of taps) {
@@ -39,6 +42,16 @@ export function renamedOf(graph: ScreenGraph): ReadonlyMap<string, ReadonlySet<s
     }
   }
   return out;
+}
+
+/**
+ * 그 가운데 켜고 끄는 버튼: 이름이 둘이고 두 이름 모두 그 자리에서 눌러 봤다. 켜 둔 것은 앱을 다시 띄워도 남으므로 그냥 누르면 끄게 된다. id·역할 → 두 이름.
+ * 한쪽만 눌러 본 것은 넣지 않는다: '로그인 중…' 처럼 잠깐 보인 이름일 수 있다
+ */
+function togglesOf(graph: ScreenGraph, renamed: ReturnType<typeof renamedOf>): ReadonlyMap<string, readonly string[]> {
+  const stayed = stayedIn(graph);
+  const pressed = (kind: string, name: string): boolean => graph.screens.some((s) => s.actions.some((a) => a.tool === 'tap' && a.label === name && kindOf(a.element) === kind && stayed.has(`${s.id}\n${a.id}`)));
+  return new Map([...renamed].flatMap(([kind, names]) => (names.size === 2 && [...names].every((n) => steady(n, MAX_CONTROL_LABEL) && pressed(kind, n)) ? [[kind, [...names]] as const] : [])));
 }
 
 /**
@@ -155,6 +168,8 @@ export interface PathStep {
    * ready: 다음에 누를 것이 기록에서는 없거나 꺼져 있었다 — 지금 누를 수 있으면 하지 않는다. look: 갈 화면을 처음 본 모습으로 만들 뿐이다 — 할 수 없으면 넘어간다
    */
   setup?: 'ready' | 'look';
+  /** 켜고 끄는 버튼을 누르는 조작: 누르기 전과 누른 뒤의 이름으로 찾는 질의. 앞서 켜 둔 것이면 이미 `after` 라, 누르면 도로 꺼진다 */
+  toggle?: { before: GraphQuery; after: GraphQuery };
   /** scrollIntoView: 탐색 때 밀고 나서 눌렀다(아니면 민 적은 없고 밀 수 있는 화면일 뿐이다) */
   scrolled?: true;
 }
@@ -182,17 +197,29 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
   if (screen.loading) return { ok: false, reason: '불러오는 중에 기록된 화면이라 다시 만들 수 없음' };
   const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length + (restoresLast(graph, hop) ? RESTORES_COST : 0) });
   if (!route) return { ok: false, reason: options.avoid?.length && routeTo(graph, target, { ...options, avoid: [] }) ? '누르지 않을 버튼을 눌러야만 갈 수 있음' : '시작 화면에서 가는 기록된 길이 없음(뒤로 가기로만 갔거나, 가는 길의 버튼을 테스트로 찾을 수 없음)' };
-  const checks = checksOf(settledLook(graph, screen), renamedOf(graph));
+  const renamed = renamedOf(graph), toggles = togglesOf(graph, renamed);
+  const checks = checksOf(settledLook(graph, screen), renamed);
   if (!checks.length) return { ok: false, reason: '다시 봐도 같을 제목이나 버튼이 없음' };
-  const step = (a: GraphAction, label: string): PathStep => ({ tool: a.tool === 'type' ? 'type' : 'tap', find: a.find!, label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}) });
+  /** 넘어간 화면에 그 버튼이 없으면 켜고 끈 것이 아니라 넘어간 것이다 */
+  const toggleOf = (a: GraphAction, arrived: GraphScreen): PathStep['toggle'] => {
+    const kind = kindOf(a.element), names = a.tool === 'tap' ? toggles.get(kind) : undefined;
+    const after = names?.includes(a.label) ? names.find((n) => n !== a.label) : undefined;
+    if (!after || !arrived.elements.some((e) => kindOf(e.key) === kind)) return undefined;
+    const named = (name: string): GraphQuery => ({ role: kind.split('|')[1]!, name, exact: true });
+    return { before: named(a.label), after: named(after) };
+  };
+  const step = (a: GraphAction, label: string, arrived: GraphScreen): PathStep => {
+    const toggle = toggleOf(a, arrived);
+    return { tool: a.tool === 'type' ? 'type' : 'tap', find: a.find!, label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}), ...(toggle ? { toggle } : {}) };
+  };
   const steps = route.flatMap((hop): PathStep[] => {
     const { before, scroll, scrolled, setup } = setupFor(graph, hop);
     const to = graph.screens.find((s) => s.id === hop.move.to)!;
     const label = spokenLabel(hop.action, hop.screen, to);
     return [
-      ...before.map((a) => ({ ...step(a, spokenLabel(a, hop.screen)), ...(setup ? { setup } : {}) })),
+      ...before.map((a) => ({ ...step(a, spokenLabel(a, hop.screen), hop.screen), ...(setup ? { setup } : {}) })),
       ...(scroll ? [{ tool: 'scrollIntoView' as const, find: hop.action.find!, label, ...(scrolled ? { scrolled: true as const } : {}) }] : []),
-      { ...step(hop.action, label), to: { id: to.id, title: to.title }, move: { from: hop.move.from, action: hop.move.action } },
+      { ...step(hop.action, label, to), to: { id: to.id, title: to.title }, move: { from: hop.move.from, action: hop.move.action } },
     ];
   });
   const never = avoided(options.avoid);

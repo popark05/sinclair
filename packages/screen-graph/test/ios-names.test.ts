@@ -26,11 +26,25 @@ const recorded = (platform: 'ios' | 'android' = 'ios'): ScreenGraph => ({
   history: [{ launch: true, reset: false, arrived: 's1' }, { from: 's1', action: tap(OPEN).id, arrived: 's2' }, { from: 's2', action: tap(SAVE).id, arrived: 's2' }, { from: 's2', action: tap(SAVED).id, arrived: 's2' }],
 });
 
+/** 저장을 눌렀더니 다른 화면(s4)으로 기록된 것. 실기에서는 도움말 여럿이 한 화면으로 묶여 그렇게 됐다 */
+const savedElsewhere = (): ScreenGraph => {
+  const g = recorded();
+  g.screens.push(scr('s4', '도움말 모음', [SHARE, SAVE], [SAVED]));
+  g.moves.push({ from: 's2', to: 's4', action: tap(SAVE).id, count: 1 });
+  g.history.push({ from: 's2', action: tap(SAVE).id, arrived: 's4' });
+  return g;
+};
+
 /** 저장한 것은 앱을 다시 띄워도 남고, 찾기를 열면 화면 키보드가 함께 트리에 온다 */
 class TipsApp extends FakeEngine {
   at = 's1';
-  constructor(readonly app: { saved?: boolean; save?: string; dictate?: string } = {}) {
-    super({ root: { ref: '@', role: 'root' }, onTap: (n) => { this.at = n.name === OPEN.name ? 's2' : n.name === SEARCH.name ? 's3' : this.at; return this.tree(); } });
+  presses = 0;
+  constructor(readonly app: { saved?: boolean; save?: string; dictate?: string; /** 저장이 고장 난 앱 */ stuck?: boolean } = {}) {
+    super({ root: { ref: '@', role: 'root' }, onTap: (n) => {
+      if (n.testId === SAVE.testId) { this.presses++; if (!app.stuck) app.saved = !app.saved; }
+      this.at = n.name === OPEN.name ? 's2' : n.name === SEARCH.name ? 's3' : this.at;
+      return this.tree();
+    } });
     Object.assign(this.session, { restart: async () => { this.at = 's1'; this.setRoot(this.tree()); } });
   }
   tree(): SemanticNode {
@@ -49,10 +63,10 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 /** 만든 테스트를 돌려 실패한 화면들 */
-async function failed(app: ConstructorParameters<typeof TipsApp>[0]): Promise<string[]> {
-  const files = screenTests(recorded()).tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
-  const report = await runTests(files, { engine: new TipsApp(app), timeoutMs: 200 });
-  expect(report.tests).toHaveLength(3);
+async function failed(app: ConstructorParameters<typeof TipsApp>[0] | TipsApp, graph = recorded()): Promise<string[]> {
+  const files = screenTests(graph).tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
+  const report = await runTests(files, { engine: app instanceof TipsApp ? app : new TipsApp(app), timeoutMs: 200 });
+  expect(report.tests).toHaveLength(graph.screens.length);
   return report.tests.filter((t) => t.result !== 'passed').map((t) => screenOfTest(t.name)!.screen);
 }
 
@@ -74,6 +88,30 @@ describe('iPhone 에서 만든 화면별 테스트', () => {
     expect(renamedOf({ ...seen, history: seen.history.slice(0, 2) }).size).toBe(0);
     seen.screens[1]!.elements.push(el('button', '다른 줄', 'tip.save'));
     expect(renamedOf(seen).size).toBe(0);
+  });
+
+  it('저장을 눌러 가는 화면은 저장된 채로 끝난다: 몇 번을 돌려도 도로 풀지 않는다', async () => {
+    const app = new TipsApp();
+    for (let i = 0; i < 3; i++) {
+      expect(await failed(app, savedElsewhere())).toEqual([]);
+      expect([app.app.saved, app.presses]).toEqual([true, 1]);
+    }
+  });
+
+  it('저장을 눌러도 저장되지 않으면 실패로 잡는다', async () => {
+    expect(await failed({ stuck: true }, savedElsewhere())).toEqual(['s4']);
+    expect(await failed({ save: '보관' }, savedElsewhere())).toEqual(['s4']);
+  });
+
+  it('켜고 끄는 버튼으로 보지 않으면 그냥 누른다: 한쪽 이름만 눌러 봤거나, 간 화면에 그 버튼이 없을 때', () => {
+    const code = (g: ScreenGraph): string => screenTests(g, { screens: ['s4'] }).tests[0]!.code;
+    expect(code(savedElsewhere())).toContain('.count()) await');
+    const once = savedElsewhere();
+    once.history = once.history.filter((e) => 'launch' in e || e.action !== tap(SAVED).id);
+    expect(code(once)).not.toContain('.count()');
+    const gone = savedElsewhere();
+    gone.screens[3] = scr('s4', '도움말 모음', [SHARE, CLOSE]);
+    expect(code(gone)).not.toContain('.count()');
   });
 
   it('Android 와, 입력칸이 없는 iOS 화면의 확인은 그대로다', () => {

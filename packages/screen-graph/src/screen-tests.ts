@@ -48,7 +48,14 @@ export function screenTests(graph: ScreenGraph, options: ScreenTestOptions = {})
       const to = s.to ? ` // ${line(`${s.to.id} ${s.to.title}`)}` : '';
       // 탐색은 글자를 넣고 Enter 까지 누른다. 글자를 넣어 넘어간 이동이면 Enter 없이는 다음 화면에 가지 못한다
       if (s.tool === 'type' && s.to) lines.push(`  await ${stepCode(s)};`, `  await ${queryCode(s.find)}.press('Enter');${to}`);
-      else lines.push(`  await ${stepCode(s)};${to}`);
+      // 앞서 켜 둔 것이 남아 있으면 누르지 않는다: 도로 끄고도 통과하면 안 된다. 누른 뒤의 이름까지 봐야 끝난 것이다
+      else if (s.toggle) {
+        lines.push(
+          `  await expect(${queryCode(s.find)}).toBeVisible();`,
+          `  if (await ${queryCode(s.toggle.before)}.count()) await ${stepCode(s)};${to || ' //'} (이미 눌러 둔 것이면 누르지 않는다)`,
+          `  await expect(${queryCode(s.toggle.after)}).toBeVisible();`,
+        );
+      } else lines.push(`  await ${stepCode(s)};${to}`);
     }
     for (const q of checks) {
       if (!maybeKey(graph, screen, q)) { lines.push(`  await expect(${queryCode(q)}).toBeVisible();`); continue; }
