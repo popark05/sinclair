@@ -121,10 +121,10 @@ describe('createExplorationManager', () => {
     const home = DEMO.home![1].map(([label, to]): [string, string | null] => [label, label === 'Interests' ? 'saved' : to]);
     const wrong = setup(new ButtonApp({ ...DEMO, home: ['For you', home] }));
     await wrong.start({ resume: exploreId, only: screen.id });
-    expect(await wrong.finished).toMatchObject({ type: 'done', endedBy: 'unreached', steps: 0, detail: expect.stringContaining("'Interests' 화면에 도착하지 못함. 지금은 'Saved' 화면으로 보임") });
+    expect(await wrong.finished).toMatchObject({ type: 'done', endedBy: 'unreached', steps: 0, detail: expect.stringContaining('마지막 단계까지 눌렀지만 ‘Interests’ 화면이 나오지 않았어요. 지금은 ‘Saved’ 화면이에요') });
     const gone = setup(new ButtonApp({ ...DEMO, home: ['For you', home.slice(1)] }));
     await gone.start({ resume: exploreId, only: screen.id });
-    expect(await gone.finished).toMatchObject({ endedBy: 'unreached', detail: expect.stringContaining("가는 길 1단계 중 1번째에서 멈춤: 'Interests' 이(가) 없음") });
+    expect(await gone.finished).toMatchObject({ endedBy: 'unreached', detail: expect.stringContaining('1단계 중 1번째인 ‘Interests’에서 멈췄어요. 이 버튼이 화면에 없어요. 지금은 ‘For you’ 화면이에요') });
     const after = saved(exploreId);
     expect(after.screens.map((s) => s.tried)).toEqual(graph.screens.map((s) => s.tried));
     // 누르지 않을 버튼을 지나야만 갈 수 있으면 기기를 건드리지 않는다

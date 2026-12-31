@@ -71,7 +71,11 @@ export function createExplorationManager(deps: ExplorationDeps) {
     }
     deps.emit(exploreId, { type: 'going' });
     // 돌아다니는 동안 지도가 자라므로 길은 갈 때마다 다시 찾는다
-    await walkToScreen(engine, graphStart(graph, screen, { avoid }), { ...deps.walk, signal, onStep: (step, total, label) => deps.emit(exploreId, { type: 'going', at: { step, total, label } }) });
+    await walkToScreen(engine, graphStart(graph, screen, { avoid }), { ...deps.walk, signal, onStep: (step, total, label) => deps.emit(exploreId, { type: 'going', at: { step, total, label } }) }).catch((err: unknown) => {
+      // 사람에게는 쉬운 말만 보인다. 엔진이 한 말은 로그에 남긴다
+      if (err instanceof Error && err.cause) deps.emit(exploreId, { type: 'log', line: `막힌 까닭(원래 문구): ${message(err.cause)}` });
+      throw err;
+    });
     deps.emit(exploreId, { type: 'arrived' });
     return 'walked';
   }

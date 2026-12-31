@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeEngine } from '@sinclair/protocol/testing';
+import { EngineError, SYSTEM_ALERT_TEST_ID } from '@sinclair/protocol';
 import type { GraphElement, GraphScreen, ScreenGraph, SemanticNode } from '@sinclair/protocol';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import { scriptedExecutor } from '@sinclair/agent';
@@ -54,12 +55,32 @@ describe('walkToScreen', () => {
 
   it('버튼이 다른 화면으로 가면 도착하지 않은 것이고, 지금 어디인지 말한다', async () => {
     const engine = used(change(shop(), 'me', (n) => { if (n.go === 'orders') n.go = 'alarms'; }));
-    await expect(go(engine, '주문 내역')).rejects.toThrow("'주문 내역' 화면에 도착하지 못함. 지금은 '알림 설정' 화면으로 보임");
+    await expect(go(engine, '주문 내역')).rejects.toThrow('마지막 단계까지 눌렀지만 ‘주문 내역’ 화면이 나오지 않았어요. 지금은 ‘알림 설정’ 화면이에요');
   });
 
   it('가는 길의 버튼이 없으면 몇 번째에서 멈췄는지 말한다', async () => {
     const engine = used(change(shop(), 'me', (n) => !n.children?.some((c) => c.text === '주문 내역')));
-    await expect(go(engine, '주문 내역')).rejects.toThrow("가는 길 2단계 중 2번째에서 멈춤: '주문 내역' 이(가) 없음. 지금은 '내 정보' 화면으로 보임");
+    await expect(go(engine, '주문 내역')).rejects.toThrow('2단계 중 2번째인 ‘주문 내역’에서 멈췄어요. 이 버튼이 화면에 없어요. 지금은 ‘내 정보’ 화면이에요');
+  });
+
+  it.each([
+    [new EngineError('not-actionable', '{ role="text" } 는 가려짐: @e11 text "주문 내역"'), '버튼이 가려졌거나 꺼져 있어 눌러지지 않아요'],
+    [new EngineError('ambiguous', '{ role="text" } 에 맞는 노드가 2개: @e11, @e12. nth/first/testId/exact 로 좁히세요'), '똑같은 버튼이 여러 개라 어느 것인지 알 수 없어요'],
+    [new EngineError('device-error', 'uiautomator dump 실패(exit 137)'), '기기가 답하지 않아요. 연결과 화면 잠금을 확인해 주세요'],
+  ])('엔진이 한 말(질의, ref)은 까닭에 보이지 않고 cause 에만 남는다: %s', async (failure, why) => {
+    const engine = used(), perform = engine.perform.bind(engine);
+    let taps = 0;
+    engine.perform = async (...a) => { if (++taps === 2) throw failure; return perform(...a); };
+    const err = await go(engine, '주문 내역').then(() => undefined, (e: Error) => e);
+    expect(err!.message).toBe(`2단계 중 2번째인 ‘주문 내역’에서 멈췄어요. ${why}. 지금은 ‘내 정보’ 화면이에요`);
+    expect(err!.message).not.toMatch(/role=|@e\d|nth|exit/);
+    expect(err!.cause).toBe(failure);
+  });
+
+  it('알림창이 앱을 가렸으면 그렇다고 말한다', async () => {
+    const engine = used(), tree = engine.observe.bind(engine);
+    engine.observe = async (o) => { const x = await tree(o); return { ...x, root: { ...x.root, children: [{ ref: '@a', role: 'dialog', testId: SYSTEM_ALERT_TEST_ID, name: '업데이트' }] } }; };
+    await expect(go(engine, '주문 내역')).rejects.toThrow('기기에 뜬 알림창이 앱을 가리고 있어요. 기기에서 먼저 눌러 주세요');
   });
 
   it('글자를 넣고 Enter 로 넘어가는 이동은 Enter 까지 한다', async () => {
@@ -121,10 +142,10 @@ describe('탐색할 때와 상태가 달라진 앱', () => {
   it('다른 길로도 못 가면 처음 막힌 까닭과 해 본 길의 수를 말하고, 누르지 않을 버튼이 있는 길은 해 보지 않는다', async () => {
     const engine = new ReaderEngine(true);
     engine.astray = [['shelf', '검색'], ['topics', '']];
-    await expect(walkToScreen(engine, graphStart(g, 's3'), FAST)).rejects.toThrow("'최근 검색어' 화면에 도착하지 못함. 지금은 '소설' 화면으로 보임 (다른 길로도 해 봄: 모두 2번)");
+    await expect(walkToScreen(engine, graphStart(g, 's3'), FAST)).rejects.toThrow('마지막 단계까지 눌렀지만 ‘최근 검색어’ 화면이 나오지 않았어요. 지금은 ‘소설’ 화면이에요. 다른 길까지 모두 2번 해 봤어요');
     const shy = new ReaderEngine(true);
     shy.astray = [['shelf', '검색']];
-    await expect(walkToScreen(shy, graphStart(g, 's3', { avoid: ['주제'] }), FAST)).rejects.toThrow(/도착하지 못함[^(]*$/);
+    await expect(walkToScreen(shy, graphStart(g, 's3', { avoid: ['주제'] }), FAST)).rejects.toThrow(/나오지 않았어요(?!.*다른 길)/);
     expect(shy.sessionCalls).toEqual(['restart']);
   });
 
@@ -170,7 +191,7 @@ describe('세션을 화면에서 시작', () => {
   it('도착하지 못하면 모델을 부르지 않고 실패로 끝난다', async () => {
     const { m, executor, done } = setup(used(change(shop(), 'me', (n) => { if (n.go === 'orders') n.go = 'alarms'; })));
     await m.start('D', '최근 주문을 본다', { from: graphStart(graph, idOf('주문 내역')) });
-    expect(await done).toMatchObject({ ok: false, modelCalls: 0, reason: expect.stringContaining('도착하지 못함') });
+    expect(await done).toMatchObject({ ok: false, modelCalls: 0, reason: expect.stringContaining('화면이 나오지 않았어요') });
     expect(executor.requests).toHaveLength(0);
   });
 

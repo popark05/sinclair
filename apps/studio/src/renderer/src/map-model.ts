@@ -17,6 +17,7 @@ export const goingText = ({ at }: NonNullable<ExplorationState['going']>): strin
 export function explorationText(s: ExplorationState): string {
   const found = `화면 ${s.screens}개 · 이동 ${s.moves}개${s.problems ? ` · 오류 ${s.problems}개` : ''}`;
   if (s.error) return s.error.saved ? `탐색이 멈췄어요 · ${found}까지 저장했어요` : '탐색하지 못했어요';
+  if (s.done?.endedBy === 'unreached') return `${END.unreached} · ${s.steps ? `앞에서 ${s.steps}번 눌렀어요` : '아무것도 누르지 않고 멈췄어요'}`;
   if (s.done) return `${END[s.done.endedBy]} · ${found}${s.untried ? ` · 안 눌러 본 버튼 ${s.untried}개${s.done.endedBy === 'done' ? '는 지금 누를 수 없어요' : ' 남음'}` : ''}${s.done.detail ? ` (${s.done.detail})` : ''}`;
   if (s.stopping) return `지금 누르는 것까지만 하고 중지해요 · ${found}`;
   if (s.going) return `고른 화면으로 가고 있어요 · ${goingText(s.going)}`;

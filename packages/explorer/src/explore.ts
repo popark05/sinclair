@@ -697,7 +697,7 @@ class Explorer {
   private async bring({ screen, goTo }: ChosenScreen, fresh = true): Promise<GraphScreen> {
     const target = this.screens.get(screen)!, { brought } = this;
     this.brought = { steps: this.graph.steps, times: brought.steps === this.graph.steps ? brought.times + 1 : 0 };
-    if (this.brought.times >= MAX_FRUITLESS) throw new Unreached('갈 때마다 누르기 전에 화면이 저절로 다른 화면으로 바뀜');
+    if (this.brought.times >= MAX_FRUITLESS) throw new Unreached('그 화면에 갈 때마다, 버튼을 누르기 전에 화면이 저절로 바뀌어요');
     this.last = undefined;
     this.seen = undefined;
     const moment: Moment = { at: this.startedAt = Date.now() };
@@ -709,12 +709,12 @@ class Explorer {
       if (err instanceof EngineError && err.code === 'device-error') throw err;
       const died = await this.whyGone(this.startedAt).catch(() => undefined);
       if (died) this.problem(died);
-      throw new Unreached(died ? `앱이 ${died.kind === 'anr' ? '응답하지 않음' : '죽음'}: ${died.summary}` : err instanceof Error ? err.message : String(err), { cause: err });
+      throw new Unreached(died ? `가는 길에 앱이 ${died.kind === 'anr' ? '멈췄어요' : '꺼졌어요'}` : err instanceof Error ? err.message : String(err), { cause: err });
     } finally {
       if (how === 'walked') { this.graph.history.push({ launch: true, reset: false, arrived: '' }); this.stats.launches++; }
     }
     const got = await this.read(false);
-    if (!got) throw new Unreached('도착한 뒤 앱이 앞에 보이지 않음');
+    if (!got) throw new Unreached('화면에는 도착했지만 앱이 곧바로 닫혔거나 다른 앱에 가려졌어요');
     this.view = got.view;
     // 어느 화면인지는 goTo 가 확인했다. 내용이 달라져 지문이 다를 수 있으니 다시 찾지 않는다
     this.alias(target, got.view);
