@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 변경 영향 탭을 실제 Chrome 에서(spec 0010): Studio 의 렌더러를 그대로 빌드해 띄우고, window.sinclair 뒤에는 실제 계산과 실제 실행 관리자(기기 자리에는 지어낸 상점)를 붙인다. Electron 의 IPC 와 폴더 대화상자만 빠진다.
+// 변경 영향 탭을 실제 Chrome 에서(spec 0010): Studio 의 렌더러를 그대로 빌드해 띄우고, window.sinclair 뒤에는 실제 작업 프로세스의 계산과 실제 실행 관리자(기기 자리에는 지어낸 상점)를 붙인다. Electron 의 IPC 와 폴더 대화상자만 빠진다.
 // 그림을 보려면 SINCLAIR_SHOT_KEEP=<폴더>(지어낸 예시 상점뿐).
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -12,7 +12,8 @@ import { build } from 'vite';
 import { expect, it } from 'vitest';
 import { findBrowser, launchBrowser } from '@sinclair/engine-web';
 import { createGraphReader } from '../src/worker/graph-reader.ts';
-import { impactOf, impactRepo, writeScreenTests } from '../src/worker/impact.ts';
+import { writeScreenTests } from '../src/worker/impact.ts';
+import { createWorkerHost } from '../src/main/worker-host.ts';
 import { createTestRunManager } from '../src/worker/test-runs.ts';
 import { parseStudioRequest, type StudioEvent } from '../src/shared/studio-ipc.ts';
 import { change, shop, ShopEngine, shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
@@ -63,6 +64,7 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
   });
   await new Promise<void>((r) => pages.listen(0, '127.0.0.1', r));
   const browser = await launchBrowser(choice!, { headless: true });
+  const worker = createWorkerHost({ node: process.execPath, script: path.resolve(import.meta.dirname, '../src/worker/index.ts') });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors: string[] = [];
@@ -77,8 +79,8 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
       switch (r?.kind) {
         case 'graph-list': return graphs.list(graphsDir);
         case 'graph-load': return graphs.load(path.join(graphsDir, r.id!));
-        case 'impact-repo': return impactRepo(repo, r.since);
-        case 'impact-analyze': return impactOf({ graphDir: path.join(graphsDir, r.graph), repoDir: repo, base: r.base, avoid: r.avoid });
+        case 'impact-repo': return worker.request({ ...r, repoDir: repo });
+        case 'impact-analyze': return worker.request({ ...r, repoDir: repo, graphsDir });
         case 'impact-run': {
           const { files, kept } = await writeScreenTests({ graph: (await graphs.load(path.join(graphsDir, r.graph))).graph, name: r.graph, testsDir, screens: r.screens, avoid: r.avoid });
           return { ...(await runs.start({ deviceId: r.deviceId, testsDir, file: files, traceDir: path.join(dir, 'traces') })), kept };
@@ -119,9 +121,14 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     await page.setViewportSize({ width: 960, height: 640 });
     expect(await overflow()).toBeLessThanOrEqual(0);
     await shot('narrow');
+    // 좁은 창에서도 이름과 까닭을 읽을 폭이 남고, 버튼은 창 안에 있다
+    const [text, open] = await Promise.all([rows.getByText(/^바뀐 파일의 글자가/).first().boundingBox(), button('주문 내역: 화면 흐름에서 보기').boundingBox()]);
+    expect(text!.width).toBeGreaterThan(200);
+    expect(text!.x + text!.width).toBeLessThanOrEqual(open!.x);
+    expect(open!.x + open!.width).toBeLessThanOrEqual(960);
     await button('주문 내역: 화면 흐름에서 보기').click();
     await page.getByRole('group', { name: /^화면 흐름/ }).waitFor();
     await shot('on-map');
     expect(errors).toEqual([]);
-  } finally { await browser.close(); pages.closeAllConnections(); pages.close(); for (const d of [dir, testsDir]) fs.rmSync(d, { recursive: true, force: true }); }
+  } finally { await browser.close(); await worker.stop(); pages.closeAllConnections(); pages.close(); for (const d of [dir, testsDir]) fs.rmSync(d, { recursive: true, force: true }); }
 }, 180_000);
