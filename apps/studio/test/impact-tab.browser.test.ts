@@ -127,7 +127,7 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     expect(text!.x + text!.width).toBeLessThanOrEqual(open!.x);
     expect(open!.x + open!.width).toBeLessThanOrEqual(960);
     await button('주문 내역: 화면 흐름에서 보기').click();
-    await page.getByRole('group', { name: /^화면 흐름/ }).waitFor();
+    await page.getByLabel('화면 흐름 옆 칸').getByRole('heading', { name: '주문 내역' }).waitFor(); // 그 화면이 골라져 있다
     await shot('on-map');
     expect(errors).toEqual([]);
   } finally { await browser.close(); await worker.stop(); pages.closeAllConnections(); pages.close(); for (const d of [dir, testsDir]) fs.rmSync(d, { recursive: true, force: true }); }
