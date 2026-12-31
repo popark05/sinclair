@@ -327,6 +327,48 @@ describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
     expect(unreached(r.graph)).toEqual([]);
   });
 
+  /** 처음에는 주제를 고르는 첫 화면, 고른 뒤에는 기사 목록인 첫 화면. 제목과 탭은 같다. 주제 화면에서 팔로우를 바꾸면 목록의 버튼이 달라진다. 탭마다 보던 화면이 남는다 */
+  class Feed extends FastApp {
+    done = false; other = false; tab = 'home';
+    kept: Record<string, string[]> = {};
+    override launch(reset: boolean): void { this.kept = {}; this.tab = 'home'; super.launch(reset); }
+    override nodes(s: string): SemanticNode[] {
+      const tabs = [['home', 'For you'], ['saved', 'Saved'], ['topics', 'Interests']].map(([k, w], i) => button(`tab-${k}`, w!, 640, { rect: { x: i * 120, y: 640, width: 120, height: 60 }, ...(this.tab === k ? { role: 'group', states: { selected: true } } : {}) }));
+      const rows = (words: string[]): SemanticNode[] => words.map((w, i) => button(`r-${w}`, w, 60 + 50 * i, { rect: { x: 16, y: 60 + 50 * i, width: 328, height: 40 } }));
+      const page: Record<string, [string, string[]]> = {
+        home: ['Reader', this.done ? ['Find', ...(this.other ? ['Maps weekly', 'Maps guide', 'Maps videos'] : ['Kotlin weekly', 'Kotlin guide']), 'Kotlin'] : ['Find', 'Pick one', 'Pick two', 'Pick three', 'Pick four', 'Pick five', 'Done']],
+        saved: ['Library', ['Sort']], topics: ['All topics', ['Order', 'Filter']], find: ['Recent', ['Clear']], topic: ['Kotlin', ['Follow']],
+      };
+      return [text('t', page[s]![0], 0), ...rows(page[s]![1]), ...tabs];
+    }
+    override tapped({ ref }: SemanticNode): void {
+      if (ref.startsWith('tab-')) { this.kept[this.tab] = this.stack; this.tab = ref.slice(4); this.stack = this.kept[this.tab] ?? [this.tab]; }
+      else if (ref === 'r-Done') this.done = true; else if (ref === 'r-Follow') this.other = true; else if (ref === 'r-Kotlin') this.stack.push('topic'); else if (ref === 'r-Find') this.stack.push('find');
+    }
+  }
+
+  it('다시 띄운 첫 화면은, 첫 화면으로 본 적 있는 것들 가운데 가장 닮은 것이다', async () => {
+    const app = new Feed(), r = await explore(app, { maxSteps: 40 });
+    const [pick, list] = r.graph.screens.filter((s) => s.title === 'Reader');
+    expect([pick, list].map((s) => s?.actions.some((a) => a.label === 'Kotlin'))).toEqual([false, true]);
+    // 목록이 달라진 채로 다시 띄운다
+    await app.session.restart(app.appId);
+    const again = await explore(app, { maxSteps: 2, resume: r.graph });
+    expect(again.graph.history.filter((e) => 'launch' in e).at(-1)).toMatchObject({ arrived: list!.id });
+    expect(pick!.actions.some((a) => a.label.startsWith('Maps'))).toBe(false);
+  });
+
+  it('미뤄 둔 화면에서 갈 길이 없으면, 앱을 다시 띄우기 전에 거기 남은 뒤로를 해 본다', async () => {
+    /** 옆 화면에서 뒤로 가면 지나온 적 없는 화면이 나와, 지나온 길이 거기서 끊긴다 */
+    class Aside extends FastApp {
+      override go(to: string | null | undefined): void { if (to === 'side') this.stack.push('aisle', 'side'); else super.go(to); }
+    }
+    const dead = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'].map((w): [string, null] => [w, null]);
+    const r = await explore(new Aside({ home: ['Home', [['Hub', 'hub'], ['Other', 'other']]], hub: ['Hub page', [['Jump', 'side'], ...dead]], side: ['Side', [['Copy', null]]], aisle: ['Aisle', [['Print', null]]], other: ['Other page', [['Edit', null], ['Rename', null]]] }), { maxSteps: 14 });
+    expect(titles(r)).toContain('Other page');
+    expect(r.stats.launches).toBe(1);
+  });
+
   it('고르기 단추로 고른 것만 달라진 화면은 같은 화면이다. 누른 것이 아닌 것이 골라졌어도 그 이동을 적지 않는다', async () => {
     /** Compose 의 고르기 행: 고른 행은 누를 수 없어 group 으로 온다. Android 테마에서는 색 고르기가 없다 */
     class Theme extends FastApp {
