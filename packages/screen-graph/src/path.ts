@@ -23,7 +23,9 @@ const covers = (outer: GraphElement, inner: GraphElement): boolean => !!outer.re
  * 이 화면임을 보일 것들: 제목·고정 문구(목록 밖)와 이름이 고정된 조작 대상. 보이는 글자로 확인한다 — testId 로만 보면 문구가 바뀐 것을 놓친다.
  * 글자로 하나가 정해지지 않으면 testId 로, 그것도 안 되면 뺀다(nth 는 자리가 바뀌면 남의 것을 가리킨다)
  */
-export function checksOf(screen: GraphScreen): GraphQuery[] {
+export const checksOf = (screen: GraphScreen): GraphQuery[] => allChecks(screen).slice(0, MAX_CHECKS);
+/** 수를 줄이지 않은 것. 앞의 몇 개로는 페이지와 그 위에 메뉴를 연 화면을 가를 수 없다: 머리글이 같다 */
+function allChecks(screen: GraphScreen): GraphQuery[] {
   const { elements } = screen;
   const tree = flatTree(elements);
   const only = (q: GraphQuery): boolean => locateInTree(tree, q).length === 1;
@@ -54,8 +56,8 @@ export function checksOf(screen: GraphScreen): GraphQuery[] {
   });
   const seen = new Set<string>();
   const unique = picked.filter((p) => { const k = JSON.stringify(p.query); return seen.has(k) ? false : (seen.add(k), true); });
-  // 많으면 제목을 남기고 앞에서부터
-  return unique.sort((a, b) => Number(b.heading) - Number(a.heading) || a.order - b.order).slice(0, MAX_CHECKS).map((p) => p.query);
+  // 많으면 앞에서부터 쓴다. 제목이 먼저다
+  return unique.sort((a, b) => Number(b.heading) - Number(a.heading) || a.order - b.order).map((p) => p.query);
 }
 
 /**
@@ -209,13 +211,17 @@ export interface Places {
 const CONTROL_ROLES: ReadonlySet<string> = new Set(['button', 'link', 'checkbox', 'switch', 'radio', 'tab', 'menuitem', 'option']);
 const same = (s: string): string => s.replace(/\d+/g, '0').trim();
 const ownLabel = (n: SemanticNode): string => (n.name || n.text || '').trim();
+type Rect = NonNullable<SemanticNode['rect']>;
+/** 화면을 절반 넘게 덮은 이름 없는 버튼(메뉴 뒤의 눌러서 닫는 막)은 그 자리의 글자를 이름으로 갖지 않는다 */
+const isBackdrop = (n: { name?: string; text?: string; rect?: Rect }, screen: { width: number; height: number } | undefined): boolean =>
+  !(n.name || n.text || '').trim() && !!n.rect && !!screen && 2 * n.rect.width * n.rect.height > screen.width * screen.height;
 const firstLabel = (n: SemanticNode): string => ownLabel(n) || (n.children ?? []).reduce((found, c) => found || firstLabel(c), '');
 /** 지금 화면에 적힌 글자(버튼·탭 안의 것은 그 버튼의 이름이라 뺀다)와 고른 탭·항목의 이름 */
 function readNow(root: SemanticNode): { words: ReadonlySet<string>; selected: readonly string[] } {
   const words = new Set<string>(), selected: string[] = [];
   const visit = (n: SemanticNode): void => {
     if (n.states?.selected) { const label = same(firstLabel(n)); if (label) selected.push(label); return; }
-    if (CONTROL_ROLES.has(n.role)) return;
+    if (CONTROL_ROLES.has(n.role) && !isBackdrop(n, root.rect)) return;
     if (ownLabel(n)) words.add(ownLabel(n));
     n.children?.forEach(visit);
   };
@@ -223,10 +229,22 @@ function readNow(root: SemanticNode): { words: ReadonlySet<string>; selected: re
   return { words, selected };
 }
 
-/** 기록한 화면에서 버튼·탭 밖에 적힌 글자 */
+/**
+ * 기록한 화면에서 버튼·탭 밖에 적힌 글자. 요소는 트리 순서(부모 먼저)로 기록되므로, 자리가 겹쳐도 버튼보다 앞에 있으면 그 버튼 안의 것이 아니다.
+ * 덮는 막의 것으로 보면 그 화면에는 적힌 글자가 하나도 없는 것이 되어, 뒤에 남은 다른 화면의 제목을 가려내지 못한다
+ */
 function freeWords(s: GraphScreen): Set<string> {
-  const controls = s.elements.filter((e) => CONTROL_ROLES.has(e.role) || e.states?.selected);
-  return new Set(s.elements.filter((e) => !controls.includes(e) && labelOf(e) && !controls.some((c) => covers(c, e))).map(labelOf));
+  const size = s.size ?? s.elements.reduce((m, { rect: r }) => (r ? { width: Math.max(m.width, r.x + r.width), height: Math.max(m.height, r.y + r.height) } : m), { width: 0, height: 0 });
+  const isOwner = (e: GraphElement): boolean => (CONTROL_ROLES.has(e.role) && !isBackdrop(e, size)) || !!e.states?.selected;
+  return new Set(s.elements.filter((e, i) => !isOwner(e) && labelOf(e) && !s.elements.slice(0, i).some((c) => isOwner(c) && covers(c, e))).map(labelOf));
+}
+
+/** 기록할 때와 같이, 그려져 있고 화면 안에 있는 것만 남긴 트리(웹은 문서 전체: 밀면 나온다). 접힌 메뉴는 크기 없이, 또는 화면 밖 자리로 트리에 남기도 한다 */
+function drawnOnly(root: SemanticNode, web: boolean): SemanticNode {
+  const s = root.rect && root.rect.width > 0 && root.rect.height > 0 ? root.rect : undefined;
+  const isSeen = ({ rect: r }: SemanticNode): boolean => !r || (r.width > 0 && r.height > 0 && (web || !s || (r.x < s.x + s.width && r.y < s.y + s.height && r.x + r.width > s.x && r.y + r.height > s.y)));
+  const keep = (n: SemanticNode): SemanticNode[] => { const children = n.children?.flatMap(keep) ?? []; return isSeen(n) ? [children.length ? { ...n, children } : n.children ? { ...n, children: [] } : n] : children; };
+  return { ...root, children: root.children?.flatMap(keep) ?? [] };
 }
 
 /** 처음 봤을 때 골라져 있던 탭·항목(켜 둔 체크박스는 빼고: 그것은 내용이다) */
@@ -255,8 +273,13 @@ function settledLook(graph: ScreenGraph, screen: GraphScreen): GraphScreen {
   return { ...screen, elements: screen.elements.filter((e) => stays.has(e.key) || !before.has(e.key)) };
 }
 
+/** 앞 화면을 덮은 것(메뉴·시트)으로 보려면 그 화면에 없던 것이 이만큼은, 그 가운데 이 몫은 보여야 한다 */
+const MIN_OVERLAY = 3;
+const OVERLAY_SHARE = 0.8;
+
 /**
- * 지금 화면이 기록된 어느 화면인지는 두 가지를 차례로 본다.
+ * 지금 화면이 기록된 어느 화면인지는 차례로 본다.
+ * 0. 한 화면을 다른 화면(메뉴·시트)이 덮었으면 덮은 쪽이다: 뒤의 화면은 제목도 버튼도 트리에 남아 있지만, 그 화면에 없던 것이 여럿 보이면 덮인 것이다
  * 1. 제목이 적혀 있고 같은 탭이 골라져 있는가. 내용은 늘 달라지지만(담아 둔 것이 없는 보관함) 이 둘은 그대로다. 없다고 떨어뜨리지는 않는다: 제목이 내용인 화면도 있다.
  * 2. 화면마다 보여야 할 것(checksOf) 가운데 보이는 수에서 안 보이는 수를 뺀 값. 탭 막대처럼 여러 화면에 있는 버튼 몇 개로는 다른 화면을 그 화면으로 보지 않고,
  *    버튼이 적은 화면이 많은 화면을 이기지도 않는다. 모두 보여야 한다고 하면 켜고 끈 버튼 하나로 실패한다
@@ -266,20 +289,52 @@ export function placesOf(graph: ScreenGraph): Places {
   const written = graph.screens.map((s) => ({ title: s.title, words: freeWords(s) }));
   const telling = (t: string, of: GraphScreen): boolean => t !== '' && !written.some((w) => w.title !== of.title && w.words.has(t));
   const known = graph.screens.filter((s) => !s.loading).map((screen) => ({
-    screen, checks: checksOf(screen), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)),
+    screen, checks: checksOf(screen), all: allChecks(screen), tree: flatTree(screen.elements), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)),
     selections: (screen.selections ?? [screen.elements.filter((e) => e.states?.selected).map(labelOf)]).map((c) => c.map(same).filter(Boolean)).filter((c) => c.length),
   })).filter((k) => k.checks.length > 0);
-  type Score = { screen: GraphScreen; /** 제목이 보인다 */ titled: boolean; sure: number; score: number };
-  const scores = (root: SemanticNode): Score[] => {
-    const now = readNow(root);
-    return known.map(({ screen, checks, titles, selections }) => {
+  type Known = (typeof known)[number];
+  type Score = { of: Known; screen: GraphScreen; /** 제목이 보인다 */ titled: boolean; /** 가르는 제목이나 고른 탭이 다르다 */ denied: boolean; seen: ReadonlySet<GraphQuery>; sure: number; score: number; /** 줄이지 않고 센 값 */ full: number };
+  const scores = (whole: SemanticNode): Score[] => {
+    const root = drawnOnly(whole, graph.app.platform === 'web'), now = readNow(root);
+    const found = new Map<string, boolean>();
+    const isSeen = (q: GraphQuery): boolean => { const k = JSON.stringify(q), v = found.get(k) ?? locateInTree(root, q).length > 0; found.set(k, v); return v; };
+    return known.map((of) => {
+      const { screen, checks, all, titles, selections } = of;
       const titled = titles.some((t) => now.words.has(t));
       const picked = now.selected.length > 0 && selections.some((c) => now.selected.every((s) => c.includes(s)));
-      return { screen, titled, sure: Number(titled) + Number(picked), score: 2 * checks.filter((q) => locateInTree(root, q).length > 0).length - checks.length };
+      const seen = new Set(all.filter(isSeen));
+      return { of, screen, titled, denied: (titles.length > 0 && !titled) || (now.selected.length > 0 && selections.length > 0 && !picked), seen, sure: Number(titled) + Number(picked), score: 2 * checks.filter(isSeen).length - checks.length, full: 2 * seen.size - all.length };
     });
   };
+  /** 화면마다, 다른 화면의 기록에는 없는 확인할 것 */
+  const own = new Map<Known, Map<Known, GraphQuery[]>>();
+  const ownOf = (a: Known, b: Known): GraphQuery[] => {
+    const row = own.get(a) ?? new Map<Known, GraphQuery[]>();
+    own.set(a, row);
+    const found = row.get(b) ?? a.all.filter((q) => !locateInTree(b.tree, q).length);
+    row.set(b, found);
+    return found;
+  };
+  const apart = (a: Score, b: Score): { mine: number; shown: number } => { const mine = ownOf(a.of, b.of); return { mine: mine.length, shown: mine.filter((q) => a.seen.has(q)).length }; };
+  /** top 이 under 를 덮고 있는가 */
+  const overlays = (top: Score, under: Score): boolean => {
+    if (top.denied || top.seen.size < MIN_OVERLAY) return false;
+    const { mine, shown } = apart(top, under);
+    return shown >= MIN_OVERLAY && shown >= OVERLAY_SHARE * mine;
+  };
+  /** 덮었던 것이 닫힌 뒤인가: top 에만 있는 것은 안 보이고, under 의 것은 그대로다 */
+  const closed = (top: Score, under: Score): boolean => {
+    const a = apart(top, under), b = apart(under, top);
+    return a.mine >= MIN_OVERLAY && a.shown <= (1 - OVERLAY_SHARE) * a.mine && b.shown >= OVERLAY_SHARE * b.mine;
+  };
   const near = (s: Score): boolean => s.titled || s.score > 0;
-  const beats = (a: Score, b: Score): boolean => a.sure > b.sure || (a.sure === b.sure && a.score > b.score);
+  const ahead = (a: Score, b: Score): boolean => {
+    if (a.sure !== b.sure) return a.sure > b.sure;
+    const isShut = closed(b, a);
+    return isShut !== closed(a, b) ? isShut : a.score !== b.score ? a.score > b.score : a.full > b.full;
+  };
+  // 서로 덮은 것으로 보이면(둘 다 다 보인다) 제목과 버튼 수로 돌아간다
+  const beats = (a: Score, b: Score): boolean => { const over = overlays(a, b), under = overlays(b, a); return over !== under ? over : ahead(a, b); };
 
   return {
     isAt(root, screen) {

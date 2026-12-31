@@ -120,3 +120,62 @@ describe('같은 버튼을 나눠 가진 화면들(탭 이름이 제목인 앱)'
     expect(r.ok && r.path.steps.map((s) => s.label)).toEqual(['서재', '검색', '모음집', '소설 모음']);
   });
 });
+
+// 실기의 앱 안 웹 페이지에서, 메뉴를 연 화면에 도착했는데 메뉴 뒤의 페이지로 보아 멈췄다: 문서 제목은 메뉴가 덮어도 트리에 남고, 메뉴 화면의 제목은 여러 화면에 같이 있는 '본문으로' 였다
+describe('페이지를 덮는 메뉴(앱 안의 웹)', () => {
+  const FULL = { x: 0, y: 0, width: 400, height: 800 };
+  const row = (i: number) => ({ x: 0, y: 40 + i * 40, width: 400, height: 30 });
+  const page = (title: string): GraphElement => ({ key: `|webview|${title}`, role: 'webview', text: title, rect: FULL, does: ['scroll'] });
+  const skip: GraphElement = { key: '|text|본문으로', role: 'text', text: '본문으로', rect: { x: 0, y: 0, width: 80, height: 20 }, find: { text: '본문으로', exact: true } };
+  const btn = (name: string, i: number, rect = row(i)): GraphElement => ({ key: `|button|${name}`, role: 'button', name, does: ['tap'], rect, find: { role: 'button', name, exact: true } });
+  const some = (names: string[], from = 1): GraphElement[] => names.map((n, i) => btn(n, i + from));
+  const TITLE = '한빛 자전거 새 모델';
+  const back = [page(TITLE), skip, btn('메뉴 열기', 0), ...some(['시승 신청', '모델 보기', '가격표 받기', '매장 찾기'], 12)];
+  const items = some(['전시장', '구매 안내', '오너 안내', '브랜드 이야기', '상담', '자주 묻는 질문']);
+  /** 메뉴를 담은, 누를 수 있는 판이 페이지를 다 덮는다 */
+  const panel: GraphElement = { key: 'menu|button|', role: 'button', testId: 'menu', does: ['tap'], rect: FULL, find: { testId: 'menu' } };
+  const scr = (id: string, title: string, elements: GraphElement[]) => ({ id, title, depth: 1, visits: 1, fingerprints: [id], elements, actions: elements.filter((e) => e.does?.includes('tap')).map((e) => ({ id: `tap:${e.key}`, tool: 'tap' as const, label: e.name ?? 'menu', element: e.key, find: e.find! })), tried: [] });
+  const build = (menu: GraphElement[]): ScreenGraph => ({
+    schema: 'sg-1', app: { platform: 'android', id: 'com.example.bike' }, root: 's1', steps: 3, history: [{ launch: true, reset: false, arrived: 's1' }], moves: [],
+    screens: [scr('s1', '본문으로', [page('한빛'), skip, ...some(['전기 자전거', '도심 자전거', '소식'])]), scr('s2', TITLE, back), scr('s3', '본문으로', menu), scr('s4', '본문으로', [page('모델 비교'), skip, ...some(['산악', '도로', '접이식', '비교하기'])])],
+  });
+  // 실기의 모양: 메뉴 화면의 기록에 뒤 페이지의 것이 모두 들어 있고, 이름 없는 버튼(막)이 페이지를 다 덮으며, 앞의 열 개는 두 화면이 같다
+  const head = some(['새 소식', '모델', '구매', '이벤트', '고객 지원', '회사 소개', '채용', '약관', '문의', '사이트 맵'], 1);
+  const long = [page('한빛'), { ...skip }, { key: `|heading|${TITLE}`, role: 'text', text: TITLE, rect: row(11), find: { text: TITLE, exact: true } }, btn('메뉴 열기', 0), ...head];
+  const backdrop: GraphElement = { key: '|button|', role: 'button', does: ['tap'], rect: { ...FULL, y: 20, height: 780 } };
+  const live = (elements: GraphElement[]): SemanticNode => ({ ref: 'r', role: 'root', rect: FULL, children: flatTree(elements).children!.map((n, i) => ({ ...n, rect: elements[i]!.rect! })) });
+  const at = (g: ScreenGraph, root: SemanticNode) => { const p = placesOf(g); return [p.nearest(root)?.id, ...g.screens.filter((s) => p.isAt(root, s.id)).map((s) => s.id)]; };
+  const open = [...back.slice(0, 3), panel, ...items];
+
+  it('메뉴 화면의 기록에 뒤 페이지가 통째로 들어 있어도, 열려 있으면 메뉴 화면만, 닫혀 있으면 뒤 페이지만 맞다', () => {
+    const over = [long[0]!, backdrop, ...long.slice(1), ...items];
+    const g = build(over);
+    g.screens[1] = scr('s2', TITLE, long);
+    g.screens[3] = scr('s4', '본문으로', [page('한빛'), backdrop, skip, btn('메뉴 열기', 0), ...head.slice(0, 5), { ...long[2]! }, ...some(['산악', '도로', '접이식', '비교하기'], 14)]);
+    expect(at(g, live(over))).toEqual(['s3', 's3']);
+    expect(at(g, live(long))).toEqual(['s2', 's2']);
+    // 앞의 열 개 가운데 하나가 달라졌거나 불러오는 중이어도
+    for (const e of [...head, ...items]) expect(at(g, live(over.filter((x) => x.key !== e.key))), e.key).toEqual(['s3', 's3']);
+    for (const e of head) expect(at(g, live(long.filter((x) => x.key !== e.key))), e.key).toEqual(['s2', 's2']);
+    // 막이 페이지를 감싼 트리로 와도 제목을 읽는다
+    const wrapped = live(over);
+    wrapped.children = [{ ...wrapped.children![1]!, children: wrapped.children!.filter((_, i) => i !== 1) }];
+    expect(at(g, wrapped)).toEqual(['s3', 's3']);
+  });
+
+  it.each([
+    ['판이 문서 제목의 자리까지 덮는다', open],
+    ['문서 제목이 메뉴 화면의 기록에는 없다', [skip, btn('메뉴 열기', 0), ...items]],
+  ])('메뉴를 연 화면은 메뉴 화면이고 뒤의 페이지가 아니다: %s', (_, menu) => {
+    const g = build(menu);
+    expect(at(g, live(open))).toEqual(['s3', 's3']);
+    // 메뉴 아래로 뒤 페이지의 버튼이 조금 보여도 그렇다
+    expect(at(g, live([...open, ...back.slice(3, 5)]))).toEqual(['s3', 's3']);
+    // 메뉴의 버튼 하나가 달라져도 그렇다
+    expect(at(g, live(open.filter((e) => e.name !== '상담')))).toEqual(['s3', 's3']);
+    // 메뉴를 닫으면 뒤의 페이지다. 화면 밖이나 크기 없이 트리에 남은 메뉴는 열린 것이 아니다
+    expect(at(g, live(back))).toEqual(['s2', 's2']);
+    expect(at(g, live([...back, ...items.map((e) => ({ ...e, rect: { ...e.rect!, x: -400 } }))]))).toEqual(['s2', 's2']);
+    expect(at(g, live([...back, ...items.map((e) => ({ ...e, rect: { ...e.rect!, height: 0 } }))]))).toEqual(['s2', 's2']);
+  });
+});
