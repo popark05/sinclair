@@ -69,6 +69,31 @@ describe('보이는 이름', () => {
     expect(names(graphOf(screen('s1', '홈'), ['s1', '설정', set('s2')], ['s2', '밝기', set('s3')], ['s2', '소리', set('s4')]))).toEqual(['홈', '설정 | 홈에서', '설정 | ‘밝기’에서', '설정 | ‘소리’에서']);
   });
 
+  it('맞는 제목은 지킨다: 눌리는 큰 칸이 화면이나 알림창을 통째로 덮어도, 문장이어도, 가운데에 있어도, 몇 화면이 함께 써도', () => {
+    // 안드로이드의 알림창과 앱 안 웹: 이름 없는 큰 칸이 눌리는 것으로 나오고, 첫 글자를 이름으로 빌린다
+    const cover = (name: string, y = 0, height = 800): GraphElement => ({ key: `cover${y}`, role: 'button', name, does: ['tap'], rect: { x: 0, y, width: 400, height } });
+    const inside = (id: string, title: string, y: number, ...more: GraphElement[]) => screen(id, title, { elements: [cover(title), text(title, y), text('자세한 안내 글', y + 40), text('도움말 번호', y + 80), ...more], actions: [{ ...tap(title), element: 'cover0' }] });
+    const g = graphOf(screen('s1', '홈'),
+      ['s1', '삭제', inside('s2', '예약을 지울까요?', 312)], ['s1', '새로 고침', inside('s3', '연결할 수 없습니다.', 368)], ['s1', '약관', inside('s4', '회사 소개', 88)], ['s1', '나라', inside('s5', '지역 고르기', 320)],
+      // 알림창만 한 칸
+      ['s1', '전화', screen('s6', '전화를 걸까요', { elements: [cover('전화를 걸까요', 300, 200), text('전화를 걸까요', 330), text('상담은 9시부터', 370), text('요금이 들 수 있음', 400)] })],
+      // 다섯 화면이 같은 알림창 위에 이름만 다르다
+      ...['a', 'b', 'c', 'd'].map((id): [string, string, GraphScreen] => ['s1', `열기 ${id}`, screen(id, `${id} 안내`, { elements: [text(`${id} 안내`, 100), text('알림 받기', 368)] })]), ['s1', '종', screen('s7', '알림 받기', { elements: [text('알림 받기', 368)] })]);
+    const many = { ...g, screens: [...g.screens, ...Array.from({ length: 20 }, (_, i) => screen(`x${i}`, `다른 화면 ${i}`))] };
+    expect(names(many).slice(1, 6)).toEqual(['예약을 지울까요?', '연결할 수 없습니다.', '회사 소개', '지역 고르기', '전화를 걸까요']);
+    expect(shownNames(many).get('s7')!.name).toBe('알림 받기');
+    // 뜻 없는 제목을 바꿀 때도 큰 칸 안의 글자를 쓴다
+    expect(names(graphOf(screen('s1', '홈'), ['s1', '확인', screen('s2', '45%', { elements: [cover('45%'), text('45%', 20), text('내려받는 중', 60), text('잠시 기다리기', 90)], actions: [{ ...tap('45%'), element: 'cover0' }] })]))).toEqual(['홈', '내려받는 중']);
+  });
+
+  it('역할 이름만 있는 버튼은 이름으로 쓰지 않고, 제목이 의심스러워도 바꿀 것이 마땅치 않으면 그대로 둔다', () => {
+    expect(['combobox', 'textbox', 'Slider', 'webview', 'menuitem', 'progressbar'].filter((t) => !saysNothing(t))).toEqual([]);
+    const low = (id: string) => screen(id, '이용 약관', { elements: [text('이용 약관', 730)] });
+    expect(names(graphOf(screen('s1', '홈'), ['s1', 'combobox', low('s2')]))).toEqual(['홈', '이용 약관']);
+    expect(names(graphOf(screen('s1', '홈'), ['s1', 'Confirm', low('s2')]))).toEqual(['홈', '이용 약관']);
+    expect(names(graphOf(screen('s1', '홈'), ['s1', '지도', low('s2')]))).toEqual(['홈', '지도']);
+  });
+
   it('무엇이 열리는지 말하지 않는 버튼으로 왔으면 그 버튼을 누른 뒤라고, 버튼도 모르면 앞 화면 다음이라고 한다', () => {
     const g = graphOf(screen('s1', '홈'), ['s1', '확인', screen('s2', '45%')], ['s1', 'button', screen('s3', 'button')]);
     expect(names(g)).toEqual(['홈', '‘확인’ 누른 뒤', '홈 다음 화면']);
