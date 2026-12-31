@@ -13,7 +13,7 @@ const UDID = '00008020-000000000000002E';
 
 /** 기기 안 러너 흉내: 실행기가 띄워야(토큰을 받아야) 답한다 */
 function fakeRunner() {
-  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, oldApp: false, alert: undefined as unknown, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
+  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, oldApp: false, alert: undefined as unknown, /** 키보드 포커스를 받은 칸이 없다 */ noFocus: false, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
   const tree = { type: 'Application', frame: { x: 0, y: 0, width: 414, height: 896 }, enabled: true, selected: false, children: [{ type: 'Button', label: '설정', identifier: 'settings', frame: { x: 10, y: 10, width: 100, height: 44 }, enabled: true, selected: false, children: [] }] };
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -31,6 +31,8 @@ function fakeRunner() {
         return send(200, { bundleId: state.foreground });
       }
       if (req.url === '/action' && state.alert && ['type', 'key'].includes((body as { action: string }).action)) return send(409, { error: '시스템 알림창이 떠 있음' });
+      // 실제 러너의 답(실기 iOS 27). 뒤에 화면 트리가 길게 붙는다
+      if (req.url === '/action' && state.noFocus && ['type', 'key'].includes((body as { action: string }).action)) return send(400, { error: `Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: ${'x'.repeat(500)}` });
       if (req.url === '/action') { state.actions.push(body); return send(200, { ok: true }); }
       if (req.url === '/url') { state.urls.push((body as { url: string }).url); return send(state.urlStatus, state.urlStatus === 200 ? { ok: true } : { error: '열 앱이 없음' }); }
       if (req.url === '/app' && (body as { action: string }).action === 'reset-permission' && state.oldApp) return send(400, { error: '모르는 app action: reset-permission' });
@@ -98,6 +100,18 @@ describe('createIosBackend', () => {
     await expect(backend.text(UDID, 'qa')).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
     await expect(backend.keys(UDID, ['KEYCODE_ENTER'])).rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/시스템 알림창/) });
     expect(runner.state.actions).toEqual([]);
+  });
+
+  it('탭해도 키보드 포커스가 가지 않는 글(고칠 수 없는 TextView)에 하는 입력은 기기 고장이 아니라 거절이다: 화면 트리로는 입력칸과 가를 수 없다', async () => {
+    const { backend, runner } = await setup();
+    runner.state.noFocus = true;
+    const refused = { code: -32602, message: expect.stringMatching(/입력할 수 있는 칸이 아님/) };
+    await expect(backend.text(UDID, 'qa')).rejects.toMatchObject(refused);
+    await expect(backend.keys(UDID, ['KEYCODE_MOVE_END', 'KEYCODE_DEL'])).rejects.toMatchObject(refused);
+    // 다른 400 은 그대로 기기 오류다
+    runner.state.noFocus = false;
+    await backend.text(UDID, 'qa');
+    expect(runner.state.actions).toEqual([{ action: 'type', text: 'qa' }]);
   });
 
   it('권한은 ask 만 되돌리고, 못 하는 것이 하나라도 있으면 아무것도 바꾸지 않는다. 데이터는 지울 수 없다', async () => {

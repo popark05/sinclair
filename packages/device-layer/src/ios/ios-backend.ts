@@ -283,11 +283,17 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     }
   };
 
-  /** 글자·키 입력. 시스템 알림창이 떠 있으면 러너가 409 로 거부한다: 그대로 입력하면 XCUITest 가 알림창의 버튼을 스스로 누른다. 기기 고장이 아니다 */
+  /**
+   * 글자·키 입력. 기기 고장이 아닌 거절 둘을 invalidParams 로 알린다.
+   * 시스템 알림창이 떠 있으면 러너가 409 로 거부한다: 그대로 입력하면 XCUITest 가 알림창의 버튼을 스스로 누른다.
+   * 키보드 포커스를 받은 칸이 없으면 XCUITest 가 실패한다: 고칠 수 없는 글도 TextView 라 트리에는 입력칸으로 온다(Apple 의 팁 앱, 실기 iOS 27)
+   */
   const typing = async (udid: string, call: (r: IosRunnerClient) => Promise<void>): Promise<void> => {
     const r = await runner(udid);
     try { await call(r); } catch (err) {
-      if (/HTTP 409/.test(err instanceof Error ? err.message : '')) throw new RpcError(RPC_ERRORS.invalidParams, '시스템 알림창이 앱을 가려 입력하지 않음 — 알림창을 먼저 치워야 한다');
+      const why = err instanceof Error ? err.message : '';
+      if (/HTTP 409/.test(why)) throw new RpcError(RPC_ERRORS.invalidParams, '시스템 알림창이 앱을 가려 입력하지 않음 — 알림창을 먼저 치워야 한다');
+      if (/HTTP 400.*has keyboard focus/s.test(why)) throw new RpcError(RPC_ERRORS.invalidParams, '키보드 포커스가 가지 않음 — 입력할 수 있는 칸이 아님(읽기만 하는 글일 수 있다)');
       throw err;
     }
   };

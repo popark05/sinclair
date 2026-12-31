@@ -827,6 +827,40 @@ describe('입력과 창', () => {
     expect(last).toBeGreaterThan(1);
   });
 
+  it('iOS 의 고칠 수 없는 글은 입력칸으로 보인다: 거절당해도 멈추지 않고 이어 가고, 그 뒤에 찾은 화면의 같은 글에는 입력하지 않는다. 빈 칸에는 계속 입력한다', async () => {
+    const { EngineError } = await import('@sinclair/protocol');
+    const box = (ref: string, y: number, extra: Partial<SemanticNode>): SemanticNode => ({ ref, role: 'textbox', rect: { x: 16, y, width: 328, height: 120 }, ...extra });
+    class Guide extends ButtonApp {
+      typed: string[] = [];
+      constructor() {
+        super({
+          home: ['Guide', [['Camera', 'camera'], ['Maps', 'maps'], ['Search tips', 'search']]],
+          camera: ['Camera', [['Take a photo', 'photo'], ['Record a video', null]]], photo: ['Take a photo', [['Use the flash', null]]],
+          maps: ['Maps', [['Find a place', null], ['Offline areas', null], ['Transit', null]]],
+          search: ['Search tips', [['Recent', null], ['Popular', null]]],
+        });
+      }
+      override nodes(screen: string): SemanticNode[] {
+        const about: Record<string, string> = { camera: 'Open the camera and hold it still.', photo: 'Press the shutter once.', maps: 'Type where you want to go.' };
+        return [...super.nodes(screen), ...(about[screen] ? [box('about', 500, { value: about[screen] })] : []), ...(screen === 'search' ? [box('query', 500, {})] : [])];
+      }
+      override async perform(...[ref, action, arg]: Parameters<StackApp['perform']>): Promise<void> {
+        if (ref === 'about') { this.typed.push(this.at!); throw new EngineError('not-actionable', '입력할 수 있는 칸이 아님'); }
+        if (ref === 'query' && action === 'type') { this.typed.push(this.at!); return; }
+        await super.perform(ref, action, arg);
+      }
+    }
+    const engine = new Guide();
+    const r = await explore(engine, { platform: 'ios' });
+    expect(r.endedBy).toBe('done');
+    expect(titles(r).sort()).toEqual(['Camera', 'Guide', 'Maps', 'Search tips', 'Take a photo']);
+    expect(engine.typed).toContain('photo');
+    expect(engine.typed).not.toContain('maps');
+    expect(engine.typed).toContain('search');
+    expect(parseScreenGraph(r.graph).ok).toBe(true);
+    expect(JSON.stringify(r.graph)).not.toContain('shutter');
+  });
+
   it('새 화면의 그림은 한 장씩, 멈추라고 하면 하던 조작까지만', async () => {
     const shots: string[] = [];
     const stop = new AbortController();

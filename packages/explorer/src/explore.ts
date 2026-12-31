@@ -19,7 +19,7 @@ import { avoidsLabel, BACK, candidates, recorded, withFind, type AppSettings } f
 import { errorDialog, errorNotice, FaultReader, liveLogs, permissionButton, type LogSource, hideTokens, looksEmpty, looksPlain, sameError, type Fault } from './problems.ts';
 import { hideTyped, withoutTyped, type Did, type SessionWalk } from './session-watch.ts';
 import { pair, remember, whyNotResume, type Memory } from './resume.ts';
-import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, opensByName, repicked, samePage, sameScreenOtherState, tabOf, viewOf, type SeenElement, type View } from './view.ts';
+import { kindOfKey, grew, leavesTitle, leftOf, likeness, onlyTabMoved, opensByName, repicked, samePage, sameScreenOtherState, signatureOf, tabOf, viewOf, type SeenElement, type View } from './view.ts';
 
 const MAX_ACTIONS_PER_SCREEN = 40;
 /** 한 화면에서 잇따라 새것을 못 찾은 조작이 이만큼이면 미뤄 둔다 */
@@ -171,6 +171,8 @@ class Explorer {
   /** 화면 → 잇따라 새것을 못 찾은 조작 수 */
   private readonly streak = new Map<string, number>();
   private readonly unreliable: Memory['unreliable'];
+  /** 입력을 거절하고 담긴 글도 그대로인 칸의 모양: 고칠 수 없는 글이다(iOS 의 TextView). 다른 화면의 글이 담긴 같은 모양에는 입력하지 않는다 */
+  private readonly readOnly = new Set<string>();
   /** 앞 화면 앱을 알려 주는 엔진에서, 우리 앱으로 확인된 적이 있는가 */
   private appKnown = false;
   /** 닫아도 떠 있다고 하는 키보드는 다시 닫지 않는다(뒤로 버튼이라 화면을 떠난다) */
@@ -411,6 +413,10 @@ class Explorer {
       this.startedAt = previousAt;
       const now = await this.cameLate(current, previous);
       this.loose = false;
+      if (action.tool === 'type') {
+        const [was, is] = [before, this.view].map((v) => v?.elements.find((e) => e.key === action.element));
+        if (was?.node.value && was.node.value === is?.node.value) this.readOnly.add(signatureOf(was));
+      }
       return now;
     }
     const changed = this.seen?.changed, at = Date.now();
@@ -919,7 +925,7 @@ class Explorer {
     // 볼 때마다 내용이 다를 수 있다(민 목록): 처음 보는 조작을 더한다
     const known = new Set(screen.actions.map((a) => a.id));
     let more = false;
-    for (const a of candidates(view, this.o.settings)) {
+    for (const a of candidates(view, this.o.settings, this.readOnly)) {
       if (known.has(a.id) || screen.actions.length >= MAX_ACTIONS_PER_SCREEN) continue;
       screen.actions.push(withFind(view, a));
       more = true;
