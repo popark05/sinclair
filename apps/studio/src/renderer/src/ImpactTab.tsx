@@ -27,6 +27,8 @@ import { liveOf, useTestRun } from './useTestRun.ts';
 const styles: Record<string, CSSProperties> = {
   page: { height: '100%', overflow: 'auto' },
   grow: { minWidth: 0 },
+  /** 버튼은 줄이지 않는다: 창이 좁으면 옆의 글이 줄을 바꾼다. 줄이면 버튼의 글자가 잘린다 */
+  keep: { flexShrink: 0 },
   wide: { width: '100%', maxWidth: 'calc(var(--spacing-10) * 24)' },
 };
 /** 까닭과 파일을 이만큼만 펼친다: 앱 모듈의 변경은 수백 개가 되기도 한다 */
@@ -155,9 +157,9 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
           </Stack>
         }
         endContent={
-          <Stack direction="horizontal" gap={2} vAlign="center">
+          <Stack direction="horizontal" gap={2} vAlign="center" style={styles.keep}>
             {outcome ? <><OutcomeIcon outcome={outcome} /><Text type="supporting" color="secondary">{said}</Text></> : null}
-            <Button label={`${name}: 화면 흐름에서 보기`} size="sm" variant="ghost" onClick={() => onShowOnMap(view!.graphId, id)}>화면 흐름에서 보기</Button>
+            <Button label={`${name}: 화면 흐름에서 보기`} style={styles.keep} size="sm" variant="ghost" onClick={() => onShowOnMap(view!.graphId, id)}>화면 흐름에서 보기</Button>
           </Stack>
         } />
     );
@@ -179,7 +181,7 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
               <Text type="label">앱 코드</Text>
               <Text type="supporting" color="secondary" wordBreak="break-word" aria-label="앱 저장소">{repo === undefined ? '읽고 있어요' : repo === null ? '앱의 git 저장소 폴더를 한 번만 골라 주세요. 읽기만 하고 고치지 않아요' : `${repo.dir} · 지금 ${repo.branch ?? '커밋'}: ${repo.head.subject} (${whenText(repo.head.at)})`}</Text>
             </StackItem>
-            <Button label={repo ? '다른 폴더' : '폴더 고르기'} size="sm" variant={repo === null ? 'primary' : 'secondary'} isDisabled={repo === undefined || running || isAnalyzing} onClick={() => void chooseRepo()} />
+            <Button label={repo ? '다른 폴더' : '폴더 고르기'} style={styles.keep} size="sm" variant={repo === null ? 'primary' : 'secondary'} isDisabled={repo === undefined || running || isAnalyzing} onClick={() => void chooseRepo()} />
           </Stack>
         )}
         {repo ? (
@@ -200,11 +202,11 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
           {view.impact.wholeApp.length ? <Banner status="warning" title="빌드 설정이 바뀌어 모든 화면을 확인해요" description={view.impact.wholeApp.slice(0, 5).join(', ')} /> : null}
           {view.check.length && api.testRun ? (
             <Stack direction="vertical" gap={1}>
-              <Stack direction="horizontal" gap={2} vAlign="center">
-                {running ? <Button label="중지" size="sm" variant="destructive" onClick={() => void run.stop()} /> : <Button label={`고른 화면 ${toRun.length}개 테스트`} size="sm" variant="primary" isDisabled={!!cannotRun} onClick={() => void start()} />}
-                <StackItem size="fill" style={styles.grow}><Text role="status" aria-label="테스트 상태" type="supporting" color="secondary">{running || done ? `${statusText(run.state)}${done?.summary.failed ? '. 실패한 화면은 문구나 버튼, 가는 길이 달라진 곳이에요' : ''}` : cannotRun || `${deviceLabel || '고른 기기'}에서 화면마다 앱을 다시 켜고 버튼을 눌러 찾아가요. 앱 데이터는 지우지 않아요`}</Text></StackItem>
-                {done?.traceDir && run.state.runId ? <Button label="트레이스 보기" size="sm" variant="secondary" onClick={() => onOpenTrace(run.state.runId!)} /> : null}
+              <Stack direction="horizontal" gap={2} vAlign="center" wrap="wrap">
+                {running ? <Button label="중지" style={styles.keep} size="sm" variant="destructive" onClick={() => void run.stop()} /> : <Button label={`고른 화면 ${toRun.length}개 테스트`} style={styles.keep} size="sm" variant="primary" isDisabled={!!cannotRun} onClick={() => void start()} />}
+                {done?.traceDir && run.state.runId ? <Button label="트레이스 보기" style={styles.keep} size="sm" variant="secondary" onClick={() => onOpenTrace(run.state.runId!)} /> : null}
               </Stack>
+              <Text role="status" aria-label="테스트 상태" type="supporting" color="secondary">{running || done ? `${statusText(run.state)}${done?.summary.failed ? '. 실패한 화면은 문구나 버튼, 가는 길이 달라진 곳이에요' : ''}` : cannotRun || `${deviceLabel || '고른 기기'}에서 화면마다 앱을 다시 켜고 버튼을 눌러 찾아가요. 앱 데이터는 지우지 않아요`}</Text>
               {run.state.error ? <ProblemBanner problem={{ title: '테스트를 실행하지 못했어요', error: run.state.error }} onOpenSettings={onOpenSettings} /> : null}
             </Stack>
           ) : null}

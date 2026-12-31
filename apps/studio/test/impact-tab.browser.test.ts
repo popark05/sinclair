@@ -11,6 +11,7 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
 import { findBrowser, launchBrowser } from '@sinclair/engine-web';
+import { readScreenGraph } from '@sinclair/screen-graph';
 import { createGraphReader } from '../src/worker/graph-reader.ts';
 import { writeScreenTests } from '../src/worker/impact.ts';
 import { createWorkerHost } from '../src/main/worker-host.ts';
@@ -40,6 +41,24 @@ const API = `(() => {
     },
   };
 })()`;
+
+/** 글자가 다 보이지 않는 버튼들: 글자의 폭이 버튼이나 그 안의 넘치면 감추는 칸보다 넓거나, 창 밖으로 나갔다. 말줄임표가 붙어도 글자의 폭은 그대로 재어진다 */
+const CUT = `() => [...document.querySelectorAll('section[aria-label="변경 영향"] button')].filter((b) => b.offsetParent && b.textContent.trim()).flatMap((b) => {
+  const range = document.createRange(), out = [], walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+    if (!t.data.trim()) continue;
+    range.selectNodeContents(t);
+    const r = range.getBoundingClientRect();
+    if (r.left < -1 || r.right > innerWidth + 1) out.push(t.data);
+    for (let e = t.parentElement; e; e = e === b ? null : e.parentElement) {
+      const c = e.getBoundingClientRect();
+      if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' || (e === b || getComputedStyle(e).overflowX !== 'visible') && (r.left < c.left - 1 || r.right > c.right + 1)) { out.push(t.data); break; }
+    }
+  }
+  return out;
+})`;
+/** Studio 가 허락하는 가장 좁은 창(960)부터 */
+const WIDTHS = [960, 1100, 1440];
 
 it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면을 보고, 그 화면의 테스트만 돌린다', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-studio-impact-')), dist = path.join(dir, 'dist'), graphsDir = path.join(dir, 'graphs'), repo = path.join(dir, 'shop-app');
@@ -94,18 +113,32 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     await page.goto(`http://127.0.0.1:${(pages.address() as AddressInfo).port}/`);
     const shot = async (what: string): Promise<void> => { if (keep) { fs.mkdirSync(keep, { recursive: true }); await page.screenshot({ path: path.join(keep, `impact-${what}.png`) }); } };
     const button = (name: string | RegExp) => page.getByRole('button', { name });
+    /** 어느 창 너비에서도 버튼의 글자가 다 보인다 */
+    const whole = async (what: string): Promise<void> => {
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        await new Promise((r) => setTimeout(r, 300));
+        await shot(`${what}-${width}`);
+        expect(await page.evaluate(`(${CUT})()`), `${what}, 창 너비 ${width}: 잘린 버튼`).toEqual([]);
+        expect(await overflow(), `${what}, 창 너비 ${width}: 옆으로 넘침`).toBeLessThanOrEqual(0);
+      }
+    };
     const overflow = async (): Promise<number> => await page.evaluate('document.documentElement.scrollWidth - innerWidth') as number;
 
     await page.getByText('변경 영향', { exact: true }).first().click();
     await button('폴더 고르기').waitFor();
-    await shot('start');
+    await whole('start');
     await button('폴더 고르기').click();
     await button('확인할 화면 고르기').waitFor();
-    await shot('repo');
+    await whole('repo');
+    // 재는 것이 잘린 버튼을 알아보는지: 하나를 억지로 좁혀 본다
+    await page.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === '다른 폴더'); b.style.width = '40px'; })()`);
+    expect(await page.evaluate(`(${CUT})()`)).toEqual(['다른 폴더']);
+    await page.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === '다른 폴더'); b.style.width = ''; })()`);
     await button('확인할 화면 고르기').click();
     const found = page.getByRole('region', { name: '확인할 화면' });
     await found.waitFor();
-    await shot('screens');
+    await whole('screens');
     expect(await found.getByRole('heading', { level: 2 }).textContent()).toBe('파일 3개가 바뀌었어요. 확인할 화면은 2개예요');
     const rows = found.getByRole('list', { name: '꼭 볼 화면' });
     expect(await rows.getByRole('checkbox').count()).toBe(2);
@@ -114,9 +147,22 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     await button('고른 화면 2개 테스트').click();
     const status = page.getByRole('status', { name: '테스트 상태' });
     await expect.poll(() => status.textContent(), { timeout: 60_000 }).toMatch(/^끝났어요: 통과 1 · 실패 1/);
-    await shot('tested');
+    await whole('tested');
     expect(await rows.textContent()).toMatch(/실패.*통과/s); // 깊은 화면(주문 내역)이 먼저다
     expect(fs.readdirSync(path.join(testsDir, 'screens/g1'))).toHaveLength(2);
+
+    // 화면이 두 자리 수일 때: 주문 내역 화면이 열둘 더 있는 흐름으로 다시 고른다. 앞의 결과(트레이스 보기)와 나란히 있다
+    const read = readScreenGraph(shopGraphText());
+    if (!read.ok) throw new Error(read.errors.join());
+    const g = read.value, like = g.screens.find((s) => s.title === '주문 내역')!, more = Array.from({ length: 12 }, (_, i) => ({ ...like, id: `s${50 + i}` }));
+    fs.writeFileSync(path.join(graphsDir, 'g1/graph.json'), JSON.stringify({ ...g, screens: [...g.screens, ...more], moves: [...g.moves, ...more.flatMap((s) => g.moves.filter((m) => m.to === like.id).map((m) => ({ ...m, to: s.id })))] }));
+    await button('확인할 화면 고르기').click();
+    await button('고른 화면 14개 테스트').waitFor();
+    await button('트레이스 보기').waitFor();
+    await whole('many');
+    fs.writeFileSync(path.join(graphsDir, 'g1/graph.json'), shopGraphText());
+    await button('확인할 화면 고르기').click();
+    await button('고른 화면 2개 테스트').waitFor();
 
     await page.setViewportSize({ width: 960, height: 640 });
     expect(await overflow()).toBeLessThanOrEqual(0);
