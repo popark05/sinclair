@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 지도(ScreenMap)와 그 계산: 처음 간 길로 놓기, 겹치지 않음, 약한 곳, 카드·작은 네모·순서의 세 모습과 누르기.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { OUTSIDE_APP, type ScreenGraph } from '@sinclair/protocol';
 import { cameBy, crashNode, firstPath, isBigMap, leftOn, nodeOfProblem, problemOf, ScreenMap, weakSpots, type TestState } from '../src/index.ts';
 import { firstMoves, placeScreens, type Place } from '../src/screen-graph/map-layout.ts';
@@ -202,6 +202,22 @@ describe('ScreenMap', () => {
     expect(one.getAttribute('aria-label')).toContain('테스트가 실패했어요');
     zoom('축소', 12);
     expect(count()).toEqual([30, 0, 0]);
+  });
+
+  it('크게 확대하고 멈추면 보이는 카드의 그림만 원본으로 바뀌고, 줄이면 작은 그림으로 돌아온다', async () => {
+    const room = [vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000), vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(700)];
+    try {
+      const { container } = show({ imageUrl: (s) => `blob:small-${s.id}`, sharpUrl: (s) => `blob:sharp-${s.id}`, selected: graph.root });
+      const sharp = () => [...container.querySelectorAll<HTMLImageElement>('.sm-card img')].filter((i) => i.src.startsWith('blob:sharp-')).map((i) => i.src.slice('blob:sharp-'.length));
+      const zoom = (name: string, n: number) => { for (let i = 0; i < n; i++) fireEvent.click(screen.getByRole('button', { name })); };
+      expect(sharp()).toEqual([]);
+      zoom('확대', 14);
+      expect(sharp()).toEqual([]); // 움직이는 동안은 바꾸지 않는다
+      await waitFor(() => expect(sharp()).toContain(graph.root));
+      expect(sharp().length).toBeLessThan(graph.screens.length);
+      zoom('축소', 6);
+      await waitFor(() => expect(sharp()).toEqual([]));
+    } finally { for (const r of room) r.mockRestore(); }
   });
 
   it('화면을 고르면 시작 화면부터 온 길이 이어지고, 나머지는 흐려진다', () => {

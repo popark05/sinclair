@@ -58,7 +58,7 @@ export interface MapTabProps {
 export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse, isDeviceBusy, onExploreBusy, onExploreActivity, onOpenSettings, onOpenTrace, results, openRequest, session, isSessionRunning }: MapTabProps) {
   const maps = useMaps(api, active), { open, items } = maps, graph = open?.graph;
   const { state, start: startExploring, stop } = useExploration(api);
-  const urls = useShots(api, open);
+  const { urls, small } = useShots(api, open);
   const [base, setBase] = useState<Base>(api.graphs ? 'home' : 'session');
   /** 고른 자리: 화면 id 나 오류(`!번째`) */
   const [selected, setSelected] = useState<string>();
@@ -163,7 +163,8 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
   const fresh = useMemo(() => (base !== 'explore' || before.isNew || !graph ? undefined : new Set(graph.screens.filter((s) => !before.ids.has(s.id)).map((s) => s.id))), [base, before, graph]);
   // 고른 화면에 막 도착했으면 거기가 지금 자리다. 가는 중에는 자리를 모른다
   const last = !state.running || state.going ? undefined : !state.steps && before.only ? { arrived: before.only } : graph?.history.at(-1);
-  const imageUrl = useCallback((s: GraphScreen) => urls[s.id], [urls]);
+  const imageUrl = useCallback((s: GraphScreen) => small[s.id], [small]);
+  const sharpUrl = useCallback((s: GraphScreen) => urls[s.id], [urls]);
   const showFlow = (node: string): void => { setFlow(node); select(node); };
   const pickProblem = (i: number): void => select(crashNode(i));
   const loadLog = useCallback((): Promise<string | null> => (open && log !== undefined ? api.graphs!.log(open.handle, log) : Promise.resolve(null)), [api, open?.id, log]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -268,7 +269,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
               {graph && (maps.listed || open) ? (
                 // 지도가 바뀌면 처음부터 다시 맞춘다. 자라는 동안은 그대로 둔다
                 <ContextMenu label="화면 흐름 메뉴" size="sm" className="studio-map-menu" menuWidth={240} items={menuItems()} onContextMenu={openMenu} onKeyDown={menuKey} data-map-menu="">
-                <ScreenMap key={open.id || open.handle} fitRef={fitRef} graph={graph} imageUrl={imageUrl} selected={problem === undefined ? selected : nodeOfProblem(graph, problem)} onSelect={select} onSelectProblem={pickProblem} weak={weak}
+                <ScreenMap key={open.id || open.handle} fitRef={fitRef} graph={graph} imageUrl={imageUrl} sharpUrl={sharpUrl} selected={problem === undefined ? selected : nodeOfProblem(graph, problem)} onSelect={select} onSelectProblem={pickProblem} weak={weak}
                   {...(last && 'arrived' in last && last.arrived ? { here: last.arrived } : {})} {...(fresh ? { fresh } : {})} {...(flowing ? { flow: flowing.steps } : {})} />
                 </ContextMenu>
               ) : nothing}

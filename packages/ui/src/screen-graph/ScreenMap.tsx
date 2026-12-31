@@ -16,6 +16,8 @@ export interface FlowStep { node: string; acts: Array<{ label: string; /** 기�
 export interface ScreenMapProps {
   graph: ScreenGraph;
   imageUrl(screen: GraphScreen): string | undefined;
+  /** imageUrl 이 줄인 그림이면, 크게 확대했을 때 보이는 카드에 쓸 원본 */
+  sharpUrl?(screen: GraphScreen): string | undefined;
   /** 고른 자리: 화면 id 나 앱이 꺼진 곳 */
   selected?: string | undefined;
   onSelect(node: string | undefined): void;
@@ -47,6 +49,8 @@ const NEAR = 0.3;
 const MIN_CARDS = 0.34;
 /** 접힌 네모가 펼쳐지기 시작하는 배율과 다 펼쳐진 배율 */
 const UNFOLD = [0.5, 0.72] as const;
+/** 이보다 크게 보면 원본 그림을 쓴다: 줄인 그림(폭 480)이 2배 화면에서 또렷한 한계 */
+const SHARP = 1.5;
 const FLOW_ACTS = 3;
 
 /** 접힌 것과 펼친 것은 높이만 다르다: 같은 열, 같은 차례라 그 사이의 어느 때에도 겹치지 않는다 */
@@ -92,6 +96,7 @@ function Canvas({ cards, tiles, scene, ...p }: ScreenMapProps & { cards: Boxes; 
   };
   const { view, setView, viewport, room, zoom, fitAll, touched, handlers } = useCanvas({ boxes: cards, ...(boxesAt ? { boxesAt } : {}), focus: selected, onPress: onSelect, fit });
   const boxes = boxesAt?.(view.k) ?? cards, folded = folds && boxes === tiles;
+  const imageUrl = useSharpNear(p.imageUrl, p.sharpUrl, boxes, view, size);
   const { fitRef } = p;
   useEffect(() => { if (!fitRef) return; fitRef.current = fitAll; return () => { fitRef.current = null; }; });
   // 처음과, 지도가 자라거나 창 크기가 바뀔 때. 사람이 움직였으면 그대로 둔다
@@ -117,7 +122,7 @@ function Canvas({ cards, tiles, scene, ...p }: ScreenMapProps & { cards: Boxes; 
     <div className="sm" ref={root} onKeyDown={(e) => { if (e.key === 'Escape' && selected !== undefined) { e.stopPropagation(); onSelect(undefined); } }}>
       <div className="sm-viewport" ref={viewport} role="group" tabIndex={0} aria-label="화면 흐름. 화살표로 옮기고 + 와 - 로 확대·축소, 0 은 전체 보기" {...handlers}>
         <div className="sm-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, '--k': view.k } as CSSProperties}>
-{scene === 'flow' ? <Flow {...p} flow={p.flow!} boxes={boxes} /> : <Nodes {...p} weak={weak} boxes={boxes as ReadonlyMap<string, Place>} folded={folded} still={boxes === cards} near={view.k > NEAR} />}
+{scene === 'flow' ? <Flow {...p} flow={p.flow!} boxes={boxes} imageUrl={imageUrl} /> : <Nodes {...p} weak={weak} boxes={boxes as ReadonlyMap<string, Place>} folded={folded} still={boxes === cards} near={view.k > NEAR} imageUrl={imageUrl} />}
         </div>
       </div>
       <div className="sm-zoom" role="toolbar" aria-label="화면 흐름 크기">
@@ -128,6 +133,21 @@ function Canvas({ cards, tiles, scene, ...p }: ScreenMapProps & { cards: Boxes; 
       <Legend graph={graph} weak={weak} folded={folded} loose={scene === 'map'} />
     </div>
   );
+}
+
+/** 이만큼 움직이지 않으면 멈춘 것으로 본다 */
+const REST_MS = 150;
+/**
+ * 크게 보면 보이는 카드의 그림만 원본으로. 모두 바꾸면 보이지 않는 원본까지 메모리에 올린다.
+ * 확대하거나 끄는 도중에 바꾸면 원본을 푸느라 90ms 쯤 끊기므로 멈춘 뒤에 바꾼다. 보이는 카드가 그대로면 같은 함수를 준다
+ */
+function useSharpNear(small: ScreenMapProps['imageUrl'], sharp: ScreenMapProps['sharpUrl'], boxes: Boxes, v: View, [w, h]: Room): ScreenMapProps['imageUrl'] {
+  const isIn = (b: Box): boolean => v.x + (b.x + b.w) * v.k > 0 && v.x + b.x * v.k < w && v.y + (b.y + b.h) * v.k > 0 && v.y + b.y * v.k < h;
+  // 순서만 보기에서 두 번째로 지나는 자리의 이름은 `화면 번째` 다
+  const seen = sharp && v.k > SHARP ? [...boxes].flatMap(([id, b]) => (isIn(b) ? [id.split(' ')[0]!] : [])).join(' ') : '';
+  const [rested, setRested] = useState('');
+  useEffect(() => { const t = setTimeout(() => setRested(seen), REST_MS); return () => clearTimeout(t); }, [seen, v]);
+  return useMemo(() => { const near = new Set(rested.split(' ')); return rested && sharp ? (s) => (near.has(s.id) ? sharp(s) : undefined) ?? small(s) : small; }, [rested, small, sharp]);
 }
 
 const at = (b: Box): CSSProperties => ({ transform: `translate(${b.x}px, ${b.y}px)`, width: b.w, height: b.h });
