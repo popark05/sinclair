@@ -244,6 +244,84 @@ describe('조작과 화면을 한 번에 받는 기기(specs/0011)', () => {
     expect(parseScreenGraph(JSON.parse(JSON.stringify(r.graph)))).toMatchObject({ ok: true });
   });
 
+  it('앱 밖에서 돌아온 화면은, 내용이 달라져 있어도 떠난 화면이다', async () => {
+    /** 찾은 기사 목록. 기사(앱 밖)를 읽고 돌아오면 목록의 버튼이 여럿 달라져 있다 */
+    class Results extends FastApp {
+      read = false;
+      override nodes(s: string): SemanticNode[] {
+        if (s === 'home') return [text('t', 'Reader', 0), button('b-results', 'Find', 60), button('b-about', 'About', 120)];
+        if (s === 'about') return [text('t', 'About', 0), button('b-x', 'Version', 60)];
+        return [text('t', 'Updates', 0), ...['Clear', 'Sort', 'Back', ...(this.read ? ['Hide', 'Mute', 'Share all'] : ['Follow', 'Listen'])].map((w, i) => button(`b-${w}`, w, 60 + 60 * i)), button('b-article', 'Read the article', 480)];
+      }
+      override tapped({ ref }: SemanticNode): void { if (ref === 'b-article') { this.read = true; this.outside = true; } else if (ref === 'b-results' || ref === 'b-about') this.stack.push(ref.slice(2)); }
+    }
+    const r = await explore(new Results(), { maxSteps: 40 });
+    expect(titles(r).sort()).toEqual(['About', 'Reader', 'Updates']);
+    expect(r.graph.history.filter((e) => 'from' in e && e.from === 'outside').map((e) => r.graph.screens.find((s) => s.id === e.arrived)?.title)).toContain('Updates');
+    expect(unreached(r.graph)).toEqual([]);
+  });
+
+  it('앱 밖에서 돌아온 화면의 일부만 먼저 왔어도 떠난 화면이다', async () => {
+    /** 돌아온 직후 두 번 읽을 동안은 탭과 버튼 하나만 있다 */
+    class Partial extends FastApp {
+      half = 0;
+      override nodes(s: string): SemanticNode[] { const all = super.nodes(s); return this.half > 0 && s === 'list' ? all.slice(1, 2) : all; }
+      override async act(what: SettledAction, o: SettledOptions = {}): Promise<SettledScreen> {
+        const out = this.outside;
+        if (!out && this.half > 0 && this.half-- === 1) { this.setRoot(this.tree()); return { ...(await this.observe({ foreground: true })), outcome: what.action === 'wait' ? 'done' : 'moved', changed: true }; }
+        const seen = await super.act(what, o);
+        if (!out || this.outside) return seen;
+        this.half = 2;
+        this.setRoot(this.tree());
+        return { ...seen, ...(await this.observe({ foreground: true })) };
+      }
+    }
+    const r = await explore(new Partial({ home: ['Home', [['List', 'list']]], list: ['List', [['Alpha', null], ['Website', OUT], ['Beta', null]]] }), { maxSteps: 20 });
+    expect(titles(r).sort()).toEqual(['Home', 'List']);
+    expect(unreached(r.graph)).toEqual([]);
+  });
+
+  it('뒤로 눌러 끝난 앱을 다시 부르면 첫 화면이다. 그 사이 내용이 달라졌어도 새 화면으로 적지 않는다', async () => {
+    /** 담기를 누르면 첫 화면의 버튼이 거의 다 바뀐다. 첫 화면에서 뒤로 가면 앱이 끝난다 */
+    class Ends extends FastApp {
+      kept = false;
+      override nodes(s: string): SemanticNode[] { return s === 'home' ? [text('t', 'Reader', 0), ...['Open topic', ...(this.kept ? ['Latest', 'Saved', 'Share', 'Mute'] : ['Skip', 'Pick'])].map((w, i) => button(`b-${w}`, w, 60 + 60 * i))] : [text('t', 'Topic', 0), button('b-Keep', 'Keep', 60)]; }
+      override tapped({ ref }: SemanticNode): void { if (ref === 'b-Open topic') this.stack.push('topic'); else if (ref === 'b-Keep') { this.kept = true; this.stack = ['topic']; } }
+    }
+    const r = await explore(new Ends(), { maxSteps: 12 });
+    expect(r.graph.history.some((e) => 'from' in e && e.arrived === 'outside')).toBe(true);
+    expect(titles(r).sort()).toEqual(['Reader', 'Topic']);
+    expect(unreached(r.graph)).toEqual([]);
+  });
+
+  it('고르기 단추로 고른 것만 달라진 화면은 같은 화면이다. 누른 것이 아닌 것이 골라졌어도 그 이동을 적지 않는다', async () => {
+    /** Compose 의 고르기 행: 고른 행은 누를 수 없어 group 으로 온다. Android 테마에서는 색 고르기가 없다 */
+    class Theme extends FastApp {
+      picked: Record<string, string> = { brand: 'Default', color: 'Yes', mode: 'Dark' };
+      constructor(private slips: number) { super(); }
+      override nodes(s: string): SemanticNode[] {
+        if (s === 'home') return [text('t', 'Reader', 0), button('b-settings', 'Settings', 60)];
+        const rows: Array<[string, string[]]> = [['brand', ['Default', 'Android']], ...(this.picked.brand === 'Default' ? [['color', ['Yes', 'No']] as [string, string[]]] : []), ['mode', ['System default', 'Light', 'Dark']]];
+        return [text('t', 'Theme settings', 0), ...rows.flatMap(([k, words]) => words.map((w) => ({ ...button(`${k}:${w}`, w, 0), ...(this.picked[k] === w ? { role: 'group', states: { checked: true } } : {}) }))).map((n, i) => ({ ...n, rect: { x: 16, y: 60 + 60 * i, width: 328, height: 56 } }))];
+      }
+      override tapped({ ref }: SemanticNode): void {
+        const [k, w] = ref.split(':');
+        if (ref === 'b-settings') this.stack.push('settings');
+        else if (w === 'Android' && this.slips-- > 0) this.picked.mode = 'System default'; // 실기 지도에서 한 번 나온 것: 까닭은 모른다
+        else if (w) this.picked[k!] = w;
+      }
+    }
+    const run = async (slips: number) => { const { graph } = await explore(new Theme(slips), { maxSteps: 40 }); return { graph, settings: graph.screens.filter((s) => s.title === 'Theme settings') }; };
+    const { graph, settings } = await run(0);
+    // 색 고르기가 있는 것과 없는 것
+    expect(settings.map((s) => s.elements.some((e) => e.text === 'Yes'))).toEqual([true, false]);
+    expect(named(graph).filter((m) => m.startsWith('Theme') && !m.endsWith('Reader'))).toEqual(['Theme settings --Android--> Theme settings', 'Theme settings --Default--> Theme settings']);
+    expect(unreached(graph)).toEqual([]);
+    const slipped = await run(1);
+    expect(slipped.settings).toHaveLength(1);
+    expect(named(slipped.graph)).not.toContain('Theme settings --Android--> Theme settings');
+  });
+
   it('미뤄 둔 화면만 남았으면 앱을 다시 띄우지 않고 이어 한다', async () => {
     const many = Array.from({ length: 9 }, (_, i): [string, null] => [`Option ${String.fromCharCode(65 + i)}`, null]);
     const r = await explore(new FastApp({ home: ['Home', [['Settings', 'settings']]], settings: ['Settings', many] }), { maxSteps: 11 });
