@@ -76,4 +76,37 @@ describe('Studio 실시간 화면 중계', () => {
       expect((await fetch(live.urlFor('SER1').replace(/token=[^&]+/, 'token=bad'))).status).toBe(401);
     });
   }
+
+  it('daemon: 멈춘 화면이라 프레임이 오래 없어도 끊지 않는다 — Node 의 fetch 는 본문이 5분 조용하면 끊는다(여기서는 0.1초로 줄여 본다)', async () => {
+    const symbol = Symbol.for('undici.globalDispatcher.1');
+    await fetch('data:,').catch(() => {}); // 기본 디스패처를 만든다
+    const holder = globalThis as unknown as Record<symbol, { dispatch(o: object, h: object): boolean }>;
+    const real = holder[symbol]!;
+    holder[symbol] = { dispatch: (o, h) => real.dispatch({ ...o, bodyTimeout: 100 }, h) };
+    cleanups.push(() => { holder[symbol] = real; });
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    let move: (() => void) | undefined;
+    const quiet = { ...backend(), stream: async (): Promise<DeviceStream> => ({
+      frames: (async function* (): AsyncGenerator<StreamFrame> {
+        yield { kind: 'config', config: { codec: 'h264', width: 8, height: 16, deviceWidth: 80, deviceHeight: 160 } };
+        await new Promise<void>((r) => { move = r; });
+        yield { kind: 'h264', key: true, data: new Uint8Array([9]) };
+      })(), close: async () => {},
+    }) } as unknown as DeviceBackend;
+    const srv = await serveHttp(createDeviceServer([quiet]));
+    cleanups.push(() => srv.close());
+    const discoveryFile = path.join(tmp, 'device-rpc.json');
+    await publishDeviceRpc(discoveryFile, { port: srv.port, token: srv.token, pid: process.pid, agentId: 'n' });
+    const conn = await connectDevices({ discoveryFile, openOwn: async () => { throw new Error('데몬으로 붙어야 한다'); } });
+    const stream = await conn.openStream!('SER1', {});
+    cleanups.push(() => stream.close());
+    const frames = stream.frames[Symbol.asyncIterator]();
+    expect((await frames.next()).value).toMatchObject({ kind: 'config' });
+    const next = frames.next();
+    next.catch(() => {});
+    await new Promise((r) => setTimeout(r, 1_500)); // undici 의 시계는 0.5~1초 단위로 본다
+    move!();
+    expect((await next).value).toMatchObject({ kind: 'h264', key: true });
+  });
 });

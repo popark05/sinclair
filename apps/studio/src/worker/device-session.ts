@@ -1,5 +1,6 @@
 // 작업 프로세스의 기기 연결(studio 02, ADR 0005): 같은 머신에 살아 있는 데몬이 디바이스 RPC 를 열어 두었으면 거기 붙고(USB 를 다투지 않게),
 // 없으면 직접 Android 백엔드와 디바이스 서버를 연다. 둘 다 안 되면 none 과 사유.
+import http from 'node:http';
 import { readDeviceRpc, type DeviceStream, type DeviceStreamOptions } from '@sinclair/device-layer';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
 import { rpcOverHttp, type DeviceRpc } from '@sinclair/engine-mobile';
@@ -86,23 +87,27 @@ export async function connectDevices(deps: ConnectDeps): Promise<DeviceConnectio
   }
 }
 
-/** 데몬의 디바이스 RPC GET /stream/:deviceId(live-stream 02)를 프레임 스트림으로. close 는 연결을 끊는다(데몬이 기기 쪽 서버를 정리) */
+/**
+ * 데몬의 디바이스 RPC GET /stream/:deviceId(live-stream 02)를 프레임 스트림으로. close 는 연결을 끊는다(데몬이 기기 쪽 서버를 정리).
+ * fetch 로 읽지 않는다: Node 의 fetch 는 본문이 5분 조용하면 스스로 끊는데, 멈춘 화면은 프레임을 내지 않는다
+ */
 async function httpStream(port: number, token: string, deviceId: string, opts: DeviceStreamOptions): Promise<DeviceStream> {
-  const ac = new AbortController();
   const qs = new URLSearchParams({ ...(opts.maxSize ? { maxSize: String(opts.maxSize) } : {}), ...(opts.bitRate ? { bitRate: String(opts.bitRate) } : {}) });
-  const res = await fetch(`http://127.0.0.1:${port}/stream/${encodeURIComponent(deviceId)}${qs.size ? `?${qs}` : ''}`, { headers: { authorization: `Bearer ${token}` }, signal: ac.signal });
-  if (res.status !== 200 || !res.body) { const why = await res.text().catch(() => ''); throw new Error(`데몬 실시간 화면 ${res.status}: ${why.slice(0, 200)}`); }
-  const reader = res.body.getReader();
+  const req = http.get({ host: '127.0.0.1', port, path: `/stream/${encodeURIComponent(deviceId)}${qs.size ? `?${qs}` : ''}`, headers: { authorization: `Bearer ${token}` }, agent: false });
+  const res = await new Promise<http.IncomingMessage>((resolve, reject) => { req.once('response', resolve); req.on('error', reject); });
+  if (res.statusCode !== 200) {
+    let why = '';
+    try { for await (const c of res.setEncoding('utf8')) why += c as string; } catch { /* 사유를 다 못 받음 */ }
+    throw new Error(`데몬 실시간 화면 ${res.statusCode}: ${why.slice(0, 200)}`);
+  }
+  let closed = false;
+  const close = async (): Promise<void> => { closed = true; req.destroy(); };
   async function* frames(): AsyncGenerator<StreamFrame> {
     const parser = createStreamFrameParser();
     try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) return;
-        for (const f of parser.push(value)) yield f;
-      }
-    } catch (err) { if (!ac.signal.aborted) throw err; }
-    finally { ac.abort(); }
+      for await (const chunk of res) for (const f of parser.push(chunk as Buffer)) yield f;
+    } catch (err) { if (!closed) throw err; }
+    finally { await close(); }
   }
-  return { frames: frames(), close: async () => { ac.abort(); } };
+  return { frames: frames(), close };
 }

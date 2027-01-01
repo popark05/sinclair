@@ -172,4 +172,26 @@ describe('DevicePanel · 실시간 화면(live-stream 04)', () => {
     view.unmount();
     expect(calls.at(-1)).toBe('stop');
   });
+
+  it('끊기면 사진으로 바꾸고 Android 만 다시 잇는다 — iPhone 은 켜고 끌 때 러너가 죽는다', async () => {
+    for (const platform of ['android', 'ios'] as const) {
+      const feeds: Array<{ config: (c: object) => void; error: (m: string) => void }> = [];
+      const api = { liveUrl: async () => 'http://127.0.0.1:1/live/D1?token=t' } as unknown as StudioApi;
+      const player = (o: { onConfig: (c: object) => void; onError: (m: string) => void }) => { feeds.push({ config: o.onConfig, error: o.onError }); return { stop: () => {}, done: new Promise<void>(() => {}) }; };
+      const view = render(<DevicePanel api={api} deviceId="D1" platform={platform} snapshot={snap} livePlayer={player as never} />);
+      const config = { codec: 'h264', width: 540, height: 1200, deviceWidth: 1080, deviceHeight: 2400 };
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      await act(async () => { feeds[0]!.config(config); });
+      await act(async () => { feeds[0]!.error('끝남'); });
+      expect(screen.getByText(/실시간 화면 대신 사진으로/).textContent).toBe(`실시간 화면 대신 사진으로 보여 드리고 있어요${platform === 'android' ? '. 다시 연결하고 있어요' : ''}`);
+      await act(async () => { await new Promise((r) => setTimeout(r, 1_100)); });
+      expect(feeds).toHaveLength(platform === 'android' ? 2 : 1);
+      if (platform === 'android') {
+        await act(async () => { feeds[1]!.config(config); });
+        expect(screen.getByRole('img', { name: /실시간 화면/ })).toBeTruthy();
+        expect(screen.queryByText(/실시간 화면 대신/)).toBeNull();
+      }
+      view.unmount();
+    }
+  });
 });

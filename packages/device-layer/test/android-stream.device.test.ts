@@ -37,4 +37,19 @@ describe.skipIf(!target)(`Android 실시간 화면(헬퍼 ${HELPER_VERSION})`, (
     const left = (await backend.shell(d!.id, 'ps -A -o ARGS | grep StreamServer | grep -v grep || true')).trim();
     expect(left).toBe('');
   }, 120_000);
+
+  // 폰을 건드리지 않고 둔다: 인코더는 멈춘 화면에서 약 2초 뒤부터 조용하다
+  it('멈춘 화면을 40초 두어도 끊기지 않는다(live-stream 07)', async () => {
+    const d = (await backend.listDevices()).find((x) => (target === '1' ? x.state === 'device' : x.id === target));
+    expect(d, '기기 없음').toBeDefined();
+    const s = await backend.stream(d!.id);
+    let frames = 0, last = Date.now(), quiet = 0, ended = false;
+    const reading = (async () => { for await (const f of s.frames) { if (f.kind === 'h264') { frames++; quiet = Math.max(quiet, Date.now() - last); last = Date.now(); } } ended = true; })();
+    await new Promise((r) => setTimeout(r, 40_000));
+    const held = !ended;
+    await s.close();
+    await reading;
+    console.log(`40초 동안 ${frames}프레임, 가장 오래 조용한 사이 ${Math.max(quiet, Date.now() - last)}ms`);
+    expect(held).toBe(true);
+  }, 120_000);
 });

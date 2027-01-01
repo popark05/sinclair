@@ -67,7 +67,7 @@ export const deviceLabel = (d: StudioDevice): string => (d.platform === 'web' ? 
 /** Console 의 열기 요청(studio-console 06): 그 기기를 고르고 앱 id 를 채운다. nonce 가 바뀔 때마다 */
 export interface SelectRequest { deviceId: string; app?: string; nonce: number }
 
-export function Toolbar({ api, tabs, onDeviceChange, onAppChange, selectRequest, settingsRequest = 0 }: { /** 알림의 '설정 열기'. 바뀔 때마다 설정 창을 연다 */ settingsRequest?: number; /** 이름 옆에 놓는 탭 */ tabs?: ReactNode; api: StudioApi; onDeviceChange: (id: string, label?: string) => void; onAppChange: (app: string) => void; selectRequest?: SelectRequest }) {
+export function Toolbar({ api, tabs, onDeviceChange, onAppChange, selectRequest, settingsRequest = 0 }: { /** 알림의 '설정 열기'. 바뀔 때마다 설정 창을 연다 */ settingsRequest?: number; /** 이름 옆에 놓는 탭 */ tabs?: ReactNode; api: StudioApi; onDeviceChange: (id: string, label?: string, platform?: StudioDevice['platform']) => void; onAppChange: (app: string) => void; selectRequest?: SelectRequest }) {
   const [conn, setConn] = useState<ConnectionInfo>();
   const [devices, setDevices] = useState<StudioDevice[]>([]);
   const [device, setDevice] = useState('');
@@ -118,7 +118,7 @@ export function Toolbar({ api, tabs, onDeviceChange, onAppChange, selectRequest,
       setDevice((cur) => {
         const keep = list.some((d) => d.id === cur) ? cur : list.find((d) => d.state === 'device')?.id ?? '';
         const d = list.find((x) => x.id === keep);
-        if (keep !== cur) onDeviceChange(keep, d ? deviceLabel(d) : undefined);
+        if (keep !== cur) onDeviceChange(keep, d ? deviceLabel(d) : undefined, d?.platform);
         return keep;
       });
     } catch (err) { const m = err instanceof Error ? err.message : String(err); setProblem(m); setNote(`새로 고치지 못했어요: ${explain(m).why}`); }
@@ -146,7 +146,7 @@ export function Toolbar({ api, tabs, onDeviceChange, onAppChange, selectRequest,
         if (!d) { setNote(`웹 콘솔이 고른 기기 …${selectRequest.deviceId.slice(-4)} 가 연결돼 있지 않아요`); return; }
         if (!selectRequest.app) clearAppIfPlatformChanged(device, d, list);
         setDevice(d.id);
-        onDeviceChange(d.id, deviceLabel(d));
+        onDeviceChange(d.id, deviceLabel(d), d.platform);
         if (selectRequest.app) { setApp(selectRequest.app); onAppChange(selectRequest.app); }
         setNote(`웹 콘솔에서 열었어요 · ${deviceLabel(d)}`);
       } catch (err) { if (alive) setNote(`웹 콘솔의 요청을 열지 못했어요: ${err instanceof Error ? err.message : String(err)}`); }
@@ -163,7 +163,7 @@ export function Toolbar({ api, tabs, onDeviceChange, onAppChange, selectRequest,
     changeApp('');
     setNote(`${from.platform}에서 ${to.platform}(으)로 바뀌어 앱 id를 비웠어요`);
   };
-  const pickDevice = (id: string): void => { const d = devices.find((x) => x.id === id); clearAppIfPlatformChanged(device, d, devices); setDevice(id); onDeviceChange(id, d ? deviceLabel(d) : undefined); };
+  const pickDevice = (id: string): void => { const d = devices.find((x) => x.id === id); clearAppIfPlatformChanged(device, d, devices); setDevice(id); onDeviceChange(id, d ? deviceLabel(d) : undefined, d?.platform); };
   /** 웹 기기면 '앱' 은 시작 URL(studio-web): 세션의 처음부터·내보내기의 app.restart 가 그 주소로 */
   const isWeb = devices.find((d) => d.id === device)?.platform === 'web';
   const fillForeground = async (): Promise<void> => {

@@ -93,6 +93,9 @@ async function main(): Promise<void> {
     const fps = ((await framesDrawn()) - f0) / 2;
     check(IOS ? '프레임이 이어진다(캡처 장치)' : '정지 화면에서도 프레임이 이어진다(서버가 반복)', fps >= (IOS ? 1 : 3), `${fps.toFixed(1)} fps`);
     if (!IOS) {
+    // 프레임은 멈춘 화면에서 약 2초 뒤 그친다. 그래도 실시간 화면으로 남아야 한다(live-stream 07)
+    await win.waitForTimeout(15_000);
+    check('멈춘 화면을 15초 두어도 실시간 화면으로 남는다', (await canvas.count()) === 1 && (await win.getByText(/실시간 화면 대신 사진으로/).count()) === 0);
     // 홈 화면에서 시작(앞 화면에 무엇이 있었든)
     await win.getByRole('button', { name: '홈', exact: true }).click();
     await win.waitForTimeout(1_500);

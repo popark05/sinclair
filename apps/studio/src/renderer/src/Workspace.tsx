@@ -27,6 +27,7 @@ import { TestsPanel } from './TestsPanel.tsx';
 import { ImpactTab } from './ImpactTab.tsx';
 import { TraceViewer } from './TraceViewer.tsx';
 import { RecordingsPanel } from './RecordingsPanel.tsx';
+import type { DevicePlatform } from '@sinclair/protocol';
 import type { StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { findNode, locatorCandidates } from '../../shared/locators.ts';
 import { parseLocatorQuery } from '../../shared/expect-judge.ts';
@@ -106,6 +107,7 @@ export function Workspace({ api }: { api: StudioApi }) {
   // 고른 기기·앱(기기 화면·세션이 쓴다). 화면 폴링은 여기서 한 번 — Device 패널과 Inspector 가 같은 스냅샷을 본다
   const [deviceId, setDeviceId] = useState('');
   const [deviceLabel, setDeviceLabel] = useState('');
+  const [platform, setPlatform] = useState<DevicePlatform>();
   const [appId, setAppId] = useState('');
   // 세션 중에는 화면 폴링을 멈추고 턴마다 한 번만 받는다(기기를 에이전트에게 양보)
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -173,7 +175,7 @@ export function Workspace({ api }: { api: StudioApi }) {
         <TabList value={centerTab} onChange={(t) => go(t as TabId)} size="sm">
           {TAB_IDS.filter((t) => tabShown[t]).map((t) => { const a = dotOf(t); return <Tab key={t} label={TAB_LABEL[t]} value={t} {...(a ? { endContent: <ActivityDot state={a.state} /> } : {})} />; })}
         </TabList>
-      } onDeviceChange={(id, label) => { setDeviceId(id); setDeviceLabel(label ?? ''); }} onAppChange={setAppId} settingsRequest={settingsRequest} {...(selectRequest ? { selectRequest } : {})} />}>
+      } onDeviceChange={(id, label, p) => { setDeviceId(id); setDeviceLabel(label ?? ''); setPlatform(p); }} onAppChange={setAppId} settingsRequest={settingsRequest} {...(selectRequest ? { selectRequest } : {})} />}>
     <Layout
       height="fill"
       content={
@@ -184,7 +186,7 @@ export function Workspace({ api }: { api: StudioApi }) {
               <>
                 {startPanel.isCollapsed ? <PanelStrip label="기기 패널 열기" caption="기기" icon={DevicePhoneMobileIcon} onOpen={startPanel.expand} /> : (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
-                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} usedBy={sessionBusy ? 'session' : runBusy || impactBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
+                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} platform={platform} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} usedBy={sessionBusy ? 'session' : runBusy || impactBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
                   </LayoutPanel>
                 )}
                 <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} resizable={startPanel.props} label="기기 패널 크기 조절" />

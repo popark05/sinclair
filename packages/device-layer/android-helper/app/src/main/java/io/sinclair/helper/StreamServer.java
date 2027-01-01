@@ -75,7 +75,8 @@ public final class StreamServer {
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-        // 화면이 멈춰 있어도 프레임을 낸다(새로 붙은 디코더·패널이 빈 화면을 오래 보지 않게)
+        // 화면이 멈춘 뒤에도 마지막 프레임을 더 낸다(새로 붙은 디코더·패널이 빈 화면을 오래 보지 않게). Android 는 10번까지만 되풀이하고 그 뒤로는 조용하다 —
+        // 조용하다고 끊긴 것으로 보지 않는 일은 호스트(android-backend.ts openStream)가 한다
         format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 200_000L);
         MediaCodec codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);

@@ -14,7 +14,7 @@ import { ADB_TRACE, adbTrace } from '../adb/trace.ts';
 import { Dadb, type DadbListOptions } from '../adb/dadb.ts';
 import { holdUsb, type UsbHold, type UsbHoldOptions } from './usb-hold.ts';
 import { readSystemBars } from './system-bars.ts';
-import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbNoAnswerException, AdbProtocolException, AdbUsbAccessException } from '../adb/errors.ts';
+import { AdbAuthException, AdbConnectException, AdbConnectionClosedException, AdbNoAnswerException, AdbProtocolException, AdbTimeoutException, AdbUsbAccessException } from '../adb/errors.ts';
 import type { UsbBackend } from '../adb/transport/usb-discovery.ts';
 import { RpcError, RPC_ERRORS } from '../rpc.ts';
 
@@ -104,6 +104,8 @@ export interface AndroidBackendOptions {
   helperFreshMs?: number;
   /** 접근성 활성화 재시도(기본 5회, 1초 간격). 테스트에서 줄인다. */
   helperActivate?: { retries?: number; intervalMs?: number };
+  /** 실시간 화면이 이만큼 조용하면 연결이 살아 있는지 물어본다(ms). 기본 10초. 테스트에서 줄인다 */
+  streamQuietMs?: number;
   /** 온보딩 단계 알림(설치·활성화 시도·준비). 에이전트가 로그·증거로 남긴다. */
   onHelperStep?: (deviceId: string, step: string) => void;
   /** 진단용: 헬퍼가 준비돼 있어도 입력을 `adb shell input` 경로로 보낸다(두 경로 비교·헬퍼 없는 상황 재현). */
@@ -716,7 +718,7 @@ export function createAndroidBackend(options: AndroidBackendOptions = {}): Andro
       lastList = undefined;
     },
     shell: async (id, command) => (await dadbFor(id).shell(command)).output,
-    stream: (id, opts) => openStream(dadbFor(id), opts ?? {}),
+    stream: (id, opts) => openStream(dadbFor(id), opts ?? {}, options.streamQuietMs ?? STREAM_QUIET_MS),
     openTunnel: async (id, hostPort, devicePort = hostPort) => {
       const rule = await dadbFor(id).reverse(`tcp:${devicePort}`, `tcp:${hostPort}`);
       return { devicePort: rule.devicePort, close: () => rule.close() };
@@ -740,14 +742,27 @@ export { HELPER_VERSION };
 /** 실시간 화면 서버가 소켓을 열 때까지 기다리는 상한·간격 */
 const STREAM_CONNECT_MS = 5_000;
 const STREAM_CONNECT_POLL_MS = 150;
-/** 한 번 읽기의 기한: 화면이 멈춰도 서버가 200ms 마다 프레임을 반복하므로 이만큼 조용하면 끊긴 것 */
-const STREAM_READ_TIMEOUT_MS = 10_000;
+/**
+ * 이만큼 조용하면 폰에 살아 있는지 묻는다. 조용한 것이 끊긴 것은 아니다: Android 인코더는 화면이 멈추면 마지막 프레임을 10번만 더 내고
+ * (KEY_REPEAT_PREVIOUS_FRAME_AFTER 0.2초 간격, AOSP GraphicBufferSource 의 kRepeatLastFrameCount) 화면이 바뀔 때까지 아무것도 내지 않는다
+ */
+const STREAM_QUIET_MS = 10_000;
+/** 물음에 이만큼 답이 없으면 끊긴 것 */
+const STREAM_ANSWER_MS = 10_000;
+
+/** 기한 안에 끝나지 않으면 던진다(타이머를 남기지 않는다) */
+async function within<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })]); }
+  finally { clearTimeout(timer); }
+}
 
 /**
  * 실시간 화면(live-stream 01): 헬퍼 APK 의 StreamServer 를 app_process 로 띄우고(shell 권한) 그 abstract 소켓에 붙어 프레임을 읽는다.
  * 기기 쪽 서버는 연결이 끊기면 스스로 끝나고, close 는 그래도 남았으면 지운다. 헬퍼가 옛 버전이면(StreamServer 없음) 서버 출력으로 사유를 알린다
  */
-async function openStream(dadb: Dadb, opts: DeviceStreamOptions): Promise<DeviceStream> {
+async function openStream(dadb: Dadb, opts: DeviceStreamOptions, quietMs: number): Promise<DeviceStream> {
+  const answerMs = Math.min(quietMs, STREAM_ANSWER_MS);
   const apk = /package:(\S+)/.exec((await dadb.shell(`pm path ${shellQuote(HELPER_PACKAGE)}`)).output)?.[1];
   if (!apk) throw new Error('헬퍼 APK 가 설치되지 않음 — 기기를 먼저 연결(온보딩)한다');
   const name = `sinclair-stream-${randomBytes(6).toString('hex')}`;
@@ -773,15 +788,24 @@ async function openStream(dadb: Dadb, opts: DeviceStreamOptions): Promise<Device
     await sock.close().catch(() => undefined);
     await server.close().catch(() => undefined);
     // 서버는 연결이 끊기면 스스로 끝난다 — 그래도 남았으면(쓰기 전에 끊김) 지운다
-    await dadb.shell(`pkill -f ${shellQuote(name)} || true`).catch(() => undefined);
+    // 답하지 않는 폰을 기다리느라 끊긴 것을 알리지 못하면 안 된다
+    await within(dadb.shell(`pkill -f ${shellQuote(name)} || true`), answerMs, '').catch(() => undefined);
   };
   async function* frames(): AsyncGenerator<StreamFrame> {
     const parser = createStreamFrameParser();
+    let drawn = false; // 지금 설정으로 그림이 한 번이라도 왔나
     try {
       while (!closed) {
-        const chunk = await sock.read(STREAM_READ_TIMEOUT_MS);
+        let chunk: Awaited<ReturnType<typeof sock.read>>;
+        try { chunk = await sock.read(quietMs); } catch (err) {
+          if (!(err instanceof AdbTimeoutException)) throw err;
+          if (closed) return;
+          if (!drawn) throw new Error(`실시간 화면의 첫 그림이 오지 않음${/Exception|실패/.test(serverOut) ? `: ${serverOut.trim().slice(-300)}` : ''}`);
+          await within(dadb.shell('echo ok'), answerMs, '실시간 화면이 조용하고 폰도 답하지 않음');
+          continue;
+        }
         if (!chunk) return; // 서버가 끝남
-        for (const f of parser.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))) yield f;
+        for (const f of parser.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))) { drawn = f.kind !== 'config'; yield f; }
       }
     } catch (err) {
       if (!closed) throw err;

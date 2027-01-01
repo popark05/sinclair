@@ -11,6 +11,7 @@ import { ChevronDoubleLeftIcon, DevicePhoneMobileIcon } from '@heroicons/react/2
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import type { DevicePlatform } from '@sinclair/protocol';
 import { WEB_DEVICE_ID, type StudioApi, type StudioKey, type StudioSnapshot } from '../../shared/studio-ipc.ts';
 import { fitRect, toDevicePoint, type Point } from './device-coords.ts';
 import { HIGHLIGHT_BOX } from './highlight.ts';
@@ -18,6 +19,7 @@ import { findNode, nodeAt } from './inspector-model.ts';
 import { explain, ProblemBanner } from './problem.tsx';
 import { useCommands } from './useCommands.ts';
 import { liveDeps, startLivePlayer, type LivePlayerOptions } from './live-player.ts';
+import { keepLive } from './live-session.ts';
 
 /** 이만큼 덜 움직였으면 탭(손 떨림), 넘으면 스와이프 */
 const TAP_SLOP_PX = 10;
@@ -50,6 +52,8 @@ export interface DevicePanelProps {
   api: StudioApi;
   deviceId: string;
   deviceLabel?: string;
+  /** Android 만 끊긴 실시간 화면을 스스로 다시 잇는다: iPhone 은 켜고 끌 때 USB 가 다시 붙어 러너가 죽는다(CLAUDE.md) */
+  platform?: DevicePlatform | undefined;
   snapshot?: StudioSnapshot;
   /** 조작을 보낸 뒤(화면을 곧바로 다시 받게) */
   onInput?: () => void;
@@ -71,19 +75,17 @@ export interface DevicePanelProps {
   livePlayer?: (o: LivePlayerOptions) => { stop(): void; done: Promise<void> };
 }
 
-export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, error, selectedRef, onSelectNode, usedBy, inUse, onLiveChange, onCollapse, livePlayer }: DevicePanelProps) {
+export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, onInput, error, selectedRef, onSelectNode, usedBy, inUse, onLiveChange, onCollapse, livePlayer }: DevicePanelProps) {
   const img = useRef<HTMLImageElement>(null);
   // 실시간 화면(live-stream 04): 설정이 오면 canvas 로 그린다. 좌표·하이라이트는 설정의 기기 크기로(영상이 줄어 있어도). 끊기면 스냅샷으로
   const canvas = useRef<HTMLCanvasElement>(null);
   const [live, setLive] = useState<{ w: number; h: number }>();
-  const [liveNote, setLiveNote] = useState('');
+  const [liveNote, setLiveNote] = useState<{ why: string; retrying: boolean }>();
   const liveOn = useRef(false);
   const liveChange = useRef(onLiveChange);
   liveChange.current = onLiveChange;
   useEffect(() => {
     if (!api.liveUrl || !deviceId) return;
-    let player: { stop(): void } | undefined;
-    let alive = true;
     const set = (on: boolean): void => { if (liveOn.current !== on) { liveOn.current = on; liveChange.current?.(on); } };
     const draw = (frame: unknown): void => {
       const f = frame as { displayWidth?: number; displayHeight?: number; width?: number; height?: number; close?: () => void };
@@ -97,16 +99,15 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
       }
       f.close?.();
     };
-    void api.liveUrl(deviceId).then((url) => {
-      if (!alive) return;
-      player = (livePlayer ?? startLivePlayer)({
-        url, ...liveDeps(), draw,
-        onConfig: (c) => { setLive({ w: c.deviceWidth, h: c.deviceHeight }); setLiveNote(''); set(true); },
-        onError: (m) => { setLive(undefined); setLiveNote(m); set(false); },
-      });
-    }, (e: unknown) => { if (alive) setLiveNote(e instanceof Error ? e.message : String(e)); });
-    return () => { alive = false; player?.stop(); setLive(undefined); set(false); };
-  }, [api, deviceId, livePlayer]);
+    const session = keepLive({
+      open: () => api.liveUrl!(deviceId),
+      play: (url, on) => (livePlayer ?? startLivePlayer)({ url, ...liveDeps(), draw, ...on }),
+      reconnect: platform === 'android',
+      onLive: (c) => { setLive({ w: c.deviceWidth, h: c.deviceHeight }); setLiveNote(undefined); set(true); },
+      onLost: (why, retrying) => { setLive(undefined); setLiveNote({ why, retrying }); set(false); },
+    });
+    return () => { session.stop(); setLive(undefined); setLiveNote(undefined); set(false); };
+  }, [api, deviceId, platform, livePlayer]);
   /** 지금 그리는 화면 요소와 그 원본(기기 픽셀) 크기 */
   const screenOf = (): { el: HTMLElement; w: number; h: number } | undefined => {
     if (live && canvas.current) return { el: canvas.current, w: live.w, h: live.h };
@@ -266,7 +267,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, snapshot, onInput, err
         <Button label={isWeb ? '처음 페이지' : '홈'} size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'home'))} />
       </Stack>
       {problem || (snapshot && error) ? <ProblemBanner problem={problem ? { title: '기기에 보내지 못했어요', error: problem } : { title: '새 화면을 받지 못했어요', error }} {...(problem ? { onDismiss: () => setProblem('') } : {})} /> : null}
-      {liveNote ? <Tooltip content={liveNote}><Text type="supporting" color="secondary">실시간 화면 대신 사진으로 보여 드리고 있어요</Text></Tooltip> : null}
+      {liveNote ? <Tooltip content={liveNote.why}><Text type="supporting" color="secondary">실시간 화면 대신 사진으로 보여 드리고 있어요{liveNote.retrying ? '. 다시 연결하고 있어요' : ''}</Text></Tooltip> : null}
     </Stack>
   );
 }
