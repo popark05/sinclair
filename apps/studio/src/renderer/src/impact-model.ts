@@ -1,6 +1,7 @@
-// 변경 영향 탭의 말: 까닭, 단계, 견줄 커밋.
-import { screenOfTest, type ImpactedScreen, type ImpactLevel, type ImpactReason } from '@sinclair/protocol';
+// 변경 영향 탭의 말: 까닭, 단계, 견줄 커밋, 다시 확인한 화면의 판정.
+import { SCREEN_VERDICTS, screenOfTest, type ImpactedScreen, type ImpactLevel, type ImpactReason, type ScreenRecheck, type ScreenVerdict } from '@sinclair/protocol';
 import type { GraphSummaryView, ImpactRepoView, ImpactView, TestRunResultView } from '../../shared/studio-ipc.ts';
+import type { Outcome } from './activity.tsx';
 import { whenText } from './labels.ts';
 
 /** 저장소를 기억하는 이름: 같은 앱도 Android 와 iPhone 의 저장소가 다르다 */
@@ -45,3 +46,35 @@ export function baseOptions(r: ImpactRepoView): Array<{ value: string; label: st
 
 /** 이번 실행의 결과를 화면별로 */
 export const byScreen = (tests: readonly TestRunResultView[]): Map<string, TestRunResultView> => new Map(tests.flatMap((t) => { const at = screenOfTest(t.name); return at ? [[at.screen, t] as const] : []; }));
+
+/** 판정의 이름과 표시. 바뀜은 잘못이 아니라 사람이 볼 것이다 */
+export const VERDICTS: Readonly<Record<ScreenVerdict, { label: string; outcome: Outcome }>> = {
+  changed: { label: '바뀜', outcome: 'blocked' }, reworded: { label: '문구 바뀜', outcome: 'blocked' }, blocked: { label: '막힘', outcome: 'fail' }, unsure: { label: '확인 못 함', outcome: 'skipped' }, same: { label: '같음', outcome: 'ok' },
+};
+const quoted = (list: readonly string[]): string => list.map((w) => `‘${w}’`).join(', ');
+/** 무엇이 달라졌는지, 왜 못 갔는지를 한 줄씩. nameOf 는 화면 흐름에서 보이는 그 화면의 이름 */
+export function recheckLines({ why, missing, added, gone, fresh }: ScreenRecheck, nameOf: (screen: string) => string): string[] {
+  const button = why && 'label' in why && why.label ? `‘${why.label}’ 버튼` : '버튼';
+  const said = ((): string | undefined => {
+    switch (why?.kind) {
+      case undefined: return undefined;
+      case 'gone': return `${button}이 없어서 가지 못했어요`;
+      case 'disabled': return `${button}이 꺼져 있어서 가지 못했어요`;
+      case 'many': return `${button}이 둘 이상이라 고르지 못했어요`;
+      case 'stuck': return `${button}을 눌러도 화면이 넘어가지 않아요`;
+      case 'left': return why.label ? `${button}을 누르니 앱 밖으로 나갔어요` : '앱이 열리지 않았어요';
+      case 'elsewhere': return `${why.label ? `${button}을 누르니` : '앱을 켜니'} 기록과 달리 ‘${nameOf(why.screen)}’ 화면이 열렸어요. 앱에 남은 상태 때문일 수 있어요`;
+      case 'crash': return '가는 길에 앱이 죽었어요';
+      case 'loading': return '화면이 아직 불러오는 중이었어요';
+      case 'alert': return `시스템 창이 가리고 있었어요: ${why.text}`;
+    }
+  })();
+  return [said, missing.length ? `없어진 것: ${quoted(missing)}` : '', added.length ? `새로 생긴 것: ${quoted(added)}` : '', gone.length ? `없어진 문구: ${quoted(gone)}` : '', fresh.length ? `새 문구: ${quoted(fresh)}` : ''].filter((x): x is string => !!x);
+}
+/** 끝난 실행 한 줄. 판정이 없는 것(기기나 기한 탓)은 확인 못 한 것이다. 판정이 하나도 없으면 undefined */
+export function recheckSummary(tests: readonly TestRunResultView[]): string | undefined {
+  if (!tests.some((t) => t.recheck)) return undefined;
+  const counts = SCREEN_VERDICTS.flatMap((v) => { const n = tests.filter((t) => (t.recheck?.verdict ?? 'unsure') === v).length; return n ? [`${VERDICTS[v].label} ${n}`] : []; });
+  const look = tests.some((t) => t.recheck?.verdict !== 'same');
+  return `끝났어요: ${counts.join(' · ')}${look ? '. 바꾼 대로인지 봐 주세요' : '. 모두 기록과 같아요'}`;
+}

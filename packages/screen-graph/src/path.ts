@@ -317,7 +317,7 @@ function blurred(graph: ScreenGraph, mixed: GraphScreen, clean: GraphScreen): bo
   return [...m].every((x) => c.has(x) || before.has(x));
 }
 /** 도착해서 확인할 모습. 넘어오는 도중에 기록된 화면이면 섞이지 않게 기록된 같은 화면에 없는, 앞 화면의 것을 뺀다: 곧 사라진다. 이 화면에서 보지 못한 것을 더하지는 않는다 */
-function settledLook(graph: ScreenGraph, screen: GraphScreen): GraphScreen {
+export function settledLook(graph: ScreenGraph, screen: GraphScreen): GraphScreen {
   const clean = graph.screens.find((s) => s !== screen && !s.loading && shapesOf(s).size < shapesOf(screen).size && blurred(graph, screen, s));
   if (!clean) return screen;
   const stays = new Set(clean.elements.map((e) => e.key));

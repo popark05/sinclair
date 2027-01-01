@@ -12,3 +12,4 @@ export * from './trace.ts';
 export * from './stream-frames.ts';
 export * from './screen-graph.ts';
 export * from './change-impact.ts';
+export * from './recheck.ts';

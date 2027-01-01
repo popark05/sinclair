@@ -3,11 +3,13 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { RepoSummary } from '@sinclair/change-impact';
-import type { ChangeImpact, ImpactLevel, ScreenGraph } from '@sinclair/protocol';
+import { recheckScreen } from '@sinclair/explorer';
+import { screenOfTest, type ChangeImpact, type ImpactLevel, type ScreenGraph } from '@sinclair/protocol';
 import { GENERATED_MARK, graphId, restartScreen, screenTests } from '@sinclair/screen-graph';
 import { resolveInside } from '../main/test-files.ts';
 import type { ImpactRepoView, ImpactView } from '../shared/studio-ipc.ts';
 import { readGraphDir } from './graph-reader.ts';
+import type { TestRunStart } from './test-runs.ts';
 
 export type ImpactJob = { kind: 'repo'; dir: string; since?: string } | { kind: 'analyze'; dir: string; graph: ScreenGraph; base: string };
 interface Results { repo: RepoSummary; analyze: { impact: ChangeImpact; check: Array<{ id: string; level?: ImpactLevel }> } }
@@ -30,7 +32,17 @@ export async function impactRepo(dir: string, since?: string): Promise<ImpactRep
 }
 
 /** 앱 데이터는 지우지 않는다: 버튼 하나로 폰의 데이터가 사라지면 되돌릴 수 없다. 길은 '여기서 세션 시작' 처럼 다시 띄웠을 때 뜨는 화면에서 찾는다 */
-const testsOf = (graph: ScreenGraph, screens: readonly string[], avoid: readonly string[]) => screenTests(graph, { screens, avoid, start: 'restart', from: restartScreen(graph) });
+const routeOf = (graph: ScreenGraph, avoid: readonly string[]) => ({ avoid, from: restartScreen(graph) });
+const testsOf = (graph: ScreenGraph, screens: readonly string[], avoid: readonly string[]) => screenTests(graph, { screens, start: 'restart', ...routeOf(graph, avoid) });
+
+/** 끝난 화면별 테스트의 판정. 길은 테스트를 만들 때와 같은 것이어야 어디서 멈췄는지 안다. kept 는 사람이 고쳐 쓴 화면들 */
+export const recheckWith = ({ graph, avoid, kept, mask }: { graph: ScreenGraph; avoid: readonly string[]; kept: readonly string[]; mask: (text: string) => string }): NonNullable<TestRunStart['recheck']> => (t, last) => {
+  const at = screenOfTest(t.name);
+  return at?.graphId === graphId(graph) ? recheckScreen(graph, at.screen, {
+    result: t.result, errorCode: t.errorCode, root: last?.root, app: last?.app, crashed: t.appCrash !== undefined, edited: kept.includes(at.screen),
+    steps: t.steps.map((s, i) => ({ kind: s.kind, failed: t.result === 'failed' && i === t.steps.length - 1 && /→ 실패: /.test(s.instruction ?? '') })),
+  }, { ...routeOf(graph, avoid), mask }) : undefined;
+};
 
 export async function impactOf(o: { graphDir: string; repoDir: string; base: string; avoid: readonly string[] }): Promise<ImpactView> {
   const graph = await readGraphDir(o.graphDir);

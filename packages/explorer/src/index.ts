@@ -4,3 +4,4 @@ export { viewOf, routeOf, type SeenElement, type View } from './view.ts';
 export type { AppSettings } from './actions.ts';
 export { whyNotResume, type ResumeTarget } from './resume.ts';
 export { appOfWalk, watchSession, type SessionWalk, type SessionWatch } from './session-watch.ts';
+export { recheckScreen, type Retrace } from './recheck.ts';

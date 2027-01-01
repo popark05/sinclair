@@ -22,7 +22,7 @@ import { createTraceReader } from './trace-reader.ts';
 import { createExplorationManager } from './explorations.ts';
 import { createGraphReader, readGraphDir } from './graph-reader.ts';
 import { graphStart } from './screen-walk.ts';
-import { impactOf, impactRepo, writeScreenTests } from './impact.ts';
+import { impactOf, impactRepo, recheckWith, writeScreenTests } from './impact.ts';
 
 // 사용자 테스트 파일의 '@sinclair/runner' 를 이 프로세스의 러너 인스턴스로(test() 레지스트리가 하나여야 runTests 가 그 파일의 테스트를 본다)
 installRunnerBridge(runnerModule as unknown as Record<string, unknown>);
@@ -192,7 +192,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     if (platform !== graph.app.platform) throw new Error(`이 화면 흐름은 ${graph.app.platform} 의 것인데 고른 기기는 ${platform ?? '알 수 없음'}`);
     const { files, kept } = await writeScreenTests({ graph, name: req.graph, testsDir: req.testsDir, screens: req.screens, avoid: req.avoid });
     if (!files.length) throw new Error('고른 화면으로 만들 수 있는 테스트가 없음');
-    return { ...(await testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: files, traceDir: req.traceDir, ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) })), kept };
+    return { ...(await testRuns.start({ deviceId: req.deviceId, testsDir: req.testsDir, file: files, traceDir: req.traceDir, recheck: recheckWith({ graph, avoid: req.avoid, kept, mask }), ...(req.controlPlane ? { controlPlane: req.controlPlane } : {}) })), kept };
   }
   const c = await devices();
   if (req.kind === 'connection') return c.connection;

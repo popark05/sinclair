@@ -10,13 +10,16 @@ const isSelected = (e: GraphElement): boolean => e.states?.selected === true || 
 /** 처음 본 화면의 조작 대상들. 요소의 key 에 id·역할·이름이 들어 있다 */
 export const signatureOfScreen = (s: GraphScreen): ReadonlySet<string> => new Set(s.elements.filter((e) => e.does?.length || isSelected(e)).map((e) => signatureOfKey(e.key, e.does?.includes('type') ?? false)));
 
+/** 이 지도의 화면을 지금의 규칙으로 알아볼 수 있는가(옛 QA Factory 의 지도는 아니다) */
+export const readsAlike = (graph: ScreenGraph): boolean => graph.screens.some((s) => s.fingerprints.includes(fingerprintOf(graph.app.platform === 'web' ? s.location ?? '' : '', signatureOfScreen(s))));
+
 export interface ResumeTarget { platform: GraphPlatform; app?: string | undefined; /** 이번에 더 할 조작 수 */ steps?: number }
 /** 이 지도에서 이어서 할 수 없는 까닭. 할 수 있으면 undefined */
 export function whyNotResume(graph: ScreenGraph, { platform, app, steps = 0 }: ResumeTarget): string | undefined {
   if (graph.app.platform !== platform) return `화면 흐름의 플랫폼이 다름: ${graph.app.platform}`;
   if (app !== undefined && graph.app.id !== app) return `다른 앱의 화면 흐름: ${graph.app.id ?? '앱 id 없음'}`;
   // 화면을 알아보는 규칙이 다른 지도(옛 QA Factory)에 이어 하면 아는 화면이 모두 새 화면이 된다
-  if (!graph.screens.some((s) => s.fingerprints.includes(fingerprintOf(platform === 'web' ? s.location ?? '' : '', signatureOfScreen(s))))) return '싱클레어가 탐색한 화면 흐름이 아님(화면을 알아보는 규칙이 다름)';
+  if (!readsAlike(graph)) return '싱클레어가 탐색한 화면 흐름이 아님(화면을 알아보는 규칙이 다름)';
   if (graph.history.length + steps * EVENTS_PER_STEP > SCREEN_GRAPH_LIMITS.history) return '화면 흐름의 기록이 가득 참. 처음부터 새로 탐색한다';
   return undefined;
 }

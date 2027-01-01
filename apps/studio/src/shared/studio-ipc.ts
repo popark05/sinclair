@@ -1,6 +1,6 @@
 // Studio IPC 계약(studio 01, ADR 0005): 렌더러 ↔ 메인(preload 채널)과 메인 ↔ 작업 프로세스(Node IPC) 메시지의 단일 정의.
 // 모두 구조화 복제 가능한 평범한 데이터만. 작업 프로세스에서 온 메시지는 parseFromWorker 를 지나야 쓴다.
-import type { AttemptResult, CacheAbout, CacheEntry, ChangeImpact, DevicePlatform, GraphPlatform, ImpactLevel, RunEvent, ScreenGraph, SemanticNode } from '@sinclair/protocol';
+import type { AttemptResult, CacheAbout, CacheEntry, ChangeImpact, DevicePlatform, GraphPlatform, ImpactLevel, RunEvent, ScreenGraph, ScreenRecheck, SemanticNode } from '@sinclair/protocol';
 import type { ActRecording } from '@sinclair/agent';
 import type { RepoSummary } from '@sinclair/change-impact';
 import type { Trace } from '@sinclair/runner';
@@ -147,7 +147,7 @@ export type SessionEvent = { type: 'walk'; /** 가는 길의 몇 번째 조작(1
 export interface TraceLoad { handle: string; attempts: Array<{ attemptId: string; trace: Trace }>; problems: string[] }
 export type TraceFileView = { kind: 'png'; data: string } | { kind: 'tree'; root: SemanticNode };
 /** Studio 실행의 테스트 하나 결과 */
-export interface TestRunResultView { name: string; result: AttemptResult; attempts: number; durationMs: number; errorCode?: string; error?: string; /** 실패한 자리: 테스트 파일의 줄 */ line?: number }
+export interface TestRunResultView { name: string; result: AttemptResult; attempts: number; durationMs: number; errorCode?: string; error?: string; /** 실패한 자리: 테스트 파일의 줄 */ line?: number; /** 변경 영향에서 돌린 것이면 그 화면의 판정. 화면 탓이 아닌 실패(기기, 기한)에는 없다 */ recheck?: ScreenRecheck }
 /** Studio 실행 이벤트: 러너 이벤트 그대로, 끝(결과·트레이스 폴더), 시작 뒤 오류 */
 export type TestRunEvent =
   | { type: 'event'; event: RunEvent }

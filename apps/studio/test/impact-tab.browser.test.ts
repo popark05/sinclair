@@ -13,7 +13,7 @@ import { expect, it } from 'vitest';
 import { findBrowser, launchBrowser } from '@sinclair/engine-web';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import { createGraphReader } from '../src/worker/graph-reader.ts';
-import { writeScreenTests } from '../src/worker/impact.ts';
+import { recheckWith, writeScreenTests } from '../src/worker/impact.ts';
 import { createWorkerHost } from '../src/main/worker-host.ts';
 import { createTestRunManager } from '../src/worker/test-runs.ts';
 import { parseStudioRequest, type StudioEvent } from '../src/shared/studio-ipc.ts';
@@ -101,8 +101,8 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
         case 'impact-repo': return worker.request({ ...r, repoDir: repo });
         case 'impact-analyze': return worker.request({ ...r, repoDir: repo, graphsDir });
         case 'impact-run': {
-          const { files, kept } = await writeScreenTests({ graph: (await graphs.load(path.join(graphsDir, r.graph))).graph, name: r.graph, testsDir, screens: r.screens, avoid: r.avoid });
-          return { ...(await runs.start({ deviceId: r.deviceId, testsDir, file: files, traceDir: path.join(dir, 'traces') })), kept };
+          const { graph } = await graphs.load(path.join(graphsDir, r.graph)), { files, kept } = await writeScreenTests({ graph, name: r.graph, testsDir, screens: r.screens, avoid: r.avoid });
+          return { ...(await runs.start({ deviceId: r.deviceId, testsDir, file: files, traceDir: path.join(dir, 'traces'), recheck: recheckWith({ graph, avoid: r.avoid, kept, mask: (t) => t }) })), kept };
         }
         case 'test-run-stop': return runs.stop(r.runId) ?? null;
         default: throw new Error(`모르는 요청: ${JSON.stringify(raw)}`);
@@ -146,9 +146,9 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
 
     await button('고른 화면 2개 테스트').click();
     const status = page.getByRole('status', { name: '테스트 상태' });
-    await expect.poll(() => status.textContent(), { timeout: 60_000 }).toMatch(/^끝났어요: 통과 1 · 실패 1/);
+    await expect.poll(() => status.textContent(), { timeout: 60_000 }).toBe('끝났어요: 바뀜 1 · 같음 1. 바꾼 대로인지 봐 주세요');
     await whole('tested');
-    expect(await rows.textContent()).toMatch(/실패.*통과/s); // 깊은 화면(주문 내역)이 먼저다
+    expect(await rows.textContent()).toMatch(/없어진 것: ‘주문 내역’.*바뀜.*같음/s); // 깊은 화면(주문 내역)이 먼저다
     expect(fs.readdirSync(path.join(testsDir, 'screens/g1'))).toHaveLength(2);
 
     // 화면이 두 자리 수일 때: 주문 내역 화면이 열둘 더 있는 흐름으로 다시 고른다. 앞의 결과(트레이스 보기)와 나란히 있다

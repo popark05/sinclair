@@ -2,10 +2,11 @@
 // 트레이스는 늘 켠다(디버깅 맥락). 중지는 다음 스텝 앞의 디버그 게이트에서(DebugStop) — 진행 중 스텝은 끝까지 간다.
 // 멈춤(05): 한 스텝씩(스텝 앞)·실패에서(실패 직후) paused 를 보내고 계속·다음 스텝·중지를 기다린다.
 import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { APP_NOTES_DIR, createAppNotes } from '@sinclair/agent';
-import type { Engine, RunEvent } from '@sinclair/protocol';
-import { collectTests, createHttpCacheStore, runTests, DebugStop, type RunOptions } from '@sinclair/runner';
+import { traceFileOfKey, type Engine, type RunEvent, type ScreenRecheck, type SemanticNode } from '@sinclair/protocol';
+import { collectTests, createHttpCacheStore, runTests, DebugStop, type RunOptions, type TestResult } from '@sinclair/runner';
 import { resolveInside } from '../main/test-files.ts';
 import type { SessionAgent } from './sessions.ts';
 import type { TestRunEvent } from '../shared/studio-ipc.ts';
@@ -18,10 +19,19 @@ export interface TestRunDeps {
   agent(): Promise<SessionAgent>;
   emit(runId: string, ev: TestRunEvent): void;
 }
-export interface TestRunStart { deviceId: string; testsDir: string; /** 여럿이면 그 순서로 */ file: string | readonly string[]; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean }
+export interface TestRunStart { deviceId: string; testsDir: string; /** 여럿이면 그 순서로 */ file: string | readonly string[]; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean; /** 끝난 테스트마다 화면의 판정(변경 영향). 마지막으로 남긴 화면을 준다 */ recheck?: (test: TestResult, last: LastScreen | undefined) => ScreenRecheck | undefined }
+/** 시도가 마지막으로 남긴 화면. app 은 실패한 자리에서 앞에 있던 앱 */
+export interface LastScreen { root: SemanticNode; app?: string }
 
 /** 화면으로 보내는 오류 글자 상한(러너 트레이스와 같은 값) */
 const ERROR_MAX = 2000;
+
+async function lastScreen(runDir: string, t: TestResult): Promise<LastScreen | undefined> {
+  const at = t.artifacts.flatMap((a) => (a.kind === 'trace' && a.key.endsWith('.tree.json') ? [traceFileOfKey(a.key)!] : [])).at(-1);
+  // 마지막 스텝의 화면을 못 남겼으면 그 앞의 것으로 판정하지 않는다
+  if (!at || at.file !== `${String(t.steps.length - 1).padStart(3, '0')}.tree.json`) return undefined;
+  return JSON.parse(await fs.readFile(path.join(runDir, at.attemptId, at.file), 'utf8')) as LastScreen;
+}
 
 export function createTestRunManager(deps: TestRunDeps) {
   interface RunState { stop: boolean; ac: AbortController; stepMode: boolean; release?: (() => void) | undefined }
@@ -73,10 +83,16 @@ export function createTestRunManager(deps: TestRunDeps) {
           } } : {}),
         },
       };
-      void runTests(files, options).then((report) => {
+      void runTests(files, options).then(async (report) => {
+        const runDir = path.join(input.traceDir, runId);
+        // 판정을 못 해도 결과는 그대로 알린다
+        const judge = async (t: TestResult): Promise<{ recheck?: ScreenRecheck }> => {
+          try { const recheck = input.recheck?.(t, await lastScreen(runDir, t)); return recheck ? { recheck } : {}; } catch { return {}; }
+        };
+        const judged = input.recheck ? await Promise.all(report.tests.map(judge)) : [];
         deps.emit(runId, {
-          type: 'done', cancelled: report.cancelled !== undefined, summary: report.summary, traceDir: path.join(input.traceDir, runId),
-          tests: report.tests.map((t) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.line !== undefined ? { line: t.line } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}) })),
+          type: 'done', cancelled: report.cancelled !== undefined, summary: report.summary, traceDir: runDir,
+          tests: report.tests.map((t, i) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.line !== undefined ? { line: t.line } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}), ...judged[i] })),
           ...(report.warnings?.length ? { warnings: report.warnings } : {}),
         });
       }, (err: unknown) => { deps.emit(runId, { type: 'error', message: err instanceof Error ? err.message : String(err) }); })

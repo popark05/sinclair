@@ -16,7 +16,7 @@ import { shownNames } from '@sinclair/ui';
 import type { GraphSummaryView, ImpactRepoView, ImpactView, StudioApi, TestRunResultView } from '../../shared/studio-ipc.ts';
 import { OutcomeIcon, type Activity, type ActivityState } from './activity.tsx';
 import { avoidList, remembered } from './explore-prefs.ts';
-import { baseOptions, byScreen, firstBase, GROUPS, reasonsOf, repoKey, summaryText, TYPED } from './impact-model.ts';
+import { baseOptions, byScreen, firstBase, GROUPS, reasonsOf, recheckLines, recheckSummary, repoKey, summaryText, TYPED, VERDICTS } from './impact-model.ts';
 import { errorCodeText, RESULT_LABEL, whenText } from './labels.ts';
 import { latestFor, mapLabel } from './map-model.ts';
 import { ProblemBanner, type Problem } from './problem.tsx';
@@ -122,8 +122,9 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
     setResults((r) => new Map([...r, ...byScreen(ran)]));
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onBusyChange(running); }, [running, onBusyChange]);
-  const text = running || done || run.state.error ? statusText(run.state) : isAnalyzing ? '확인할 화면을 고르고 있어요' : '';
-  const state: ActivityState | undefined = running || isAnalyzing ? 'running' : run.state.error || done?.summary.failed || done?.summary.blocked ? 'fail' : done ? 'ok' : undefined;
+  const ended = done && !done.cancelled ? recheckSummary(done.tests) : undefined;
+  const text = running || done || run.state.error ? ended ?? statusText(run.state) : isAnalyzing ? '확인할 화면을 고르고 있어요' : '';
+  const state: ActivityState | undefined = running || isAnalyzing ? 'running' : run.state.error || done?.summary.failed || done?.summary.blocked || done?.tests.some((t) => t.recheck && t.recheck.verdict !== 'same') ? 'fail' : done ? 'ok' : undefined;
   useEffect(() => { onActivity(state && text ? { state, text } : undefined); }, [state, text, onActivity]);
   useCommands(api, active, { run: () => { if (view && toRun.length) void start(); else void analyze(); }, stop: () => { if (running) void run.stop(); } });
 
@@ -134,10 +135,10 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
   const options = useMemo(() => (repo ? baseOptions(repo) : []), [repo]);
 
   const row = ({ id, noTest }: ImpactView['check'][number]) => {
-    const { name = id, from: via } = names?.get(id) ?? {}, s = impacted.get(id), reasons = reasonsOf(s), r = results.get(id), now = liveEnded.get(id);
-    const outcome = running && liveAt === id ? 'running' as const : now ? outcomeOf(now) : r ? outcomeOf(r.result) : undefined;
-    const said = running && liveAt === id ? '테스트 중' : now ? RESULT_LABEL[now] : r ? RESULT_LABEL[r.result] ?? r.result : undefined;
-    const bad = !now && r && (r.result === 'failed' || r.result === 'blocked');
+    const { name = id, from: via } = names?.get(id) ?? {}, s = impacted.get(id), reasons = reasonsOf(s), r = results.get(id), now = liveEnded.get(id), judged = now ? undefined : r?.recheck;
+    const outcome = running && liveAt === id ? 'running' as const : now ? outcomeOf(now) : judged ? VERDICTS[judged.verdict].outcome : r ? outcomeOf(r.result) : undefined;
+    const said = running && liveAt === id ? '테스트 중' : now ? RESULT_LABEL[now] : judged ? VERDICTS[judged.verdict].label : r ? RESULT_LABEL[r.result] ?? r.result : undefined;
+    const bad = !now && !judged && r && (r.result === 'failed' || r.result === 'blocked');
     return (
       <ListItem key={id} align="start"
         startContent={<CheckboxInput label={`${name} 테스트하기`} isLabelHidden size="sm" value={chosen.has(id) && !noTest} isDisabled={!!noTest || running} onChange={(on) => setChosen((c) => { const next = new Set(c); if (on) next.add(id); else next.delete(id); return next; })} />}
@@ -148,6 +149,7 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
             {s?.path.length ? <Text type="supporting" color="secondary" wordBreak="break-word">{`가는 길: ${s.path.join(' → ')}`}</Text> : null}
             {noTest ? <Text type="supporting" color="secondary">{`직접 봐 주세요. 테스트를 만들 수 없어요: ${noTest}`}</Text> : null}
             {kept.includes(id) ? <Text type="supporting" color="secondary">고쳐 쓴 테스트가 있어서 그대로 돌렸어요</Text> : null}
+            {judged ? recheckLines(judged, (at) => names?.get(at)?.name ?? at).map((l) => <Text key={l} type="supporting" wordBreak="break-word">{l}</Text>) : null}
             {bad ? <Text type="supporting" wordBreak="break-word">{`${r.errorCode ? `${errorCodeText(r.errorCode)}. ` : ''}${r.error?.split('\n')[0] ?? ''}`}</Text> : null}
             {reasons.length ? (
               <Collapsible defaultIsOpen={false} trigger={<Text type="supporting" color="secondary">{`바뀐 파일 ${reasons.length}개`}</Text>}>
@@ -206,7 +208,7 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
                 {running ? <Button label="중지" style={styles.keep} size="sm" variant="destructive" onClick={() => void run.stop()} /> : <Button label={`고른 화면 ${toRun.length}개 테스트`} style={styles.keep} size="sm" variant="primary" isDisabled={!!cannotRun} onClick={() => void start()} />}
                 {done?.traceDir && run.state.runId ? <Button label="트레이스 보기" style={styles.keep} size="sm" variant="secondary" onClick={() => onOpenTrace(run.state.runId!)} /> : null}
               </Stack>
-              <Text role="status" aria-label="테스트 상태" type="supporting" color="secondary">{running || done ? `${statusText(run.state)}${done?.summary.failed ? '. 실패한 화면은 문구나 버튼, 가는 길이 달라진 곳이에요' : ''}` : cannotRun || `${deviceLabel || '고른 기기'}에서 화면마다 앱을 다시 켜고 버튼을 눌러 찾아가요. 앱 데이터는 지우지 않아요`}</Text>
+              <Text role="status" aria-label="테스트 상태" type="supporting" color="secondary">{running || done ? text : cannotRun || `${deviceLabel || '고른 기기'}에서 화면마다 앱을 다시 켜고 버튼을 눌러 찾아가요. 앱 데이터는 지우지 않아요`}</Text>
               {run.state.error ? <ProblemBanner problem={{ title: '테스트를 실행하지 못했어요', error: run.state.error }} onOpenSettings={onOpenSettings} /> : null}
             </Stack>
           ) : null}

@@ -3,10 +3,10 @@
 import './jsdom-polyfills.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { screenTestTags, type ChangeImpact, type ImpactedScreen } from '@sinclair/protocol';
+import { screenTestTags, type ChangeImpact, type ImpactedScreen, type RecheckWhy, type ScreenRecheck } from '@sinclair/protocol';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import { ImpactTab, type ImpactTabProps } from '../src/renderer/src/ImpactTab.tsx';
-import { baseOptions, firstBase, reasonText } from '../src/renderer/src/impact-model.ts';
+import { baseOptions, firstBase, reasonText, recheckLines, recheckSummary } from '../src/renderer/src/impact-model.ts';
 import type { GraphSummaryView, ImpactRepoView, ImpactView, StudioApi, StudioEvent, TestRunEvent } from '../src/shared/studio-ipc.ts';
 import { shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
 
@@ -95,13 +95,29 @@ describe('변경 영향 탭', () => {
     await emit({ type: 'done', tests, summary: { passed: 1, failed: 1, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
     expect(line('꼭 볼 화면')).toMatch(/기대한 화면과 달라요\. 보이지 않음: 주문 내역(?!.*스택).*실패/);
     expect(line('볼 화면')).toContain('통과');
-    expect(screen.getByRole('status', { name: '테스트 상태' }).textContent).toMatch(/통과 1 · 실패 1.*문구나 버튼, 가는 길이 달라진 곳/);
+    expect(screen.getByRole('status', { name: '테스트 상태' }).textContent).toBe('끝났어요: 통과 1 · 실패 1');
     expect(seen.results).toHaveBeenCalledWith('r1', tests);
     expect(seen.busy).toHaveBeenLastCalledWith(false);
     await press('트레이스 보기');
     expect(seen.trace).toHaveBeenCalledWith('r1');
     await press('확인할 화면 고르기'); // 다시 고르면 앞의 결과는 지운다
     expect(line('볼 화면')).not.toContain('통과');
+  });
+
+  it('끝나면 화면마다 판정과 달라진 것을 보인다. 판정이 없는 실패는 오류를 그대로 말한다', async () => {
+    const { api, emit } = fake({ analyze: async () => ({ ...view, check: [...view.check, { id: other.id, level: 'low' as const }] }) });
+    render(tab(api));
+    await ready();
+    await press('고른 화면 3개 테스트');
+    const none = { missing: [], added: [], gone: [], fresh: [] };
+    const tests = [{ ...ended(orders.id, 'failed', '보이지 않음: 주문 내역'), recheck: { ...none, verdict: 'changed' as const, missing: ['주문 내역'], added: ['주문 기록', '정렬'] } }, { ...ended(me.id, 'passed'), recheck: { ...none, verdict: 'same' as const } }, { ...ended(other.id, 'failed', '기기가 끊김'), errorCode: 'test-timeout' }];
+    await emit({ type: 'done', tests, summary: { passed: 1, failed: 2, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
+    const line = (list: string) => screen.getByRole('list', { name: list }).textContent;
+    expect(line('꼭 볼 화면')).toMatch(/없어진 것: ‘주문 내역’.*새로 생긴 것: ‘주문 기록’, ‘정렬’.*바뀜/);
+    expect(line('꼭 볼 화면')).not.toMatch(/보이지 않음|실패/);
+    expect(line('볼 화면')).toMatch(/같음/);
+    expect(line('여유가 있으면 볼 화면')).toMatch(/제한 시간을 넘겼어요\. 기기가 끊김.*실패/);
+    expect(screen.getByRole('status', { name: '테스트 상태' }).textContent).toBe('끝났어요: 바뀜 1 · 확인 못 함 1 · 같음 1. 바꾼 대로인지 봐 주세요');
   });
 
   it('테스트를 만들 수 없는 화면은 고를 수 없고 까닭을 말한다. 빌드 설정이 바뀌었으면 나머지 화면도 보인다', async () => {
@@ -165,5 +181,21 @@ describe('견줄 커밋과 까닭의 말', () => {
     const all = [r, { ...r, level: 'medium' as const }, { ...r, shell: true as const }, { ...r, untouched: true as const }, { ...r, beside: true as const }, { ...r, weak: true as const }, { ...r, via: 'x' }].map(reasonText);
     expect(new Set(all).size).toBe(7);
     expect(all[0]).toBe('바뀐 파일의 글자가 여기에 있어요: ‘가’, ‘나’, ‘다’');
+  });
+});
+
+describe('판정의 말', () => {
+  const of = (why: RecheckWhy | undefined, over: Partial<ScreenRecheck> = {}): string[] => recheckLines({ verdict: 'blocked', missing: [], added: [], gone: [], fresh: [], ...(why ? { why } : {}), ...over }, (id) => `이름 ${id}`);
+  it.each<[RecheckWhy, string]>([
+    [{ kind: 'gone', label: '설정' }, '‘설정’ 버튼이 없어서 가지 못했어요'], [{ kind: 'gone', label: '' }, '버튼이 없어서 가지 못했어요'], [{ kind: 'disabled', label: '다음' }, '‘다음’ 버튼이 꺼져 있어서 가지 못했어요'],
+    [{ kind: 'many', label: '열기' }, '‘열기’ 버튼이 둘 이상이라 고르지 못했어요'], [{ kind: 'stuck', label: '열기' }, '‘열기’ 버튼을 눌러도 화면이 넘어가지 않아요'],
+    [{ kind: 'left', label: '공유' }, '‘공유’ 버튼을 누르니 앱 밖으로 나갔어요'], [{ kind: 'left' }, '앱이 열리지 않았어요'],
+    [{ kind: 'elsewhere', screen: 's3', label: '탭' }, '‘탭’ 버튼을 누르니 기록과 달리 ‘이름 s3’ 화면이 열렸어요. 앱에 남은 상태 때문일 수 있어요'], [{ kind: 'elsewhere', screen: 's3' }, '앱을 켜니 기록과 달리 ‘이름 s3’ 화면이 열렸어요. 앱에 남은 상태 때문일 수 있어요'],
+    [{ kind: 'crash' }, '가는 길에 앱이 죽었어요'], [{ kind: 'loading' }, '화면이 아직 불러오는 중이었어요'], [{ kind: 'alert', text: '"허용할까요?"' }, '시스템 창이 가리고 있었어요: "허용할까요?"'],
+  ])('%o', (why, text) => { expect(of(why)).toEqual([text]); });
+  it('문구와, 모두 같을 때의 한 줄', () => {
+    expect(of(undefined, { gone: ['주문 내역'], fresh: ['주문 기록'] })).toEqual(['없어진 문구: ‘주문 내역’', '새 문구: ‘주문 기록’']);
+    expect(recheckSummary([ended('s1', 'passed')])).toBeUndefined();
+    expect(recheckSummary([{ ...ended('s1', 'passed'), recheck: { verdict: 'same', missing: [], added: [], gone: [], fresh: [] } }])).toBe('끝났어요: 같음 1. 모두 기록과 같아요');
   });
 });

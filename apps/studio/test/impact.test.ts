@@ -14,8 +14,8 @@ import { buildStudioWorker } from '../../../scripts/build-studio-worker.mjs';
 import { createAppRepos } from '../src/main/app-repos.ts';
 import { createWorkerHost, type WorkerHost } from '../src/main/worker-host.ts';
 import { parseStudioRequest, type StudioRequest } from '../src/shared/studio-ipc.ts';
-import { writeScreenTests } from '../src/worker/impact.ts';
-import { createTestRunManager, type TestRunEvent } from '../src/worker/test-runs.ts';
+import { recheckWith, writeScreenTests } from '../src/worker/impact.ts';
+import { createTestRunManager, type TestRunEvent, type TestRunStart } from '../src/worker/test-runs.ts';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 const read = readScreenGraph(shopGraphText());
@@ -114,11 +114,28 @@ describe('고른 화면의 테스트', () => {
     let done!: (e: Extract<TestRunEvent, { type: 'done' }>) => void;
     const ended = new Promise<Extract<TestRunEvent, { type: 'done' }>>((r) => { done = r; });
     const runs = createTestRunManager({ engineFor: async () => new ShopEngine(app), agent: async () => { throw new Error('없음'); }, emit: (_id, e) => { if (e.type === 'done') done(e); } });
-    await runs.start({ deviceId: 'D', testsDir, file: files, traceDir: path.join(dir, 'traces') });
+    await runs.start({ deviceId: 'D', testsDir, file: files, traceDir: path.join(dir, 'traces'), recheck: recheckWith({ graph, avoid: [], kept: [], mask: (t) => t }) });
     const { tests } = await ended;
     expect(tests.map((t) => [screenOfTest(t.name)!.screen, t.result])).toEqual([[ids[0], 'failed'], [ids[1], 'passed']]);
+    expect(tests.map((t) => t.recheck)).toMatchObject([{ verdict: 'changed', missing: ['주문 내역'] }, { verdict: 'same' }]);
     // 첫 실행 안내는 처음 한 번뿐이라, 두 번째 테스트부터도 통하려면 다시 띄웠을 때의 화면에서 길을 찾아야 한다
     expect(fs.readFileSync(path.join(testsDir, files[1]!), 'utf8')).not.toContain('완료');
+  });
+  it('판정은 이 화면 흐름의 테스트에만 붙이고, 판정하다 잘못돼도 결과는 그대로 알린다', async () => {
+    const testsDir = inRepo = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-')), { files } = await writeScreenTests({ graph, name: 'g1', testsDir, screens: [graph.screens.find((s) => s.title === '내 정보')!.id], avoid: [] });
+    const run = async (recheck: NonNullable<TestRunStart['recheck']>) => {
+      let done!: (e: Extract<TestRunEvent, { type: 'done' }>) => void;
+      const ended = new Promise<Extract<TestRunEvent, { type: 'done' }>>((r) => { done = r; });
+      const runs = createTestRunManager({ engineFor: async () => new ShopEngine({ ...shop(), start: { first: 'home', later: 'home' } }), agent: async () => { throw new Error('없음'); }, emit: (_id, e) => { if (e.type === 'done') done(e); } });
+      await runs.start({ deviceId: 'D', testsDir, file: files, traceDir: path.join(dir, 'traces'), recheck });
+      return (await ended).tests;
+    };
+    const other = { ...graph, app: { ...graph.app, name: '다른 앱' }, screens: graph.screens.slice(1) };
+    expect(await run(recheckWith({ graph: other, avoid: [], kept: [], mask: (t) => t }))).toEqual([expect.not.objectContaining({ recheck: expect.anything() })]);
+    expect(await run(() => { throw new Error('깨짐'); })).toEqual([expect.objectContaining({ result: 'passed' })]);
+    let seen: unknown;
+    await run((_t, last) => { seen = last; return undefined; });
+    expect(JSON.stringify(seen)).toContain('내 정보');
   });
   it('테스트 폴더 밖을 가리키는 링크로는 쓰지 않는다', async () => {
     const testsDir = path.join(dir, 'tests'), out = path.join(dir, 'out');

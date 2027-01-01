@@ -1,5 +1,5 @@
 // 트레이스 형식(studio-2 02, protocol 로 옮김 console-trace 01): 시도 하나의 스텝·스텝 뒤 화면·act 턴. 러너가 쓰고 Studio Trace Viewer·Console 이 읽는다(같은 닫힌 검증기).
-// 파일: <dir>/<runId>/<attemptId>/trace.json + NNN.png(스크린샷) + NNN.tree.json(가린 트리 { root, atomic }).
+// 파일: <dir>/<runId>/<attemptId>/trace.json + NNN.png(스크린샷) + NNN.tree.json(가린 트리 { root, atomic }, 실패한 스텝이면 그때 앞에 있던 앱 app 도).
 import { ATTEMPT_RESULTS, type AttemptResult } from './status.ts';
 import { STEP_KINDS, type StepKind } from './events.ts';
 

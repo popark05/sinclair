@@ -45,6 +45,13 @@ describe('runTests · trace', () => {
     vexpect(tap.target).toEqual(vexpect.objectContaining({ width: vexpect.any(Number) })); // 누른 노드의 자리(뷰어가 하이라이트)
   });
 
+  it('실패한 스텝의 화면에는 그때 앞에 있던 앱도 적는다. 통과한 스텝에서는 묻지 않는다', async () => {
+    const engine = login(), observe = engine.observe.bind(engine);
+    engine.observe = async (o) => ({ ...(await observe(o)), ...(o?.foreground ? { foreground: { app: 'com.example.other' } } : {}) });
+    await runTests([fixture('mixed.sinclair.ts')], { engine, timeoutMs: 200, trace: { dir, mode: 'on' } });
+    for (const { trace, at } of traces()) for (const s of trace.steps) vexpect(JSON.parse(fs.readFileSync(path.join(at, s.tree!), 'utf8')).app).toBe(s.error ? 'com.example.other' : undefined);
+  });
+
   it('on-failure: 실패한 시도만 남긴다', async () => {
     await runTests([fixture('mixed.sinclair.ts')], { engine: login(), timeoutMs: 200, trace: { dir, mode: 'on-failure' } });
     vexpect(traces().map((t) => t.trace.result)).toEqual(['failed']);

@@ -455,9 +455,9 @@ async function runTestsExclusive(files: string[], options: RunOptions): Promise<
       traceSteps.push(t);
       const name = String(ev.stepIndex).padStart(3, '0');
       traceChain = traceChain.then(async () => {
-        const obs = await withinDeadline(options.engine, Math.min(TRACE_SHOT_TIMEOUT_MS, cleanupTimeoutMs), (e) => e.observe({ pixels: true }));
+        const obs = await withinDeadline(options.engine, Math.min(TRACE_SHOT_TIMEOUT_MS, cleanupTimeoutMs), (e) => e.observe({ pixels: true, ...(step.error ? { foreground: true } : {}) })); // 실패한 자리에서만 앞의 앱을 묻는다: 앱을 나가서 실패한 것인지 가린다
         await fs.mkdir(traceDir, { recursive: true });
-        await fs.writeFile(path.join(traceDir, `${name}.tree.json`), JSON.stringify({ root: hideDeep(obs.root), atomic: obs.atomic ?? null }));
+        await fs.writeFile(path.join(traceDir, `${name}.tree.json`), JSON.stringify({ root: hideDeep(obs.root), atomic: obs.atomic ?? null, ...(obs.foreground?.app ? { app: obs.foreground.app } : {}) }));
         t.tree = `${name}.tree.json`;
         if (obs.pixels) { await fs.writeFile(path.join(traceDir, `${name}.png`), obs.pixels); t.screenshot = `${name}.png`; }
       }).catch((err: unknown) => { attemptWarnings.push(`트레이스 화면 저장 실패(스텝 ${ev.stepIndex}): ${errorMessage(err)}`); });
