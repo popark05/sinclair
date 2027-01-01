@@ -95,6 +95,8 @@ export type StudioRequest =
   | { kind: 'explore-stop'; exploreId: string }
   | { kind: 'graph-list'; graphsDir?: string }
   | { kind: 'graph-load'; id?: string; graphsDir?: string; dir?: string }
+  /** 고른 값만 다른 화면을 묶은 사본을 새로 만든다. 받은 것은 그대로 둔다 */
+  | { kind: 'graph-group'; id: string; graphsDir?: string }
   | { kind: 'graph-shot'; handle: string; screen: string }
   /** 오류 하나(그래프의 problems 번째)의 기록 */
   | { kind: 'graph-log'; handle: string; problem: number }
@@ -171,7 +173,9 @@ export const MAX_EXPLORE_STEPS = 2000;
 /** 저장된 그래프 한 줄. id 는 폴더 이름 */
 export interface GraphSummaryView { id: string; /** 내용에서 정해진 id: 화면별 테스트의 이름(@graph-…)이 이 지도로 만든 것인지 */ graphId: string; app: string; platform: GraphPlatform; screens: number; moves: number; steps: number; at: string;
   /** 이어서 할 수 있는 그래프면: 그 앱의 id, 안 해 본 조작 수와 그 가운데 지금 할 수 없던 수 */
-  resume?: { appId: string; untried: number; outOfReach: number } }
+  resume?: { appId: string; untried: number; outOfReach: number };
+  /** 고른 값만 다른 화면을 묶으면 남는 화면 수. 묶을 것이 없으면 없다 */
+  grouped?: number }
 export interface GraphLoad { handle: string; graphId: string; graph: ScreenGraph }
 /** 고른 앱 저장소의 모습 */
 export interface ImpactRepoView extends RepoSummary { dir: string }
@@ -216,7 +220,7 @@ export interface StudioDevice { id: string; /** 앱 id 는 플랫폼마다 다�
 
 /** 요청별 응답 타입 */
 export interface StudioResponses { connection: ConnectionInfo; devices: StudioDevice[]; 'foreground-app': string | null; snapshot: StudioSnapshot; tap: null; swipe: null; text: null; key: null; button: null; navigate: null; 'stream-open': { url: string };
-  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView; 'explore-start': { exploreId: string }; 'explore-stop': null; 'graph-list': GraphSummaryView[]; 'graph-load': GraphLoad; 'graph-shot': GraphShotView | null; 'graph-log': string | null; 'impact-repo': ImpactRepoView | null; 'impact-analyze': ImpactView; 'impact-run': { runId: string; /** 사람이 고쳐 써서 그대로 돌리는 화면들 */ kept: string[] };
+  'agent-status': AgentStatus; 'session-start': { sessionId: string }; 'session-stop': null; 'session-assert': JudgeView; 'expect-check': JudgeView; 'save-recording': { key: string }; 'run-cycle': { cycleId: string; consoleUrl: string; file: string }; 'cycle-status': { state: string; verdict: string; runState?: string }; 'open-requests': OpenRequestView[]; 'open-ack': null; 'test-list': Array<{ name: string; skip: boolean }>; 'test-run-start': { runId: string }; 'test-run-stop': null; 'test-run-resume': null; 'trace-load': TraceLoad; 'trace-file': TraceFileView; 'explore-start': { exploreId: string }; 'explore-stop': null; 'graph-list': GraphSummaryView[]; 'graph-load': GraphLoad; 'graph-group': { id: string }; 'graph-shot': GraphShotView | null; 'graph-log': string | null; 'impact-repo': ImpactRepoView | null; 'impact-analyze': ImpactView; 'impact-run': { runId: string; /** 사람이 고쳐 써서 그대로 돌리는 화면들 */ kept: string[] };
   'recording-list': RecordingSummaryView[]; 'recording-get': { entry: CacheEntry; previous: CacheEntry | undefined; deleted?: true }; 'recording-save': CacheEntry; 'recording-delete': null; 'recording-restore': 'restored' | 'no-previous'; 'recording-replay': RecordingReplayView }
 
 /** 작업 프로세스 상태: 띄우는 중 → 준비됨 → (죽으면) 종료됨 */
@@ -300,6 +304,7 @@ export function parseStudioRequest(v: unknown): StudioRequest | undefined {
   }
   if (v.kind === 'graph-list') return { kind: 'graph-list' };
   if (v.kind === 'graph-load') return isRunId(v.id) ? { kind: 'graph-load', id: v.id } : undefined;
+  if (v.kind === 'graph-group') return isRunId(v.id) ? { kind: 'graph-group', id: v.id } : undefined;
   if (v.kind === 'graph-shot') return isRunId(v.handle) && isRunId(v.screen) ? { kind: 'graph-shot', handle: v.handle, screen: v.screen } : undefined;
   if (v.kind === 'graph-log') return isRunId(v.handle) && Number.isInteger(v.problem) && (v.problem as number) >= 0 ? { kind: 'graph-log', handle: v.handle, problem: v.problem as number } : undefined;
   if (v.kind === 'impact-repo') return isAppName(v.app) && (v.since === undefined || (typeof v.since === 'string' && v.since.length <= 40 && !Number.isNaN(Date.parse(v.since)))) ? { kind: 'impact-repo', app: v.app, ...(v.since ? { since: v.since as string } : {}) } : undefined;
@@ -420,6 +425,8 @@ export interface StudioApi {
     stop(exploreId: string): Promise<void>;
     list(): Promise<GraphSummaryView[]>;
     load(id: string): Promise<GraphLoad>;
+    /** 고른 값만 다른 화면을 묶은 사본을 만들고 그 id 를 준다 */
+    group(id: string): Promise<{ id: string }>;
     /** 폴더 고르기 대화상자(취소하면 null) */
     openDir(): Promise<GraphLoad | null>;
     shot(handle: string, screen: string): Promise<GraphShotView | null>;

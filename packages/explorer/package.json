@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing/apps.ts"
+    "./testing": "./src/testing/apps.ts",
+    "./testing/food-truck": "./src/testing/food-truck.ts"
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

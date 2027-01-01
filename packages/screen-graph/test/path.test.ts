@@ -56,6 +56,12 @@ describe('placesOf', () => {
   });
 });
 
+// 실기 iPhone 에서 도넛의 메뉴를 열어 둔 화면을, 앱과 이름이 같은 'Food Truck' 화면으로 봤다: 트리의 맨 바깥 노드에는 앱의 이름이 적혀 있다
+it('맨 바깥 노드에 적힌 앱의 이름은 화면의 글자로 치지 않는다', () => {
+  const shelf = titled('오늘의 상품'), unknown: SemanticNode = { ref: 'r', role: 'root', name: shelf.title, children: [{ ref: 'a', role: 'button', name: '처음 보는 버튼' }, { ref: 'b', role: 'button', name: '또 다른 버튼' }] };
+  expect(placesOf(graph).nearest(unknown)).toBeUndefined();
+});
+
 // 실기에서 '서재' 에 있는데 첫 화면으로 보아 멈췄다: 탭 이름이 제목이라 제목을 확인에서 빼고, 담아 둔 것이 없어 버튼이 줄자 버튼 몇 개가 같은 첫 화면이 이겼다
 describe('같은 버튼을 나눠 가진 화면들(탭 이름이 제목인 앱)', () => {
   const g = readerGraph();

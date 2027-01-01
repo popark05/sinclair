@@ -3,6 +3,7 @@
 import { isBackLabel, locateInTree, type GraphAction, type GraphElement, type GraphQuery, type GraphScreen, type ScreenGraph, type SemanticNode } from '@sinclair/protocol';
 import { flatTree } from './find.ts';
 import { avoided, routeTo, type Hop, type MoveRef } from './route.ts';
+import { choosersIn, type ValueButtons } from './values.ts';
 
 const MAX_CHECKS = 10;
 /** 이보다 긴 글자는 화면의 것이 아니라 내용(기사 제목 등)이다 */
@@ -54,13 +55,19 @@ function togglesOf(graph: ScreenGraph, renamed: ReturnType<typeof renamedOf>): R
   return new Map([...renamed].flatMap(([kind, names]) => (names.size === 2 && [...names].every((n) => steady(n, MAX_CONTROL_LABEL) && pressed(kind, n)) ? [[kind, [...names]] as const] : [])));
 }
 
+/** 값이 붙는 버튼('Topping, Sprinkles')을 값 없이 찾는 질의. 무엇을 골라 두었는지는 앱에 남은 상태라 기록과 다를 수 있다. 아니면 undefined */
+function withoutValue(key: string | undefined, q: GraphQuery | undefined, values: ValueButtons | undefined): GraphQuery | undefined {
+  const name = key === undefined || !q?.role || !q.name ? undefined : values?.baseOf(key)?.split('|').slice(2).join('|');
+  return name !== undefined && q!.name!.startsWith(name) ? { role: q!.role!, name } : undefined;
+}
+
 /**
  * 이 화면임을 보일 것들: 제목·고정 문구(목록 밖)와 이름이 고정된 조작 대상. 보이는 글자로 확인한다 — testId 로만 보면 문구가 바뀐 것을 놓친다.
  * 글자로 하나가 정해지지 않거나 누르면 이름이 바뀌는 버튼(renamedOf)이면 testId 로, 그것도 안 되면 뺀다(nth 는 자리가 바뀌면 남의 것을 가리킨다)
  */
-export const checksOf = (screen: GraphScreen, renamed?: ReturnType<typeof renamedOf>): GraphQuery[] => allChecks(screen, renamed).slice(0, MAX_CHECKS);
+export const checksOf = (screen: GraphScreen, renamed?: ReturnType<typeof renamedOf>, values?: ValueButtons): GraphQuery[] => allChecks(screen, renamed, values).slice(0, MAX_CHECKS);
 /** 수를 줄이지 않은 것. 앞의 몇 개로는 페이지와 그 위에 메뉴를 연 화면을 가를 수 없다: 머리글이 같다 */
-function allChecks(screen: GraphScreen, renamed?: ReturnType<typeof renamedOf>): GraphQuery[] {
+function allChecks(screen: GraphScreen, renamed?: ReturnType<typeof renamedOf>, values?: ValueButtons): GraphQuery[] {
   const { elements } = screen;
   const tree = flatTree(elements);
   const only = (q: GraphQuery): boolean => locateInTree(tree, q).length === 1;
@@ -83,6 +90,8 @@ function allChecks(screen: GraphScreen, renamed?: ReturnType<typeof renamedOf>):
     }
     else if (several || !steady(label, MAX_WORDING) || (!heading && (lists.some((l) => covers(l, e)) || controls.some((c) => covers(c, e))))) return;
     if (written && !written.find) return; // 그림에서 읽은 글자
+    const named = control ? withoutValue(e.key, { role: e.role, name: e.name ?? '' }, values) : undefined;
+    if (named && only(named)) { picked.push({ query: named, heading, order }); return; }
     const flips = control && renamed?.get(kindOf(e.key))?.has(label);
     const query = ([
       ...(written?.name && !flips ? [{ role: written.role, name: written.name, exact: true }] : []), ...(written?.text && !flips && !written.states?.secure ? [{ text: written.text, exact: true }] : []),
@@ -124,7 +133,7 @@ function setupFor(graph: ScreenGraph, hop: Hop): { before: GraphAction[]; scroll
   const there = graph.screens.find((s) => s.id === to);
   const first = graph.history.findIndex((e) => e.arrived === to);
   const came = graph.history[first];
-  if (visits[0] && there && there.fingerprints.length > 1 && came && !('launch' in came) && came.from === from && came.action === action) {
+  if (visits[0] && there && !choosersIn(graph).opened.has(to) && there.fingerprints.length > 1 && came && !('launch' in came) && came.from === from && came.action === action) {
     // 이 화면에 다시 왔을 때 남아 있던 상태를 되돌린 것('팔로우 취소')은 뺀다: 처음 모습에 없던 버튼이라, 새로 띄운 앱에는 없다
     const at = visits[0].findIndex((a) => hop.screen.elements.some((e) => e.key === a.element));
     return { before: at < 0 ? [] : usable(visits[0].slice(at), ['tap', 'type']), scroll: false, setup: 'look' };
@@ -217,7 +226,8 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
   const route = routeTo(graph, target, { ...options, extra: (hop) => setupFor(graph, hop).before.length + (restoresLast(graph, hop) || opensAnother(graph, hop) ? RESTORES_COST : 0) });
   if (!route) return { ok: false, reason: options.avoid?.length && routeTo(graph, target, { ...options, avoid: [] }) ? '누르지 않을 버튼을 눌러야만 갈 수 있음' : '시작 화면에서 가는 기록된 길이 없음(뒤로 가기로만 갔거나, 가는 길의 버튼을 테스트로 찾을 수 없음)' };
   const renamed = renamedOf(graph), toggles = togglesOf(graph, renamed);
-  const checks = checksOf(settledLook(graph, screen), renamed);
+  const { values } = choosersIn(graph);
+  const checks = checksOf(settledLook(graph, screen), renamed, values);
   if (!checks.length) return { ok: false, reason: '다시 봐도 같을 제목이나 버튼이 없음' };
   /** 넘어간 화면에 그 버튼이 없으면 켜고 끈 것이 아니라 넘어간 것이다 */
   const toggleOf = (a: GraphAction, arrived: GraphScreen): PathStep['toggle'] => {
@@ -227,18 +237,19 @@ export function pathTo(graph: ScreenGraph, target: string, options: PathOptions 
     const named = (name: string): GraphQuery => ({ role: kind.split('|')[1]!, name, exact: true });
     return { before: named(a.label), after: named(after) };
   };
-  const step = (a: GraphAction, label: string, arrived: GraphScreen): PathStep => {
+  const findOf = (a: GraphAction, at: GraphScreen): GraphQuery => { const q = a.tool === 'tap' ? withoutValue(a.element, a.find, values) : undefined; return q && locateInTree(flatTree(at.elements), q).length === 1 ? q : a.find!; };
+  const step = (a: GraphAction, label: string, arrived: GraphScreen, at: GraphScreen): PathStep => {
     const toggle = toggleOf(a, arrived);
-    return { tool: a.tool === 'type' ? 'type' : 'tap', find: a.find!, label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}), ...(toggle ? { toggle } : {}) };
+    return { tool: a.tool === 'type' ? 'type' : 'tap', find: findOf(a, at), label, ...(a.tool === 'type' ? { text: a.text ?? '' } : {}), ...(toggle ? { toggle } : {}) };
   };
   const steps = route.flatMap((hop): PathStep[] => {
     const { before, scroll, scrolled, setup } = setupFor(graph, hop);
     const to = graph.screens.find((s) => s.id === hop.move.to)!;
     const label = spokenLabel(hop.action, hop.screen, to);
     return [
-      ...before.map((a) => ({ ...step(a, spokenLabel(a, hop.screen), hop.screen), ...(setup ? { setup } : {}) })),
-      ...(scroll ? [{ tool: 'scrollIntoView' as const, find: hop.action.find!, label, ...(scrolled ? { scrolled: true as const } : {}) }] : []),
-      { ...step(hop.action, label, to), to: { id: to.id, title: to.title }, move: { from: hop.move.from, action: hop.move.action } },
+      ...before.map((a) => ({ ...step(a, spokenLabel(a, hop.screen), hop.screen, hop.screen), ...(setup ? { setup } : {}) })),
+      ...(scroll ? [{ tool: 'scrollIntoView' as const, find: findOf(hop.action, hop.screen), label, ...(scrolled ? { scrolled: true as const } : {}) }] : []),
+      { ...step(hop.action, label, to, hop.screen), to: { id: to.id, title: to.title }, move: { from: hop.move.from, action: hop.move.action } },
     ];
   });
   const never = avoided(options.avoid);
@@ -277,7 +288,8 @@ function readNow(root: SemanticNode): { words: ReadonlySet<string>; selected: re
     if (ownLabel(n)) words.add(ownLabel(n));
     n.children?.forEach(visit);
   };
-  visit(root);
+  // 맨 바깥 노드의 이름은 앱의 이름이다(iOS): 앱과 이름이 같은 화면이 있으면 어느 화면이든 그 화면으로 보인다(실기 iPhone, 도넛 메뉴를 'Food Truck' 화면으로 봄)
+  root.children?.forEach(visit);
   return { words, selected };
 }
 
@@ -340,10 +352,12 @@ export function placesOf(graph: ScreenGraph): Places {
   /** 다른 화면에도 버튼 밖에 적혀 있는 글자(목록에 보이는 상품 이름)는 제목이어도 가르지 못한다 */
   const written = graph.screens.map((s) => ({ title: s.title, words: freeWords(s) }));
   const telling = (t: string, of: GraphScreen): boolean => t !== '' && !written.some((w) => w.title !== of.title && w.words.has(t));
-  const renamed = renamedOf(graph);
+  const renamed = renamedOf(graph), choosers = choosersIn(graph);
   const known = graph.screens.filter((s) => !s.loading).map((screen) => ({
-    screen, checks: checksOf(screen, renamed), all: allChecks(screen, renamed), tree: flatTree(screen.elements), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)), stands: written[graph.screens.indexOf(screen)]!.words,
-    selections: (screen.selections ?? [screen.elements.filter((e) => e.states?.selected).map(labelOf)]).map((c) => c.map(same).filter(Boolean)).filter((c) => c.length),
+    screen, checks: checksOf(screen, renamed, choosers.values), all: allChecks(screen, renamed, choosers.values), tree: flatTree(screen.elements), titles: [...new Set([screen.title, ...(screen.titles ?? [])])].filter((t) => telling(t, screen)), stands: written[graph.screens.indexOf(screen)]!.words,
+    // 고르는 화면은 무엇이 골라져 있는지, 어디까지 밀려 열렸는지로 가르지 않는다: 아는 것 가운데 여럿이 보이면 그 화면이다
+    choices: choosers.opened.has(screen.id) ? screen.actions.flatMap((a) => (a.tool === 'tap' && a.find?.name ? [a.find] : [])) : [],
+    selections: choosers.opened.has(screen.id) ? [] : (screen.selections ?? [screen.elements.filter((e) => e.states?.selected).map(labelOf)]).map((c) => c.map(same).filter(Boolean)).filter((c) => c.length),
   })).filter((k) => k.checks.length > 0);
   type Known = (typeof known)[number];
   type Score = { of: Known; screen: GraphScreen; /** 제목이 보인다 */ titled: boolean; /** 가르는 제목이나 고른 탭이 다르다. 기록에서부터 버튼 안에만 있던 제목('본문으로' 링크)은 보이지 않는 것이 맞다 */ denied: boolean; seen: ReadonlySet<GraphQuery>; sure: number; score: number; /** 줄이지 않고 센 값 */ full: number };
@@ -352,7 +366,8 @@ export function placesOf(graph: ScreenGraph): Places {
     const found = new Map<string, boolean>();
     const isSeen = (q: GraphQuery): boolean => { const k = JSON.stringify(q), v = found.get(k) ?? locateInTree(root, q).length > 0; found.set(k, v); return v; };
     return known.map((of) => {
-      const { screen, checks, all, titles, stands, selections } = of;
+      const { screen, titles, stands, selections } = of, choices = of.choices.filter(isSeen), isOpen = choices.length >= MIN_OVERLAY;
+      const checks = isOpen ? choices : of.checks, all = isOpen ? choices : of.all;
       const titled = titles.some((t) => now.words.has(t));
       const picked = now.selected.length > 0 && selections.some((c) => now.selected.every((s) => c.includes(s)));
       const seen = new Set(all.filter(isSeen));

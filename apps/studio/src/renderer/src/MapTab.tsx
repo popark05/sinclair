@@ -97,6 +97,9 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
   const openMap = async (id: string) => { settle(); setBase((b) => (b === 'explore' ? 'home' : b)); return maps.show(id); };
   const openFolder = (): void => { settle(); setBase((b) => (b === 'explore' ? 'home' : b)); void maps.openDir(); };
 
+  /** 묶은 사본을 만들어 연다. 보던 것은 목록에 그대로 남는다 */
+  const groupCopies = async (id: string): Promise<void> => { try { const made = await api.graphs!.group(id); await maps.refresh(); await openMap(made.id); } catch (e) { maps.report({ title: '비슷한 화면을 묶지 못했어요', error: e }); } };
+
   // 탐색
   /** 시작할 때 이미 있던 것: 새로 찾은 것을 가려낸다 */
   const [before, setBefore] = useState<{ ids: ReadonlySet<string>; events: number; problems: number; only: string | undefined; isNew: boolean; back?: string | undefined }>({ ids: new Set(), events: 0, problems: 0, only: undefined, isNew: true });
@@ -239,6 +242,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
           <DropdownMenu button={{ label: summary ? mapLabel(summary) : graph ? `${graph.app.name ?? graph.app.id ?? '이름 없는 앱'}` : items.length ? '화면 흐름 고르기' : '화면 흐름 열기', size: 'sm', variant: 'ghost', isDisabled: state.running }} menuWidth={320} menuMaxHeight={420}>
             {items.map((g) => <DropdownMenuItem key={g.id} label={mapLabel(g)} description={`화면 ${g.screens}개 · 이동 ${g.moves}개${g.resume?.untried ? ` · 안 눌러 본 버튼 ${g.resume.untried}개` : ''}`} onClick={() => void openMap(g.id)} />)}
             {items.length ? <DropdownMenuDivider /> : null}
+            {summary?.grouped ? <DropdownMenuItem label="비슷한 화면 묶기" description={`화면 ${summary.screens}개를 ${summary.grouped}개로 묶은 사본을 만들어요. 지금 것은 그대로 남아요`} onClick={() => void groupCopies(summary.id)} /> : null}
             <DropdownMenuItem label="폴더 열기" description="다른 곳에서 탐색한 결과" onClick={openFolder} />
           </DropdownMenu>
         )}

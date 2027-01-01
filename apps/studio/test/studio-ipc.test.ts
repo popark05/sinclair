@@ -124,7 +124,8 @@ describe('studio IPC 계약', () => {
     expect(parseStudioRequest({ kind: 'graph-list', graphsDir: '/' })).toEqual({ kind: 'graph-list' });
     expect(parseStudioRequest({ kind: 'graph-load', id: 'g-1', dir: '/etc', graphsDir: '/' })).toEqual({ kind: 'graph-load', id: 'g-1' });
     expect(parseStudioRequest({ kind: 'graph-shot', handle: 'h-1', screen: 's1' })).toEqual({ kind: 'graph-shot', handle: 'h-1', screen: 's1' });
-    for (const bad of [{ kind: 'explore-stop' }, { kind: 'graph-load', dir: '/etc' }, { kind: 'graph-load', id: '../x' }, { kind: 'graph-shot', handle: 'h', screen: '../x' }]) expect(parseStudioRequest(bad), JSON.stringify(bad)).toBeUndefined();
+    expect(parseStudioRequest({ kind: 'graph-group', id: 'g-1', graphsDir: '/' })).toEqual({ kind: 'graph-group', id: 'g-1' });
+    for (const bad of [{ kind: 'explore-stop' }, { kind: 'graph-group' }, { kind: 'graph-group', id: '../x' }, { kind: 'graph-load', dir: '/etc' }, { kind: 'graph-load', id: '../x' }, { kind: 'graph-shot', handle: 'h', screen: '../x' }]) expect(parseStudioRequest(bad), JSON.stringify(bad)).toBeUndefined();
     const ev = { type: 'event', event: { kind: 'explore', exploreId: 'e', payload: { type: 'progress', steps: 1, screens: 1, moves: 0 } } };
     expect(parseFromWorker(ev)).toEqual(ev);
     expect(parseFromWorker({ type: 'event', event: { kind: 'explore', payload: {} } })).toBeUndefined();
