@@ -217,4 +217,32 @@ describe('전에 나뉘어 적힌 기록 묶기', () => {
     expect(editors(out.graph)).toHaveLength(2);
     expect(editors(out.graph)).toContain(s.id);
   });
+
+  /** 목록의 항목마다 이름 칸과 정렬 버튼이 있는 화면이 열리는 기록. typed 면 이름 칸에 넣은 글이 제목이 된 것을 봤다 */
+  function items(typed: boolean): ScreenGraph {
+    type Screen = ScreenGraph['screens'][number];
+    const el = (role: string, name: string, does: 'tap' | 'type', selected = false) => ({ key: `|${role}|${name}`, role, name, does: [does], find: { role, name, exact: true }, ...(selected ? { states: { selected: true } } : {}) });
+    const screen = (id: string, title: string, names: string[], field = false, on?: string): Screen => {
+      const elements = [...names.map((n) => el('button', n, 'tap', n === on)), ...(field ? [el('textbox', 'Name', 'type')] : [])] as Screen['elements'];
+      const actions = elements.map((e) => (e.role === 'textbox' ? { id: `type:${e.key}`, tool: 'type' as const, label: "'test' 입력: Name", element: e.key, text: 'test', find: e.find! } : { id: `tap:${e.key}`, tool: 'tap' as const, label: e.name!, element: e.key, find: e.find! }));
+      return { id, title, titles: [title], depth: 1, visits: 1, fingerprints: [`f-${id}`], elements, selections: [on ? [on] : []], actions, tried: [] };
+    };
+    const body = ['List', 'Size, Big', 'Color, Red'], tap = (from: string, name: string, to: string) => ({ from, to, action: `tap:|button|${name}`, count: 1 });
+    const moves = [tap('s1', 'Alpha', 's2'), tap('s2', 'Size, Big', 's5'), tap('s5', 'Small', 's2'), tap('s1', 'Beta', 's3'), { from: 's3', to: 's4', action: 'type:|textbox|Name', count: 1 }];
+    return {
+      schema: 'sg-1', app: { platform: 'ios', id: 'com.example.items' }, root: 's1', steps: moves.length, moves,
+      history: [{ launch: true, reset: false, arrived: 's1' }, ...moves.map((m) => ({ from: m.from, action: m.action, arrived: m.to }))],
+      screens: [screen('s1', 'List', ['Alpha', 'Beta']), screen('s2', 'Alpha', [...body, 'Alpha'], true), screen('s3', 'Beta', [...body, 'Beta'], true), screen('s4', typed ? 'test' : 'Sent', typed ? [...body, 'test'] : [...body, 'Beta'], true), screen('s5', 'screen', ['Big', 'Small', 'Medium'], false, 'Big'),
+        // 막대의 이름이 사라진 모습. 오는 길은 적히지 않았다
+        screen('s6', 'Item', body, true)],
+    };
+  }
+  it('칸에 넣은 글이 제목이 된 것을 봤으면, 이름을 단 버튼만 다른 화면은 하나다', () => {
+    const { graph } = groupCopies(reread(items(true)))!;
+    expect(reread(graph).screens.map((s) => s.id)).toEqual(['s1', 's2', 's5']);
+  });
+  it('넣은 글이 제목이 된 적이 없으면(댓글 칸) 이름이 다른 화면은 버튼이 모두 같아도 따로다', () => {
+    const made = groupCopies(reread(items(false)))?.graph ?? items(false);
+    expect(made.screens.map((s) => s.title)).toEqual(expect.arrayContaining(['Alpha', 'Beta', 'Item']));
+  });
 });

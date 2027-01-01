@@ -72,16 +72,18 @@ export class ValueButtons {
   }
 }
 
-/** 이 화면을 연 고르는 버튼들(값을 뺀 key). 고르는 화면이 아니면 비어 있다 */
+/** 이 화면을 연 고르는 버튼들(값을 뺀 key). 고르는 화면이 아니면 비어 있다. 다른 버튼으로도 오거나 앱을 띄우면 뜨는 화면은 아니다: 다른 화면에 메뉴가 잘못 섞여 적힌 옛 기록이 그렇다 */
 export function choosersOf(graph: ScreenGraph, values: ValueButtons): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   if (!values.size) return out;
-  const screens = new Map(graph.screens.map((s) => [s.id, s]));
+  const screens = new Map(graph.screens.map((s) => [s.id, s])), others = new Set([graph.root, ...graph.history.flatMap((e) => ('launch' in e ? [e.arrived] : []))]);
   for (const m of graph.moves) {
-    const key = screens.get(m.from)?.actions.find((a) => a.id === m.action && a.tool === 'tap')?.element, to = screens.get(m.to);
-    const base = to && key !== undefined ? values.baseOf(key) : undefined;
-    if (base !== undefined && ValueButtons.opens(key!, (to!.selections ?? []).flat()) !== undefined) out.set(m.to, (out.get(m.to) ?? new Set()).add(base));
+    const action = screens.get(m.from)?.actions.find((a) => a.id === m.action), to = screens.get(m.to);
+    const base = to && action?.tool === 'tap' && action.element !== undefined ? values.baseOf(action.element) : undefined;
+    if (base !== undefined && ValueButtons.opens(action!.element!, (to!.selections ?? []).flat()) !== undefined) out.set(m.to, (out.get(m.to) ?? new Set()).add(base));
+    else if (action?.tool === 'tap' && base === undefined && !isBackLabel(action.label)) others.add(m.to);
   }
+  for (const id of others) out.delete(id);
   return out;
 }
 

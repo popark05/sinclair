@@ -29,11 +29,22 @@ describe('값이 붙는 버튼', () => {
     expect(ValueButtons.of(graph([home, screen('s2', '', SORTS)], [move('s1', 'Sort, Popular', 's2'), move('s2', 'Newest', 's1')])).size).toBe(0);
   });
 
-  it('고르고 돌아간 이동은 다른 화면으로 가는 길이 아니고, 버튼은 값 없이 찾는다', () => {
-    // 모자에서도 같은 메뉴를 연다: 메뉴를 거쳐 모자에서 신발로 가는 길은 없다
-    const hats = screen('s4', 'Hats', ['Sort, Popular', 'Cart']);
-    const two = graph([hats, sort, home].map((s, i) => (i ? s : { ...s, id: 's4' })), [move('s4', 'Sort, Popular', 's2'), move('s2', 'Newest', 's4'), move('s1', 'Sort, Popular', 's2'), move('s2', 'Cheapest', 's1')]);
-    expect(pathTo({ ...two, root: 's4' }, 's1').ok).toBe(false);
+  it('고르고 돌아간 이동은 다른 길이 없을 때만 쓰고, 그때는 메뉴를 연 그 화면으로 간다', () => {
+    const hats = screen('s1', 'Hats', ['Sort, Popular', 'Shoes', 'Cart']), shoes = { ...home, id: 's4' }, sale = screen('s5', 'On sale', ['Sort, Cheapest']);
+    // 모자에서도 같은 메뉴를 연다. 세일은 신발에서 메뉴를 열어 골랐을 때만 봤다
+    const two = graph([hats, sort, shoes, sale], [move('s1', 'Sort, Popular', 's2'), move('s2', 'Newest', 's1'), move('s1', 'Shoes', 's4'), move('s4', 'Sort, Popular', 's2'), move('s2', 'Nearest', 's4'), move('s4', 'Sort, Popular', 's2'), move('s2', 'Cheapest', 's5'), move('s5', 'Sort, Cheapest', 's2')]);
+    const labels = (to: string): string[] => { const r = pathTo(two, to); return r.ok ? r.path.steps.map((s) => s.label) : [r.reason]; };
+    expect(labels('s4')).toEqual(['Shoes']);
+    expect(labels('s5')).toEqual(['Shoes', 'Sort, Popular', 'Cheapest']);
+  });
+
+  it('다른 버튼으로도 오는 화면은 고르는 화면이 아니다', () => {
+    const more = (name: string) => graph([{ ...home, elements: [...home.elements, btn(name, 5)], actions: [...home.actions, { ...home.actions[0]!, id: `tap:|button|${name}`, label: name, element: `|button|${name}` }] }, sort], [...g.moves.slice(0, 2), move('s1', name, 's2')]);
+    expect([...choosersIn(more('Menu')).opened.keys()]).toEqual([]);
+    expect([...choosersIn(more('Back')).opened.keys()]).toEqual(['s2']);
+  });
+
+  it('값이 붙는 버튼은 값 없이 찾는다', () => {
     const menu = pathTo(g, 's2');
     expect(menu.ok && menu.path.steps.map((s) => [s.label, s.find])).toEqual([['Sort, Popular', { role: 'button', name: 'Sort, ' }]]);
     const code = screenTests(g).tests.find((t) => t.screen === 's1')!.code;

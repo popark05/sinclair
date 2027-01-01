@@ -19,8 +19,10 @@ export function groupCopies(graph: ScreenGraph): Grouped | undefined {
   const tapOf = (s: GraphScreen | undefined, id: string): GraphAction | undefined => s?.actions.find((a) => a.id === id && a.tool === 'tap');
 
   const controls = (s: GraphScreen) => s.elements.filter((e) => e.does?.length || e.states?.selected || e.states?.checked);
-  const shapes = new Map(graph.screens.map((s) => [s.id, new Set(controls(s).map((e) => values.baseOf(e.key) ?? signatureOfKey(e.key, e.does?.includes('type') ?? false)))]));
-  const bases = new Map(graph.screens.map((s) => [s.id, new Set(controls(s).flatMap((e) => values.baseOf(e.key) ?? []))]));
+  /** 처음 본 모습에 아직 없던 것도 조작으로는 적혀 있다 */
+  const keys = (s: GraphScreen): Array<[key: string, types: boolean]> => [...controls(s).map((e): [string, boolean] => [e.key, e.does?.includes('type') ?? false]), ...s.actions.flatMap((a): Array<[string, boolean]> => (a.element !== undefined && (a.tool === 'tap' || a.tool === 'type') ? [[a.element, a.tool === 'type']] : []))];
+  const shapes = new Map(graph.screens.map((s) => [s.id, new Set(keys(s).map(([key, types]) => values.baseOf(key) ?? signatureOfKey(key, types)))]));
+  const bases = new Map(graph.screens.map((s) => [s.id, new Set(keys(s).flatMap(([key]) => values.baseOf(key) ?? []))]));
   const shape = (s: GraphScreen): ReadonlySet<string> => shapes.get(s.id)!;
   const apart = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => { const both = [...a].filter((x) => b.has(x)).length; return a.size + b.size - 2 * both; };
   const titles = (s: GraphScreen): readonly string[] => s.titles ?? [s.title];
@@ -32,6 +34,9 @@ export function groupCopies(graph: ScreenGraph): Grouped | undefined {
     const from = screens.get(m.from)!, to = screens.get(m.to), a = from.actions.find((x) => x.id === m.action && x.tool === 'type');
     return to && a?.element !== undefined && fieldsOf(from).includes(a.element) && fieldsOf(to).includes(a.element) && titles(to).includes(a.text!) && apart(shape(from), shape(to)) <= MAX_RENAMED ? [a.element] : [];
   }));
+  const names = new Map(graph.screens.map((s) => [s.id, new Set(keys(s).flatMap(([key, types]) => (!types && titles(s).includes(key.replace(/#[1-9]\d*$/, '').split('|').slice(2).join('|')) ? [signatureOfKey(key, false)] : [])))]));
+  /** 그런 칸이 있는 화면의 조작 대상에서, 이름을 단 버튼을 뺀 것 */
+  const unnamed = (s: GraphScreen): ReadonlySet<string> => new Set([...shape(s)].filter((x) => !names.get(s.id)!.has(x)));
   const titlesFit = (a: GraphScreen, b: GraphScreen): boolean => titles(a).some((t) => titles(b).includes(t)) || fieldsOf(a).some((k) => titling.has(k) && fieldsOf(b).includes(k));
   /** 고른 값을 단 같은 버튼이 있는 두 화면이, 값과 이름을 빼면 같은 화면인가 */
   const fits = (a: GraphScreen, b: GraphScreen): boolean => a !== b && !a.loading && !b.loading && a.location === b.location && picked(a) === picked(b)
@@ -59,7 +64,10 @@ export function groupCopies(graph: ScreenGraph): Grouped | undefined {
     opened.set(by, (opened.get(by) ?? new Set()).add(m.to));
   }
   for (const set of opened.values()) { const all = [...set]; for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) pairs.push([a, b]); }
-  for (const [i, a] of graph.screens.entries()) for (const b of graph.screens.slice(i + 1)) if (bases.get(a.id)!.size && apart(shape(a), shape(b)) === 0) pairs.push([a.id, b.id]);
+  const named = (s: GraphScreen): string[] => fieldsOf(s).filter((k) => titling.has(k));
+  for (const [i, a] of graph.screens.entries()) {
+    for (const b of graph.screens.slice(i + 1)) if (bases.get(a.id)!.size && (apart(shape(a), shape(b)) === 0 || (named(a).some((k) => named(b).includes(k)) && apart(unnamed(a), unnamed(b)) === 0))) pairs.push([a.id, b.id]);
+  }
   for (const [a, b] of pairs) if (!choosers.has(a) && !choosers.has(b) && fits(screens.get(a)!, screens.get(b)!)) join(a, b);
 
   // 메뉴는 그것을 연 화면들이 묶인 뒤에: 같은 화면의 같은 버튼이 열었거나, 고를 것이 많이 겹친다
