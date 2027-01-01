@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { screenOfTest, SYSTEM_ALERT_TEST_ID, traceFileOfKey, type ScreenGraph, type ScreenRecheck, type SemanticNode } from '@sinclair/protocol';
 import { runTests } from '@sinclair/runner';
 import { readScreenGraph, restartScreen, screenTests } from '@sinclair/screen-graph';
-import { exploreApp, recheckScreen, type Retrace } from '../src/index.ts';
+import { exploreApp, groupCopies, recheckScreen, type Retrace } from '../src/index.ts';
 import { button, ButtonApp, DEMO, OUT, ShopApp, StackApp, text, type Buttons } from '../src/testing/apps.ts';
+import { FoodTruckApp } from '../src/testing/food-truck.ts';
 
 interface Case { seed: number; base: Buttons; now: Buttons; results: Record<string, { status: string; missing?: string[]; added?: string[]; gone?: string[]; fresh?: string[] }> }
 const cases = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/recheck-cases.json'), 'utf8')) as Case[];
@@ -15,18 +16,20 @@ let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-')); }); // 만든 파일의 '@sinclair/runner' 가 풀리게 리포 안에
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-const explore = async (app: StackApp): Promise<ScreenGraph> => (await exploreApp({ engine: app, platform: 'android', app: app.appId, settleMs: 0, maxSteps: 400 })).graph;
+const explore = async (app: StackApp, platform: 'android' | 'ios' = 'android', maxSteps = 400): Promise<ScreenGraph> => (await exploreApp({ engine: app, platform, app: app.appId, settleMs: 0, maxSteps })).graph;
+interface Rechecked { got: ScreenRecheck | undefined; ran: Retrace; id: string }
 /** 만든 테스트를 바뀐 앱에서 돌려 화면 제목 → 판정과 그때 남은 것 */
-async function recheck(graph: ScreenGraph, now: StackApp, titles?: string[], avoid: string[] = []): Promise<Record<string, { got: ScreenRecheck | undefined; ran: Retrace; id: string }>> {
+const recheck = async (graph: ScreenGraph, ...rest: [now: StackApp, titles?: string[], avoid?: string[]]): Promise<Record<string, Rechecked>> => Object.fromEntries((await recheckAll(graph, ...rest)).map((r) => [graph.screens.find((s) => s.id === r.id)!.title, r]));
+async function recheckAll(graph: ScreenGraph, now: StackApp, titles?: string[], avoid: string[] = []): Promise<Rechecked[]> {
   const from = restartScreen(graph), screens = titles && graph.screens.filter((s) => titles.includes(s.title)).map((s) => s.id);
   const files = screenTests(graph, { start: 'restart', from, avoid, ...(screens ? { screens } : {}) }).tests.map((t) => { const f = path.join(dir, t.file); fs.writeFileSync(f, t.code); return f; });
   const report = await runTests(files, { engine: now, timeoutMs: 40, trace: { dir, mode: 'on' } });
-  return Object.fromEntries(report.tests.map((t) => {
+  return report.tests.map((t) => {
     const at = traceFileOfKey(t.artifacts.filter((a) => a.key.endsWith('.tree.json')).at(-1)!.key)!, id = screenOfTest(t.name)!.screen;
     const last = JSON.parse(fs.readFileSync(path.join(dir, report.runId, at.attemptId, at.file), 'utf8')) as { root: SemanticNode; app?: string };
     const ran: Retrace = { result: t.result, errorCode: t.errorCode, ...last, steps: t.steps.map((s, i) => ({ kind: s.kind, failed: t.result === 'failed' && i === t.steps.length - 1 })) };
-    return [graph.screens.find((s) => s.id === id)!.title, { got: recheckScreen(graph, id, ran, { from, avoid }), ran, id }];
-  }));
+    return { got: recheckScreen(graph, id, ran, { from, avoid }), ran, id };
+  });
 }
 const edit = (change: (app: Buttons) => void, of: Buttons = DEMO): Buttons => { const app = structuredClone(of); change(app); return app; };
 const NONE = { missing: [], added: [], gone: [], fresh: [] };
@@ -141,4 +144,55 @@ describe('남은 것만으로', () => {
     const s = read.value.screens.find((x) => x.title === '주문 내역')!;
     expect(recheckScreen(read.value, s.id, { result: 'passed', steps: [], root: root([]) })).toEqual({ ...NONE, verdict: 'same' });
   });
+});
+
+describe('앱이 기억하는 고른 값(Food Truck 을 흉내 낸 앱)', () => {
+  /** 앱을 다시 켜도 전에 고른 토핑이 남아 있다. change 는 앱을 고친 것 */
+  class Kept extends FoodTruckApp {
+    constructor(private readonly topping?: string, private readonly change?: (at: string, nodes: SemanticNode[]) => SemanticNode[]) { super(); }
+    override launch(reset: boolean): void { super.launch(reset); if (this.topping) for (const d of this.donuts) d.Topping = this.topping; this.setRoot(this.tree()); }
+    override nodes(at: string): SemanticNode[] { const all = super.nodes(at); return this.change?.(at, all) ?? all; }
+  }
+  let graph: ScreenGraph, editor: string, menu: string;
+  beforeEach(async () => {
+    graph ??= await explore(new FoodTruckApp(), 'ios', 200);
+    editor = graph.screens.find((s) => s.actions.some((a) => a.label.startsWith('Topping, ')))!.id;
+    menu = graph.screens.find((s) => s.actions.some((a) => a.label === 'Star Sprinkles'))!.id;
+  });
+  const judged = async (app: StackApp): Promise<Record<string, ScreenRecheck | undefined>> => Object.fromEntries((await recheckAll(graph, app)).map((r) => [r.id, r.got]));
+  const without = (...names: string[]) => (_at: string, nodes: SemanticNode[]) => nodes.filter((n) => !names.some((x) => n.name === x || (x.endsWith(', ') && n.name?.startsWith(x))));
+  const renamed = (from: string, to: string) => (_at: string, nodes: SemanticNode[]) => nodes.map((n) => (n.name?.startsWith(from) ? { ...n, name: to + n.name.slice(from.length) } : n));
+
+  it.each(['None', 'Chocolate Lattice', 'Lemon Lattice', 'Spicy Sauce Lines', 'Lemon Drizzle'])('토핑을 %s(으)로 골라 둔 앱은 모든 화면이 같음이다', async (topping) => {
+    const all = await judged(new Kept(topping));
+    expect(Object.keys(all).length).toBeGreaterThan(15);
+    expect(Object.entries(all).filter(([, v]) => v?.verdict !== 'same')).toEqual([]);
+  }, 30_000);
+
+  it('값이 남아 있어도 정말 바뀐 것은 바뀜이고, 그것만 말한다', async () => {
+    const at = async (id: string, change: ConstructorParameters<typeof Kept>[1], topping = 'Chocolate Lattice') => (await judged(new Kept(topping, change)))[id];
+    expect(await at(editor, without('Glaze, '))).toEqual({ ...NONE, verdict: 'changed', missing: ['Glaze, Chocolate Glaze'] });
+    expect(await at(editor, without('Topping, '))).toEqual({ ...NONE, verdict: 'changed', missing: ['Topping, Sprinkles'] });
+    expect(await at(editor, renamed('Topping, ', 'Sprinkling, '))).toEqual({ ...NONE, verdict: 'changed', missing: ['Topping, Sprinkles'], added: ['Sprinkling, Chocolate Lattice'] });
+    // 같은 값이 붙는 버튼이 하나 더 생겼다
+    expect(await at(editor, (_at, nodes) => nodes.flatMap((n) => (n.name?.startsWith('Topping, ') ? [n, { ...n, ref: `${n.ref}b`, name: 'Topping, None', rect: { ...n.rect!, y: 700 } }] : [n])))).toMatchObject({ verdict: 'changed', added: ['Topping, None'] });
+  }, 30_000);
+
+  it('전에 나뉘어 적힌 기록을 묶은 것에서도 같다: 탐색하며 골라 본 값이 남아 있어도 없어진 버튼만 말한다', async () => {
+    const old = readScreenGraph(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/food-truck-before-grouping.json'), 'utf8'));
+    if (!old.ok) throw new Error(old.errors.join('; '));
+    const grouped = groupCopies(old.value)!.graph, editors = grouped.screens.filter((s) => s.actions.some((a) => a.label.startsWith('Topping, '))).map((s) => s.id);
+    for (const topping of ['None', 'Sprinkles', 'Powdered Sugar', 'Blueberry Lattice', 'Chocolate Lattice', 'Lemon Lattice']) {
+      const all = (await recheckAll(grouped, new Kept(topping, without('Dough, ')))).filter((r) => editors.includes(r.id));
+      expect(all.map((r) => r.got), topping).toEqual(all.map(() => ({ ...NONE, verdict: 'changed', missing: ['Dough, Plain'] })));
+    }
+  }, 30_000);
+
+  it('메뉴는 밀려 열린 끝이 아니라 보이는 가운데에서 없어지거나 생긴 것만 바뀜이다', async () => {
+    const at = async (topping: string, change: ConstructorParameters<typeof Kept>[1]) => (await judged(new Kept(topping, change)))[menu];
+    expect(await at('Lemon Lattice', without('Strawberry Lattice'))).toEqual({ ...NONE, verdict: 'changed', missing: ['Strawberry Lattice'] });
+    expect(await at('Lemon Lattice', renamed('Strawberry Lattice', 'Raspberry Lattice'))).toEqual({ ...NONE, verdict: 'changed', missing: ['Strawberry Lattice'], added: ['Raspberry Lattice'] });
+    // 고른 것이 기록과 같으면 같은 곳이 보여야 한다: 끝에서 없어진 것도 바뀐 것이다
+    expect(await at('Sprinkles', without('None'))).toEqual({ ...NONE, verdict: 'changed', missing: ['None'] });
+  }, 30_000);
 });

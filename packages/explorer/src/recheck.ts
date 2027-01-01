@@ -1,7 +1,7 @@
 // 다시 확인한 화면의 판정(spec 0010): 화면별 테스트가 멈추거나 끝난 자리의 화면을 기록과 견준다. 기기를 쓰지 않는다 — 테스트가 남긴 것만 읽는다.
 // 규칙은 QA Factory 의 verify.py 를 옮긴 것이고, 같은 화면인지는 탐색이 쓰는 지문과 placesOf 로 본다. 이 기능만의 기준을 따로 두지 않는다.
 import { locateInTree, systemAlertOf, describeSystemAlert, type AttemptResult, type GraphElement, type GraphQuery, type GraphScreen, type RecheckWhy, type ScreenGraph, type ScreenRecheck, type SemanticNode, type StepKind } from '@sinclair/protocol';
-import { pathTo, placesOf, renamedOf, settledLook, type PathOptions, type ScreenPath } from '@sinclair/screen-graph';
+import { choosersIn, pathTo, placesOf, renamedOf, settledLook, type PathOptions, type ScreenPath } from '@sinclair/screen-graph';
 import { readsAlike } from './resume.ts';
 import { signatureOf, signatureOfKey, viewOf, type SeenElement, type View } from './view.ts';
 
@@ -36,13 +36,13 @@ const kindOfKey = (key: string): string => key.split('|').slice(0, 2).join('|');
 const wordOf = (q: GraphQuery): string => q.name ?? q.text ?? q.testId ?? '';
 
 /** 견줄 요소 하나. 기록한 것과 지금 것을 같은 모양으로 */
-interface Part { key: string; signature: string; label: string; role: string; rect?: GraphElement['rect']; control: boolean; list: boolean }
+interface Part { key: string; signature: string; label: string; role: string; rect?: GraphElement['rect']; control: boolean; list: boolean; selected: boolean }
 const fromRecord = (e: GraphElement, mask: (t: string) => string): Part => {
   // 가린 것이 없으면 key 를 그대로 둔다: 지문과 같은 값이어야 한다
   const label = mask(labelOfKey(e.key)), key = label === labelOfKey(e.key) ? e.key : `${kindOfKey(e.key)}|${label}`;
-  return { key, signature: signatureOfKey(key, e.does?.includes('type') ?? false), label, role: e.role, ...(e.rect ? { rect: e.rect } : {}), control: !!e.does?.some((d) => d !== 'scroll') || e.states?.selected === true || e.states?.checked === true, list: e.does?.includes('scroll') ?? false };
+  return { key, signature: signatureOfKey(key, e.does?.includes('type') ?? false), label, role: e.role, ...(e.rect ? { rect: e.rect } : {}), control: !!e.does?.some((d) => d !== 'scroll') || e.states?.selected === true || e.states?.checked === true, list: e.does?.includes('scroll') ?? false, selected: e.states?.selected === true };
 };
-const fromView = (e: SeenElement): Part => ({ key: e.key, signature: signatureOf(e), label: labelOfKey(e.key), role: e.role, ...(e.node.rect ? { rect: e.node.rect } : {}), control: e.selected || e.does.some((d) => d !== 'scroll'), list: e.does.includes('scroll') });
+const fromView = (e: SeenElement): Part => ({ key: e.key, signature: signatureOf(e), label: labelOfKey(e.key), role: e.role, ...(e.node.rect ? { rect: e.node.rect } : {}), control: e.selected || e.does.some((d) => d !== 'scroll'), list: e.does.includes('scroll'), selected: e.selected });
 
 const covers = (o: Part, i: Part): boolean => !!o.rect && !!i.rect && o.rect.x <= i.rect.x && o.rect.y <= i.rect.y && i.rect.x + i.rect.width <= o.rect.x + o.rect.width && i.rect.y + i.rect.height <= o.rect.y + o.rect.height;
 /** 화면의 것인 문구: 버튼과 목록 밖의, 숫자 없는 글자. 목록 안의 글자는 내용이라 올 때마다 다르다 */
@@ -79,6 +79,35 @@ function nearly(graph: ScreenGraph, root: SemanticNode, prefer: readonly string[
 
 const NONE = { missing: [], added: [], gone: [], fresh: [] };
 
+/** 값이 붙는 버튼('Topping, Sprinkles')의 값은 앱이 기억하는 상태다: 이름이 같은 것끼리 하나씩 짝지어 뺀다. 짝이 없으면 정말 없어지거나 생긴 것이다 */
+function withoutValues(graph: ScreenGraph, missing: readonly Part[], added: readonly Part[], look: readonly Part[], now: readonly Part[]): [missing: Part[], added: Part[]] {
+  const { values } = choosersIn(graph), had = new Set(look.map((p) => p.signature));
+  // 탐색하며 골라 본 값이면 새로 생긴 것(added)에 들지 않으니, 지금 화면에서 찾는다
+  const free = now.filter((p) => p.control && !had.has(p.signature)), paired = new Set<Part>();
+  const gone = missing.filter((m) => {
+    const other = values.baseOf(m.key) === undefined ? undefined : free.find((p) => !paired.has(p) && values.same(m.key, p.key));
+    if (other) paired.add(other);
+    return !other;
+  });
+  return [gone, added.filter((p) => !paired.has(p))];
+}
+
+/**
+ * 고르는 메뉴는 고른 것이 보이게 밀려 열린다: 고른 것이 기록과 다르면 보이는 곳도 다르다. 두 모습에 함께 보이는 것들 사이에 있는 것만 견줄 수 있다.
+ * 그 밖의 고를 것은 밀려서 안 보이거나 새로 보인 것일 수 있어 뺀다. 고른 것이 기록과 같으면 같은 곳이 보여야 하니 아무것도 빼지 않는다
+ */
+function scrolledAway(graph: ScreenGraph, target: GraphScreen, look: readonly Part[], now: readonly Part[]): ReadonlySet<Part> {
+  const [was, is] = [look.find((p) => p.selected), now.find((p) => p.selected)];
+  if (!choosersIn(graph).opened.has(target.id) || !was || !is || was.signature === is.signature) return new Set();
+  const choices = (parts: readonly Part[], on: Part): Part[] => { const list = parts.find((p) => p.list && covers(p, on)); return parts.filter((p) => p.control && !p.list && kindOfKey(p.key) === kindOfKey(on.key) && (!list || covers(list, p))); };
+  const [before, after] = [choices(look, was), choices(now, is)];
+  const outside = (of: readonly Part[], other: readonly Part[]): Part[] => {
+    const both = new Set(other.map((p) => p.signature)), from = of.findIndex((p) => both.has(p.signature)), to = of.findLastIndex((p) => both.has(p.signature));
+    return of.filter((_, i) => from < 0 || i < from || i > to);
+  };
+  return new Set([...outside(before, after), ...outside(after, before)]);
+}
+
 /** 간 화면을 기록과 견준다. failed 는 보이지 않은 확인할 것 */
 function compare(graph: ScreenGraph, target: GraphScreen, view: View, mask: (t: string) => string, failed: { query?: GraphQuery | undefined; many: boolean } | undefined): ScreenRecheck {
   const check = failed?.query ? [wordOf(failed.query)].filter(Boolean) : [];
@@ -87,7 +116,7 @@ function compare(graph: ScreenGraph, target: GraphScreen, view: View, mask: (t: 
   if (failed?.many) return { ...NONE, verdict: 'changed', added: check };
   const look = settledLook(graph, target).elements.map((e) => fromRecord(e, mask)), now = view.elements.map(fromView);
   const isKnown = target.fingerprints.includes(view.fingerprint);
-  let missing: Part[] = [], added: Part[] = [];
+  let missing: Part[] = [], added: Part[] = [], isAway = false;
   if (!isKnown) {
     const here = new Set(now.map((p) => p.signature));
     const recorded = new Set([...target.elements.map((e) => fromRecord(e, mask).signature), ...target.actions.flatMap((a) => (a.element ? [signatureOfKey(a.element, a.tool === 'type')] : []))]);
@@ -98,6 +127,10 @@ function compare(graph: ScreenGraph, target: GraphScreen, view: View, mask: (t: 
       const mine = (p: Part): boolean => kindOfKey(p.key) === kind && names.has(p.label);
       if (look.some(mine) && now.some(mine)) { missing = missing.filter((p) => !mine(p)); added = added.filter((p) => !mine(p)); }
     }
+    const away = scrolledAway(graph, target, look, now);
+    [missing, added] = withoutValues(graph, missing.filter((p) => !away.has(p)), added.filter((p) => !away.has(p)), look, now);
+    // 밀려서 안 보이는 것을 확인하다 실패했다: 화면은 기록과 같다
+    isAway = [...away].some((p) => p.label === check[0]);
   }
   // 여러 항목(상품, 주제)을 대신하는 화면의 글자는 항목마다 다르다
   const [before, after] = (target.titles?.length ?? 0) > 1 ? [[], []] : [wording(look), wording(now)];
@@ -111,7 +144,7 @@ function compare(graph: ScreenGraph, target: GraphScreen, view: View, mask: (t: 
   // 확인할 것이 안 보이는데 버튼은 기록과 같다. 처음 본 모습 그대로면 그 문구가 없어진 것이고, 탐색할 때 본 다른 모습이면 앱에 남은 상태다
   if (gone.length && view.fingerprint === target.fingerprints[0]) return { ...NONE, verdict: 'reworded', gone };
   // 늦게 나타나 지금은 다 보이는 것도 기록과 같다
-  return isKnown || !check.length ? { ...NONE, verdict: 'same' } : { ...NONE, verdict: 'changed', missing: check };
+  return isKnown || isAway || !check.length ? { ...NONE, verdict: 'same' } : { ...NONE, verdict: 'changed', missing: check };
 }
 
 /** 화면 하나의 판정. 기기나 테스트 탓에 끝나지 못한 것이면 undefined */
