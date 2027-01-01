@@ -20,6 +20,7 @@ import { installRunnerBridge } from './runner-bridge.ts';
 import { createTestRunManager } from './test-runs.ts';
 import { createTraceReader } from './trace-reader.ts';
 import { createExplorationManager } from './explorations.ts';
+import { groupGraph } from './group-graph.ts';
 import { createGraphReader, readGraphDir } from './graph-reader.ts';
 import { graphStart } from './screen-walk.ts';
 import { impactOf, impactRepo, writeScreenTests } from './impact.ts';
@@ -177,6 +178,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     if (!dir) throw new Error('그래프 위치가 없음');
     return graphs.load(dir);
   }
+  if (req.kind === 'graph-group') { if (!req.graphsDir) throw new Error('그래프 폴더가 없음'); return groupGraph(req.graphsDir, req.id); }
   if (req.kind === 'graph-shot') return graphs.shot(req.handle, req.screen);
   if (req.kind === 'graph-log') return graphs.log(req.handle, req.problem);
   // 변경 영향(spec 0010). 저장소 폴더는 메인이 사람이 고른 것에서 넣는다

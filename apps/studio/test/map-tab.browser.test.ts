@@ -16,6 +16,7 @@ import { readScreenGraph } from '@sinclair/screen-graph';
 import { OUTSIDE_APP, type GraphScreen } from '@sinclair/protocol';
 import { createExplorationManager } from '../src/worker/explorations.ts';
 import { createGraphReader } from '../src/worker/graph-reader.ts';
+import { groupGraph } from '../src/worker/group-graph.ts';
 import { graphStart } from '../src/worker/screen-walk.ts';
 import { createSessionManager } from '../src/worker/sessions.ts';
 import { createWebDevice } from '../src/worker/web-device.ts';
@@ -39,7 +40,7 @@ const API = `(() => {
     listDevices: () => ask({ kind: 'devices' }), foregroundApp: (deviceId) => ask({ kind: 'foreground-app', deviceId }), snapshot: (deviceId) => ask({ kind: 'snapshot', deviceId }), navigate: (deviceId, url) => ask({ kind: 'navigate', deviceId, url }),
     onEvent: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
     graphs: {
-      explore: (i) => ask({ kind: 'explore-start', ...i }), stop: (exploreId) => ask({ kind: 'explore-stop', exploreId }), list: () => ask({ kind: 'graph-list' }), load: (id) => ask({ kind: 'graph-load', id }),
+      explore: (i) => ask({ kind: 'explore-start', ...i }), stop: (exploreId) => ask({ kind: 'explore-stop', exploreId }), list: () => ask({ kind: 'graph-list' }), load: (id) => ask({ kind: 'graph-load', id }), group: (id) => ask({ kind: 'graph-group', id }),
       openDir: async () => null, shot: (handle, screen) => ask({ kind: 'graph-shot', handle, screen }), log: (handle, problem) => ask({ kind: 'graph-log', handle, problem }),
     },
   };
@@ -104,6 +105,7 @@ it.skipIf(!choice)('지도 탭에서 앱을 돌며 지도가 자라고, 겹치�
         case 'explore-stop': return explorations.stop(r.exploreId) ?? null;
         case 'graph-list': return graphs.list(graphsDir);
         case 'graph-load': return graphs.load(path.join(graphsDir, r.id!));
+        case 'graph-group': return groupGraph(graphsDir, r.id);
         case 'graph-shot': return graphs.shot(r.handle, r.screen);
         case 'graph-log': return graphs.log(r.handle, r.problem);
         default: throw new Error(`모르는 요청: ${JSON.stringify(raw)}`);

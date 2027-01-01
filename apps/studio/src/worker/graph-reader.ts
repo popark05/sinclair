@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { whyNotResume } from '@sinclair/explorer';
+import { groupCopies, whyNotResume } from '@sinclair/explorer';
 import { countsOf, graphId, readScreenGraph } from '@sinclair/screen-graph';
 import type { ScreenGraph } from '@sinclair/protocol';
 import type { GraphLoad, GraphShotView, GraphSummaryView } from '../shared/studio-ipc.ts';
@@ -25,12 +25,12 @@ export async function readGraphDir(dir: string): Promise<ScreenGraph> {
   return r.value;
 }
 const summaryOf = (id: string, g: ScreenGraph, at: string): GraphSummaryView => {
-  const { screens, moves, untried, outOfReach } = countsOf(g), { platform, id: appId } = g.app;
-  return { id, graphId: graphId(g), app: g.app.name ?? appId ?? id, platform, screens, moves, steps: g.steps, at, ...(appId && !whyNotResume(g, { platform, app: appId }) ? { resume: { appId, untried, outOfReach } } : {}) };
+  const { screens, moves, untried, outOfReach } = countsOf(g), { platform, id: appId } = g.app, grouped = groupCopies(g)?.graph.screens.length;
+  return { id, graphId: graphId(g), app: g.app.name ?? appId ?? id, platform, screens, moves, steps: g.steps, at, ...(appId && !whyNotResume(g, { platform, app: appId }) ? { resume: { appId, untried, outOfReach } } : {}), ...(grouped ? { grouped } : {}) };
 };
 
 /** 그래프 폴더 안의 파일. 없거나 너무 크면 undefined. 형식 검사가 상대 경로만 받지만, 링크로 폴더 밖을 가리킬 수도 있다 */
-async function inside(dir: string, rel: string, max: number): Promise<Buffer | undefined> {
+export async function inside(dir: string, rel: string, max: number): Promise<Buffer | undefined> {
   const [root, file] = await Promise.all([fs.realpath(dir), fs.realpath(path.join(dir, rel)).catch(() => undefined)]);
   if (!file) return undefined;
   if (!file.startsWith(root + path.sep)) throw new Error('그래프 폴더 밖의 파일은 읽지 않음');

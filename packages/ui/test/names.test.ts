@@ -106,6 +106,11 @@ describe('보이는 이름', () => {
     expect(names(g)).toEqual(['홈', '‘확인’ 누른 뒤', '홈 다음 화면']);
   });
 
+  it('고르는 메뉴는 연 버튼의 이름에서 지금 고른 값을 빼고 부른다. 열린 화면에 골라져 있지 않은 글자는 빼지 않는다', () => {
+    const g = graphOf(screen('s1', '홈'), ['s1', '토핑, 설탕', screen('s2', 'screen', { selections: [['없음'], ['설탕']] })], ['s1', '도넛, 단맛', screen('s3', 'screen', { selections: [[]] })]);
+    expect(names(g)).toEqual(['홈', '토핑', '도넛, 단맛']);
+  });
+
   it('이름이 겹치면 누른 버튼을, 버튼도 같은 이름이면 앞 화면을 붙인다', () => {
     const g = graphOf(screen('s1', '홈'), ['s1', '내 정보', screen('s2', '내 정보')], ['s2', '로그인', screen('s3', '로그인')], ['s3', '다른 계정', screen('s4', '로그인')]);
     expect(names(g)).toEqual(['홈', '내 정보', '로그인 | 내 정보에서', '로그인 | ‘다른 계정’에서']);

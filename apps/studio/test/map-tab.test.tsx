@@ -29,6 +29,7 @@ function fake(over: Partial<NonNullable<StudioApi['graphs']>> = {}) {
     stop: async (id) => { calls.push(['stop', id]); },
     list: async () => [summary('g2'), { ...summary('g1', '다른 앱'), at: '2026-12-31T04:00:00.000Z' }],
     load: async (id) => { calls.push(['load', id]); return { handle: `h-${id}`, graphId: GRAPH_ID, graph }; },
+    group: async (id) => { calls.push(['group', id]); return { id: 'g3' }; },
     openDir: async () => ({ handle: 'h-dir', graphId: GRAPH_ID, graph }),
     log: async (_h, n) => `기록 ${n}`,
     shot: async (_h, s) => { calls.push(['shot', s]); return { type: 'image/png', data: btoa('x') }; },
@@ -83,6 +84,30 @@ describe('지도 열기', () => {
     render(map(api, { appId: '' }));
     await drawn();
     expect(loads()).toEqual(['g2', 'g1', 'g1']);
+  });
+
+  it('고른 값만 다른 화면이 나뉘어 있으면, 묶은 사본을 만들어 연다. 묶을 것이 없으면 그 메뉴가 없고, 못 묶으면 까닭을 말한다', async () => {
+    let made = false;
+    const open = () => press(/^(예시 상점|화면 흐름 고르기)/);
+    const item = () => screen.queryByRole('menuitem', { name: /비슷한 화면 묶기/, hidden: true });
+    const over = { list: async () => [...(made ? [{ ...summary('g3'), at: '2026-12-31T05:00:00.000Z' }] : []), { ...summary('g2'), grouped: 7 }] };
+    const f = fake({ ...over, group: async (id) => { f.calls.push(['group', id]); made = true; return { id: 'g3' }; } });
+    render(map(f.api));
+    await drawn();
+    await open();
+    expect(item()!.textContent).toContain('화면 10개를 7개로 묶은 사본을 만들어요. 지금 것은 그대로 남아요');
+    await act(async () => { fireEvent.click(item()!); });
+    await waitFor(() => expect(f.calls).toContainEqual(['load', 'g3']));
+    expect(f.calls).toContainEqual(['group', 'g2']);
+    await open();
+    expect(item()).toBeNull();
+    cleanup();
+    made = false;
+    render(map(fake({ ...over, group: async () => { throw new Error('묶을 비슷한 화면이 없어요'); } }).api));
+    await drawn();
+    await open();
+    await act(async () => { fireEvent.click(item()!); });
+    expect(await screen.findByText(/비슷한 화면을 묶지 못했어요/)).toBeTruthy();
   });
 
   it('폴더 열기: 취소하면 그대로, 못 열면 사유', async () => {

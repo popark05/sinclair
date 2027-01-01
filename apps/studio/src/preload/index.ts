@@ -79,6 +79,7 @@ const api: StudioApi = {
     stop: async (exploreId) => { await ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'explore-stop', exploreId }); },
     list: () => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-list' }) as Promise<GraphSummaryView[]>,
     load: (id) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-load', id }) as Promise<GraphLoad>,
+    group: (id) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-group', id }) as Promise<{ id: string }>,
     openDir: () => ipcRenderer.invoke(STUDIO_CHANNELS.graphOpenDir) as Promise<GraphLoad | null>,
     shot: (handle, screen) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-shot', handle, screen }) as Promise<GraphShotView | null>,
     log: (handle, problem) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'graph-log', handle, problem }) as Promise<string | null>,

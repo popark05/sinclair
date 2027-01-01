@@ -24,6 +24,9 @@ const PLAIN_ACT = /^(닫기|확인|취소|다음|이전|완료|저장|계속|건
 /** 제목이 아니라 읽을 글: 문장으로 끝난다 */
 const isSentence = (t: string): boolean => /[.!。]$|(니다|[어아여해려워돼예세까네]요)[.!?]?$/.test(t.trim());
 
+/** 고르는 메뉴를 연 버튼('Topping, Sprinkles')에서 지금 고른 값을 뺀 이름: 메뉴는 무엇을 골라 두었든 같은 메뉴다 */
+const withoutPicked = (by: string | undefined, s: GraphScreen): string | undefined => { const on = by === undefined ? undefined : s.selections?.flat().find((v) => v && by.length > v.length + 2 && by.endsWith(`, ${v}`)); return on === undefined ? by : by!.slice(0, -(on.length + 2)); };
+
 const MAX_TITLE = 40;
 /** 이만큼의 화면에 똑같이 적혀 있으면 상표나 머리글이다 */
 const REPEATED = 3;
@@ -85,7 +88,7 @@ function build(graph: ScreenGraph): Map<string, ShownName> {
   const isCommon = (word: string): boolean => new Set(written.get(word)?.map((x) => x.s.id)).size >= REPEATED;
   const pressed = (id: string): string | undefined => { const m = first.get(id), a = m?.action === undefined ? undefined : screens.get(m.from)?.actions.find((x) => x.id === m.action); return a && a.tool === 'tap' && !saysNothing(a.label) ? actionLabel(a) : undefined; };
   /** 눌러서 온 버튼이 이 화면의 이름이 될 만한가 */
-  const opener = (id: string): string | undefined => { const by = pressed(id); return by && !PLAIN_ACT.test(by.trim()) && !isSentence(by) && [...by].length <= MAX_TITLE ? by : undefined; };
+  const opener = (id: string): string | undefined => { const by = withoutPicked(pressed(id), screens.get(id)!); return by && !PLAIN_ACT.test(by.trim()) && !isSentence(by) && [...by].length <= MAX_TITLE ? by : undefined; };
   /**
    * 뜻은 있지만 이 화면의 제목이 아닌 것 같은 글자인가. 누른 버튼이나 고른 탭과 같은 이름이면 제목이 맞다.
    * 다른 제목의 많은 화면에서도 같은 자리에 있는 것(상표, 고르지 않은 탭), 주소가 다른 여러 화면의 제목인 것(사이트 이름), 버튼·입력칸의 글, 맨 위의 읽을 글, 맨 아래의 글, 주소의 토막.
