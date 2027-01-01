@@ -169,4 +169,52 @@ describe('전에 나뉘어 적힌 기록 묶기', () => {
     expect(new Set(g.screens.map((s) => s.id)).size).toBe(g.screens.length);
     expect([editors(g).length, menus(g, 'Topping').length]).toEqual([2, 1]);
   }, 60_000);
+
+  /** 어느 화면이든 앱의 이름으로 보던 때의 기록: 처음 연 글레이즈 메뉴가 앱과 이름이 같은 'Food Truck' 화면에 적혀, 앱의 메뉴와 글레이즈가 한 화면에 섞여 있다(실기 iPhone) */
+  function mixedMenu(): { graph: ScreenGraph; app: string; glaze: string } {
+    const g = structuredClone(before), app = g.screens.find((s) => s.title === 'Food Truck')!, glaze = g.screens.find((s) => s.id === menus(g, 'Glaze')[0])!;
+    const at = g.history.findIndex((e) => e.arrived === glaze.id), [into, out] = [g.history[at]!, g.history[at + 1]!];
+    if ('launch' in into || 'launch' in out) throw new Error('메뉴를 열고 고른 기록이 없음');
+    const move = (from: string, action: string, to: string, by: number): void => {
+      const had = g.moves.find((m) => m.from === from && m.action === action && m.to === to);
+      if (had) had.count += by; else g.moves.push({ from, action, to, count: by });
+      g.moves = g.moves.filter((m) => m.count > 0);
+    };
+    move(into.from, into.action, glaze.id, -1); move(glaze.id, out.action, out.arrived, -1);
+    move(into.from, into.action, app.id, 1); move(app.id, out.action, out.arrived, 1);
+    into.arrived = app.id; out.from = app.id;
+    app.actions.push(...glaze.actions.filter((a) => !app.actions.some((x) => x.id === a.id)));
+    app.tried.push(out.action);
+    app.selections!.push(glaze.selections![0]!);
+    app.titles!.push('screen');
+    return { graph: reread(g), app: app.id, glaze: glaze.id };
+  }
+
+  it('고르는 메뉴가 잘못 섞여 적힌 화면은 메뉴로 보지 않는다: 다른 메뉴까지 묶지 않는다', () => {
+    const { graph: old, app, glaze } = mixedMenu(), { graph, into } = groupCopies(old)!, g = reread(graph);
+    expect(into.get(glaze)).toBeUndefined();
+    expect([...into.values()]).not.toContain(app);
+    expect(menus(g, 'Glaze').sort()).toEqual([app, glaze].sort());
+    expect(g.screens).toHaveLength(groupCopies(before)!.graph.screens.length);
+    const open = new FoodTruckApp();
+    open.launch(true);
+    expect([placesOf(old).isAt(open.tree(), app), placesOf(g).isAt(open.tree(), app)]).toEqual([false, false]);
+    open.stack = ['menu'];
+    expect([placesOf(old).isAt(open.tree(), app), placesOf(g).isAt(open.tree(), app)]).toEqual([true, true]);
+  });
+
+  it.each([['나뉘어 적힌 기록', () => before], ['메뉴가 섞여 적힌 기록', () => mixedMenu().graph], ['묶은 기록', () => groupCopies(before)!.graph]])('%s에서, 가는 길이 적힌 화면은 모두 테스트가 만들어진다(고르고 돌아온 길뿐이어도)', (_what, make) => {
+    const g = make();
+    expect(screenTests(g).skipped.map((s) => s.title)).toEqual([]);
+  });
+
+  it('처음 본 모습에 버튼이 덜 적혔거나 막대의 이름이 없어도, 칸에 담긴 글이 제목인 것을 본 편집 화면은 연 곳마다 하나로 묶는다', () => {
+    const g = structuredClone(before), [side] = editors(g).filter((id) => g.moves.some((m) => m.from === 's2' && m.to === id)), s = g.screens.find((x) => x.id === side)!;
+    // 실기에서는 이름을 바꿀 때의 처음 모습에 재료 버튼이 아직 없었다
+    const first = g.screens.find((x) => x.actions.some((a) => a.tool === 'type' && a.element?.includes('Donut Name') && x.tried.includes(a.id)))!;
+    first.elements = first.elements.filter((e) => !/Dough|Glaze|Topping/.test(e.key));
+    const out = groupCopies(reread(g))!;
+    expect(editors(out.graph)).toHaveLength(2);
+    expect(editors(out.graph)).toContain(s.id);
+  });
 });
