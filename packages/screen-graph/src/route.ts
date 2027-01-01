@@ -1,5 +1,6 @@
 // 시작 화면에서 한 화면까지 가는, 기록된 길 가운데 가장 적게 조작하는 것.
 import { OUTSIDE_APP, type GraphAction, type GraphMove, type GraphScreen, type ScreenGraph } from '@sinclair/protocol';
+import { choosersIn } from './values.ts';
 
 /** 창을 닫으면 열었던 곳으로 돌아간다: 뒤로와 같이 어디로 갈지 정해져 있지 않다 */
 const DISMISS = new Set(['ok', 'close', 'cancel', 'dismiss', '확인', '닫기', '취소']);
@@ -29,12 +30,12 @@ function usualMoves(graph: ScreenGraph): [usual: GraphMove[], tied: GraphMove[]]
 interface FindOptions { from: string; without: readonly MoveRef[]; extra: (hop: Hop) => number; never: (label: string) => boolean }
 function find(graph: ScreenGraph, target: string, moves: readonly GraphMove[], { from, without, extra, never }: FindOptions): Hop[] | undefined {
   const screens = new Map(graph.screens.map((s) => [s.id, s]));
-  const out = new Map<string, Hop[]>();
+  const out = new Map<string, Hop[]>(), choosers = choosersIn(graph);
   for (const move of moves) {
     if (without.some((w) => w.from === move.from && w.action === move.action)) continue;
     const screen = screens.get(move.from)!;
     const action = screen.actions.find((a) => a.id === move.action)!;
-    if (move.to === OUTSIDE_APP || (action.tool !== 'tap' && action.tool !== 'type') || !action.find || DISMISS.has(action.label.trim().toLowerCase()) || never(action.label)) continue;
+    if (move.to === OUTSIDE_APP || choosers.returns(move) || (action.tool !== 'tap' && action.tool !== 'type') || !action.find || DISMISS.has(action.label.trim().toLowerCase()) || never(action.label)) continue;
     out.set(move.from, [...(out.get(move.from) ?? []), { move, screen, action }]);
   }
   // 조작 수가 같은 것끼리 모아 적은 것부터 본다. 수가 같으면 먼저 찾은 길
