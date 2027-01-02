@@ -76,7 +76,8 @@ export function createTestRunManager(deps: TestRunDeps) {
           const { recheck, scenes } = input.recheck!(t, await lastScreen(runDir, t)) ?? {};
           view = { ...(recheck ? { recheck } : {}), ...(scenes ? { scenes: { ...scenes, attemptId } } : {}) };
         } catch { /* 판정을 못 해도 결과는 그대로 알린다 */ }
-        if (view.recheck || view.scenes) deps.emit(runId, { type: 'judged', name: t.name, attemptId, ...view });
+        // 판정할 것이 없어도 알린다: 화면은 이것이 올 때까지 그 테스트가 끝났다고 하지 않는다
+        deps.emit(runId, { type: 'judged', name: t.name, attemptId, ...view });
         return view;
       };
       const collect = (e: RunEvent): void => {

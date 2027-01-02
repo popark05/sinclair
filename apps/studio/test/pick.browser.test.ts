@@ -35,6 +35,7 @@ const API = `(() => {
     getSettings: async () => ({ controlPlane: 'http://127.0.0.1:1', testsDir: '/tests' }), openRequests: async () => [], foregroundApp: async () => null, snapshot,
     listDevices: async () => [{ id: 'DEVICE0001', platform: 'ios', model: '예시폰', osVersion: '27', state: 'device' }],
     tap: async (d, x, y) => { phone.taps.push([x, y]); const r = rects[1]; if (phone.at === 'home' && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) phone.at = 'cart'; },
+    button: async () => { phone.backs = (phone.backs ?? 0) + 1; },
     onEvent: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
     graphs: { list: async () => [] },
     tests: { list: async () => ({ dir: '/tests', files: ['cart.sinclair.ts'] }), read: async () => '// 예시' },
@@ -94,6 +95,13 @@ it.skipIf(!choice)('기기를 쓰려고 누르면 상자가 없고, 고른 상�
     await readMore();
     await isOn(2);
     await shot('picked');
+    // 뒤로를 누르면 새 트리를 기다리지 않는다(여기서는 기기의 화면이 아직 그대로다)
+    await page.getByRole('button', { name: '뒤로', exact: true }).click();
+    expect([await box.count(), await chosen.count()]).toEqual([0, 0]);
+    await readMore();
+    expect(await box.count()).toBe(0);
+    await press(2);
+    await isOn(2);
     // 화면이 바뀌면 상자와 트리의 선택이 함께 없어진다
     await page.evaluate("window.__phone.at = 'home'");
     await inspector.getByText('button "사과"').first().waitFor();

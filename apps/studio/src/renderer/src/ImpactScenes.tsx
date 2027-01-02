@@ -96,12 +96,14 @@ export function ImpactScenes({ name, result, shots, graph, nameOf, impacted }: I
             <ol className="is-way" aria-label="가는 길">
               {stops.map((s, i) => {
                 const state = i < at ? 'ok' as const : i > at ? 'none' as const : isPast ? 'fail' as const : recheck?.verdict === 'same' ? 'ok' as const : 'blocked' as const;
-                const shot = (s.step === undefined ? undefined : got.get(`a${s.step}`)) ?? got.get(`e${s.screen}`);
+                // 이 실행이 남긴 사진. 없는 자리(앱을 켜고 처음 본 화면, 못 간 화면)만 탐색할 때의 것으로 채우고 그렇다고 적는다
+                const own = s.step === undefined ? null : got.get(`a${s.step}`), shot = own === null ? got.get(`e${s.screen}`) : own, isOld = own === null && !!shot && shot !== 'failed';
                 return (
                   <li key={i}>
                     <button type="button" className="is-stop" aria-pressed={i === picked} data-unseen={i > at || undefined} onClick={() => setPicked(i)}>
                       <span className="is-thumb">{shot && shot !== 'failed' ? <img src={shot.url} alt="" /> : <OutcomeIcon outcome="none" />}</span>
                       <Stack direction="horizontal" gap={1} vAlign="center"><OutcomeIcon outcome={state} /><Text type="supporting">{i === at && isPast ? '여기서 멈춤' : i > at ? '못 감' : i === at ? '도착' : '지나감'}</Text></Stack>
+                      {isOld ? <Text type="supporting" color="secondary">탐색할 때 사진</Text> : null}
                       <Text type="supporting" color="secondary" maxLines={2}>{nameOf(s.screen)}</Text>
                     </button>
                     {i < stops.length - 1 ? <span className="is-go"><Text type="supporting" color="secondary" maxLines={3}>{s.press ? `‘${s.press}’` : ''}</Text><Text type="supporting" color="secondary" aria-hidden>→</Text></span> : null}

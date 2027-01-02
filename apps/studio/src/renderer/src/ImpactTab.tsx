@@ -143,7 +143,9 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
   useCommands(api, active, { run: () => { if (view && toRun.length) void start(); else void analyze(); }, stop: () => { if (running) void run.stop(); } });
 
   const live = liveOf(run.state), liveAt = live.at === undefined ? undefined : screenOfTest(live.at)?.screen;
-  const liveEnded = new Map([...live.ended].flatMap(([name, r]) => { const at = screenOfTest(name); return at ? [[at.screen, r] as const] : []; }));
+  const liveAll = [...live.ended].flatMap(([name, r]) => { const at = screenOfTest(name); return at ? [[at.screen, r] as const] : []; });
+  // 판정이 올 때까지(0.1초 안팎)는 아직 도는 것으로 둔다: 러너의 '실패' 가 스치고 나서 '같아요' 로 바뀌었다(실기 iPhone, 2027-01-02)
+  const liveEnded = new Map(liveAll.filter(([, r]) => r.judged)), judging = new Set(liveAll.flatMap(([id, r]) => (r.judged ? [] : [id])));
   const openRun = opened ? (liveEnded.has(opened) || leaving?.has(opened) ? run.state.runId : results.get(opened)?.runId) : undefined, of = view?.of;
   const shots = useMemo((): SceneShots => {
     let load: Promise<GraphLoad> | undefined;
@@ -160,9 +162,9 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
 
   const row = ({ id, noTest }: ImpactView['check'][number]) => {
     const { name = id, from: via } = names?.get(id) ?? {}, s = impacted.get(id), reasons = reasonsOf(s), now = liveEnded.get(id) ?? leaving?.get(id), r: LiveResult & Pick<TestRunResultView, 'error'> | undefined = now ?? results.get(id), judged = r?.recheck, scenes = r?.scenes;
-    const nameOf = (at: string): string => names?.get(at)?.name ?? at, isOpen = opened === id && !!scenes;
-    const outcome = running && liveAt === id ? 'running' as const : judged ? VERDICTS[judged.verdict].outcome : r ? outcomeOf(r.result) : undefined;
-    const said = running && liveAt === id ? '테스트 중' : judged ? VERDICTS[judged.verdict].label : r ? RESULT_LABEL[r.result] ?? r.result : undefined;
+    const nameOf = (at: string): string => names?.get(at)?.name ?? at, isOpen = opened === id && !!scenes, isRunning = running && (liveAt === id || judging.has(id));
+    const outcome = isRunning ? 'running' as const : judged ? VERDICTS[judged.verdict].outcome : r ? outcomeOf(r.result) : undefined;
+    const said = isRunning ? '테스트 중' : judged ? VERDICTS[judged.verdict].label : r ? RESULT_LABEL[r.result] ?? r.result : undefined;
     const bad = !judged && r && (r.result === 'failed' || r.result === 'blocked');
     const line = (
       <ListItem key={id} align="start" {...(isOpen ? { style: styles.opened } : {})}

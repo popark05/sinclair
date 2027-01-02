@@ -63,6 +63,8 @@ export interface DevicePanelProps {
   selectedRef?: string;
   /** 화면을 클릭하면 그 자리의 가장 안쪽 노드를 고른다(탭과 함께). 없으면 탭만 한다 */
   onSelectNode?: (ref: string) => void;
+  /** 지금 화면을 떠나려고 눌렀다(뒤로, 홈, 주소). 고른 것을 새 트리가 오기 전에 놓는다: 실시간 그림은 트리보다 1초쯤 먼저 바뀐다 */
+  onLeave?: () => void;
   /** 이 기기를 쓰고 있는 일. 그동안 사진 화면은 그 일에 맞춰서만 바뀐다 */
   usedBy?: DeviceUse | undefined;
   /** 데몬의 Run 이 이 기기를 쓰는 중 */
@@ -75,7 +77,7 @@ export interface DevicePanelProps {
   livePlayer?: (o: LivePlayerOptions) => { stop(): void; done: Promise<void> };
 }
 
-export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, onInput, error, selectedRef, onSelectNode, usedBy, inUse, onLiveChange, onCollapse, livePlayer }: DevicePanelProps) {
+export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, onInput, error, selectedRef, onSelectNode, onLeave, usedBy, inUse, onLiveChange, onCollapse, livePlayer }: DevicePanelProps) {
   const img = useRef<HTMLImageElement>(null);
   // 실시간 화면(live-stream 04): 설정이 오면 canvas 로 그린다. 좌표·하이라이트는 설정의 기기 크기로(영상이 줄어 있어도). 끊기면 스냅샷으로
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -129,6 +131,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, on
     const url = addressOf(address);
     editing.current = false;
     setAddress(url);
+    onLeave?.();
     void send(() => api.navigate(deviceId, url));
   };
   /** 그림이 로드되면 원본 크기를 알게 되므로 하이라이트를 다시 놓는다 */
@@ -159,6 +162,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, on
   const send = async (f: () => Promise<void>): Promise<void> => {
     try { await f(); setProblem(''); onInput?.(); } catch (err) { setProblem(err instanceof Error ? err.message : String(err)); }
   };
+  const leave = (button: 'back' | 'home'): void => { onLeave?.(); void send(() => api.button(deviceId, button)); };
   /** 요소 안 표시 좌표 → 기기 픽셀(여백이면 undefined) */
   const devicePoint = (clientX: number, clientY: number): Point | undefined => {
     const sc = screenOf();
@@ -264,9 +268,9 @@ export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, on
         />
       )}
       <Stack direction="horizontal" gap={2}>
-        <Button label="뒤로" size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'back'))} />
+        <Button label="뒤로" size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => leave('back')} />
         {/* 웹 기기의 home = 마지막으로 연 주소를 새 탭으로(처음 화면) */}
-        <Button label={isWeb ? '처음 페이지' : '홈'} size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => void send(() => api.button(deviceId, 'home'))} />
+        <Button label={isWeb ? '처음 페이지' : '홈'} size="sm" variant="secondary" isDisabled={!deviceId} onClick={() => leave('home')} />
       </Stack>
       {problem || (snapshot && error) ? <ProblemBanner problem={problem ? { title: '기기에 보내지 못했어요', error: problem } : { title: '새 화면을 받지 못했어요', error }} {...(problem ? { onDismiss: () => setProblem('') } : {})} /> : null}
       {liveNote ? <Tooltip content={liveNote.why}><Text type="supporting" color="secondary">실시간 화면 대신 사진으로 보여 드리고 있어요{liveNote.retrying ? '. 다시 연결하고 있어요' : ''}</Text></Tooltip> : null}

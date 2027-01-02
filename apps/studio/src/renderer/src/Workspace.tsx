@@ -195,7 +195,7 @@ export function Workspace({ api }: { api: StudioApi }) {
               <>
                 {startPanel.isCollapsed ? <PanelStrip label="기기 패널 열기" caption="기기" icon={DevicePhoneMobileIcon} onOpen={startPanel.expand} /> : (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
-                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} platform={platform} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(onDevice.ref ? { selectedRef: onDevice.ref } : {})} {...(canPick ? { onSelectNode: onDevice.pick } : {})} usedBy={sessionBusy ? 'session' : runBusy || impactBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
+                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} platform={platform} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(onDevice.ref ? { selectedRef: onDevice.ref } : {})} {...(canPick ? { onSelectNode: onDevice.pick } : {})} onLeave={clearPick} usedBy={sessionBusy ? 'session' : runBusy || impactBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
                   </LayoutPanel>
                 )}
                 <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} resizable={startPanel.props} label="기기 패널 크기 조절" />

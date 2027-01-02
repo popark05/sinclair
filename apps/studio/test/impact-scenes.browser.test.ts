@@ -132,9 +132,17 @@ it.skipIf(!choice)('실패한 화면을 펼치면 기대한 화면과 나온 화
     const panel = (name: string) => page.getByRole('listitem', { name: `${name}: 화면으로 보기` });
     await page.getByText('변경 영향', { exact: true }).first().click();
     await button('확인할 화면 고르기').click();
+    // 줄마다 오른쪽에 보인 말을 모두 적어 둔다: 판정 직전에 러너의 '실패' 가 스치지 않는지
+    await page.evaluate(`(() => {
+      const region = document.querySelector('[aria-label="확인할 화면"]'), seen = window.__said = {};
+      const read = () => { for (const li of region.querySelectorAll('li')) { const b = li.querySelector('button[aria-label$=": 화면 흐름에서 보기"]'); const t = b && b.previousElementSibling && b.previousElementSibling.textContent; if (!t) continue; const name = b.getAttribute('aria-label').split(':')[0], list = seen[name] ??= []; if (list.at(-1) !== t) list.push(t); } };
+      new MutationObserver(read).observe(region, { subtree: true, childList: true, characterData: true });
+    })()`);
     await button('고른 화면 5개 테스트').click();
     const status = page.getByRole('status', { name: '테스트 상태' });
     await expect.poll(() => status.textContent(), { timeout: 60_000 }).toBe('끝났어요: 다름 1 · 문구 다름 1 · 못 감 1 · 같음 1 · 막힘 1. 바꾼 대로인지 봐 주세요');
+    const said = await page.evaluate('window.__said') as Record<string, string[]>; // 기기를 못 쓴 것은 '테스트 중' 을 그릴 틈 없이 끝나기도 한다
+    expect(Object.fromEntries(Object.entries(said).map(([name, list]) => [name, list.filter((t) => t !== '테스트 중')]))).toEqual({ '주문 내역': ['화면이 달라요'], '오픈소스 라이선스': ['못 갔어요'], '찜한 상품': ['문구가 달라요'], '검색 결과': ['같아요'], '알림 설정': ['막힘'] });
     /** 번호가 붙은 상자가 그림의 그 자리(0~1)에 있나 */
     const boxes = async (name: string): Promise<string[]> => await panel(name).evaluate((li: unknown) => [...(li as { querySelectorAll(q: string): Iterable<{ textContent: string; closest(q: string): { querySelector(q: string): { alt: string; getBoundingClientRect(): { x: number; y: number; width: number; height: number } } }; getBoundingClientRect(): { x: number; y: number; width: number; height: number } }> }).querySelectorAll('.is-box')].map((b) => {
       const img = b.closest('.is-frame').querySelector('img'), f = img.getBoundingClientRect(), r = b.getBoundingClientRect();

@@ -155,7 +155,7 @@ export interface TestRunResultView { name: string; result: AttemptResult; attemp
 /** Studio 실행 이벤트: 러너 이벤트 그대로, 끝(결과·트레이스 폴더), 시작 뒤 오류 */
 export type TestRunEvent =
   | { type: 'event'; event: RunEvent }
-  /** 변경 영향에서 돌린 테스트의 시도 하나가 끝나고 판정했다(실행은 아직 돈다) */
+  /** 변경 영향에서 돌린 테스트의 시도 하나가 끝나고 판정했다(실행은 아직 돈다). 시도마다 꼭 한 번 온다: 판정할 것이 없으면 비어 있다 */
   | ({ type: 'judged'; name: string; attemptId: string } & Pick<TestRunResultView, 'recheck' | 'scenes'>)
   | { type: 'done'; tests: TestRunResultView[]; summary: Record<AttemptResult, number>; cancelled: boolean; /** 이 실행의 트레이스 폴더(<traceDir>/<runId>) */ traceDir?: string; warnings?: string[] }
   | { type: 'error'; message: string }
