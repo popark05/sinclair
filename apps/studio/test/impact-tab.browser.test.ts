@@ -176,9 +176,17 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     expect(await items.nth(0).textContent()).toContain('기기를 쓸 수 없어요');
     expect(await status.textContent()).toMatch(/^실행하고 있어요/);
     await whole('running');
+    // 실행이 끝나는 순간에도 이미 보이던 결과가 비지 않는다: 화면이 바뀔 때마다 첫 줄을 본다
+    await items.nth(0).evaluate((li: { ownerDocument: { body: unknown }; textContent: string }) => {
+      const g = globalThis as unknown as { __gaps: string[]; __looks: number; MutationObserver: new (f: () => void) => { observe(n: unknown, o: object): void } };
+      g.__gaps = []; g.__looks = 0;
+      new g.MutationObserver(() => { g.__looks++; if (!li.textContent.includes('막힘')) g.__gaps.push(li.textContent); }).observe(li.ownerDocument.body, { childList: true, subtree: true, characterData: true });
+    });
     await button('중지').click();
     release();
     await expect.poll(() => status.textContent(), { timeout: 30_000 }).toMatch(/^끝났어요/);
+    expect(await page.evaluate('__looks')).toBeGreaterThan(0);
+    expect(await page.evaluate('__gaps')).toEqual([]);
     expect(await items.nth(0).textContent()).toMatch(/기기를 쓸 수 없어요.*막힘/s);
     engine = () => new ShopEngine(app);
     fs.writeFileSync(path.join(graphsDir, 'g1/graph.json'), shopGraphText());
