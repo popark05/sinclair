@@ -5,6 +5,7 @@ import { FakeDevice, type ServiceHandler } from './fake-device.ts';
 const PACKET = 512;
 const IN_EP = 1;
 const OUT_EP = 2;
+let nextHandle = 1;
 
 /**
  * node-usb(WebUSB) UsbDevice를 흉내 내는 가짜 USB 기기. 내부의 FakeDevice가 ADB를 말한다.
@@ -21,6 +22,8 @@ export class FakeUsbDevice implements UsbDeviceLike {
   readonly productId = 0x4ee7;
   readonly productName = 'Fake Pixel';
   readonly manufacturerName = 'Google';
+  /** node-usb: 꽂을 때마다 새로 붙는 번호 */
+  handle = `DeviceId(${nextHandle++})`;
   readonly adb: FakeDevice;
 
   opened = false;
@@ -66,6 +69,9 @@ export class FakeUsbDevice implements UsbDeviceLike {
   cancelledReads = 0;
   truncatedBytes = 0;
   disconnected = false;
+
+  /** 제어 전송으로 읽어 간 횟수 */
+  controlReads = 0;
 
   /** 기기 → 호스트 대기 중인 전송들. */
   private readonly queue: Buffer[] = [];
@@ -129,7 +135,34 @@ export class FakeUsbDevice implements UsbDeviceLike {
     return { configurationValue: 1, interfaces: this.hasAdb ? [mtp, adb] : [mtp] };
   }
 
+  /** 표준 GET_DESCRIPTOR·GET_CONFIGURATION 에 실제 기기처럼 바이트로 답한다 */
+  async controlTransferIn(setup: { request: number; value: number }, length: number): Promise<{ data?: DataView; status: string }> {
+    if (!this.opened) throw new Error('controlTransferIn error: invalid state');
+    this.controlReads++;
+    const reply = setup.request === 8 ? Buffer.from([this.configurationSelected ? 1 : 0]) : this.descriptor(setup.value >> 8, setup.value & 0xff);
+    if (!reply) throw new Error('controlTransferIn error: Stall');
+    const data = reply.subarray(0, length);
+    return { data: new DataView(data.buffer, data.byteOffset, data.byteLength), status: 'ok' };
+  }
+
+  private descriptor(type: number, index: number): Buffer | undefined {
+    if (type === 1) return Buffer.from([18, 1, 0, 2, 0, 0, 0, 64, this.vendorId & 0xff, this.vendorId >> 8, this.productId & 0xff, this.productId >> 8, 0, 1, 1, 2, this.serialNumber === null ? 0 : 3, 1]);
+    if (type === 3) {
+      const text = Buffer.from([this.manufacturerName, this.productName, this.serialNumber ?? ''][index - 1] ?? '', 'utf16le');
+      return Buffer.concat([Buffer.from([text.length + 2, 3]), text]);
+    }
+    if (type !== 2 || index !== 0) return undefined;
+    const configuration = this.buildConfiguration();
+    const body = Buffer.concat(configuration.interfaces.flatMap((i) => i.alternates.flatMap((a) => [
+      Buffer.from([9, 4, i.interfaceNumber, a.alternateSetting, a.endpoints.length, a.interfaceClass, a.interfaceSubclass, a.interfaceProtocol, 0]),
+      ...a.endpoints.map((e) => Buffer.from([7, 5, e.endpointNumber | (e.direction === 'in' ? 0x80 : 0), 2, e.packetSize & 0xff, e.packetSize >> 8, 0]))
+    ])));
+    const total = body.length + 9;
+    return Buffer.concat([Buffer.from([9, 2, total & 0xff, total >> 8, configuration.interfaces.length, configuration.configurationValue, 0, 0x80, 250]), body]);
+  }
+
   async open(): Promise<void> {
+    if (this.configurationThrows) throw new Error('open error: access denied');
     if (this.disconnected || this.absent) throw new Error('open error: device disconnected');
     this.opened = true;
   }
@@ -290,6 +323,28 @@ export class FakeUsbDevice implements UsbDeviceLike {
     if (!this.opened || !this.claimed.has(1)) throw new Error(`${op} error: invalid state`);
     if (!validEndpoint) throw new Error(`${op} error: endpoint not found`);
   }
+}
+
+/** 돌아오지 않는 네이티브 호출: 약속이 끝나지 않고, 실제처럼 이벤트 루프도 붙잡는다 */
+const never = (): Promise<never> => new Promise(() => { setInterval(() => {}, 60_000); });
+
+/**
+ * USB 호출 하나가 끝내 돌아오지 않는 기기(맥, node-usb 3.2.1, 2027-01-02).
+ * 이름을 읽는 속성(configuration·configurations)은 동기라 부른 스레드를 통째로 멈춘다 — 실제로 메인 스레드가 여기서 멈췄다.
+ */
+export class StuckUsbDevice extends FakeUsbDevice {
+  constructor(services: ServiceHandler, serialNumber: string, readonly stuckAt: 'describe' | 'open' | 'claimInterface' | 'releaseInterface' | 'close') { super(services, serialNumber); }
+
+  private freeze(): void { if (this.stuckAt === 'describe') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }
+  override get configuration(): UsbConfigurationLike { this.freeze(); return super.configuration; }
+  override get configurations(): UsbConfigurationLike[] { this.freeze(); return super.configurations; }
+  override controlTransferIn(...args: Parameters<FakeUsbDevice['controlTransferIn']>): ReturnType<FakeUsbDevice['controlTransferIn']> { return this.stuckAt === 'describe' ? never() : super.controlTransferIn(...args); }
+  /** 몇 번 불렸나 */
+  opens = 0;
+  override open(): Promise<void> { this.opens++; return this.stuckAt === 'open' ? never() : super.open(); }
+  override claimInterface(n: number): Promise<void> { return this.stuckAt === 'claimInterface' ? never() : super.claimInterface(n); }
+  override releaseInterface(n: number): Promise<void> { return this.stuckAt === 'releaseInterface' ? never() : super.releaseInterface(n); }
+  override close(): Promise<void> { return this.stuckAt === 'close' ? never() : super.close(); }
 }
 
 export class FakeUsbBackend implements UsbBackend {
