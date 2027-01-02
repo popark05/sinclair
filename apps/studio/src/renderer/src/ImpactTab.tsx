@@ -1,6 +1,6 @@
 // 변경 영향 탭(spec 0010): 앱의 코드가 바뀌면 어느 화면을 다시 봐야 하는지 고르고, 그 화면의 테스트만 만들어 이 기기에서 돌린다.
 // 화면 흐름은 목록의 것을, 앱 저장소는 앱마다 한 번 고른 폴더를 쓴다. 계산은 작업 프로세스가 하고(기기도 AI 도 쓰지 않는다), 저장소는 읽기만 한다.
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -114,7 +114,8 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
     await run.start(async () => { const r = await impactApi.run({ deviceId, graph: view.of, screens: toRun, avoid: avoid() }); setKept(r.kept); return r; });
   };
   const { done } = run.state;
-  useEffect(() => {
+  // 그리기 전에 옮긴다(useLayoutEffect): 실행이 끝나면 도는 동안의 결과가 사라져, 뒤에 옮기면 줄이 잠깐 비어 보인다
+  useLayoutEffect(() => {
     if (!done) return;
     // 중지해서 돌지 않은 것은 결과가 아니다
     const ran = done.tests.filter((t) => t.errorCode !== 'cancelled' && t.errorCode !== 'stopped');
