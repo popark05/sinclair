@@ -60,6 +60,9 @@ describe('backButtonPoint', () => {
       expect(backButtonPoint(app(under, el('Button', FULL, { label: '닫기' })))).toBeUndefined();
     });
   });
+  it('앱의 알림창이나 동작 시트가 떠 있으면 버튼 자리를 덮지 않아도 누르지 않는다: 그 뒤는 눌리지 않거나 시트가 닫힌다', () => {
+    for (const box of [el('Alert', [72, 364, 270, 178], { label: '지울까요?' }), el('Sheet', [8, 600, 398, 260])]) expect(backButtonPoint(app(nav(bar(back())), el('Other', FULL, { children: [box] })))).toBeUndefined();
+  });
   it('목록이 바와 다른 묶음에 있어도, 같은 창의 화면 크기 목록이면 바 밑으로 흘러든 것이다. 따로 띄운 화면의 목록은 덮은 것이다', () => {
     const list = el('CollectionView', FULL, { children: [el('Cell', [16, 40, 382, 52], { label: '정보' })] });
     const wrapped = el('Other', FULL, { children: [el('Other', FULL, { children: [bar(back())] })] });
