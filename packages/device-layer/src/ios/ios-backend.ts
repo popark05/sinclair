@@ -1,6 +1,6 @@
 // iOS DeviceBackend(ios-backend 03): usbmux 로 기기를 알고(lockdown 의 모델·iOS 버전), 기기 안 XCUITest 러너(포트 22087)로 화면·입력·앱을 다룬다.
 // 러너가 답하지 않으면 실행기(기본 xcodebuild test-without-building)로 띄우고 /ping 까지 기다린다 — 상태는 DeviceInfo.helper(ready·pending·unreachable).
-// iOS 에는 하드웨어 뒤로 버튼이 없어 back 은 왼쪽 가장자리 스와이프(시스템 뒤로 제스처)다.
+// iOS 에는 하드웨어 뒤로 버튼이 없어 back 은 내비게이션 바의 뒤로 버튼, 없으면 왼쪽 가장자리 스와이프(시스템 뒤로 제스처)다.
 import { iosScreenBinary, spawnIosScreen } from './ios-screen.ts';
 import { randomBytes } from 'node:crypto';
 import type { AppCrash, AppPermission, AppPermissionState, DeviceButton, DeviceInfo, HelperInfo, Point, SemanticNode, SnapshotResult } from '@sinclair/protocol';
@@ -59,6 +59,8 @@ const RECONNECT_GRACE_MS = 2_000;
 const RECONNECT_POLL_MS = 100;
 /** 띄우는 중에 USB 가 다시 붙었을 때 처음부터 다시 하는 횟수 */
 const MAX_RECONNECT_STARTS = 3;
+/** 실시간 화면을 다시 열기 전에, 띄우는 중인 러너를 기다리는 상한(보통 10초쯤에 뜬다) */
+const RUNNER_SETTLE_MS = 15_000;
 /** 시뮬레이터의 기기 번호(usbmux 번호는 양수). 끊겼다 다시 붙는 일이 없어 바뀌지 않는다 */
 const SIMULATOR_ID = 0;
 /** USB 가 다시 붙은 뒤 이만큼은 Xcode 가 기기를 아직 못 찾을 수 있다(usbmux 목록에는 이미 있다) */
@@ -339,8 +341,10 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     const p = t.ping!;
     return { w: Math.round(p.screen.width * p.scale), h: Math.round(p.screen.height * p.scale) };
   };
-  /** 시스템 뒤로: 왼쪽 가장자리에서 오른쪽으로 화면 2/3 까지 */
+  /** 시스템 뒤로: 내비게이션 바의 뒤로 버튼이 보이면 누르고, 없으면 왼쪽 가장자리에서 오른쪽으로 화면 2/3 까지 민다. 밀기는 오류 없이 안 듣는 때가 있다(back-button.ts) */
   const back = async (udid: string): Promise<void> => {
+    const button = await repeatable(udid, (r) => r.backButton()).catch(() => undefined); // 화면을 못 읽어도 미는 것은 해 본다
+    if (button) return (await runner(udid)).tap(button);
     const { w, h } = await screenPx(udid);
     const t = (await find(udid)).ping!;
     await (await runner(udid)).swipe({ x: Math.round(t.scale * 1), y: Math.round(h / 2) }, { x: Math.round((w * 2) / 3), y: Math.round(h / 2) }, 300);
@@ -401,7 +405,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     },
     async foregroundApp(udid) {
       const candidates = await installedApps(udid);
-      return (await repeatable(udid, (r) => r.foreground(candidates))) ?? undefined;
+      return (await repeatable(udid, async (r) => (await r.foreground(candidates)) ?? (candidates ? null : r.foregroundFromCards()))) ?? undefined;
     },
     async clearApp(udid, appId) {
       if ((await find(udid)).sim) {
@@ -443,7 +447,9 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     // 시뮬레이터는 화면 캡처 장치로 보이지 않는다
     stream: async (udid, o) => {
       if ((await find(udid)).sim) throw new RpcError(RPC_ERRORS.methodNotFound, '시뮬레이터는 실시간 화면이 없음(화면 사진으로 본다)');
-      return spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, o ?? {});
+      // 도구를 닫으면 USB 가 끊겼다 다시 붙는다: 붙기를 기다리고, 띄우는 중인 러너가 있으면 중간에 끊지 않게 끝나기를 잠깐 기다린다
+      const settled = async (): Promise<void> => { await new Promise((r) => setTimeout(r, opts.reconnectGraceMs ?? RECONNECT_GRACE_MS)); await Promise.race([tracked.get(udid)?.starting?.catch(() => {}), new Promise((r) => setTimeout(r, RUNNER_SETTLE_MS).unref())]); };
+      return spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, { ...o, beforeRetry: settled });
     },
     async close() { closed = true; await Promise.all([...tracked.keys()].map(drop)); await Promise.all(closing.values()); },
   };

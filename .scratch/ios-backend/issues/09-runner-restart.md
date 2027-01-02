@@ -2,7 +2,7 @@
 
 **문제(실기 iPhone 11, iOS 27.2.1, Xcode 26.3, 2027-01-02):** 데몬을 다시 켠 뒤로 iPhone 사진·탭이 되지 않았다. xcodebuild 가 매번 약 65초 만에 `Timed out waiting for all destinations … Device is busy (Connecting to <기기 이름>)`, 코드 70 으로 끝났다. 케이블·페어링·개발자 모드와 CoreDevice 터널은 정상으로 나왔다.
 
-**Status:** 코드와 테스트는 됨, 실기 확인 전
+**Status:** done (2027-01-02, 실기). `Device is busy` 는 맥을 재시동해 풀렸다
 
 ## 고친 것 (가짜 xcodebuild·가짜 기기로 재현하고 고침)
 
@@ -21,3 +21,7 @@
 - iPhone 을 쥔 다른 자동화(WebDriverAgent 를 켜 두면 같은 사유로 못 뜬 적이 있다, screen-graph 02)
 
 **결과(맥, 2027-01-02):** Studio 와 데몬을 모두 끄고 60초 뒤 `-destination-timeout 240` 으로 xcodebuild 한 번만 띄워도 241.8초에 같은 사유로 실패했다. 이 리포의 코드 탓이 아니고, 기다리는 시간을 늘려도 풀리지 않는다. `xcrun xcdevice list` 는 쓸 수 있다고 했고 VPN 은 꺼져 있었다. 데몬이 도는 동안 xcodebuild 는 늘 1개였고 쉬지 않고 약 67초마다 되풀이됐다.
+
+**iPhone 재시동:** 같은 사유로 실패(242.7초). **맥 재시동:** 풀렸다. xcodebuild 만으로 24.8초에 떴고, 데몬으로는 10.6초에 준비됐다. 사진 0.4~2.3초, 탭이 됐고 동시에 뜬 xcodebuild 는 최대 1개였다. 다른 기기에 갔다 와도 9.4초 뒤 사진과 탭이 됐다. 맥의 무엇이 막고 있었는지는 모른다.
+
+확인하며 찾은 것(뒤로, 사람이 연 앱의 트리, 실시간 화면의 첫 그림)은 10.

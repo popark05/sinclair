@@ -4,6 +4,7 @@
 import * as http from 'node:http';
 import type { Point, SemanticNode, SnapshotResult, SystemUi } from '@sinclair/protocol';
 import { toSemanticTree, type IosElement } from './ios-tree.ts';
+import { backButtonPoint } from './back-button.ts';
 import { iosSystemUi } from './system-bars.ts';
 
 export interface IosRunnerPing { ok: boolean; version: string; iosVersion: string; model: string; screen: { width: number; height: number }; scale: number }
@@ -12,6 +13,15 @@ export const IOS_RUNNER_PORT = 22087;
 /** 입력의 기한. XCUITest 는 계속 움직이는 앱을 60초까지 기다린 뒤 입력을 낸다 — 그보다 먼저 포기하면 실패라고 해 놓은 탭이 뒤늦게 눌린다(실기, screen-vision 17) */
 export const ACTION_TIMEOUT_MS = 75_000;
 const TIMEOUT_MS: Record<string, number> = { '/snapshot': 20_000, '/dump': 20_000, '/action': ACTION_TIMEOUT_MS, '/app': 60_000, '/url': 60_000, '/app/foreground': 15_000 };
+interface RunnerScreen { root: IosElement; alert?: IosElement; screenshot?: string }
+/** 홈 화면(springboard) 트리에 있는 앱 카드의 식별자: 앞에 떠 있는 앱도 카드로 있다(실기 iOS 27.2.1) */
+const APP_CARD = /^card:([\w.-]+):sceneID:/;
+function appCards(root: IosElement): string[] {
+  const ids = new Set<string>();
+  const walk = (e: IosElement): void => { const id = APP_CARD.exec(e.identifier ?? '')?.[1]; if (id) ids.add(id); e.children.forEach(walk); };
+  walk(root);
+  return [...ids];
+}
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
 export class IosRunnerClient {
@@ -26,19 +36,38 @@ export class IosRunnerClient {
   private async ensureScale(): Promise<number> { if (!this.scale) await this.ping(); return this.scale || 1; }
   private pt(p: Point, scale: number): { x: number; y: number } { return { x: round2(p.x / scale), y: round2(p.y / scale) }; }
 
+  /**
+   * 앞 화면의 트리. 러너는 자기가 띄웠거나 후보로 받은 앱만 앞 화면으로 안다: 설치 목록을 못 얻는 기기(iOS 27.2 에 Xcode 26.3)에서 사람이 아이콘으로 연 앱은
+   * 몰라보고 홈 화면의 트리를 준다. 그 트리의 앱 카드를 후보로 돌려주면 러너가 앞에 있는 앱을 기억한다. 카드의 앱이 앞에 없으면 정말 홈 화면이다
+   */
+  private async screen(path: '/dump' | '/snapshot'): Promise<RunnerScreen> {
+    const r = await this.request('GET', path) as RunnerScreen;
+    return (await this.foregroundCard(r.root)) ? await this.request('GET', path) as RunnerScreen : r;
+  }
+  private async foregroundCard(root: IosElement): Promise<string | null> {
+    const cards = appCards(root);
+    return cards.length ? this.foreground(cards).catch(() => null) : null;
+  }
   async dump(bundleId?: string): Promise<SemanticNode> {
     const scale = await this.ensureScale();
-    const r = await this.request('GET', `/dump${bundleId ? `?bundleId=${encodeURIComponent(bundleId)}` : ''}`) as { root: IosElement; alert?: IosElement };
+    const r = bundleId ? await this.request('GET', `/dump?bundleId=${encodeURIComponent(bundleId)}`) as RunnerScreen : await this.screen('/dump');
     return toSemanticTree(r.root, scale, r.alert);
   }
   /** 막대의 자리와 키보드(spec 0006). 키보드는 앱 트리에 원소로 있다 */
   async systemUi(): Promise<SystemUi | undefined> {
     const scale = await this.ensureScale();
-    return iosSystemUi((await this.request('GET', '/dump') as { root: IosElement }).root, scale);
+    return iosSystemUi((await this.screen('/dump')).root, scale);
+  }
+  /** 누를 뒤로 버튼의 자리(픽셀). 없거나 알림창이 떠 있으면 undefined */
+  async backButton(): Promise<Point | undefined> {
+    const scale = await this.ensureScale();
+    const { root, alert } = await this.screen('/dump');
+    const p = alert ? undefined : backButtonPoint(root);
+    return p && { x: Math.round(p.x * scale), y: Math.round(p.y * scale) };
   }
   async snapshot(): Promise<Omit<SnapshotResult, 'capturedAt'>> {
     const scale = await this.ensureScale();
-    const r = await this.request('GET', '/snapshot') as { root: IosElement; alert?: IosElement; screenshot?: string };
+    const r = await this.screen('/snapshot');
     return { root: toSemanticTree(r.root, scale, r.alert), ...(r.screenshot ? { screenshot: { format: 'png' as const, base64: r.screenshot }, atomic: false, detail: '러너가 그림과 트리를 차례로 찍음' } : { screenshot: { format: 'png' as const, base64: '' }, atomic: false, detail: '러너가 스크린샷 없이 응답함' }) };
   }
   async tap(p: Point): Promise<void> { const s = await this.ensureScale(); await this.request('POST', '/action', { action: 'tap', ...this.pt(p, s) }); }
@@ -63,6 +92,8 @@ export class IosRunnerClient {
     const r = candidates?.length ? await this.request('POST', '/app/foreground', { candidates }) : await this.request('GET', '/app/foreground');
     return (r as { bundleId: string | null }).bundleId;
   }
+  /** 후보를 모를 때의 앞 화면 앱: 홈 화면 트리의 앱 카드에서 찾는다. 트리를 읽으므로 잦은 확인에는 쓰지 않는다 */
+  async foregroundFromCards(): Promise<string | null> { return this.foregroundCard((await this.request('GET', '/dump') as RunnerScreen).root); }
 
   private request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
     const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8');
