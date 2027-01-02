@@ -3,6 +3,7 @@
 // 실행 중에는 onBusyChange(true) — Workspace 가 화면 폴링을 멈춘다(같은 기기 줄을 다투지 않게).
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testing-library/react';
+import type { AttemptResult } from '@sinclair/protocol';
 import type { StudioApi, StudioEvent } from '../src/shared/studio-ipc.ts';
 
 vi.mock('../src/renderer/src/CodeEditor.tsx', () => ({
@@ -95,6 +96,38 @@ describe('TestsPanel · 실행', () => {
     expect(row('검색')).toMatch(/통과/);
     expect(screen.getByTestId('표시').textContent).toBe('');
     expect(screen.queryByRole('checkbox', { name: '실패만 보기' })).toBeNull();
+  });
+
+  it('도는 동안 끝난 테스트는 러너가 알린 결과로 보인다: 막힘, 단계 없는 실패, 통과, 다시 한 시도의 마지막 결과', async () => {
+    const { ev, base } = setup();
+    await openFile();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '모두 실행' })); });
+    const row = (name: string) => within(screen.getByRole('list', { name: '테스트 파일' })).getByText(name).closest('li')!.textContent;
+    const started = (testId: string, attemptNo = 1) => ev({ type: 'event', event: { ...base, eventId: `s-${testId}-${attemptNo}`, type: 'attempt.started', attemptId: `${testId}-${attemptNo}`, testId, attemptNo } });
+    const finished = (testId: string, result: AttemptResult, errorCode?: string, attemptNo = 1) => ev({ type: 'event', event: { ...base, eventId: `f-${testId}-${attemptNo}`, type: 'attempt.finished', attemptId: `${testId}-${attemptNo}`, result, ...(errorCode ? { errorCode } : {}), artifacts: [] } });
+    started('로그인');
+    expect(row('로그인')).toMatch(/실행 중/);
+    finished('로그인', 'blocked', 'device-unavailable');
+    expect(row('로그인')).toMatch(/막힘/);
+    const steps = screen.getByRole('list', { name: '실행 단계' });
+    expect(steps.textContent).toMatch(/로그인.*막힘 · 기기를 쓸 수 없어요/);
+    started('검색');
+    expect([row('로그인'), row('검색')]).toEqual([expect.stringContaining('막힘'), expect.stringContaining('실행 중')]);
+    finished('검색', 'failed', 'test-timeout'); // 실패한 단계가 없어도
+    expect(row('검색')).toMatch(/실패/);
+    started('검색', 2);
+    expect(row('검색')).toMatch(/실행 중/);
+    finished('검색', 'passed', undefined, 2);
+    expect(row('검색')).toMatch(/통과/);
+    expect(steps.textContent).toMatch(/검색.*실패 · 제한 시간을 넘겼어요.*검색 \(2번째 시도\).*통과/);
+  });
+
+  it('끝났다는 소식이 없는 테스트는 통과로 치지 않는다', async () => {
+    const { ev, base } = setup();
+    await openFile();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '모두 실행' })); });
+    for (const testId of ['로그인', '검색']) ev({ type: 'event', event: { ...base, eventId: testId, type: 'attempt.started', attemptId: testId, testId, attemptNo: 1 } });
+    expect(within(screen.getByRole('list', { name: '테스트 파일' })).getByText('로그인').closest('li')!.textContent).toBe('로그인');
   });
 
   it('기기가 없으면 실행할 수 없다', async () => {

@@ -11,6 +11,7 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
 import { findBrowser, launchBrowser } from '@sinclair/engine-web';
+import { EngineError, type Engine } from '@sinclair/protocol';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import { createGraphReader } from '../src/worker/graph-reader.ts';
 import { recheckWith, writeScreenTests } from '../src/worker/impact.ts';
@@ -92,7 +93,8 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     const graphs = createGraphReader();
     // 바뀐 앱: 주문 내역의 제목이 달라졌다. 첫 실행 안내는 지난 폰이다
     const app = change({ ...shop(), start: { first: 'home', later: 'home' } }, 'orders', (n) => { if (n.text === '주문 내역') n.text = '주문 기록'; });
-    const runs = createTestRunManager({ engineFor: async () => new ShopEngine(app), agent: async () => { throw new Error('없음'); }, emit: (runId, payload) => emit({ kind: 'test-run', runId, payload }) });
+    let engine: () => Engine = () => new ShopEngine(app), attempts = 0;
+    const runs = createTestRunManager({ engineFor: async () => engine(), agent: async () => { throw new Error('없음'); }, emit: (runId, payload) => { if (payload.type === 'event' && payload.event.type === 'attempt.started') attempts++; emit({ kind: 'test-run', runId, payload }); } });
     const answer = async (raw: unknown): Promise<unknown> => {
       const r = parseStudioRequest(raw);
       switch (r?.kind) {
@@ -160,6 +162,25 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     await button('고른 화면 13개 테스트').waitFor();
     await button('트레이스 보기').waitFor();
     await whole('many');
+
+    // 도는 동안: 첫째는 기기를 쓸 수 없어 한 단계도 못 하고, 둘째는 기록대로라 통과하고, 셋째는 바뀐 화면이라 실패하고, 넷째는 아직 돈다
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; }), was = new ShopEngine({ ...shop(), start: { first: 'home', later: 'home' } }), now = new ShopEngine(app);
+    const pick = (): ShopEngine => (attempts === 2 ? was : now);
+    const restart = async (t?: string): Promise<void> => { if (attempts === 1) throw new EngineError('device-unavailable', '기기에 연결할 수 없음'); if (attempts === 4) await held; await pick().session.restart(t); };
+    attempts = 0;
+    engine = () => new Proxy({} as Engine, { get: (_, k) => { const e = pick(), v = Reflect.get(e, k) as unknown; return k === 'session' ? { ...e.session, restart } : typeof v === 'function' ? v.bind(e) : v; } });
+    await button('고른 화면 13개 테스트').click();
+    const items = found.getByRole('listitem').filter({ has: page.getByRole('checkbox') });
+    await expect.poll(async () => (await items.allTextContents()).slice(0, 5).map((t) => /(막힘|통과|실패|테스트 중)화면 흐름에서 보기$/.exec(t)?.[1] ?? ''), { timeout: 60_000 }).toEqual(['막힘', '통과', '실패', '테스트 중', '']);
+    expect(await items.nth(0).textContent()).toContain('기기를 쓸 수 없어요');
+    expect(await status.textContent()).toMatch(/^실행하고 있어요/);
+    await whole('running');
+    await button('중지').click();
+    release();
+    await expect.poll(() => status.textContent(), { timeout: 30_000 }).toMatch(/^끝났어요/);
+    expect(await items.nth(0).textContent()).toMatch(/기기를 쓸 수 없어요.*막힘/s);
+    engine = () => new ShopEngine(app);
     fs.writeFileSync(path.join(graphsDir, 'g1/graph.json'), shopGraphText());
     await button('확인할 화면 고르기').click();
     await button('고른 화면 2개 테스트').waitFor();

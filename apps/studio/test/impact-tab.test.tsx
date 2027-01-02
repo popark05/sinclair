@@ -3,7 +3,7 @@
 import './jsdom-polyfills.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { screenTestTags, type ChangeImpact, type ImpactedScreen, type RecheckWhy, type ScreenRecheck } from '@sinclair/protocol';
+import { screenTestTags, type AttemptResult, type ChangeImpact, type ImpactedScreen, type RecheckWhy, type ScreenRecheck } from '@sinclair/protocol';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import { ImpactTab, type ImpactTabProps } from '../src/renderer/src/ImpactTab.tsx';
 import { baseOptions, firstBase, reasonText, recheckLines, recheckSummary } from '../src/renderer/src/impact-model.ts';
@@ -47,7 +47,8 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }) a
 const isOff = (name: string | RegExp): boolean => button(name).disabled || button(name).getAttribute('aria-disabled') === 'true';
 const press = (name: string | RegExp) => act(async () => { fireEvent.click(button(name)); });
 const ready = async (): Promise<void> => { await waitFor(() => expect(isOff('확인할 화면 고르기')).toBe(false)); await press('확인할 화면 고르기'); };
-const started = (id: string) => ({ type: 'event', event: { type: 'attempt.started', eventId: `e-${id}`, testId: `화면 x ${screenTestTags(GRAPH_ID, id)}`, attemptNo: 1 } }) as unknown as TestRunEvent;
+const started = (id: string, no = 1) => ({ type: 'event', event: { type: 'attempt.started', eventId: `e-${id}-${no}`, attemptId: `a-${id}-${no}`, testId: `화면 x ${screenTestTags(GRAPH_ID, id)}`, attemptNo: no } }) as unknown as TestRunEvent;
+const finished = (id: string, result: AttemptResult, errorCode?: string, no = 1) => ({ type: 'event', event: { type: 'attempt.finished', eventId: `f-${id}-${no}`, attemptId: `a-${id}-${no}`, result, ...(errorCode ? { errorCode } : {}), artifacts: [] } }) as unknown as TestRunEvent;
 const ended = (id: string, result: 'passed' | 'failed', error?: string) => ({ name: `화면 x ${screenTestTags(GRAPH_ID, id)}`, result, attempts: 1, durationMs: 1, ...(error ? { error, errorCode: 'assertion' } : {}) });
 
 describe('변경 영향 탭', () => {
@@ -87,6 +88,7 @@ describe('변경 영향 탭', () => {
     const line = (list: string) => screen.getByRole('list', { name: list }).textContent;
     await emit(started(orders.id));
     expect(line('꼭 볼 화면')).toContain('테스트 중');
+    await emit(finished(orders.id, 'passed'));
     await emit(started(me.id));
     expect([line('꼭 볼 화면'), line('볼 화면')]).toEqual([expect.stringContaining('통과'), expect.stringContaining('테스트 중')]);
     await press('중지');
@@ -102,6 +104,24 @@ describe('변경 영향 탭', () => {
     expect(seen.trace).toHaveBeenCalledWith('r1');
     await press('확인할 화면 고르기'); // 다시 고르면 앞의 결과는 지운다
     expect(line('볼 화면')).not.toContain('통과');
+  });
+
+  it('도는 동안에도 끝난 화면은 실제 결과와 까닭을 보인다: 한 단계도 못 하고 막힌 것은 통과가 아니다', async () => {
+    const { api, emit } = fake({ analyze: async () => ({ ...view, check: [...view.check, { id: other.id, level: 'low' as const }] }) });
+    render(tab(api));
+    await ready();
+    await press('고른 화면 3개 테스트');
+    const line = (list: string) => screen.getByRole('list', { name: list }).textContent;
+    await emit(started(orders.id));
+    await emit(finished(orders.id, 'blocked', 'device-unavailable'));
+    expect(line('꼭 볼 화면')).toMatch(/기기를 쓸 수 없어요.*막힘/); // 다음 테스트가 시작하기 전에도
+    await emit(started(me.id));
+    expect(line('꼭 볼 화면')).toMatch(/기기를 쓸 수 없어요.*막힘/);
+    expect(line('꼭 볼 화면')).not.toContain('통과');
+    expect(line('볼 화면')).toContain('테스트 중');
+    await emit(finished(me.id, 'skipped', 'stopped')); // 중지해서 돌지 않은 것은 결과가 아니다
+    await emit(finished(other.id, 'skipped', 'cancelled'));
+    expect([line('볼 화면'), line('여유가 있으면 볼 화면')].join()).not.toMatch(/테스트 중|건너뜀|통과/);
   });
 
   it('끝나면 화면마다 판정과 달라진 것을 보인다. 판정이 없는 실패는 오류를 그대로 말한다', async () => {
