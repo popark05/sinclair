@@ -191,11 +191,12 @@ describe('createMobileEngine', () => {
       const cover = full({ ref: '@b', role: 'button', name: '배너', rect: R(200, 100) }, { ...twice.children![0]!, children: [...twice.children![0]!.children!, progress.children![0]!] });
       for (const s of [progress, twice, cover]) expect((await tapThrough([[s, 6], [loaded, 0]])).last).toContain('양호합니다');
     });
-    it('조작할 것이 있거나 글이 둘이거나 화면을 덮지 않는 작은 창(말풍선)이면 더 기다리지 않는다', async () => {
+    it('조작할 것이 있거나 글이 둘이거나 화면을 덮지 않는 작은 창(말풍선)이거나 움직일 수 있는 슬라이더가 있으면 더 기다리지 않는다', async () => {
       const oneButton = full(text('완료되었습니다', 1100), { ref: '@b', role: 'button', name: '확인', rect: R(2200, 100) });
       const emptyList = full(text('알림', 100), text('새 알림이 없습니다', 1100));
       const bubble: SemanticNode = { ref: '@e0', role: 'root', rect: { x: 200, y: 900, width: 600, height: 200 }, children: [{ ref: '@t', role: 'text', text: '여기를 눌러 보세요', rect: { x: 220, y: 1000, width: 560, height: 80 } }] };
-      for (const s of [oneButton, emptyList, bubble]) expect((await tapThrough([[s, 0]])).ms).toBeLessThan(700);
+      const seekBar = full({ ref: '@s', role: 'slider', value: '0.0', adjustable: true, rect: R(1100, 100) });
+      for (const s of [oneButton, emptyList, bubble, seekBar]) expect((await tapThrough([[s, 0]])).ms).toBeLessThan(700);
     });
     it('본문이 있는 화면은 더 기다리지 않는다', async () => {
       expect((await tapThrough([[loaded, 0]])).ms).toBeLessThan(700);

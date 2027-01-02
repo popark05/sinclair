@@ -16,7 +16,7 @@
 | `POST /capture` | `/act` 가 `capture: true` 로 잡아 둔 그림(`{"id"}` → PNG base64). 한 번만 주고, 마지막 세 장만 남긴다. 없으면 404 |
 | 그 외 | 404. 토큰 없음/불일치 401, GET 외 405 |
 
-`/dump` 의 노드: `ref`, `role`(className 과 clickable 로 결정: button/textbox/checkbox/switch/radio/image/text/list/scrollable/webview/slider/combobox/tab/group/view), `name`(contentDescription), `text`(보이는 글자) 또는 `value`(textbox 의 입력 내용, slider 의 현재값), `testId`(resource-id), `placeholder`(hint), `rect`(화면 좌표, 정수), `states`(true 인 것만: focused/selected/checked/disabled/secure), `children`(화면에 보이는 자식만). 비밀번호 필드의 `value` 는 비운다. 펼친 폴더블처럼 같은 앱의 창이 겹치지 않고 나란히 있으면 `group` 루트 아래 왼쪽 창부터 모두 담는다. 활성 창이 없으면 `role: view`, 크기 0 인 노드 하나를 돌려준다. 계약 테스트: `packages/protocol/test/helper-dump.contract.test.ts` (실기기 샘플 `fixtures/helper-dump.sample.json`).
+`/dump` 의 노드: `ref`, `role`(className 과 clickable 로 결정: button/textbox/checkbox/switch/radio/image/text/list/scrollable/webview/slider/combobox/tab/group/view), `name`(contentDescription), `text`(보이는 글자) 또는 `value`(textbox 의 입력 내용, slider 의 현재값), `testId`(resource-id), `placeholder`(hint), `rect`(화면 좌표, 정수), `states`(true 인 것만: focused/selected/checked/disabled/secure), `adjustable`(slider 가운데 사람이 움직일 수 있는 것만 true, 0.3.1 부터), `children`(화면에 보이는 자식만). 비밀번호 필드의 `value` 는 비운다. 펼친 폴더블처럼 같은 앱의 창이 겹치지 않고 나란히 있으면 `group` 루트 아래 왼쪽 창부터 모두 담는다. 활성 창이 없으면 `role: view`, 크기 0 인 노드 하나를 돌려준다. 계약 테스트: `packages/protocol/test/helper-dump.contract.test.ts` (실기기 샘플 `fixtures/helper-dump.sample.json`).
 
 ## 빌드
 

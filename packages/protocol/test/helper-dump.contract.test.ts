@@ -20,7 +20,7 @@ describe('헬퍼 /dump 응답 계약', () => {
   });
 
   it('모든 노드가 role 과 정수 rect 를 가지고, 허용된 필드만 쓴다', () => {
-    const allowed = new Set(['ref', 'role', 'name', 'text', 'value', 'testId', 'placeholder', 'rect', 'states', 'children']);
+    const allowed = new Set(['ref', 'role', 'name', 'text', 'value', 'testId', 'placeholder', 'rect', 'states', 'adjustable', 'children']);
     walk(sample, (n) => {
       expect(typeof n.role).toBe('string');
       expect(n.rect).toBeDefined();

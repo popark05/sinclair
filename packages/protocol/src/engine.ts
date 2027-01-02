@@ -11,6 +11,8 @@ export interface SemanticNode {
   placeholder?: string;
   rect?: { x: number; y: number; width: number; height: number };
   states?: Partial<Record<'focused' | 'selected' | 'checked' | 'disabled' | 'secure', boolean>>;
+  /** slider: 사람이 움직일 수 있다. 진행 표시(ProgressBar)도 slider 로 오므로 이것으로 가른다. 옛 헬퍼(0.3.1 전)는 싣지 않는다 */
+  adjustable?: boolean;
   children?: SemanticNode[];
 }
 

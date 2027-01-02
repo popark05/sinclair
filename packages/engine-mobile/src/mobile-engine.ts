@@ -71,8 +71,9 @@ const MIN_SCROLL_TO_FRACTION = 0.1;
 /** 이 엔진이 지원하는 액션. drag/select 는 디바이스 RPC 에 대응이 없다 */
 const MOBILE_ACTIONS: readonly NodeAction[] = NODE_ACTIONS.filter((a) => a !== 'drag' && a !== 'select');
 const EDITABLE_ROLES = new Set(['textbox', 'searchbox', 'combobox']);
-/** 하나라도 있으면 로딩 화면이 아니다. slider 는 넣지 않는다: Android 의 진행 표시(ProgressBar)가 slider 로 온다 */
+/** 하나라도 있으면 로딩 화면이 아니다. slider 는 넣지 않는다: Android 의 진행 표시(ProgressBar)도 slider 로 온다 — 움직일 수 있는 것만 센다(isBodyControl) */
 const BODY_CONTROLS: ReadonlySet<string> = new Set(['button', 'link', 'checkbox', 'switch', 'radio', 'tab', 'menuitem', 'option', ...EDITABLE_ROLES]);
+const isBodyControl = (n: SemanticNode): boolean => BODY_CONTROLS.has(n.role) || (n.role === 'slider' && n.adjustable === true);
 /** secure 칸(값이 보이지 않음)을 비울 때 보내는 지우기 키 수 — 비밀번호·PIN 길이를 넉넉히 덮는다 */
 const SECURE_CLEAR_KEYS = 64;
 
@@ -131,7 +132,7 @@ function blankBody(root: SemanticNode): 'loading' | 'cover' | 'frame' | undefine
   const label = (n: SemanticNode): string => (n.name ?? n.text ?? n.value ?? n.placeholder ?? '').trim();
   const says = (n: SemanticNode): boolean => !!label(n);
   const speaks = (n: SemanticNode): boolean => n.role !== 'slider' && says(n);
-  const operable = (n: SemanticNode): boolean => BODY_CONTROLS.has(n.role) || SCROLLABLE_ROLES.has(n.role);
+  const operable = (n: SemanticNode): boolean => isBodyControl(n) || SCROLLABLE_ROLES.has(n.role);
   let web: SemanticNode | undefined, body = false;
   forEachNode(root, (n) => {
     if (n.role === 'webview' && n.rect && n.rect.width * n.rect.height >= (screen.width * screen.height) / 4) web ??= n;
@@ -153,7 +154,7 @@ function blankBody(root: SemanticNode): 'loading' | 'cover' | 'frame' | undefine
   forEachNode(area, (n) => {
     if (n === area) return;
     if (speaks(n)) words.set(label(n), n);
-    if (BODY_CONTROLS.has(n.role) || (!web && SCROLLABLE_ROLES.has(n.role))) controls++; // 스크롤 영역이 있으면 내용이 온 것이다
+    if (isBodyControl(n) || (!web && SCROLLABLE_ROLES.has(n.role))) controls++; // 스크롤 영역이 있으면 내용이 온 것이다
   });
   if (words.size > 1 || controls > 0) return undefined;
   return !web && [...words.values()][0]?.role === 'image' ? 'frame' : 'loading';
