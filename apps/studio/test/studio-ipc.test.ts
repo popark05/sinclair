@@ -106,7 +106,8 @@ describe('studio IPC 계약', () => {
   it('트레이스(studio-2 06): trace-load 는 runId 만(렌더러가 보낸 dir·traceRoot 는 버린다), trace-file 은 이름 모양만', () => {
     expect(parseStudioRequest({ kind: 'trace-load', runId: 'r-1', dir: '/etc', traceRoot: '/' })).toEqual({ kind: 'trace-load', runId: 'r-1' });
     expect(parseStudioRequest({ kind: 'trace-file', handle: 'h1', attemptId: 'a-1', file: '000.png' })).toEqual({ kind: 'trace-file', handle: 'h1', attemptId: 'a-1', file: '000.png' });
-    for (const bad of [{ kind: 'trace-load', dir: '/etc' }, { kind: 'trace-load', runId: '../x' }, { kind: 'trace-file', handle: 'h', attemptId: 'a', file: '../x.png' }]) expect(parseStudioRequest(bad)).toBeUndefined();
+    expect(parseStudioRequest({ kind: 'trace-shot', runId: 'r-1', attemptId: 'a-1', step: 3, traceRoot: '/' })).toEqual({ kind: 'trace-shot', runId: 'r-1', attemptId: 'a-1', step: 3 });
+    for (const bad of [{ kind: 'trace-shot', runId: '../x', attemptId: 'a', step: 0 }, { kind: 'trace-shot', runId: 'r', attemptId: 'a/b', step: 0 }, { kind: 'trace-shot', runId: 'r', attemptId: 'a', step: -1 }, { kind: 'trace-shot', runId: 'r', attemptId: 'a', step: '0' }, { kind: 'trace-load', dir: '/etc' }, { kind: 'trace-load', runId: '../x' }, { kind: 'trace-file', handle: 'h', attemptId: 'a', file: '../x.png' }]) expect(parseStudioRequest(bad)).toBeUndefined();
   });
 
   it('탐색·그래프(studio-graph): 앱은 꼭 있어야 하고, 렌더러가 보낸 폴더는 버린다', () => {

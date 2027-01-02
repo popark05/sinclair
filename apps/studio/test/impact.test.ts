@@ -15,6 +15,7 @@ import { createAppRepos } from '../src/main/app-repos.ts';
 import { createWorkerHost, type WorkerHost } from '../src/main/worker-host.ts';
 import { parseStudioRequest, type StudioRequest } from '../src/shared/studio-ipc.ts';
 import { recheckWith, writeScreenTests } from '../src/worker/impact.ts';
+import { traceShot } from '../src/worker/trace-reader.ts';
 import { createTestRunManager, type TestRunEvent, type TestRunStart } from '../src/worker/test-runs.ts';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -73,6 +74,8 @@ describe('실제 작업 프로세스', () => {
     await expect(ask({ kind: 'impact-analyze', app: 'a', graph: 'g1', base: 'nope', avoid: [] }, { repoDir: repo, graphsDir })).rejects.toThrow('저장소에 없는 커밋: nope');
     await expect(ask({ kind: 'impact-analyze', app: 'a', graph: 'g1', base: first, avoid: [] }, { graphsDir })).rejects.toThrow('앱 저장소를 먼저');
     await expect(ask({ kind: 'impact-repo', app: 'a' }, { repoDir: graphsDir })).rejects.toThrow('git 저장소가 아님');
+    fs.mkdirSync(path.join(dir, 'traces/r1/a1'), { recursive: true }); fs.writeFileSync(path.join(dir, 'traces/r1/a1/002.png'), 'png');
+    expect(await ask({ kind: 'trace-shot', runId: 'r1', attemptId: 'a1', step: 2 }, { traceRoot: path.join(dir, 'traces') })).toEqual({ type: 'image/png', data: btoa('png') });
     await expect(ask({ kind: 'impact-run', deviceId: '없는-기기', graph: 'g1', screens: ['s1'], avoid: [] }, { graphsDir, testsDir: path.join(dir, 'tests'), traceDir: dir })).rejects.toThrow('이 화면 흐름은 android 의 것인데');
     expect(fs.existsSync(path.join(dir, 'tests'))).toBe(false); // 돌릴 수 없으면 파일도 만들지 않는다
     // 누르지 않을 버튼을 거쳐야만 갈 수 있는 화면은 테스트를 만들지 않는다
@@ -111,13 +114,22 @@ describe('고른 화면의 테스트', () => {
     const testsDir = inRepo = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-')), ids = ['주문 내역', '내 정보'].map((t) => graph.screens.find((s) => s.title === t)!.id);
     const { files } = await writeScreenTests({ graph, name: 'g1', testsDir, screens: ids, avoid: [] });
     const app = change({ ...shop(), start: { first: 'home', later: 'home' } }, 'orders', (n) => { if (n.text === '주문 내역') n.text = '주문 기록'; });
+    const order: TestRunEvent[] = [];
     let done!: (e: Extract<TestRunEvent, { type: 'done' }>) => void;
     const ended = new Promise<Extract<TestRunEvent, { type: 'done' }>>((r) => { done = r; });
-    const runs = createTestRunManager({ engineFor: async () => new ShopEngine(app), agent: async () => { throw new Error('없음'); }, emit: (_id, e) => { if (e.type === 'done') done(e); } });
+    const runs = createTestRunManager({ engineFor: async () => new ShopEngine(app), agent: async () => { throw new Error('없음'); }, emit: (_id, e) => { order.push(e); if (e.type === 'done') done(e); } });
     await runs.start({ deviceId: 'D', testsDir, file: files, traceDir: path.join(dir, 'traces'), recheck: recheckWith({ graph, avoid: [], kept: [], mask: (t) => t }) });
     const { tests } = await ended;
     expect(tests.map((t) => [screenOfTest(t.name)!.screen, t.result])).toEqual([[ids[0], 'failed'], [ids[1], 'passed']]);
     expect(tests.map((t) => t.recheck)).toMatchObject([{ verdict: 'changed', missing: ['주문 내역'] }, { verdict: 'same' }]);
+    // 판정은 실행이 끝나기 전에 하나씩 온다: 도는 동안에도 열어 볼 수 있다. 끝의 것과 같다
+    const events = order.flatMap((e) => (e.type === 'judged' ? [e] : []));
+    expect(events.map(({ name, recheck, scenes }) => ({ name, recheck, scenes }))).toEqual(tests.map(({ name, recheck, scenes }) => ({ name, recheck, scenes })));
+    expect(order.findIndex((e) => e.type === 'judged')).toBeLessThan(order.findLastIndex((e) => e.type === 'event' && e.event.type === 'attempt.finished'));
+    const { scenes } = tests[0]!;
+    expect(scenes!.stops.at(-1)).toMatchObject({ screen: ids[0], step: expect.any(Number) });
+    expect(scenes!.marks.map((m) => [m.on, m.label])).toContainEqual(['expected', '주문 내역']);
+    expect(await traceShot(path.join(dir, 'traces'), { runId: path.basename((await ended).traceDir!), attemptId: scenes!.attemptId, step: scenes!.stops.at(-1)!.step! })).toMatchObject({ type: 'image/png' });
     // 첫 실행 안내는 처음 한 번뿐이라, 두 번째 테스트부터도 통하려면 다시 띄웠을 때의 화면에서 길을 찾아야 한다
     expect(fs.readFileSync(path.join(testsDir, files[1]!), 'utf8')).not.toContain('완료');
   });

@@ -148,9 +148,9 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
 
     await button('고른 화면 2개 테스트').click();
     const status = page.getByRole('status', { name: '테스트 상태' });
-    await expect.poll(() => status.textContent(), { timeout: 60_000 }).toBe('끝났어요: 바뀜 1 · 같음 1. 바꾼 대로인지 봐 주세요');
+    await expect.poll(() => status.textContent(), { timeout: 60_000 }).toBe('끝났어요: 다름 1 · 같음 1. 바꾼 대로인지 봐 주세요');
     await whole('tested');
-    expect(await rows.textContent()).toMatch(/없어진 것: ‘주문 내역’.*바뀜.*같음/s); // 깊은 화면(주문 내역)이 먼저다
+    expect(await rows.textContent()).toMatch(/‘주문 내역’ 글자가 안 보여요.*화면이 달라요.*같아요/s); // 깊은 화면(주문 내역)이 먼저다
     expect(fs.readdirSync(path.join(testsDir, 'screens/g1'))).toHaveLength(2);
 
     // 화면이 두 자리 수일 때: 주문 내역 화면이 열둘 더 있는 흐름으로 다시 고른다. 앞의 결과(트레이스 보기)와 나란히 있다
@@ -163,7 +163,7 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     await button('트레이스 보기').waitFor();
     await whole('many');
 
-    // 도는 동안: 첫째는 기기를 쓸 수 없어 한 단계도 못 하고, 둘째는 기록대로라 통과하고, 셋째는 바뀐 화면이라 실패하고, 넷째는 아직 돈다
+    // 도는 동안: 첫째는 기기를 쓸 수 없어 한 단계도 못 하고, 둘째는 기록대로라 같고, 셋째는 바뀐 화면이라 다르고, 넷째는 아직 돈다. 판정은 도는 동안에도 온다
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; }), was = new ShopEngine({ ...shop(), start: { first: 'home', later: 'home' } }), now = new ShopEngine(app);
     const pick = (): ShopEngine => (attempts === 2 ? was : now);
@@ -172,7 +172,7 @@ it.skipIf(!choice)('변경 영향 탭에서 저장소를 골라 확인할 화면
     engine = () => new Proxy({} as Engine, { get: (_, k) => { const e = pick(), v = Reflect.get(e, k) as unknown; return k === 'session' ? { ...e.session, restart } : typeof v === 'function' ? v.bind(e) : v; } });
     await button('고른 화면 13개 테스트').click();
     const items = found.getByRole('listitem').filter({ has: page.getByRole('checkbox') });
-    await expect.poll(async () => (await items.allTextContents()).slice(0, 5).map((t) => /(막힘|통과|실패|테스트 중)화면 흐름에서 보기$/.exec(t)?.[1] ?? ''), { timeout: 60_000 }).toEqual(['막힘', '통과', '실패', '테스트 중', '']);
+    await expect.poll(async () => (await items.allTextContents()).slice(0, 5).map((t) => /(막힘|같아요|화면이 달라요|테스트 중)화면 흐름에서 보기$/.exec(t)?.[1] ?? ''), { timeout: 60_000 }).toEqual(['막힘', '같아요', '화면이 달라요', '테스트 중', '']);
     expect(await items.nth(0).textContent()).toContain('기기를 쓸 수 없어요');
     expect(await status.textContent()).toMatch(/^실행하고 있어요/);
     await whole('running');

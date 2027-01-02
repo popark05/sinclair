@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { FakeEngine, HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing';
 import { runTests } from '@sinclair/runner';
-import { createTraceReader, TRACE_HANDLES } from '../src/worker/trace-reader.ts';
+import { createTraceReader, traceShot, TRACE_HANDLES } from '../src/worker/trace-reader.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 let root: string;
@@ -52,6 +52,16 @@ describe('createTraceReader', () => {
     expect(r.problems.join('\n')).toMatch(/a1/);
     await expect(reader.load(path.join(os.tmpdir(), 'no-such-trace-dir'))).rejects.toThrow(/트레이스가 없음/);
     fs.rmSync(broken, { recursive: true, force: true });
+  });
+
+  it('스텝 하나의 그림은 trace.json 이 없어도(도는 중) 읽는다. 남긴 것이 없으면 null, 이름이 아닌 것은 거부', async () => {
+    const attemptId = fs.readdirSync(path.join(root, runId))[0]!, live = path.join(root, 'live');
+    fs.cpSync(path.join(root, runId, attemptId), path.join(live, 'a1'), { recursive: true });
+    fs.rmSync(path.join(live, 'a1', 'trace.json'));
+    expect(await traceShot(root, { runId: 'live', attemptId: 'a1', step: 0 })).toEqual({ type: 'image/png', data: fs.readFileSync(path.join(live, 'a1', '000.png')).toString('base64') });
+    expect(await traceShot(root, { runId: 'live', attemptId: 'a1', step: 99 })).toBeNull();
+    await expect(traceShot(root, { runId: '..', attemptId: 'a1', step: 0 })).rejects.toThrow(/이름/);
+    fs.rmSync(live, { recursive: true, force: true });
   });
 
   // 코드 리뷰 c4: 연 손잡이가 지워지지 않고 쌓였다 — 최근 것만 둔다

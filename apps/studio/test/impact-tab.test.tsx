@@ -4,10 +4,10 @@ import './jsdom-polyfills.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { watchText } from './watch-text.ts';
-import { screenTestTags, type AttemptResult, type ChangeImpact, type ImpactedScreen, type RecheckWhy, type ScreenRecheck } from '@sinclair/protocol';
+import { screenTestTags, type AttemptResult, type ChangeImpact, type ImpactedScreen, type RecheckMark, type RecheckWhy, type ScreenRecheck } from '@sinclair/protocol';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import { ImpactTab, type ImpactTabProps } from '../src/renderer/src/ImpactTab.tsx';
-import { baseOptions, firstBase, reasonText, recheckLines, recheckSummary } from '../src/renderer/src/impact-model.ts';
+import { baseOptions, firstBase, headline, markText, reasonText, recheckLines, recheckSummary, whyText } from '../src/renderer/src/impact-model.ts';
 import type { GraphSummaryView, ImpactRepoView, ImpactView, StudioApi, StudioEvent, TestRunEvent } from '../src/shared/studio-ipc.ts';
 import { shopGraphText } from '../../../packages/screen-graph/test/shop.ts';
 
@@ -148,11 +148,11 @@ describe('변경 영향 탭', () => {
     const tests = [{ ...ended(orders.id, 'failed', '보이지 않음: 주문 내역'), recheck: { ...none, verdict: 'changed' as const, missing: ['주문 내역'], added: ['주문 기록', '정렬'] } }, { ...ended(me.id, 'passed'), recheck: { ...none, verdict: 'same' as const } }, { ...ended(other.id, 'failed', '기기가 끊김'), errorCode: 'test-timeout' }];
     await emit({ type: 'done', tests, summary: { passed: 1, failed: 2, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
     const line = (list: string) => screen.getByRole('list', { name: list }).textContent;
-    expect(line('꼭 볼 화면')).toMatch(/없어진 것: ‘주문 내역’.*새로 생긴 것: ‘주문 기록’, ‘정렬’.*바뀜/);
+    expect(line('꼭 볼 화면')).toMatch(/없어진 것: ‘주문 내역’.*새로 생긴 것: ‘주문 기록’, ‘정렬’.*화면이 달라요/);
     expect(line('꼭 볼 화면')).not.toMatch(/보이지 않음|실패/);
-    expect(line('볼 화면')).toMatch(/같음/);
+    expect(line('볼 화면')).toMatch(/같아요/);
     expect(line('여유가 있으면 볼 화면')).toMatch(/제한 시간을 넘겼어요\. 기기가 끊김.*실패/);
-    expect(screen.getByRole('status', { name: '테스트 상태' }).textContent).toBe('끝났어요: 바뀜 1 · 확인 못 함 1 · 같음 1. 바꾼 대로인지 봐 주세요');
+    expect(screen.getByRole('status', { name: '테스트 상태' }).textContent).toBe('끝났어요: 다름 1 · 확실하지 않음 1 · 같음 1. 바꾼 대로인지 봐 주세요');
   });
 
   it('테스트를 만들 수 없는 화면은 고를 수 없고 까닭을 말한다. 빌드 설정이 바뀌었으면 나머지 화면도 보인다', async () => {
@@ -203,6 +203,125 @@ describe('변경 영향 탭', () => {
   });
 });
 
+/** 지어낸 화면 셋을 지나는 길: 첫 화면(사진 없음) → 내 정보 → 주문 내역 */
+const mark = (over: Partial<RecheckMark> = {}): RecheckMark => ({ on: 'expected', kind: 'missing', label: '주문 내역', role: 'text', box: { x: 0.1, y: 0.1, width: 0.5, height: 0.05 }, ...over });
+const scenesOf = (id: string, at: number, marks: RecheckMark[]) => ({ attemptId: `a-${id}-1`, at, marks, stops: [{ screen: other.id, press: '내 정보' }, { screen: me.id, press: '주문 내역', step: 0 }, { screen: orders.id, ...(at === 2 ? { step: 4 } : {}) }] });
+const NONE = { missing: [], added: [], gone: [], fresh: [] };
+
+describe('화면으로 보기', () => {
+  /** 그림의 주소를 세고, 무엇을 물었는지 남긴다 */
+  function withShots(answers: { expected?: (s: string) => unknown; actual?: (step: number) => unknown } = {}) {
+    const f = fake(), asked: string[] = [], urls = new Set<string>();
+    let n = 0;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => { const u = `blob:${++n}`; urls.add(u); return u; }, revokeObjectURL: (u: string) => { urls.delete(u); } }));
+    const shot = { type: 'image/png', data: btoa('x') };
+    Object.assign(f.api.graphs!, { load: async (id: string) => { asked.push(`열기 ${id}`); return { handle: 'h1', graphId: GRAPH_ID, graph }; }, shot: async (h: string, s: string) => { asked.push(`${h} ${s}`); return answers.expected ? answers.expected(s) : shot; } });
+    Object.assign(f.api, { trace: { shot: async (...a: unknown[]) => { asked.push(a.join(' ')); return answers.actual ? answers.actual(a[2] as number) : shot; } } });
+    return { ...f, asked, urls };
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const judged = (id: string, over: object) => ({ type: 'judged', name: `화면 x ${screenTestTags(GRAPH_ID, id)}`, attemptId: `a-${id}-1`, ...over }) as unknown as TestRunEvent;
+  const failedOrders = { recheck: { ...NONE, verdict: 'changed' as const, missing: ['주문 내역'], added: ['주문 기록'] }, scenes: scenesOf(orders.id, 2, [mark(), mark({ on: 'actual', kind: 'added', label: '주문 기록' })]) };
+  const panel = () => screen.queryByRole('listitem', { name: '주문 내역: 화면으로 보기' });
+  const picture = (name: RegExp) => within(panel()!).queryByRole('img', { name });
+
+  it('도는 동안에도 끝난 화면을 바로 열어 두 화면을 견주고, 실행이 끝나도 열린 채로 그림을 다시 받지 않는다', async () => {
+    const { api, emit, asked, urls } = withShots();
+    render(tab(api));
+    await ready();
+    await press('고른 화면 2개 테스트');
+    await emit(started(orders.id));
+    await emit(finished(orders.id, 'failed', 'assertion'));
+    expect(screen.queryByRole('button', { name: '주문 내역: 화면으로 보기' })).toBeNull(); // 판정이 오기 전
+    await emit(judged(orders.id, failedOrders));
+    await emit(started(me.id));
+    const line = () => screen.getByRole('list', { name: '꼭 볼 화면' }).textContent;
+    expect(line()).toMatch(/‘주문 내역’ 자리에 ‘주문 기록’ 글자가 보여요/);
+    expect(line()).toContain('화면이 달라요');
+    expect(panel()).toBeNull(); // 도는 동안에는 스스로 펼치지 않는다
+    await press('주문 내역: 화면으로 보기');
+    await waitFor(() => expect(urls.size).toBe(5));
+    expect(asked).toEqual(['열기 g1', `h1 ${orders.id}`, `r1 a-${orders.id}-1 4`, `h1 ${other.id}`, `h1 ${me.id}`, `r1 a-${orders.id}-1 0`]);
+    expect([picture(/^기대한 화면: 주문 내역/), picture(/^나온 화면: 주문 내역/)].every(Boolean)).toBe(true);
+    expect(within(panel()!).getByRole('list', { name: '다른 곳' }).textContent).toMatch(/^1.*안 보여요2.*새로 보여요$/);
+    await emit({ type: 'done', tests: [{ ...ended(orders.id, 'failed', '보이지 않음'), ...failedOrders }, ended(me.id, 'passed')], summary: { passed: 1, failed: 1, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
+    expect(panel()).toBeTruthy();
+    expect(asked).toHaveLength(6);
+    await press('주문 내역: 화면 닫기');
+    expect(panel()).toBeNull();
+    expect(urls.size).toBe(0); // 닫으면 그림을 놓는다
+  });
+
+  it('끝나면 봐야 할 첫 화면을 펼치고, 멈춘 곳과 아직 못 간 화면을 가는 길에 보인다. 지나온 화면도 눌러 본다', async () => {
+    const { api, emit } = withShots();
+    render(tab(api));
+    await ready();
+    await press('고른 화면 2개 테스트');
+    await emit({ type: 'done', tests: [{ ...ended(orders.id, 'failed', '찾지 못함'), recheck: { ...NONE, verdict: 'blocked', why: { kind: 'gone', label: '주문 내역' } }, scenes: scenesOf(orders.id, 1, [mark({ role: 'button' })]) }, { ...ended(me.id, 'passed'), recheck: { ...NONE, verdict: 'same' }, scenes: scenesOf(me.id, 1, []) }], summary: { passed: 1, failed: 1, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
+    const at = within(await waitFor(() => { expect(panel()).toBeTruthy(); return panel()!; }));
+    expect(screen.getByRole('list', { name: '꼭 볼 화면' }).textContent).toContain('‘주문 내역’ 버튼이 없어서 가지 못했어요');
+    const way = at.getByRole('list', { name: '가는 길' }), stops = within(way).getAllByRole('button');
+    expect(stops.map((b) => /지나감|여기서 멈춤|못 감|도착/.exec(b.textContent!)?.[0])).toEqual(['지나감', '여기서 멈춤', '못 감']);
+    expect(stops.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    await waitFor(() => expect(picture(/^나온 화면: 내 정보/)).toBeTruthy());
+    expect(panel()!.textContent).toContain('‘주문 내역’ 화면은 아직 보지 못했어요');
+    await act(async () => { fireEvent.click(stops[2]!); });
+    expect(panel()!.textContent).toMatch(/여기까지 못 갔어요.*이 화면이 그대로인지는 아직 몰라요/);
+    expect(at.queryByRole('list', { name: '다른 곳' })).toBeNull();
+    await act(async () => { fireEvent.click(stops[0]!); });
+    expect(panel()!.textContent).toContain('앱을 켜고 바로 지나간 화면이라 사진을 남기지 않았어요');
+  });
+
+  it('사진이 없거나 읽지 못하면 그렇게 말하고, 다른 곳은 글로 남는다', async () => {
+    const { api, emit, asked } = withShots({ expected: () => null, actual: () => { throw new Error('깨짐'); } });
+    render(tab(api));
+    await ready();
+    await press('고른 화면 2개 테스트');
+    await emit({ type: 'done', tests: [{ ...ended(orders.id, 'failed', '보이지 않음'), ...failedOrders }], summary: { passed: 0, failed: 1, blocked: 0, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
+    await waitFor(() => expect(panel()!.textContent).toMatch(/탐색할 때의 사진이 없어요.*사진을 읽지 못했어요/));
+    expect(within(panel()!).getByRole('list', { name: '다른 곳' }).children).toHaveLength(2);
+    expect(asked.filter((a) => a.startsWith('열기'))).toEqual(['열기 g1']);
+  });
+
+  it('기기를 못 써서 막힌 것은 못 간 것과 다르게 보이고, 펼칠 화면이 없다', async () => {
+    const { api, emit } = withShots();
+    render(tab(api));
+    await ready();
+    await press('고른 화면 2개 테스트');
+    await emit({ type: 'done', tests: [{ ...ended(orders.id, 'failed', '기기에 연결할 수 없음'), result: 'blocked', errorCode: 'device-unavailable' }, { ...ended(me.id, 'passed'), recheck: { ...NONE, verdict: 'same' }, scenes: scenesOf(me.id, 1, []) }], summary: { passed: 1, failed: 0, blocked: 1, skipped: 0 }, cancelled: false, traceDir: '/t/r1' });
+    expect(screen.getByRole('list', { name: '꼭 볼 화면' }).textContent).toMatch(/기기를 쓸 수 없어요.*막힘/);
+    expect(panel()).toBeNull();
+    expect(screen.queryByRole('button', { name: '주문 내역: 화면으로 보기' })).toBeNull();
+    expect(screen.getByRole('status', { name: '테스트 상태' }).textContent).toBe('끝났어요: 같음 1 · 막힘 1. 바꾼 대로인지 봐 주세요');
+  });
+});
+
+describe('결론과 까닭', () => {
+  const nameOf = (id: string): string => `이름 ${id}`, r = (marks: RecheckMark[], over: Partial<ScreenRecheck> = {}, at = 2) => ({ recheck: { ...NONE, verdict: 'changed' as const, ...over }, scenes: scenesOf(orders.id, at, marks) });
+  it('다른 곳을 한 문장씩', () => {
+    expect((['missing', 'added', 'pressed', 'disabled', 'many'] as const).map((kind) => markText(mark({ kind, label: '검색', role: 'button' })))).toEqual(['‘검색’ 버튼이 안 보여요', '‘검색’ 버튼이 새로 보여요', '‘검색’ 버튼을 눌러도 넘어가지 않아요', '‘검색’ 버튼이 꺼져 있어요', '이름이 같은 ‘검색’ 버튼이 또 있어요']);
+    expect([markText(mark({ kind: 'gone' })), markText(mark({ label: '', role: 'checkbox' })), markText(mark({ role: 'mystery' }))]).toEqual(['‘주문 내역’ 글자가 안 보여요', '이름 없는 체크박스가 안 보여요', '‘주문 내역’ 항목이 안 보여요']);
+  });
+  it('결론 한 줄: 하나면 그것을, 같은 자리에서 바뀌었으면 그렇게, 여럿이면 몇 곳인지', () => {
+    const was = mark({ kind: 'gone' }), now = mark({ on: 'actual', kind: 'fresh', label: '주문 기록' });
+    expect(headline(r([was]), nameOf)).toBe('‘주문 내역’ 글자가 안 보여요');
+    expect(headline(r([was, now]), nameOf)).toBe('‘주문 내역’ 자리에 ‘주문 기록’ 글자가 보여요');
+    expect(headline(r([was, { ...now, box: { x: 0, y: 0.8, width: 1, height: 0.1 } }]), nameOf)).toBe('다른 곳이 2곳이에요: ‘주문 내역’, ‘주문 기록’');
+    expect(headline(r([was, now, mark({ label: '가' }), mark({ label: '나' })]), nameOf)).toBe('다른 곳이 4곳이에요: ‘주문 내역’, ‘주문 기록’, ‘가’ 등');
+    expect(headline(r([], { verdict: 'same' }), nameOf)).toBe('탐색할 때와 같아요');
+    expect(headline({ errorCode: 'test-timeout', error: '오래 걸림\n스택' }, nameOf)).toBe('제한 시간을 넘겼어요. 오래 걸림');
+  });
+  it('앱이 바뀐 것 같다고는 바뀐 파일에 그 글자가 있을 때만 말한다', () => {
+    const sure = new Map([[orders.id, hit(orders, 'high', 'f')]]), near = new Map([[orders.id, hit(orders, 'medium', 'f')]]), weak = new Map([[orders.id, { ...hit(orders, 'high', 'f'), reasons: [{ ...hit(orders, 'high', 'f').reasons[0]!, weak: true as const }] }]]);
+    expect(whyText(r([mark()]), sure, nameOf)).toEqual({ title: '앱이 바뀐 것 같아요', lines: ['바뀐 파일에 ‘주문 내역’ 글자가 있어요'] });
+    for (const m of [near, weak, new Map()]) expect(whyText(r([mark()]), m, nameOf)!.title).toBe('왜 다른지는 확실하지 않아요');
+    expect(whyText(r([mark({ label: '다른 것' })]), sure, nameOf)!.title).toBe('왜 다른지는 확실하지 않아요');
+    expect(whyText(r([], { verdict: 'unsure', why: { kind: 'elsewhere', screen: 's1' } }), sure, nameOf)!.title).toBe('앱 탓인지 확실하지 않아요');
+    expect(whyText(r([], { verdict: 'blocked', why: { kind: 'crash' } }, 1), sure, nameOf)).toEqual({ title: '앱이 죽어서 더 가지 못했어요', lines: [`‘이름 ${orders.id}’ 화면은 아직 보지 못했어요`] });
+    expect(whyText(r([], { verdict: 'same' }), sure, nameOf)).toBeUndefined();
+  });
+});
+
 describe('견줄 커밋과 까닭의 말', () => {
   it('처음 값은 화면 흐름을 만든 때의 커밋, 그 뒤로 커밋이 없으면 바로 앞 커밋. 목록보다 오래됐어도 고를 수 있다', () => {
     expect(firstBase(repo)).toBe(c3.id);
@@ -231,6 +350,6 @@ describe('판정의 말', () => {
   it('문구와, 모두 같을 때의 한 줄', () => {
     expect(of(undefined, { gone: ['주문 내역'], fresh: ['주문 기록'] })).toEqual(['없어진 문구: ‘주문 내역’', '새 문구: ‘주문 기록’']);
     expect(recheckSummary([ended('s1', 'passed')])).toBeUndefined();
-    expect(recheckSummary([{ ...ended('s1', 'passed'), recheck: { verdict: 'same', missing: [], added: [], gone: [], fresh: [] } }])).toBe('끝났어요: 같음 1. 모두 기록과 같아요');
+    expect(recheckSummary([{ ...ended('s1', 'passed'), recheck: { verdict: 'same', missing: [], added: [], gone: [], fresh: [] } }])).toBe('끝났어요: 같음 1. 모두 탐색할 때와 같아요');
   });
 });
