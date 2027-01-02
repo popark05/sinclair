@@ -5,6 +5,7 @@ import * as http from 'node:http';
 import type * as net from 'node:net';
 import { createUsbmuxClient } from '../../src/ios/usbmux.ts';
 import { createIosBackend, noLauncher, type IosRunnerLauncher } from '../../src/ios/ios-backend.ts';
+import { createDeviceServer } from '../../src/server.ts';
 import { startFakeUsbmuxd, fakeLockdownd, type FakeIosDevice } from './fake-usbmuxd.ts';
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -321,6 +322,22 @@ describe('createIosBackend', () => {
       devices.push(device(2));
       await backend.screenshot(UDID);
       expect(n).toMatchObject({ starts: 2, most: 1 });
+    });
+
+    // 실기: 러너를 띄우는 중에 SIGTERM 을 받은 데몬이 30초 넘게 끝나지 않았다. 같은 기기의 호출은 한 줄로 기다리는데, 닫은 뒤에 다음 차례가 러너와 포트를 다시 열었다
+    it('닫으면 줄에서 기다리던 호출이 러너를 다시 띄우지 않고, 열어 둔 포트도 남지 않는다', async () => {
+      const { backend, n } = await phone({ backoffMs: 60_000, graceMs: 50 });
+      n.mode = 'silent';
+      const ports = (): number => process.getActiveResourcesInfo().filter((r) => r === 'TCPServerWrap').length;
+      const before = ports();
+      const server = createDeviceServer([backend]);
+      const calls = [1, 2, 3].map((id) => server.handle({ jsonrpc: '2.0', id, method: 'device.dump.ui', params: { deviceId: UDID } }));
+      await vi.waitFor(() => expect(n.starts).toBe(1));
+      await backend.close();
+      for (const r of await Promise.all(calls)) expect(r).toHaveProperty('error');
+      expect(await backend.listDevices()).toEqual([]);
+      expect(n).toMatchObject({ starts: 1, alive: 0 });
+      expect(ports()).toBe(before);
     });
 
     it('띄우는 중에 뽑혔다 다시 꽂혀도 겹치지 않고, 서로 기다리다 멈추지 않는다', async () => {
