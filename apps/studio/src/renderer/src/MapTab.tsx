@@ -53,9 +53,10 @@ export interface MapTabProps {
   /** 테스트 탭의 '화면 흐름에서 보기'. nonce 가 바뀔 때마다 */ openRequest?: { graphId: string; screen: string; nonce: number } | undefined;
   session: Pick<SessionPanelProps, 'onBusyChange' | 'onActivity' | 'onOpenTest' | 'onTurn' | 'target' | 'goalRequest'>;
   isSessionRunning: boolean;
+  /** 세션 칸이 보이고 '지금 화면 확인하기' 가 열려 있는가 */ onChecking: (checking: boolean) => void;
 }
 
-export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse, isDeviceBusy, onExploreBusy, onExploreActivity, onOpenSettings, onOpenTrace, results, openRequest, session, isSessionRunning }: MapTabProps) {
+export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse, isDeviceBusy, onExploreBusy, onExploreActivity, onOpenSettings, onOpenTrace, results, openRequest, session, isSessionRunning, onChecking }: MapTabProps) {
   const maps = useMaps(api, active), { open, items } = maps, graph = open?.graph;
   const { state, start: startExploring, stop } = useExploration(api);
   const { urls, small } = useShots(api, open);
@@ -162,6 +163,9 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
   const screen = graph?.screens.find((s) => s.id === selected);
   const hasProblem = problem !== undefined && !!graph?.problems?.[problem];
   const isSessionFront = base === 'session' && !screen && !hasProblem;
+  const [checkOpen, setCheckOpen] = useState(false);
+  const isChecking = checkOpen && isSessionFront && !(api.graphs && isSideShut);
+  useEffect(() => { onChecking(isChecking); }, [isChecking, onChecking]);
   const flowing = useMemo(() => (graph && typeof flow === 'object' ? sessionFlow(graph, flow.from, flow.to) : graph && typeof flow === 'string' && (graph.screens.some((s) => s.id === flow) || graph.problems?.[problemOf(flow) ?? -1]) ? flowTo(graph, flow) : undefined), [graph, flow]);
   const fresh = useMemo(() => (base !== 'explore' || before.isNew || !graph ? undefined : new Set(graph.screens.filter((s) => !before.ids.has(s.id)).map((s) => s.id))), [base, before, graph]);
   // 고른 화면에 막 도착했으면 거기가 지금 자리다. 가는 중에는 자리를 모른다
@@ -215,7 +219,7 @@ export function MapTab({ api, active, deviceId, deviceLabel, appId, deviceInUse,
   const sessionPanel = (
     <Stack direction="vertical" gap={4} style={isSessionFront ? undefined : styles.hidden}>
       <PanelHead title="세션" onClose={api.graphs ? () => front(state.running ? 'explore' : 'home') : undefined} />
-      <SessionPanel api={api} deviceId={deviceId} appId={appId} active={active} isFront={isSessionFront} deviceInUse={deviceInUse} isExploring={state.running} onOpenSettings={onOpenSettings} {...session} {...(api.graphs ? { onMapped, onShowPath: (m: SessionMapView) => void showPath(m) } : {})} {...(deviceLabel ? { deviceLabel } : {})} {...(startAt ? { startFrom: startAt.start, onClearStart: () => setStartAt(undefined) } : {})} />
+      <SessionPanel api={api} deviceId={deviceId} appId={appId} active={active} isFront={isSessionFront} deviceInUse={deviceInUse} isExploring={state.running} onOpenSettings={onOpenSettings} onCheckOpen={setCheckOpen} {...session} {...(api.graphs ? { onMapped, onShowPath: (m: SessionMapView) => void showPath(m) } : {})} {...(deviceLabel ? { deviceLabel } : {})} {...(startAt ? { startFrom: startAt.start, onClearStart: () => setStartAt(undefined) } : {})} />
     </Stack>
   );
   if (!api.graphs) return <Stack padding={4} style={styles.scroll}>{sessionPanel}</Stack>;

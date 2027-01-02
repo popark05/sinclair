@@ -18,6 +18,7 @@ import { useCommands } from './useCommands.ts';
 import { Toolbar } from './Toolbar.tsx';
 import { DevicePanel } from './DevicePanel.tsx';
 import { snapshotIntervalFor, useDeviceInUse, useOpenRequests, useSnapshot, useWindowActivity } from './useSnapshot.ts';
+import { usePick } from './usePick.ts';
 import type { SelectRequest } from './Toolbar.tsx';
 import { Inspector } from './Inspector.tsx';
 import type { JudgeTarget } from './SessionPanel.tsx';
@@ -138,7 +139,12 @@ export function Workspace({ api }: { api: StudioApi }) {
   const screen = useSnapshot(api, deviceId, { paused: deviceBusy || interval === undefined, ...(interval ? { intervalMs: interval } : {}) });
   const refreshScreen = screen.refresh;
   const onTurn = useCallback(() => refreshScreen(), [refreshScreen]);
-  const [selectedRef, setSelectedRef] = useState<string>();
+  // 고른 요소: 기기의 지금 화면에서 고른 것과 트레이스의 지난 트리에서 고른 것은 따로다(번호가 겹쳐 지난 것이 기기 화면에 그려졌다)
+  const onDevice = usePick(screen.snapshot), onTrace = usePick(traceView);
+  const isTaken = deviceBusy || deviceInUse, clearPick = onDevice.clear;
+  useEffect(() => { if (isTaken) clearPick(); }, [isTaken, clearPick]);
+  /** 세션 칸의 '지금 화면 확인하기' 가 열려 있다 */
+  const [isChecking, setIsChecking] = useState(false);
   // Console → Studio 열기 요청(studio-console 06): 그 기기를 고르고 목표·앱을 채운다(실행은 사람이)
   const [selectRequest, setSelectRequest] = useState<SelectRequest>();
   const [goalRequest, setGoalRequest] = useState<{ goal: string; label: string; nonce: number }>();
@@ -151,13 +157,13 @@ export function Workspace({ api }: { api: StudioApi }) {
   // 요소 판정 대상(studio 09): 고른 노드의, 지금 화면에서 하나로 정해지는 첫 locator 후보. 없으면 요소 판정을 할 수 없다
   const target = useMemo((): JudgeTarget | undefined => {
     const root = screen.snapshot?.root;
-    const node = root && selectedRef ? findNode(root, selectedRef) : undefined;
+    const node = root && onDevice.ref ? findNode(root, onDevice.ref) : undefined;
     const c = root && node ? locatorCandidates(root, node).find((x) => x.count === 1) : undefined;
     const query = c ? parseLocatorQuery(c.query) : undefined; // 후보 질의는 문자열 값만이라 늘 통과한다
     if (!node || !c || !query) return undefined;
     const secure = !!node.states?.secure;
     return { query, code: c.code, ...(node.text && !secure ? { text: node.text } : {}), ...(node.value !== undefined && !secure ? { value: node.value } : {}) };
-  }, [screen.snapshot, selectedRef]);
+  }, [screen.snapshot, onDevice.ref]);
 
   // 기기 화면은 세로로 길다. 폰 하나가 다 보이는 폭이면 되고 나머지는 지도가 쓴다. Inspector 는 트리·속성이 읽힐 만큼
   const startPanel = useResizable({ defaultSize: 300, minSize: 240, maxSize: 560, collapsible: true, collapsedSize: 50 });
@@ -167,6 +173,9 @@ export function Workspace({ api }: { api: StudioApi }) {
   // 트리가 남은 스텝을 골랐을 때만 그 트리를 보인다(못 찾은 이유 확인). 나머지 탭은 그 폭을 쓴다
   const inspected = centerTab === 'trace' ? traceView : screen.snapshot;
   const showInspector = !isNarrow && (centerTab === 'tests' || (centerTab === 'trace' && !!traceView));
+  const inspectedPick = centerTab === 'trace' ? onTrace : onDevice;
+  // 기기 화면을 누르면서 고르는 것은 고른 요소를 보는 곳(트리, 요소 확인)이 열려 있을 때만. 그 밖에는 기기를 쓰려고 누른 것이다
+  const canPick = !isTaken && ((centerTab === 'tests' && showInspector && !endPanel.isCollapsed) || (centerTab === 'map' && isChecking));
 
   // AppShell 이 뷰포트(100dvh)를 채우고, 그 안의 ide 레이아웃이 height fill 로 남은 높이를 채운다(루트에 높이가 없으면 내용만큼만 자란다)
   return (
@@ -186,7 +195,7 @@ export function Workspace({ api }: { api: StudioApi }) {
               <>
                 {startPanel.isCollapsed ? <PanelStrip label="기기 패널 열기" caption="기기" icon={DevicePhoneMobileIcon} onOpen={startPanel.expand} /> : (
                   <LayoutPanel width={startPanel.size} hasDivider={false} padding={0}>
-                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} platform={platform} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(selectedRef ? { selectedRef } : {})} onSelectNode={setSelectedRef} usedBy={sessionBusy ? 'session' : runBusy || impactBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
+                    <DevicePanel api={api} deviceId={deviceId} deviceLabel={deviceLabel} platform={platform} {...(screen.snapshot ? { snapshot: screen.snapshot } : {})} {...(screen.error ? { error: screen.error } : {})} onInput={screen.refresh} {...(onDevice.ref ? { selectedRef: onDevice.ref } : {})} {...(canPick ? { onSelectNode: onDevice.pick } : {})} usedBy={sessionBusy ? 'session' : runBusy || impactBusy ? 'tests' : replayBusy ? 'recordings' : exploreBusy ? 'explore' : undefined} inUse={deviceInUse} onLiveChange={setLiveOn} onCollapse={startPanel.collapse} />
                   </LayoutPanel>
                 )}
                 <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} resizable={startPanel.props} label="기기 패널 크기 조절" />
@@ -223,7 +232,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                         ) : null}
                         <StackItem size="fill" style={centerTab === 'map' ? styles.editorArea : styles.hidden}>
                           <MapTab api={api} active={centerTab === 'map'} deviceId={deviceId} deviceLabel={deviceLabel} appId={appId} deviceInUse={deviceInUse} isDeviceBusy={runBusy || impactBusy || replayBusy} onExploreBusy={setExploreBusy} onExploreActivity={reports.explore}
-                            onOpenSettings={openSettings} onOpenTrace={openTrace} results={testResults.results} openRequest={mapRequest} isSessionRunning={sessionBusy}
+                            onOpenSettings={openSettings} onOpenTrace={openTrace} results={testResults.results} openRequest={mapRequest} isSessionRunning={sessionBusy} onChecking={setIsChecking}
                             session={{ onBusyChange: setSessionBusy, onActivity: reports.session, onOpenTest: (file) => { setTestRequest({ file, nonce: Date.now() }); go('tests'); }, onTurn, ...(goalRequest ? { goalRequest } : {}), ...(target ? { target } : {}) }} />
                         </StackItem>
                       </Stack>
@@ -234,7 +243,7 @@ export function Workspace({ api }: { api: StudioApi }) {
                       <ResizeHandle direction="horizontal" hasDivider isReversed isAlwaysVisible={false} resizable={endPanel.props} label="Inspector 크기 조절" />
                       {endPanel.isCollapsed ? <PanelStrip label="화면 트리 패널 열기" caption="트리" icon={Squares2X2Icon} onOpen={endPanel.expand} /> : (
                         <LayoutPanel width={endPanel.size} hasDivider={false} padding={4}>
-                          <Inspector snapshot={inspected} selectedRef={selectedRef} onSelect={setSelectedRef} />
+                          <Inspector snapshot={inspected} selectedRef={inspectedPick.ref} onSelect={inspectedPick.pick} />
                         </LayoutPanel>
                       )}
                     </>

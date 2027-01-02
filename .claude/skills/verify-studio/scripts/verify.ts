@@ -217,7 +217,9 @@ async function main(): Promise<void> {
   const leftOpen = await (await fetch(`${controlPlane}/studio/open-requests?devices=${encodeURIComponent(deviceId)}`)).json() as { requests: unknown[] };
   check('Console 열기 요청 → Studio 가 목표를 채우고 처리(ack)', filledGoal === goal && leftOpen.requests.length === 0, `목표 ${filledGoal === goal ? '채움' : '다름'} · 남은 요청 ${leftOpen.requests.length}`);
 
-  // 화면 클릭 = 탭 + 그 자리 노드 선택(Inspector 하이라이트·locator 후보)
+  const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
+  // 화면 클릭 = 탭 + 그 자리 노드 선택(Inspector 하이라이트·locator 후보). 고르는 것은 Inspector 가 보이는 테스트 탭에서만
+  await tab('테스트');
   const box = (await screen.boundingBox())!;
   const fitK = Math.min(box.width / natural.w, box.height / natural.h);
   const ox = box.x + (box.width - natural.w * fitK) / 2, oy = box.y + (box.height - natural.h * fitK) / 2;
@@ -231,11 +233,10 @@ async function main(): Promise<void> {
     const [x, y] = (tap ?? '').slice(4).split(',').map(Number);
     check('화면 클릭이 기기 픽셀 좌표 탭으로 감(여백·배율 변환)', tap !== undefined && Math.abs(x! - target.x) <= 3 && Math.abs(y! - target.y) <= 3, tap ?? '탭 없음');
   }
-  // Inspector 는 테스트 탭에서만 보인다(고른 노드는 탭을 옮겨도 남는다)
-  const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
   // 세션은 지도 탭의 옆 칸에 있다
   const openSession = async (): Promise<void> => { await tab('화면 흐름'); const open = win.getByRole('button', { name: '새 세션', exact: true }); if (!(await win.getByLabel('목표').isVisible())) await open.click(); };
-  await tab('테스트');
+  // 실기에서는 그 탭이 화면을 바꿔 고른 것이 없어졌을 수 있다: 트리의 첫 줄을 고른다
+  if (!phone) await win.locator('section[aria-label="Inspector"]').getByRole('tree').getByText(/\S/).first().click();
   const candidates = win.getByRole('list', { name: '요소 찾는 코드' });
   await win.getByRole('radio', { name: '속성' }).or(win.getByRole('tab', { name: '속성' })).or(win.getByText('속성', { exact: true })).first().click();
   await candidates.waitFor({ timeout: 10_000 });

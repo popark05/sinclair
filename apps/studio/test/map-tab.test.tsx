@@ -41,7 +41,7 @@ function fake(over: Partial<NonNullable<StudioApi['graphs']>> = {}) {
 }
 const map = (api: StudioApi, over: Partial<MapTabProps> = {}) => (
   <MapTab api={{ agentStatus: async () => ({ ready: true, model: 'm' }), getSettings: async () => ({ controlPlane: '', testsDir: '' }), ...(api as object) } as unknown as StudioApi} active deviceId="D" deviceLabel="기기 (…0001)" appId="com.example.shop" deviceInUse={false} isDeviceBusy={false} isSessionRunning={false}
-    onExploreBusy={() => {}} onExploreActivity={() => {}} onOpenSettings={() => {}} onOpenTrace={() => {}} results={{}} session={{}} {...over} />
+    onExploreBusy={() => {}} onChecking={() => {}} onExploreActivity={() => {}} onOpenSettings={() => {}} onOpenTrace={() => {}} results={{}} session={{}} {...over} />
 );
 const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 const isOff = (name: string): boolean => { const b = screen.getByRole('button', { name }) as HTMLButtonElement; return b.disabled || b.getAttribute('aria-disabled') === 'true'; };

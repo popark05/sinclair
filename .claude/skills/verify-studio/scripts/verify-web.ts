@@ -108,7 +108,7 @@ async function main(): Promise<void> {
   const tab = async (name: string): Promise<void> => { await win.getByText(name, { exact: true }).first().click(); };
   // 세션은 지도 탭의 옆 칸에 있다
   const openSession = async (): Promise<void> => { await tab('화면 흐름'); const open = win.getByRole('button', { name: '새 세션', exact: true }); if (!(await win.getByLabel('목표').isVisible())) await open.click(); };
-  await tab('테스트'); // Inspector 는 테스트 탭에서만 보인다(고른 노드는 탭을 옮겨도 남는다)
+  await tab('테스트'); // Inspector 는 테스트 탭에서만 보인다(고른 노드는 화면이 그대로면 탭을 옮겨도 남는다)
   await win.waitForFunction(() => document.querySelector('section[aria-label="Inspector"]')?.textContent?.includes('로그인'), undefined, { timeout: 30_000 });
   /** canvas 가 실제로 그렸는지: 크기와 칠해진 픽셀 수, 내용 지문 */
   const paint = () => screen.evaluate((el: HTMLCanvasElement) => {

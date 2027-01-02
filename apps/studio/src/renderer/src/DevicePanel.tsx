@@ -61,7 +61,7 @@ export interface DevicePanelProps {
   error?: string;
   /** Inspector 가 고른 노드(화면 위 하이라이트) */
   selectedRef?: string;
-  /** 화면을 클릭하면 그 자리의 가장 안쪽 노드를 고른다(탭과 함께) */
+  /** 화면을 클릭하면 그 자리의 가장 안쪽 노드를 고른다(탭과 함께). 없으면 탭만 한다 */
   onSelectNode?: (ref: string) => void;
   /** 이 기기를 쓰고 있는 일. 그동안 사진 화면은 그 일에 맞춰서만 바뀐다 */
   usedBy?: DeviceUse | undefined;
@@ -134,11 +134,13 @@ export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, on
   /** 그림이 로드되면 원본 크기를 알게 되므로 하이라이트를 다시 놓는다 */
   const [loaded, setLoaded] = useState(0);
 
+  // 다른 일이 기기를 쓰는 동안 트리는 지난 화면의 것이다. 사진은 그 트리와 같은 순간이지만 실시간 그림은 벌써 다른 화면이다
+  const isTreeOld = !!live && (!!usedBy || !!inUse);
   // 고른 노드의 rect(기기 픽셀)를 표시 좌표로: 그림이 들어간 사각형(여백 제외)과 배율로
   useLayoutEffect(() => {
     const place = (): void => {
       const sc = screenOf();
-      const node = snapshot && selectedRef ? findNode(snapshot.root, selectedRef) : undefined;
+      const node = snapshot && selectedRef && !isTreeOld ? findNode(snapshot.root, selectedRef) : undefined;
       if (!sc || !node?.rect) { setHighlight(undefined); return; }
       const r = sc.el.getBoundingClientRect();
       const fit = fitRect({ width: r.width, height: r.height }, { width: sc.w, height: sc.h });
@@ -152,7 +154,7 @@ export function DevicePanel({ api, deviceId, deviceLabel, platform, snapshot, on
     ro.observe(target);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, selectedRef, loaded, live]);
+  }, [snapshot, selectedRef, loaded, live, isTreeOld]);
 
   const send = async (f: () => Promise<void>): Promise<void> => {
     try { await f(); setProblem(''); onInput?.(); } catch (err) { setProblem(err instanceof Error ? err.message : String(err)); }

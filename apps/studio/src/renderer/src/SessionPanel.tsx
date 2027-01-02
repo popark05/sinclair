@@ -59,6 +59,8 @@ export interface SessionPanelProps {
   onTurn?: () => void;
   /** 요소 판정 대상(고른 노드). 없으면 요소 판정 줄 대신 안내 */
   target?: JudgeTarget;
+  /** '지금 화면 확인하기' 를 펼치고 접을 때: 펼친 동안만 기기 화면을 눌러 대상을 고른다 */
+  onCheckOpen?: (open: boolean) => void;
   /** 데몬의 Run 이 이 기기를 쓰는 중: 세션·판정을 막는다(같은 기기를 두 쪽이 조작하게 되고 줄 경합으로 둘 다 느려진다) */
   deviceInUse?: boolean;
   /** 기기 표시 이름(Cycle 타깃 열 이름) */
@@ -85,7 +87,7 @@ export interface SessionPanelProps {
   onOpenTest?: (file: string) => void;
 }
 
-export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, isFront = true, isExploring, onOpenSettings, onOpenTest, onMapped, onShowPath }: SessionPanelProps) {
+export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onTurn, target, onCheckOpen, deviceInUse, deviceLabel, goalRequest, startFrom, onClearStart, onActivity, active, isFront = true, isExploring, onOpenSettings, onOpenTest, onMapped, onShowPath }: SessionPanelProps) {
   const [matcher, setMatcher] = useState<ExpectMatcher>('visible');
   const [expected, setExpected] = useState('');
   // 대상이 바뀌면 값 칸을 그 노드의 글자·값으로 채운다(글자·값 검사의 출발점)
@@ -264,7 +266,7 @@ export function SessionPanel({ api, deviceId, appId, onRecord, onBusyChange, onT
           {running ? <ListItem startContent={<OutcomeIcon outcome="running" />} label={walk ? '시작할 화면으로 가고 있어요' : '다음에 할 일을 정하고 있어요'} /> : null}
         </List>
       ) : null}
-      <Collapsible isOpen={checkOpen} onOpenChange={setCheckOpen} trigger={<Text weight="semibold">지금 화면 확인하기</Text>}>
+      <Collapsible isOpen={checkOpen} onOpenChange={(o) => { setCheckOpen(o); onCheckOpen?.(o); }} trigger={<Text weight="semibold">지금 화면 확인하기</Text>}>
         <Stack direction="vertical" gap={2} style={styles.options}>
           <Stack direction="horizontal" gap={2}>
             <StackItem size="fill">
