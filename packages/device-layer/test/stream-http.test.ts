@@ -42,6 +42,19 @@ describe('GET /stream/:deviceId', () => {
     } finally { await srv.close(); }
   });
 
+  it('닫으면 보고 있던 실시간 화면도 끝내고 기기 스트림을 닫는다(기다리면 Studio 가 보는 동안 데몬이 끝나지 않는다)', async () => {
+    const b = new StreamingFake();
+    const srv = await serveHttp(createDeviceServer([b]));
+    const res = await fetch(`http://127.0.0.1:${srv.port}/stream/FAKE1`, { headers: { authorization: `Bearer ${srv.token}` } });
+    const reader = res.body!.getReader();
+    await reader.read();
+    const closed = await Promise.race([srv.close().then(() => 'closed'), new Promise((r) => setTimeout(() => r('아직'), 1_000))]);
+    await reader.cancel().catch(() => {});
+    expect(closed).toBe('closed');
+    for (let i = 0; i < 50 && b.closed === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(b.closed).toBe(1);
+  });
+
   it('토큰이 틀리면 401, 없는 기기·스트림 없는 백엔드는 404 와 사유', async () => {
     const srv = await serveHttp(createDeviceServer([new StreamingFake(['S1']), new FakeBackend(['P1'])]));
     try {

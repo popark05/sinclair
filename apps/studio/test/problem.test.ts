@@ -13,6 +13,7 @@ describe('explain', () => {
     ['Claude API 자격 증명이 없음: ANTHROPIC_API_KEY(또는 …)를 설정', /키가 없어요/, 'settings'],
     ['Claude API 가 자격 증명을 거부함(401): ANTHROPIC_API_KEY 를 확인', /키가 맞지 않아요/, 'settings'],
     ['세션·테스트 실행이 도는 중 — 끝난 뒤 탐색', /다른 일이 실행되고 있어요/, undefined],
+    ['데몬이 꺼져 있음(pid 12) — 다시 켜지면 저절로 붙는다', /^실행기가 꺼져 있어요.*저절로/, undefined],
     ['턴 한도 20 안에 목표를 이루지 못함', /^20단계 안에/, undefined],
     ['시간 한도 600000ms 에 닿음', /600초/, undefined],
     ['설정이 올바르지 않음: controlPlane: http(s) 주소여야 함', /http:\/\/ 나 https:\/\//, undefined],

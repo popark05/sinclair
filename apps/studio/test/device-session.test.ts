@@ -4,7 +4,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createDeviceServer, publishDeviceRpc, serveHttp, type DeviceBackend } from '@sinclair/device-layer';
+import * as http from 'node:http';
+import { createDeviceServer, publishDeviceRpc, serveHttp, unpublishDeviceRpc, type DeviceBackend } from '@sinclair/device-layer';
 import { rpcOverDispatcher } from '@sinclair/engine-mobile';
 import { connectDevices } from '../src/worker/device-session.ts';
 
@@ -104,5 +105,75 @@ describe('connectDevices', () => {
     const c = await connectDevices({ discoveryFile: path.join(dir, 'none.json'), openOwn: async () => { throw new Error('USB 를 열 수 없음'); } });
     expect(c.connection).toEqual({ mode: 'none', detail: expect.stringMatching(/USB 를 열 수 없음/) });
     expect(await c.listDevices()).toEqual([]);
+  });
+});
+
+// 데몬은 켤 때마다 포트와 토큰이 바뀐다. 처음 읽은 주소만 쓰던 Studio 는 데몬만 다시 켜면 Studio 도 다시 켜야 했다(맥, 2027-01-02)
+describe('데몬이 다시 켜지면 Studio 를 켜 둔 채 새 데몬에 붙는다', () => {
+  const daemon = async (id: string, over: Partial<DeviceBackend> = {}) => {
+    const srv = await serveHttp(createDeviceServer([{ ...fakeBackend(id, 'Pixel 7'), ...over } as DeviceBackend]));
+    const file = path.join(dir, 'device-rpc.json');
+    return { srv, file, publish: () => publishDeviceRpc(file, { port: srv.port, token: srv.token, pid: process.pid, agentId: id }), stop: async () => { await unpublishDeviceRpc(file, process.pid); await srv.close(); } };
+  };
+  const neverOwn = async (): Promise<never> => { throw new Error('데몬의 USB 를 다투면 안 됨'); };
+
+  it('꺼진 동안은 사유를 알리고(직접 열지 않는다), 켜지면 다음 호출부터 새 데몬으로', async () => {
+    const a = await daemon('OLD'); await a.publish();
+    const c = await connectDevices({ discoveryFile: a.file, openOwn: neverOwn });
+    expect((await c.listDevices()).map((d) => d.id)).toEqual(['OLD']);
+    await a.stop();
+    await expect(c.listDevices()).rejects.toThrow(/데몬이 꺼져 있음.*저절로/);
+    const taps: string[] = [];
+    const b = await daemon('NEW', { tap: async (_id, p) => { taps.push(`${p.x},${p.y}`); } } as Partial<DeviceBackend>); await b.publish();
+    await c.tap('NEW', 3, 4); // 보내지 못한 입력은 새 데몬에 한 번
+    expect(taps).toEqual(['3,4']);
+    expect((await c.listDevices()).map((d) => d.id)).toEqual(['NEW']);
+    expect(c.connection).toMatchObject({ mode: 'daemon', detail: expect.stringMatching(/NEW/) });
+    await b.stop();
+  });
+
+  it('한꺼번에 부른 것도 모두 새 데몬에서 답을 받는다', async () => {
+    const a = await daemon('OLD'); await a.publish();
+    const c = await connectDevices({ discoveryFile: a.file, openOwn: neverOwn });
+    await a.stop();
+    const b = await daemon('NEW'); await b.publish();
+    expect((await Promise.all([1, 2, 3, 4].map(() => c.listDevices()))).map((l) => l[0]!.id)).toEqual(['NEW', 'NEW', 'NEW', 'NEW']);
+    await b.stop();
+  });
+
+  it('옛 포트를 다른 프로그램이 쓰고 있어도(토큰 거절) 새 데몬으로', async () => {
+    const a = await daemon('OLD'); await a.publish();
+    const c = await connectDevices({ discoveryFile: a.file, openOwn: neverOwn });
+    await a.stop();
+    const other = http.createServer((_q, r) => { r.writeHead(401).end(); });
+    await new Promise<void>((r) => other.listen(a.srv.port, '127.0.0.1', r));
+    const b = await daemon('NEW'); await b.publish();
+    expect((await c.listDevices()).map((d) => d.id)).toEqual(['NEW']);
+    other.closeAllConnections(); other.close();
+    await b.stop();
+  });
+
+  it('데몬이 받은 뒤 끊긴 입력은 다시 보내지 않는다(두 번 눌릴 수 있다). 그다음 것부터 새 데몬으로', async () => {
+    const got: string[] = [];
+    const dying = http.createServer((q, r) => { let t = ''; q.on('data', (d) => { t += d; }); q.on('end', () => { const m = JSON.parse(t) as { id: number; method: string }; if (m.method === 'devices.list') { r.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: [] })); return; } got.push(`옛 ${m.method}`); q.socket.destroy(); }); });
+    await new Promise<void>((r) => dying.listen(0, '127.0.0.1', r));
+    const file = path.join(dir, 'device-rpc.json');
+    await publishDeviceRpc(file, { port: (dying.address() as { port: number }).port, token: 't', pid: process.pid });
+    const c = await connectDevices({ discoveryFile: file, openOwn: neverOwn });
+    const b = await daemon('NEW', { tap: async () => { got.push('새 tap'); } } as Partial<DeviceBackend>); await b.publish();
+    await expect(c.tap('NEW', 1, 1)).rejects.toThrow(/연결하지 못함/);
+    expect(got).toEqual(['옛 device.io.tap']);
+    await c.tap('NEW', 1, 1);
+    expect(got).toEqual(['옛 device.io.tap', '새 tap']);
+    dying.closeAllConnections(); dying.close();
+    await b.stop();
+  });
+
+  it('붙어 있는 데몬이 살아 있으면 다른 데몬이 파일을 새로 써도 옮겨 가지 않는다', async () => {
+    const a = await daemon('OLD'); await a.publish();
+    const c = await connectDevices({ discoveryFile: a.file, openOwn: neverOwn });
+    const b = await daemon('NEW'); await b.publish();
+    expect((await c.listDevices()).map((d) => d.id)).toEqual(['OLD']);
+    await a.srv.close(); await b.stop();
   });
 });

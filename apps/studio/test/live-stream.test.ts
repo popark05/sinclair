@@ -77,6 +77,29 @@ describe('Studio 실시간 화면 중계', () => {
     });
   }
 
+  it('daemon: 데몬이 다시 켜지면 같은 주소로 다시 열 때 새 데몬의 화면이 나온다(꺼진 동안은 503 과 사유)', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'live-'));
+    cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const discoveryFile = path.join(tmp, 'device-rpc.json');
+    const start = async () => { const s = await serveHttp(createDeviceServer([backend()])); await publishDeviceRpc(discoveryFile, { port: s.port, token: s.token, pid: process.pid }); return s; };
+    const a = await start();
+    const conn = await connectDevices({ discoveryFile, openOwn: async () => { throw new Error('열면 안 됨'); } });
+    const live = await startLiveServer({ openStream: (id) => conn.openStream!(id, {}) });
+    cleanups.push(() => live.close());
+    const first = await fetch(live.urlFor('SER1'));
+    const reader = first.body!.getReader();
+    await reader.read();
+    await a.close(); // 실시간 화면을 보고 있어도 데몬은 끝난다
+    for (;;) if ((await reader.read().catch(() => ({ done: true }))).done) break; // 보던 것은 끝난다
+    const gap = await fetch(live.urlFor('SER1'));
+    expect([gap.status, await gap.text()]).toEqual([503, expect.stringMatching(/데몬이 꺼져 있음/)]);
+    const b = await start();
+    cleanups.push(() => b.close());
+    const ac = new AbortController();
+    expect((await readFrames(live.urlFor('SER1'), 2, ac)).map((f) => f.kind)).toEqual(['config', 'h264']);
+    ac.abort();
+  });
+
   it('daemon: 멈춘 화면이라 프레임이 오래 없어도 끊지 않는다 — Node 의 fetch 는 본문이 5분 조용하면 끊는다(여기서는 0.1초로 줄여 본다)', async () => {
     const symbol = Symbol.for('undici.globalDispatcher.1');
     await fetch('data:,').catch(() => {}); // 기본 디스패처를 만든다

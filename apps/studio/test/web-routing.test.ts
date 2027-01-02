@@ -49,6 +49,12 @@ describe('withWebDevice', () => {
     await c.close();
     expect(calls).toEqual(['web tap 10,20', 'rpc tap SER1', 'web swipe', 'web text qa', 'web key enter', 'web back', 'rpc home SER1', 'web go https://shop.example.com/', 'web snap', 'rpc fg SER1', 'rpc home SER1', 'web close', 'rpc close']);
   });
+  it('연결 정보는 물을 때의 것이다(데몬이 다시 켜지면 바뀐다)', () => {
+    let pid = 1;
+    const c = withWebDevice({ ...conn('own'), get connection() { return { mode: 'daemon' as const, detail: `pid ${pid}` }; } }, web(true));
+    pid = 2;
+    expect(c.connection.detail).toBe('pid 2');
+  });
   it('주소 이동은 웹 기기에만', async () => {
     await expect(withWebDevice(conn('own'), web(true)).navigate('SER1', 'https://x.example')).rejects.toThrow(/웹 기기/);
   });
