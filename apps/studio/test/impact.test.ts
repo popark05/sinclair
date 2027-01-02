@@ -135,16 +135,19 @@ describe('고른 화면의 테스트', () => {
   });
   it('판정은 이 화면 흐름의 테스트에만 붙이고, 판정하다 잘못돼도 결과는 그대로 알린다', async () => {
     const testsDir = inRepo = fs.mkdtempSync(path.join(import.meta.dirname, '.roundtrip-')), { files } = await writeScreenTests({ graph, name: 'g1', testsDir, screens: [graph.screens.find((s) => s.title === '내 정보')!.id], avoid: [] });
+    const judgedEvents: TestRunEvent[] = [];
     const run = async (recheck: NonNullable<TestRunStart['recheck']>) => {
       let done!: (e: Extract<TestRunEvent, { type: 'done' }>) => void;
       const ended = new Promise<Extract<TestRunEvent, { type: 'done' }>>((r) => { done = r; });
-      const runs = createTestRunManager({ engineFor: async () => new ShopEngine({ ...shop(), start: { first: 'home', later: 'home' } }), agent: async () => { throw new Error('없음'); }, emit: (_id, e) => { if (e.type === 'done') done(e); } });
+      const runs = createTestRunManager({ engineFor: async () => new ShopEngine({ ...shop(), start: { first: 'home', later: 'home' } }), agent: async () => { throw new Error('없음'); }, emit: (_id, e) => { if (e.type === 'judged') judgedEvents.push(e); if (e.type === 'done') done(e); } });
       await runs.start({ deviceId: 'D', testsDir, file: files, traceDir: path.join(dir, 'traces'), recheck });
       return (await ended).tests;
     };
     const other = { ...graph, app: { ...graph.app, name: '다른 앱' }, screens: graph.screens.slice(1) };
     expect(await run(recheckWith({ graph: other, avoid: [], kept: [], mask: (t) => t }))).toEqual([expect.not.objectContaining({ recheck: expect.anything() })]);
     expect(await run(() => { throw new Error('깨짐'); })).toEqual([expect.objectContaining({ result: 'passed' })]);
+    // 화면은 판정이 올 때까지 결과를 말하지 않으니, 판정할 것이 없어도 그렇다고 알린다
+    expect(judgedEvents).toEqual([1, 2].map(() => ({ type: 'judged', name: expect.any(String), attemptId: expect.any(String) })));
     let seen: unknown;
     await run((_t, last) => { seen = last; return undefined; });
     expect(JSON.stringify(seen)).toContain('내 정보');

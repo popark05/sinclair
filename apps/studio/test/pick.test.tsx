@@ -62,19 +62,20 @@ describe('stillThere: 고른 요소가 그 화면에 그대로 있는가', () =>
 describe('기기 화면의 선택 상자', () => {
   const trace: TraceLoad = { handle: 'h', problems: [], attempts: [{ attemptId: 'a', trace: { schema: 1, runId: 'r', attemptId: 'a', testId: '결제', attemptNo: 1, startedAt: '2026-12-30T00:00:00.000Z', result: 'failed', steps: [{ index: 0, kind: 'locator', instruction: '트리 있음', durationMs: 1, modelCalls: 0, tree: '000.tree.json' }] } }] };
   function studio() {
-    const now = { snapshot: cart(), inUse: false }, taps: string[] = [], listeners = new Set<(e: StudioEvent) => void>();
+    const now = { snapshot: cart(), inUse: false }, taps: string[] = [], buttons: string[] = [], listeners = new Set<(e: StudioEvent) => void>();
     const device = (id: string, model: string) => ({ id, platform: 'android' as const, model, osVersion: '16', state: 'device' as const, inUse: now.inUse });
     render(<Workspace api={{
       getWorkerStatus: async () => ({ state: 'ready' }), onWorkerStatus: () => () => {}, connection: async () => ({ mode: 'own', detail: '직접' }), foregroundApp: async () => null, agentStatus: async () => ({ ready: false, reason: '키 없음' }),
       onEvent: (cb: (e: StudioEvent) => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
       listDevices: async () => [device('DEVICE0001', '예시폰'), device('DEVICE0002', '다른폰')], snapshot: async () => structuredClone(now.snapshot),
       tap: async (_d: string, x: number, y: number) => { taps.push(`${x},${y}`); },
+      button: async (_d: string, name: string) => { buttons.push(name); },
       tests: { list: async () => ({ dir: '/tests', files: ['a.sinclair.ts'] }), read: async () => '' },
       testRun: { list: async () => [{ name: '담기' }], start: async () => ({ runId: 'run1' }), stop: async () => {}, resume: async () => {} },
       trace: { load: async () => trace, openDir: async () => trace, file: async () => ({ kind: 'tree', root: cart().root }) },
       graphs: { list: async () => [], load: async () => { throw new Error('아직 없음'); }, explore: async () => ({ exploreId: 'e1' }), stop: async () => {} },
     } as unknown as StudioApi} />);
-    return { now, taps, emit: (e: StudioEvent) => act(async () => { for (const l of listeners) l(e); }) };
+    return { now, taps, buttons, emit: (e: StudioEvent) => act(async () => { for (const l of listeners) l(e); }) };
   }
   const box = () => screen.queryByLabelText('선택한 노드 영역');
   const inspector = () => screen.getByRole('region', { name: 'Inspector' });
@@ -114,6 +115,18 @@ describe('기기 화면의 선택 상자', () => {
     now.snapshot = cart();
     await within(inspector()).findByText('button "결제하기"');
     await nothingPicked();
+  });
+
+  it('뒤로나 홈을 누르면 새 트리를 기다리지 않고 바로 사라진다: 실시간 그림은 벌써 앞 화면인데 상자가 1초쯤 남았다', async () => {
+    const { buttons } = studio(); // 기기의 트리는 아직 그 화면 그대로다
+    await tab('테스트');
+    for (const name of ['뒤로', '홈']) {
+      await pickInTree('button "결제하기"');
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+      expect(box()).toBeNull();
+      expect(screen.queryByText('고른 요소')).toBeNull();
+    }
+    expect(buttons).toEqual(['back', 'home']);
   });
 
   it('트리에서 고른 요소는 화면이 그대로인 동안 탭을 옮겨도 남는다', async () => {

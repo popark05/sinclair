@@ -165,7 +165,7 @@ it.skipIf(!choice)('실패한 화면을 펼치면 기대한 화면과 나온 화
     await open('오픈소스 라이선스');
     expect(await panel('주문 내역').count()).toBe(0); // 한 번에 하나
     const stops = panel('오픈소스 라이선스').getByRole('list', { name: '가는 길' }).getByRole('button');
-    expect((await stops.allTextContents()).map((t) => t.trim())).toEqual(['지나감오늘의 상품', '여기서 멈춤내 정보', '못 감오픈소스 라이선스']);
+    expect((await stops.allTextContents()).map((t) => t.trim())).toEqual(['지나감탐색할 때 사진오늘의 상품', '여기서 멈춤내 정보', '못 감탐색할 때 사진오픈소스 라이선스']);
     expect(await spots('오픈소스 라이선스').allTextContents()).toEqual(['1‘오픈소스 라이선스’ 버튼이 안 보여요']);
     await stops.nth(0).click();
     expect(await panel('오픈소스 라이선스').textContent()).toContain('앱을 켜고 바로 지나간 화면이라 사진을 남기지 않았어요');

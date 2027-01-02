@@ -51,6 +51,8 @@ const press = (name: string | RegExp) => act(async () => { fireEvent.click(butto
 const ready = async (): Promise<void> => { await waitFor(() => expect(isOff('확인할 화면 고르기')).toBe(false)); await press('확인할 화면 고르기'); };
 const started = (id: string, no = 1) => ({ type: 'event', event: { type: 'attempt.started', eventId: `e-${id}-${no}`, attemptId: `a-${id}-${no}`, testId: `화면 x ${screenTestTags(GRAPH_ID, id)}`, attemptNo: no } }) as unknown as TestRunEvent;
 const finished = (id: string, result: AttemptResult, errorCode?: string, no = 1) => ({ type: 'event', event: { type: 'attempt.finished', eventId: `f-${id}-${no}`, attemptId: `a-${id}-${no}`, result, ...(errorCode ? { errorCode } : {}), artifacts: [] } }) as unknown as TestRunEvent;
+/** 시도가 끝나면 판정이 늘 뒤따라온다. 판정할 것이 없으면 비어 온다 */
+const judged = (id: string, over: object = {}) => ({ type: 'judged', name: `화면 x ${screenTestTags(GRAPH_ID, id)}`, attemptId: `a-${id}-1`, ...over }) as unknown as TestRunEvent;
 const ended = (id: string, result: 'passed' | 'failed', error?: string) => ({ name: `화면 x ${screenTestTags(GRAPH_ID, id)}`, result, attempts: 1, durationMs: 1, ...(error ? { error, errorCode: 'assertion' } : {}) });
 
 describe('변경 영향 탭', () => {
@@ -91,6 +93,7 @@ describe('변경 영향 탭', () => {
     await emit(started(orders.id));
     expect(line('꼭 볼 화면')).toContain('테스트 중');
     await emit(finished(orders.id, 'passed'));
+    await emit(judged(orders.id));
     await emit(started(me.id));
     expect([line('꼭 볼 화면'), line('볼 화면')]).toEqual([expect.stringContaining('통과'), expect.stringContaining('테스트 중')]);
     await press('중지');
@@ -116,6 +119,7 @@ describe('변경 영향 탭', () => {
     const line = (list: string) => screen.getByRole('list', { name: list }).textContent;
     await emit(started(orders.id));
     await emit(finished(orders.id, 'blocked', 'device-unavailable'));
+    await emit(judged(orders.id));
     expect(line('꼭 볼 화면')).toMatch(/기기를 쓸 수 없어요.*막힘/); // 다음 테스트가 시작하기 전에도
     await emit(started(me.id));
     expect(line('꼭 볼 화면')).toMatch(/기기를 쓸 수 없어요.*막힘/);
@@ -133,6 +137,7 @@ describe('변경 영향 탭', () => {
     await press('고른 화면 2개 테스트');
     await emit(started(orders.id));
     await emit(finished(orders.id, 'blocked', 'device-unavailable'));
+    await emit(judged(orders.id));
     await emit(started(me.id));
     const seenTexts = await watchText(screen.getByRole('region', { name: '확인할 화면' }), () => screen.getByRole('list', { name: '꼭 볼 화면' }).textContent!, () => emitRaw({ type: 'done', tests: [{ ...ended(orders.id, 'failed', '연결할 수 없음'), result: 'blocked', errorCode: 'device-unavailable' }, { ...ended(me.id, 'passed'), result: 'skipped', errorCode: 'stopped' }], summary: { passed: 0, failed: 0, blocked: 1, skipped: 1 }, cancelled: true }));
     expect(seenTexts.length).toBeGreaterThan(0);
@@ -220,7 +225,6 @@ describe('화면으로 보기', () => {
     return { ...f, asked, urls };
   }
   afterEach(() => { vi.unstubAllGlobals(); });
-  const judged = (id: string, over: object) => ({ type: 'judged', name: `화면 x ${screenTestTags(GRAPH_ID, id)}`, attemptId: `a-${id}-1`, ...over }) as unknown as TestRunEvent;
   const failedOrders = { recheck: { ...NONE, verdict: 'changed' as const, missing: ['주문 내역'], added: ['주문 기록'] }, scenes: scenesOf(orders.id, 2, [mark(), mark({ on: 'actual', kind: 'added', label: '주문 기록' })]) };
   const panel = () => screen.queryByRole('listitem', { name: '주문 내역: 화면으로 보기' });
   const picture = (name: RegExp) => within(panel()!).queryByRole('img', { name });
@@ -252,6 +256,23 @@ describe('화면으로 보기', () => {
     expect(urls.size).toBe(0); // 닫으면 그림을 놓는다
   });
 
+  it('판정이 오기 전에는 실패라고 하지 않는다: 그대로인 화면도 판정 직전에 실패로 스쳤다', async () => {
+    const { api, emit } = withShots();
+    render(tab(api));
+    await ready();
+    await press('고른 화면 2개 테스트');
+    const line = () => screen.getByRole('list', { name: '꼭 볼 화면' }).textContent;
+    await emit(started(orders.id));
+    await emit(finished(orders.id, 'failed', 'assertion'));
+    const waiting = /테스트 중(?!.*(실패|달라요))/;
+    expect(line()).toMatch(waiting);
+    await emit(started(me.id)); // 다음 테스트가 먼저 시작해도
+    expect(line()).toMatch(waiting);
+    await emit(judged(orders.id, { recheck: { ...NONE, verdict: 'same' }, scenes: scenesOf(orders.id, 2, []) }));
+    expect(line()).toContain('같아요');
+    expect(line()).not.toMatch(/테스트 중|실패|달라요/);
+  });
+
   it('끝나면 봐야 할 첫 화면을 펼치고, 멈춘 곳과 아직 못 간 화면을 가는 길에 보인다. 지나온 화면도 눌러 본다', async () => {
     const { api, emit } = withShots();
     render(tab(api));
@@ -263,6 +284,8 @@ describe('화면으로 보기', () => {
     const way = at.getByRole('list', { name: '가는 길' }), stops = within(way).getAllByRole('button');
     expect(stops.map((b) => /지나감|여기서 멈춤|못 감|도착/.exec(b.textContent!)?.[0])).toEqual(['지나감', '여기서 멈춤', '못 감']);
     expect(stops.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    // 이 실행이 남긴 사진이 없어 탐색할 때의 것으로 채운 자리는 그렇다고 적는다
+    await waitFor(() => expect(stops.map((b) => b.textContent!.includes('탐색할 때 사진'))).toEqual([true, false, true]));
     await waitFor(() => expect(picture(/^나온 화면: 내 정보/)).toBeTruthy());
     expect(panel()!.textContent).toContain('‘주문 내역’ 화면은 아직 보지 못했어요');
     await act(async () => { fireEvent.click(stops[2]!); });
