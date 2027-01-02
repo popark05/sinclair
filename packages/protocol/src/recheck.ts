@@ -32,7 +32,7 @@ export interface RecheckMark {
   /** 이름이 없으면 '' */
   label: string;
   role?: string;
-  /** 화면에서의 자리. 화면의 너비와 높이를 1 로 본 값이라 그림의 크기와 상관없다. 자리를 모르거나 화면 밖이면 없다 */
+  /** 화면에서의 자리. 네 값 모두 화면의 너비를 1 로 본 것이다: 그림의 크기와 상관없고, 트리가 아래 막대를 뺀 높이만 알아도 맞는다. 자리를 모르거나 화면 밖이면 없다 */
   box?: { x: number; y: number; width: number; height: number };
 }
 /** 가는 길의 화면 하나 */

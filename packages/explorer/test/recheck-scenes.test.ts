@@ -29,9 +29,9 @@ async function one(graph: ScreenGraph, title: string, now: StackApp, change: (r:
 }
 /** 가는 길을 `화면(누를 것)` 으로. 멈춘 자리는 [ ] */
 const road = ({ stops, at }: RecheckScenes, title: (s: string) => string): string => stops.map((s, i) => { const t = `${title(s.screen)}${s.press ? `(${s.press})` : ''}`; return i === at ? `[${t}]` : t; }).join(' → ');
-/** ButtonApp 은 360×720, 제목은 y 40, i 번째 버튼은 y 120 + 72i */
-const title = { x: 16 / 360, y: 40 / 720, width: 328 / 360, height: 40 / 720 };
-const nth = (i: number) => ({ x: 16 / 360, y: (120 + i * 72) / 720, width: 328 / 360, height: 56 / 720 });
+/** ButtonApp 은 360×720, 제목은 y 40, i 번째 버튼은 y 120 + 72i. 자리는 너비를 1 로 본다 */
+const title = { x: 16 / 360, y: 40 / 360, width: 328 / 360, height: 40 / 360 };
+const nth = (i: number) => ({ x: 16 / 360, y: (120 + i * 72) / 360, width: 328 / 360, height: 56 / 360 });
 const near = (box: object) => Object.fromEntries(Object.entries(box).map(([k, v]) => [k, expect.closeTo(v as number, 5)]));
 
 describe('다른 곳', () => {
@@ -56,8 +56,14 @@ describe('다른 곳', () => {
     const graph = await explore(new ButtonApp()), id = graph.screens.find((s) => s.title === 'Saved')!.id;
     const at = (y: number): SemanticNode => ({ ref: 'n', role: 'button', text: 'Sort', rect: { x: 300, y, width: 120, height: 40 } });
     const marks = (y: number) => recheckTest(graph, id, { result: 'passed', steps: [{ kind: 'assert' }], root: { ref: '@', role: 'root', rect: { x: 0, y: 0, width: 360, height: 720 }, children: [...new ButtonApp().nodes('saved'), at(y)] } }).scenes!.marks;
-    expect(marks(700)).toEqual([{ on: 'actual', kind: 'added', label: 'Sort', role: 'button', box: near({ x: 300 / 360, y: 700 / 720, width: 60 / 360, height: 20 / 720 }) }]);
-    expect(marks(400)[0]!.box).toEqual(near({ x: 300 / 360, y: 400 / 720, width: 60 / 360, height: 40 / 720 }));
+    expect(marks(700)).toEqual([{ on: 'actual', kind: 'added', label: 'Sort', role: 'button', box: near({ x: 300 / 360, y: 700 / 360, width: 60 / 360, height: 20 / 360 }) }]);
+    expect(marks(400)[0]!.box).toEqual(near({ x: 300 / 360, y: 400 / 360, width: 60 / 360, height: 40 / 360 }));
+  });
+  it('앞에 뜬 작은 창의 트리는 그 창의 크기만 안다: 자리는 화면 전체에서 센다. 탐색한 폰보다 작은 폰이면 그 폰의 크기로', async () => {
+    const graph = await explore(new ButtonApp()), id = graph.screens.find((s) => s.title === 'Saved')!.id;
+    const marks = (rect: { x: number; y: number; width: number; height: number }) => recheckTest(graph, id, { result: 'passed', steps: [{ kind: 'assert' }], root: { ref: '@', role: 'root', rect, children: [...new ButtonApp().nodes('saved'), { ref: 'n', role: 'button', text: 'Sort', rect: { x: 60, y: 300, width: 90, height: 40 } }] } }).scenes!.marks.find((m) => m.label === 'Sort')!.box;
+    expect(marks({ x: 40, y: 250, width: 280, height: 200 })).toEqual(near({ x: 60 / 360, y: 300 / 360, width: 90 / 360, height: 40 / 360 }));
+    expect(marks({ x: 0, y: 0, width: 300, height: 600 })).toEqual(near({ x: 60 / 300, y: 300 / 300, width: 90 / 300, height: 40 / 300 }));
   });
   it('같으면 짚을 것이 없고, 가는 길은 그대로 보인다', async () => {
     const got = await one(await explore(new ButtonApp()), 'Open source licenses', new ButtonApp());

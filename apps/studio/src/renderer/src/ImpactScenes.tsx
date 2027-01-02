@@ -64,7 +64,7 @@ export function ImpactScenes({ name, result, shots, graph, nameOf, impacted }: I
           {shot && shot !== 'failed' ? (
             <>
               <img src={shot.url} alt={`${title}: ${nameOf(here.screen)}`} />
-              {marks.map((m, i) => (m.on === on && m.box ? <div key={i} className={`is-box ${isGone(m) ? 'is-gone' : 'is-new'}`} data-hot={hot === i || undefined} style={{ left: `${m.box.x * 100}%`, top: `${m.box.y * 100}%`, width: `${m.box.width * 100}%`, height: `${m.box.height * 100}%` }}>{no(m, i)}</div> : null))}
+              {marks.map((m, i) => (m.on === on && m.box ? <div key={i} className={`is-box ${isGone(m) ? 'is-gone' : 'is-new'}`} data-hot={hot === i || undefined} style={{ left: `${m.box.x * 100}%`, top: `${m.box.y * 100}cqw`, width: `${m.box.width * 100}%`, height: `${m.box.height * 100}cqw` }}>{no(m, i)}</div> : null))}
             </>
           ) : <div className="is-empty"><Text type="supporting" color="secondary">{shot === undefined ? '사진을 불러오고 있어요' : shot === 'failed' ? '사진을 읽지 못했어요' : none}</Text></div>}
         </div>

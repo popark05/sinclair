@@ -3,7 +3,8 @@
 .is-pair { display: flex; flex-wrap: wrap; gap: var(--spacing-4) var(--spacing-5); align-items: flex-start; }
 .is-shot { margin: 0; width: var(--is-frame); flex: none; display: flex; flex-direction: column; gap: var(--spacing-2); }
 .is-side { flex: 1 1 calc(var(--spacing-10) * 5.5); min-width: 0; display: flex; flex-direction: column; gap: var(--spacing-4); }
-.is-frame { position: relative; border-radius: var(--radius-element); box-shadow: 0 0 0 var(--border-width) var(--color-border-emphasized); background: var(--color-background-body); }
+/* 다른 곳의 자리는 그림의 너비를 1 로 본 값이라 위아래도 cqw 로 둔다 */
+.is-frame { container-type: inline-size; position: relative; border-radius: var(--radius-element); box-shadow: 0 0 0 var(--border-width) var(--color-border-emphasized); background: var(--color-background-body); }
 .is-frame img { display: block; width: 100%; height: auto; border-radius: inherit; }
 .is-empty { aspect-ratio: 9 / 16; display: flex; align-items: center; justify-content: center; padding: var(--spacing-3); text-align: center; }
 .is-box { position: absolute; border: 2.5px solid var(--is-c); border-radius: 6px; background: color-mix(in srgb, var(--is-c) 14%, transparent); pointer-events: none; }

@@ -187,12 +187,17 @@ export function recheckTest(graph: ScreenGraph, screen: string, ran: Retrace, { 
   return { ...(judged && !isOwnCheck ? { recheck: judged.recheck } : {}), ...(scenes ? { scenes } : {}) };
 }
 
-/** 화면의 너비와 높이를 1 로 본 자리. 화면 밖이면 undefined */
-function boxIn(size: { width: number; height: number } | undefined, r: GraphElement['rect']): RecheckMark['box'] {
+type Size = NonNullable<GraphScreen['size']>;
+/** 화면 전체의 크기. 알림창 같은 작은 창이 앞에 있으면 트리의 크기는 그 창의 것이다: 기록한 화면 가운데 가장 큰 것에 들어가면 그것이 화면이다 */
+function wholeOf(graph: ScreenGraph, size: Size | undefined): Size | undefined {
+  const full = graph.screens.reduce<Size | undefined>((m, { size: s }) => (s && (!m || s.width * s.height > m.width * m.height) ? s : m), undefined);
+  return size && full && size.width <= full.width && size.height <= full.height ? full : size;
+}
+/** 화면의 너비를 1 로 본 자리. 화면 밖이면 undefined */
+function boxIn(size: Size | undefined, r: GraphElement['rect']): RecheckMark['box'] {
   if (!r || !size?.width || !size.height) return undefined;
-  const [x, y] = [Math.max(0, r.x / size.width), Math.max(0, r.y / size.height)];
-  const width = Math.min(1, (r.x + r.width) / size.width) - x, height = Math.min(1, (r.y + r.height) / size.height) - y;
-  return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+  const [x, y] = [Math.max(0, r.x), Math.max(0, r.y)], width = Math.min(size.width, r.x + r.width) - x, height = Math.min(size.height, r.y + r.height) - y;
+  return width > 0 && height > 0 ? { x: x / size.width, y: y / size.width, width: width / size.width, height: height / size.width } : undefined;
 }
 
 /** 누르려던 것의 역할과 자리. 글자로 찾는 버튼이면 글자가 아니라 그것을 담은 버튼 */
@@ -214,7 +219,9 @@ function scenesOf(graph: ScreenGraph, target: GraphScreen, ran: Retrace, options
     const hop = hops[i], step = i === at ? last : i < at && hop ? starts[hop.k]! - 1 : -1;
     return { screen, ...(hop ? { press: hop.label } : {}), ...(step >= 0 && step <= last ? { step } : {}) };
   });
-  const expected = graph.screens.find((s) => s.id === screens[at])?.size, actual = ran.root?.rect;
+  const now = ran.root?.rect, expected = wholeOf(graph, graph.screens.find((s) => s.id === screens[at])?.size);
+  // 창이 화면의 왼쪽 위에서 시작하면 화면을 채운 것이다: 탐색한 폰과 크기가 달라도 그 크기가 맞다
+  const actual = now && (now.x > 0 || now.y > 0) ? wholeOf(graph, { width: now.x + now.width, height: now.y + now.height }) : now;
   const marks = (judged?.marks ?? []).map(({ rect, ...m }): RecheckMark => { const box = boxIn(m.on === 'expected' ? expected : actual, rect); return { ...m, ...(box ? { box } : {}) }; });
   // 번호는 기대한 화면부터, 위에서 아래로. 자리를 모르는 것은 그 화면의 끝에
   const place = ({ on, box }: RecheckMark): number[] => [on === 'expected' ? 0 : 1, box?.y ?? 1, box?.x ?? 1];
