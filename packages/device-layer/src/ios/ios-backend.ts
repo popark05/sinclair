@@ -117,6 +117,8 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const phoneLauncher = opts.launcher ?? noLauncher;
   const launcherOf = (t: Pick<Tracked, 'sim'>): IosRunnerLauncher => (t.sim ? sims!.launcher : phoneLauncher);
   const tracked = new Map<string, Tracked>();
+  /** close() 뒤: 기기를 더 보지 않고 러너를 띄우지 않는다. 기기마다 한 줄로 기다리던 호출이 닫은 뒤에 차례가 되어 러너와 포트를 다시 열면 프로세스가 끝나지 않는다 */
+  let closed = false;
   /** 닫히는 중인 옛 러너: 다 닫힌 뒤에 새로 띄운다(기기와 기기 안 포트를 다투지 않게). 뽑혔다 다시 꽂히면 Tracked 가 바뀌므로 기기마다 따로 둔다 */
   const closing = new Map<string, Promise<void>>();
   const whileClosing = (udid: string, work: () => Promise<unknown>): Promise<void> => {
@@ -152,6 +154,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       list = await read();
     }
     for (const d of list) {
+      if (closed) return [];
       let t = tracked.get(d.udid);
       if (!t) {
         t = { deviceId: d.deviceId, ...(d.sim ? { sim: d.sim, info: { model: `${d.sim.name} (시뮬레이터)`, osVersion: d.sim.osVersion } } : {}) };
@@ -177,6 +180,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       }
     }
     for (const udid of tracked.keys()) if (!list.some((d) => d.udid === udid)) { void drop(udid); }
+    if (closed) return [];
     // 못 띄운 러너는 백오프 뒤 뒤에서 다시 띄운다: Fleet 은 unreachable 기기를 후보에서 빼므로 다음 호출을 기다리면 영영 다시 하지 않는다(잠긴 채 연결된 iPhone)
     for (const d of list) {
       const t = tracked.get(d.udid)!;
@@ -195,12 +199,14 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
     await whileClosing(udid, async () => {
       await Promise.allSettled([t.forward?.close(), t.runner?.stop()]);
       await t.starting?.catch(() => {}); // 띄우는 중이었으면 그쪽이 버려진 것을 알고 스스로 닫는다
+      await t.forward?.close(); // 그 사이 연 포트
     });
   };
   const toInfo = (udid: string, t: Tracked): DeviceInfo => ({ id: udid, platform: 'ios', model: (t.sim ? undefined : t.ping?.model) ?? t.info?.model ?? 'iPhone', osVersion: t.ping?.iosVersion ?? t.info?.osVersion ?? '', state: 'device', ...(t.helper ? { helper: t.helper } : {}) });
 
   const find = async (udid: string): Promise<Tracked> => {
     await refresh(); // 호출마다 본다(로컬 소켓 하나, 수 ms): USB 가 다시 붙어 기기 번호가 바뀌었으면 옛 러너에 보내지 않게
+    if (closed) throw new RpcError(RPC_ERRORS.helperUnavailable, 'iOS 연결을 닫는 중이라 기기를 쓸 수 없음');
     const t = tracked.get(udid);
     if (!t) throw new RpcError(RPC_ERRORS.deviceNotFound, `기기를 찾을 수 없음: ${udid}`);
     return t;
@@ -439,6 +445,6 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       if ((await find(udid)).sim) throw new RpcError(RPC_ERRORS.methodNotFound, '시뮬레이터는 실시간 화면이 없음(화면 사진으로 본다)');
       return spawnIosScreen(opts.screenBinary ?? iosScreenBinary(process.env), udid, o ?? {});
     },
-    async close() { for (const udid of tracked.keys()) await drop(udid); },
+    async close() { closed = true; await Promise.all([...tracked.keys()].map(drop)); await Promise.all(closing.values()); },
   };
 }

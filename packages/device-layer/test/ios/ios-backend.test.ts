@@ -276,7 +276,8 @@ describe('createIosBackend', () => {
         n.starts++; n.alive++; n.most = Math.max(n.most, n.alive);
         if (n.mode === 'ok') runner.state.token = token;
         if (n.mode === 'busy') setTimeout(() => { n.alive--; hooks?.onExit(BUSY); }, 10);
-        return { reason: () => 'Xcode 가 기기를 준비하는 중', stop: async () => { runner.state.token = ''; if (o.stopMs) await new Promise((r) => setTimeout(r, o.stopMs)); n.alive--; } };
+        let stopped: Promise<void> | undefined; // 실행기처럼 거듭 불러도 한 번
+        return { reason: () => 'Xcode 가 기기를 준비하는 중', stop: () => (stopped ??= (async () => { runner.state.token = ''; if (o.stopMs) await new Promise((r) => setTimeout(r, o.stopMs)); n.alive--; })()) };
       } };
       const backend = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher, readyTimeoutMs: o.readyTimeoutMs ?? 5_000, runnerRetryBackoffMs: o.backoffMs, reconnectGraceMs: o.graceMs ?? 400 });
       cleanups.push(() => backend.close());
