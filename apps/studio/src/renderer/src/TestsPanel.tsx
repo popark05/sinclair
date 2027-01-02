@@ -1,6 +1,6 @@
 // 테스트 탭(studio-2 03): 테스트 폴더의 *.sinclair.ts 목록 → 고르면 편집기에. 고치면 저장 안 됨 표시, ⌘S·저장 버튼, 새 파일·이름 바꾸기.
 // 파일 접근은 메인 프로세스가 테스트 폴더 안으로만 한다(api.tests). 실행(04): 지금 기기로 파일·테스트 하나, 저장 안 된 내용은 먼저 저장.
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Stack, StackItem } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Button } from '@astryxdesign/core/Button';
@@ -73,7 +73,8 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
   const [renaming, setRenaming] = useState(false);
   const [reveal, setReveal] = useState<{ line: number; nonce: number }>();
   const finished = run.state.done;
-  useEffect(() => {
+  // 그리기 전에 옮긴다(useLayoutEffect): 실행이 끝나면 도는 동안의 결과가 사라져, 뒤에 옮기면 줄이 잠깐 비어 보인다
+  useLayoutEffect(() => {
     if (!finished || !runFile) return;
     // 중지해서 돌지 않은 것은 앞 결과를 둔다
     const ran = finished.tests.filter((t) => t.errorCode !== 'cancelled' && t.errorCode !== 'stopped');
