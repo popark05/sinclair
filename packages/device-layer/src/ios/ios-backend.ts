@@ -12,12 +12,14 @@ import { REBUILD_HINT } from './xctestrun.ts';
 import { IosRunnerClient, IOS_RUNNER_PORT, type IosRunnerPing } from './runner-client.ts';
 import type { IosSimulators, Simulator } from './simulators.ts';
 
+/** 띄운 러너. stop: 프로세스가 실제로 끝난 뒤에 끝난다. reason: 지금까지의 출력에서 읽은, 아직 못 뜬 까닭(없으면 undefined) */
+export interface RunningIosRunner { stop(): Promise<void>; reason?(): string | undefined }
 /** 기기 안 러너를 띄운다. token 은 러너가 요청을 받을 Bearer 토큰(러너에 환경변수로 전한다) */
 export interface IosRunnerLauncher {
   /** 쓸 러너 빌드가 없으면 그 안내. 있으면 띄워 보지 않는다 */
   readonly missing?: string;
   /** hooks.onExit: 러너 프로세스가 스스로 끝났을 때(stop 으로 끝낸 것은 제외) 사람이 읽을 사유. onLocked: 기기 잠금이 풀리기를 기다리는 중. port: 러너가 열 포트(기본 IOS_RUNNER_PORT) */
-  start(udid: string, token: string, hooks?: { onExit(detail: string): void; onLocked?(): void }, port?: number): Promise<{ stop(): Promise<void> }>;
+  start(udid: string, token: string, hooks?: { onExit(detail: string): void; onLocked?(): void }, port?: number): Promise<RunningIosRunner>;
 }
 export interface IosBackendOptions {
   /** false 면 꽂힌 iPhone 은 보지 않는다(시뮬레이터만) */
@@ -42,7 +44,7 @@ export interface IosBackendOptions {
   installedApps?: (udid: string) => Promise<string[] | undefined>;
   /** 목록에서 사라진 기기가 다시 붙기를 기다리는 시간(기본 2초). 실시간 화면을 켜고 끌 때 iPhone 은 USB 를 잠깐 끊었다 새 기기 번호로 붙는다 */
   reconnectGraceMs?: number;
-  /** 러너를 못 띄운 기기를 기기 목록 읽기에서 다시 띄우기까지의 첫 간격(실패마다 두 배, 상한 RUNNER_RETRY_MAX_MS) */
+  /** 러너를 못 띄운 기기를 다시 띄우기까지 쉬는 첫 간격. 그동안의 호출은 띄우지 않고 까닭을 답한다(실패마다 두 배, 상한 RUNNER_RETRY_MAX_MS) */
   runnerRetryBackoffMs?: number;
 }
 
@@ -79,15 +81,15 @@ interface Tracked {
   token?: string;
   ping?: IosRunnerPing;
   forward?: { port: number; close(): Promise<void> };
-  runner?: { stop(): Promise<void> };
+  runner?: RunningIosRunner;
   starting?: Promise<IosRunnerClient>;
-  /** 닫히는 중인 옛 러너: 다 닫힌 뒤에 새로 띄운다(기기 안 포트를 다투지 않게) */
-  stopping?: Promise<void>;
   /** USB 가 다시 붙은 것을 마지막으로 본 시각 */
   reattachedAt?: number;
   /** 연달아 못 띄운 횟수와 다음 재시도 시각(기기 목록 읽기가 본다). 실행기가 없으면 두지 않는다 — 다시 해도 같다 */
   failures?: number;
   retryAt?: number;
+  /** 기동이 실패해 쉬는 끝 시각: 이때까지의 호출은 새로 띄우지 않고 까닭을 답한다. 쓰던 러너가 끝난 것은 쉬지 않는다(다음 호출이 바로 다시 띄운다) */
+  restUntil?: number;
 }
 
 /** 잠겨서 못 띄움: 띄워 보지 않고 아는 것이라 재시도가 싸다 → 간격을 늘리지 않는다(풀면 곧 다시 쓰게) */
@@ -115,6 +117,14 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const phoneLauncher = opts.launcher ?? noLauncher;
   const launcherOf = (t: Pick<Tracked, 'sim'>): IosRunnerLauncher => (t.sim ? sims!.launcher : phoneLauncher);
   const tracked = new Map<string, Tracked>();
+  /** 닫히는 중인 옛 러너: 다 닫힌 뒤에 새로 띄운다(기기와 기기 안 포트를 다투지 않게). 뽑혔다 다시 꽂히면 Tracked 가 바뀌므로 기기마다 따로 둔다 */
+  const closing = new Map<string, Promise<void>>();
+  const whileClosing = (udid: string, work: () => Promise<unknown>): Promise<void> => {
+    const before = closing.get(udid);
+    const p: Promise<void> = Promise.all([before, work().catch(() => {})]).then(() => { if (closing.get(udid) === p) closing.delete(udid); });
+    closing.set(udid, p);
+    return p;
+  };
   const step = (udid: string, t: string): void => opts.onStep?.(udid, t);
   const backoffMs = opts.runnerRetryBackoffMs ?? RUNNER_RETRY_BACKOFF_MS;
   /** 아직 목록을 읽지 않았으면 읽고 답한다(첫 호출이 앱 실행일 수 있다) */
@@ -152,12 +162,13 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
       if (t.deviceId !== d.deviceId) {
         t.deviceId = d.deviceId;
         t.reattachedAt = Date.now();
+        delete t.restUntil; // 케이블을 다시 꽂은 것이 고친 것일 수 있다: 다음 호출은 쉬지 않는다
         // 다시 붙었다: USB 로 떠 있던 러너(xcodebuild)는 곧 죽는다. 기다리지 않고 닫아 다음 호출이 새로 띄우게 한다. 띄우는 중이면 그쪽이 번호를 보고 다시 한다
         if (!t.starting && t.runner) {
           step(d.udid, 'USB 가 다시 연결됨 — 러너를 새로 띄움');
           const old = t.runner;
           delete t.client; delete t.runner; delete t.helper; delete t.token;
-          t.stopping = old.stop().catch(() => {});
+          void whileClosing(d.udid, () => old.stop());
         }
       }
       if (!t.info) {
@@ -180,8 +191,11 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const drop = async (udid: string): Promise<void> => {
     const t = tracked.get(udid);
     tracked.delete(udid);
-    await t?.forward?.close().catch(() => {});
-    await t?.runner?.stop().catch(() => {});
+    if (!t) return;
+    await whileClosing(udid, async () => {
+      await Promise.allSettled([t.forward?.close(), t.runner?.stop()]);
+      await t.starting?.catch(() => {}); // 띄우는 중이었으면 그쪽이 버려진 것을 알고 스스로 닫는다
+    });
   };
   const toInfo = (udid: string, t: Tracked): DeviceInfo => ({ id: udid, platform: 'ios', model: (t.sim ? undefined : t.ping?.model) ?? t.info?.model ?? 'iPhone', osVersion: t.ping?.iosVersion ?? t.info?.osVersion ?? '', state: 'device', ...(t.helper ? { helper: t.helper } : {}) });
 
@@ -196,13 +210,26 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
   const runner = async (udid: string): Promise<IosRunnerClient> => {
     const t = await find(udid);
     if (t.client && t.helper?.state === 'ready') return t.client;
+    // 쉬는 중: 사진을 거듭 달라는 화면이 실패마다 곧바로 다시 띄우면 Xcode 가 기기에 연결할 틈이 없다. 잠겨서였고 이제 풀렸으면 쉬지 않는다
+    if (!t.starting && t.restUntil !== undefined && t.restUntil > Date.now() && !(t.helper?.detail === LOCKED_REASON && (await lockedNow(udid)) === false) && !t.starting) {
+      const left = Math.max(1, Math.ceil((t.restUntil - Date.now()) / 1000));
+      throw new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너 사용 불가: ${t.helper?.detail ?? '띄우지 못함'} (${left}초 뒤에 다시 띄움${t.sim ? '' : ', 케이블을 다시 꽂으면 바로'})`);
+    }
     const attempt = async (left: number): Promise<IosRunnerClient> => {
       t.helper = { state: 'pending' };
-      await refresh(); // 그 사이 번호가 바뀌었을 수 있다
-      await t.stopping; delete t.stopping;
+      const gone = (): RpcError => new RpcError(RPC_ERRORS.deviceNotFound, `러너를 띄우는 중에 기기가 분리됨: ${udid}`);
+      // 그 사이 번호가 바뀌었을 수 있다. 버려진 것을 먼저 본다: 버린 쪽이 이 기동이 끝나기를 기다리므로 여기서 그쪽을 기다리면 서로 멈춘다
+      for (;;) {
+        await refresh();
+        if (tracked.get(udid) !== t) throw gone();
+        const old = closing.get(udid);
+        if (!old) break;
+        await old;
+      }
       const startedOn = t.deviceId;
       const lockedOut = (): RpcError => { t.helper = { state: 'unreachable', detail: LOCKED_REASON }; step(udid, LOCKED_REASON); return new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너 사용 불가: ${LOCKED_REASON}`); };
       if (await lockedNow(udid)) throw lockedOut();
+      if (tracked.get(udid) !== t) throw gone(); // 잠금을 묻는 사이(몇 초) 뽑혔거나 닫혔다: 띄우지 않는다
       const again = async (why: string): Promise<IosRunnerClient> => {
         step(udid, `${why} — 처음부터 다시`);
         const old = t.runner; delete t.runner;
@@ -245,7 +272,7 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
           return client;
         } catch (err) { last = err instanceof Error ? err.message : String(err); }
         await refresh();
-        if (tracked.get(udid) !== t) { await t.runner?.stop().catch(() => {}); throw new RpcError(RPC_ERRORS.deviceNotFound, `러너를 띄우는 중에 기기가 분리됨: ${udid}`); }
+        if (tracked.get(udid) !== t) { await t.runner?.stop().catch(() => {}); throw gone(); }
         if (t.deviceId !== startedOn && left > 0) return again('띄우는 중에 USB 가 다시 연결됨');
         if (exited && /기기를 찾지 못함/.test(exited) && left > 0 && t.reattachedAt !== undefined && Date.now() - t.reattachedAt < REATTACH_SETTLE_MS) {
           await new Promise((done) => setTimeout(done, opts.reconnectGraceMs ?? RECONNECT_GRACE_MS));
@@ -256,14 +283,15 @@ export function createIosBackend(opts: IosBackendOptions = {}): DeviceBackend & 
         // 기다리는 중에 러너 프로세스가 끝났으면(잠김·신뢰 안 됨 등) 기한까지 기다리지 않는다
         if (exited) throw new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너 사용 불가: ${exited}`);
         if (Date.now() >= deadline) {
-          t.helper = { state: 'unreachable', detail: `러너가 ${opts.readyTimeoutMs ?? 120_000}ms 안에 답하지 않음: ${last}` };
+          const why = t.runner?.reason?.();
+          t.helper = { state: 'unreachable', detail: `러너가 ${opts.readyTimeoutMs ?? 120_000}ms 안에 답하지 않음: ${last}${why ? ` — ${why}` : ''}` };
           await t.runner?.stop().catch(() => {});
           throw new RpcError(RPC_ERRORS.helperUnavailable, `iOS 러너 사용 불가: ${t.helper.detail}`);
         }
         await new Promise((r) => setTimeout(r, 500));
       }
     };
-    t.starting ??= attempt(MAX_RECONNECT_STARTS).then((client) => { delete t.failures; delete t.retryAt; return client; }, (err: unknown) => { failed(t); throw err; }).finally(() => { delete t.starting; });
+    t.starting ??= attempt(MAX_RECONNECT_STARTS).then((client) => { delete t.failures; delete t.retryAt; delete t.restUntil; return client; }, (err: unknown) => { failed(t); if (t.retryAt !== undefined) t.restUntil = t.retryAt; throw err; }).finally(() => { delete t.starting; });
     return t.starting;
   };
 

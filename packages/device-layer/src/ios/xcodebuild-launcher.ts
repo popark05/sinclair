@@ -5,7 +5,16 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { IosRunnerLauncher } from './ios-backend.ts';
 import { IOS_RUNNER_PORT } from './runner-client.ts';
 
-export interface XcodebuildLauncherOptions { xctestrun: string; xcodebuild?: string; log?: (line: string) => void }
+export interface XcodebuildLauncherOptions {
+  xctestrun: string;
+  xcodebuild?: string;
+  log?: (line: string) => void;
+  /** stop 이 SIGTERM 뒤 끝나기를 기다리는 상한. 넘으면 SIGKILL(기본 10초) */
+  stopWaitMs?: number;
+}
+const STOP_WAIT_MS = 10_000;
+/** SIGKILL 뒤 끝났다는 알림을 기다리는 상한. 커널에 붙잡힌 프로세스는 SIGKILL 에도 바로 끝나지 않는다 */
+const KILL_WAIT_MS = 2_000;
 
 export function xcodebuildArgs(xctestrun: string, udid: string): string[] {
   return ['test-without-building', '-xctestrun', xctestrun, '-destination', `id=${udid}`];
@@ -13,6 +22,8 @@ export function xcodebuildArgs(xctestrun: string, udid: string): string[] {
 
 /** 잠긴 기기: xcodebuild 는 끝나지 않고 풀릴 때까지 기다린다 */
 const LOCKED = /Unlock .* to Continue|device is locked/i;
+/** Xcode 가 기기를 아직 못 씀: "Device is busy (Connecting to <기기 이름>)". 이름은 사람 이름일 수 있어 상태 말만 뽑는다 */
+const BUSY = /Device is busy(?: \((Connecting|Waiting to reconnect|Preparing)\b)?/i;
 
 /** xcodebuild 출력의 마지막 줄들에서 종료 사유. 흔한 경우는 해야 할 일로 바꿔 말한다 */
 export function exitReason(lines: readonly string[]): string | undefined {
@@ -22,6 +33,8 @@ export function exitReason(lines: readonly string[]): string | undefined {
   if (/Developer App Certificate is not trusted|not trusted/i.test(all)) return 'iPhone 이 개발자 앱 인증서를 신뢰하지 않음 — 설정 → 일반 → VPN 및 기기 관리에서 신뢰';
   if (/profile cannot be installed on this device/i.test(all)) return '러너 서명에 등록되지 않은 기기 — packages/device-layer/ios-runner/build.sh --team <TEAM_ID> --device <UDID> 로 다시 빌드(Apple 계정에 기기가 등록된다)';
   if (/profile has expired|provisioning profile.*expired|certificate has expired|invalid code signature/i.test(all)) return 'iOS 러너 서명(프로비저닝 프로필)이 만료됐거나 맞지 않음 — packages/device-layer/ios-runner/build.sh --team <TEAM_ID> --device <UDID> 로 다시 빌드(무료 팀 서명은 7일)';
+  const busy = BUSY.exec(all);
+  if (busy) return `Xcode 가 iPhone 에 연결하지 못함(Device is busy${busy[1] ? `: ${busy[1]}` : ''}) — iPhone 을 다루는 다른 자동화(WebDriverAgent·Xcode)를 끄고 케이블을 다시 꽂기. 그래도 같으면 iPhone 을 다시 켜기`;
   if (/Unable to find a destination/i.test(all)) return 'xcodebuild 가 기기를 찾지 못함(개발자 모드·이 Mac 신뢰·케이블 확인)';
   if (/Developer Mode/i.test(all) && /disabled|not enabled|off/i.test(all)) return 'iPhone 의 개발자 모드가 꺼져 있음';
   return [...lines].reverse().find((l) => /error|failed/i.test(l))?.trim();
@@ -83,7 +96,26 @@ export function xcodebuildLauncher(opts: XcodebuildLauncherOptions): IosRunnerLa
         child.once('spawn', () => resolve());
         child.once('error', (e) => reject(new Error(`xcodebuild 를 실행하지 못함(Xcode 가 설치돼 있나?): ${e.message}`)));
       });
-      return { stop: async () => { stopping = true; if (child.exitCode === null) child.kill('SIGTERM'); } };
+      // 실제로 끝날 때까지 기다린다: 신호만 보내고 돌아오면 옛 xcodebuild 가 기기를 쥔 채 새것이 떠 둘이 다툰다. 강제 종료도 이 자식에게만 보낸다
+      const ended = (): boolean => child.exitCode !== null || child.signalCode !== null;
+      const waitEnd = (ms: number): Promise<void> => new Promise((resolve) => {
+        if (ended()) return resolve();
+        const done = (): void => { clearTimeout(timer); child.off('exit', done); resolve(); };
+        const timer = setTimeout(done, ms);
+        child.once('exit', done);
+      });
+      let stopped: Promise<void> | undefined;
+      const stop = async (): Promise<void> => {
+        stopping = true;
+        if (ended()) return;
+        child.kill('SIGTERM');
+        await waitEnd(opts.stopWaitMs ?? STOP_WAIT_MS);
+        if (ended()) return;
+        opts.log?.('xcodebuild 가 SIGTERM 에 끝나지 않아 강제로 끝냄');
+        child.kill('SIGKILL');
+        await waitEnd(KILL_WAIT_MS);
+      };
+      return { stop: () => (stopped ??= stop()), reason: () => exitReason(recent) };
     },
   };
 }

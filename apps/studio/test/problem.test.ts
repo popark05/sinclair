@@ -17,6 +17,8 @@ describe('explain', () => {
     ['턴 한도 20 안에 목표를 이루지 못함', /^20단계 안에/, undefined],
     ['시간 한도 600000ms 에 닿음', /600초/, undefined],
     ['설정이 올바르지 않음: controlPlane: http(s) 주소여야 함', /http:\/\/ 나 https:\/\//, undefined],
+    ['iOS 러너 사용 불가: xcodebuild 종료(코드 70): Xcode 가 iPhone 에 연결하지 못함(Device is busy: Connecting) — 케이블을 다시 꽂기 (28초 뒤에 다시 띄움, 케이블을 다시 꽂으면 바로)', /Xcode가 iPhone에 연결하지 못했어요.*28초 뒤에/, undefined],
+    ['iOS 러너 사용 불가: xcodebuild 종료(코드 70): Xcode 가 iPhone 에 연결하지 못함(Device is busy)', /껐다 켜 주세요$/, undefined],
   ] as const)('%s', (raw, why, fix) => { const e = explain(raw); expect(e.why).toMatch(why); expect(e.fix).toBe(fix); });
   it('모르는 오류는 원문 그대로', () => { expect(explain(new Error('이상한 일'))).toEqual({ why: '이상한 일' }); });
 });
