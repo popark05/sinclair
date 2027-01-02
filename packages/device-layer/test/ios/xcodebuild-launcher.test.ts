@@ -4,7 +4,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { xcodebuildLauncher, xcodebuildArgs, exitReason, killLiveRunners } from '../../src/ios/xcodebuild-launcher.ts';
 
 const dirs: string[] = [];
@@ -48,6 +48,23 @@ describe('xcodebuildLauncher', () => {
     expect(exitReason(['The application could not be launched because the Developer App Certificate is not trusted.', 'Unable to launch x because it has an invalid code signature, inadequate entitlements or its profile has not been explicitly trusted by the user.'])).toMatch(/VPN 및 기기 관리/);
     expect(exitReason(['Failed to install embedded profile for x : 0xe8008012 (This provisioning profile cannot be installed on this device.)'])).toMatch(/등록되지 않은 기기.*build\.sh/);
     expect(exitReason(['foo', 'error: something odd', 'bar'])).toBe('error: something odd');
+  });
+
+  // 실기(2027-01-02, iOS 27.2.1 + Xcode 26.3): 약 65초 뒤 코드 70 으로 끝나며 내는 줄. 기기 번호와 사람 이름이 든 줄을 그대로 사유로 올렸다
+  it('사유: Xcode 가 기기에 연결하지 못함(Device is busy)은 할 일로 바꿔 말하고, 기기 번호·기기 이름은 싣지 않는다', () => {
+    const why = exitReason([
+      'xcodebuild: error: Timed out waiting for all destinations matching the provided destination specifier to become available',
+      'Ineligible destinations for the "SinclairRunner" scheme:',
+      '{ platform:iOS, arch:arm64e, id:00008020-000000000000002E, name:누군가의 아이폰(흰색), error:Device is busy (Connecting to 누군가의 아이폰(흰색)) }',
+    ]);
+    expect(why).toMatch(/Device is busy: Connecting/);
+    expect(why).toMatch(/다시 켜/);
+    expect(why).not.toMatch(/누군가|00008020|기기를 찾지 못함/);
+    expect(exitReason(['error:Device is busy (Waiting to reconnect to 누군가의 아이폰)'])).toMatch(/Device is busy: Waiting to reconnect\)/);
+    expect(exitReason(['error: Device is busy'])).toMatch(/\(Device is busy\)/);
+  });
+
+  it('사유가 없으면 undefined', () => {
     expect(exitReason([])).toBeUndefined();
   });
 });
@@ -127,6 +144,35 @@ describe('xcodebuildLauncher · 러너 정리', { timeout: 30_000 }, () => {
     await runner.stop();
     expect(await waitDead(pid)).toBe(true);
     expect(killLiveRunners()).toBe(0);
+  });
+
+  // stop 이 신호만 보내고 끝나, 옛 xcodebuild 가 아직 기기를 쥔 채 새것이 떴다
+  it('stop 은 xcodebuild 가 실제로 끝난 뒤에 끝난다. 거듭 불러도 같다', async () => {
+    const bin = fakeXcodebuild('echo $$ > "$(dirname "$0")/pid"; trap "sleep 0.6; exit 0" TERM; while :; do sleep 0.05; done');
+    const exits: string[] = [];
+    const runner = await xcodebuildLauncher({ xctestrun: '/x.xctestrun', xcodebuild: bin }).start('U1', 'tok', { onExit: (d) => exits.push(d) });
+    const pid = await readPid(path.join(path.dirname(bin), 'pid'));
+    const first = runner.stop();
+    await runner.stop();
+    expect(alive(pid)).toBe(false);
+    await first;
+    expect(exits).toEqual([]); // 일부러 끝낸 것은 알리지 않는다
+  });
+
+  it('SIGTERM 에 끝나지 않으면 정한 시간 뒤 강제로 끝낸다 — 이 실행기가 띄운 것만', async () => {
+    const stubborn = 'echo $$ > "$(dirname "$0")/pid"; trap "" TERM; while :; do sleep 0.05; done';
+    const mine = fakeXcodebuild(stubborn), other = fakeXcodebuild(stubborn);
+    const outside = spawn(other, ['test-without-building'], { stdio: 'ignore' }); // 사람이 Xcode 로 돌리는 다른 테스트
+    try {
+      const runner = await xcodebuildLauncher({ xctestrun: '/x.xctestrun', xcodebuild: mine, stopWaitMs: 300 }).start('U1', 'tok', { onExit: () => {} });
+      const pid = await readPid(path.join(path.dirname(mine), 'pid'));
+      const outsidePid = await readPid(path.join(path.dirname(other), 'pid'));
+      const t0 = Date.now();
+      await runner.stop();
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(290);
+      expect(alive(pid)).toBe(false);
+      expect(alive(outsidePid)).toBe(true);
+    } finally { outside.kill('SIGKILL'); }
   });
 
   it.each(['exit', 'uncaught'])('부모가 stop 없이 끝나도(%s) 러너가 고아로 남지 않는다', async (mode) => {

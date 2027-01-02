@@ -261,6 +261,83 @@ describe('createIosBackend', () => {
     expect(starts).toBe(3);
   });
 
+  describe('러너 기동이 실패한 뒤', () => {
+    const BUSY = 'xcodebuild 종료(코드 70): Xcode 가 iPhone 에 연결하지 못함(Device is busy: Connecting)';
+    async function phone(o: { backoffMs: number; readyTimeoutMs?: number; stopMs?: number; graceMs?: number }) {
+      const runner = fakeRunner();
+      const device = (deviceId: number): FakeIosDevice => ({ deviceId, udid: UDID, connection: 'USB', ports: { 62078: fakeLockdownd({ ProductType: 'iPhone11,6', ProductVersion: '17.6.1' }), 22087: runner.handler } });
+      const devices = [device(1)];
+      const fake = await startFakeUsbmuxd(devices);
+      cleanups.push(() => fake.close());
+      // alive: 아직 끝나지 않은 xcodebuild 수, most: 가장 많이 겹친 수
+      const n = { starts: 0, alive: 0, most: 0, mode: 'busy' as 'busy' | 'silent' | 'ok' };
+      const launcher: IosRunnerLauncher = { async start(_u, token, hooks) {
+        n.starts++; n.alive++; n.most = Math.max(n.most, n.alive);
+        if (n.mode === 'ok') runner.state.token = token;
+        if (n.mode === 'busy') setTimeout(() => { n.alive--; hooks?.onExit(BUSY); }, 10);
+        return { reason: () => 'Xcode 가 기기를 준비하는 중', stop: async () => { runner.state.token = ''; if (o.stopMs) await new Promise((r) => setTimeout(r, o.stopMs)); n.alive--; } };
+      } };
+      const backend = createIosBackend({ usbmux: createUsbmuxClient({ socketPath: fake.socketPath }), launcher, readyTimeoutMs: o.readyTimeoutMs ?? 5_000, runnerRetryBackoffMs: o.backoffMs, reconnectGraceMs: o.graceMs ?? 400 });
+      cleanups.push(() => backend.close());
+      return { backend, n, devices, device };
+    }
+
+    // 실기: iPhone 을 골라 둔 Studio 의 사진 요청이 실패마다 0.5초 만에 xcodebuild 를 다시 띄웠다 — 쉬는 간격은 기기 목록 읽기만 지켰다
+    it('쉬는 동안의 호출은 새로 띄우지 않고 까닭과 남은 시간을 바로 답한다. 쉬고 나면 호출이 다시 띄운다', async () => {
+      const { backend, n } = await phone({ backoffMs: 1_500 });
+      await expect(backend.screenshot(UDID)).rejects.toThrow(/Device is busy/);
+      const t0 = Date.now();
+      for (let i = 0; i < 5; i++) await expect(backend.screenshot(UDID)).rejects.toMatchObject({ code: -32002, message: expect.stringMatching(/Device is busy.*\d+초 뒤/) });
+      await expect(backend.tap(UDID, { x: 3, y: 3 })).rejects.toThrow(/Device is busy/);
+      expect(Date.now() - t0).toBeLessThan(1_000);
+      expect(n.starts).toBe(1);
+      n.mode = 'ok';
+      await new Promise((r) => setTimeout(r, 1_550 - (Date.now() - t0)));
+      await backend.screenshot(UDID);
+      expect(n.starts).toBe(2);
+    });
+
+    it('케이블을 다시 꽂으면(새 기기 번호) 쉬지 않고 바로 다시 띄운다', async () => {
+      const { backend, n, devices, device } = await phone({ backoffMs: 60_000 });
+      await expect(backend.screenshot(UDID)).rejects.toThrow(/Device is busy/);
+      n.mode = 'ok';
+      devices[0] = device(2);
+      await backend.screenshot(UDID);
+      expect(n.starts).toBe(2);
+    });
+
+    it('기한까지 답하지 않으면 xcodebuild 가 말한 것도 사유에 싣는다', async () => {
+      const { backend, n } = await phone({ backoffMs: 60_000, readyTimeoutMs: 300 });
+      n.mode = 'silent';
+      await expect(backend.screenshot(UDID)).rejects.toThrow(/300ms 안에 답하지 않음.*Xcode 가 기기를 준비하는 중/);
+    });
+
+    it('뽑혔다 다시 꽂혀도 옛 러너가 끝난 뒤에 새로 띄운다: 둘이 겹치지 않는다', async () => {
+      const { backend, n, devices, device } = await phone({ backoffMs: 60_000, stopMs: 400, graceMs: 50 });
+      n.mode = 'ok';
+      await backend.screenshot(UDID);
+      devices.length = 0;
+      expect(await backend.listDevices()).toEqual([]);
+      devices.push(device(2));
+      await backend.screenshot(UDID);
+      expect(n).toMatchObject({ starts: 2, most: 1 });
+    });
+
+    it('띄우는 중에 뽑혔다 다시 꽂혀도 겹치지 않고, 서로 기다리다 멈추지 않는다', async () => {
+      const { backend, n, devices, device } = await phone({ backoffMs: 60_000, stopMs: 300, graceMs: 50 });
+      n.mode = 'silent';
+      const first = backend.screenshot(UDID).catch((err: unknown) => String(err));
+      await vi.waitFor(() => expect(n.starts).toBe(1));
+      devices.length = 0;
+      await vi.waitFor(async () => expect(await backend.listDevices()).toEqual([]));
+      n.mode = 'ok';
+      devices.push(device(2));
+      await backend.screenshot(UDID);
+      expect(await first).toMatch(/분리됨/);
+      expect(n).toMatchObject({ starts: 2, most: 1 });
+    });
+  });
+
   describe('잠긴 iPhone', () => {
     async function phone(o: { locked?: () => Promise<boolean | undefined>; saysLocked?: () => boolean; backoffMs?: number }) {
       const runner = fakeRunner();
@@ -292,16 +369,30 @@ describe('createIosBackend', () => {
       expect(steps.filter((t) => t.includes('다시 띄우기'))).toHaveLength(1); // 띄우는 길에 목록을 다시 읽어도 겹쳐 부르지 않는다(실기 로그에 두 번)
     });
 
-    it('잠금을 물을 수 없어도 xcodebuild 가 잠김을 기다린다고 하면 기한을 기다리지 않고 닫고 실패하며, 다음 호출은 새로 띄운다', async () => {
+    it('잠금을 물을 수 없어도 xcodebuild 가 잠김을 기다린다고 하면 기한을 기다리지 않고 닫고 실패하며, 쉬고 난 다음 호출은 새로 띄운다', async () => {
       let waits = true;
-      const { backend, n } = await phone({ locked: async () => undefined, saysLocked: () => waits, backoffMs: 60_000 });
+      const { backend, n } = await phone({ locked: async () => undefined, saysLocked: () => waits, backoffMs: 800 });
       const t0 = Date.now();
       await expect(backend.dumpUi(UDID)).rejects.toThrow(/잠겨 있음/);
       expect(Date.now() - t0).toBeLessThan(5_000);
       expect(n).toEqual({ starts: 1, stops: 1 });
+      await expect(backend.dumpUi(UDID)).rejects.toThrow(/잠겨 있음/); // 풀렸는지 모르니 간격을 지킨다
+      expect(n.starts).toBe(1);
       waits = false;
+      await new Promise((r) => setTimeout(r, 850));
       await backend.dumpUi(UDID);
       expect(n.starts).toBe(2);
+    });
+
+    it('잠겨서 못 띄웠다가 풀린 것을 알면 쉬지 않고 바로 띄운다', async () => {
+      let locked = true;
+      const { backend, n } = await phone({ locked: async () => locked, backoffMs: 60_000 });
+      await expect(backend.dumpUi(UDID)).rejects.toThrow(/잠겨 있음/);
+      await expect(backend.dumpUi(UDID)).rejects.toThrow(/잠겨 있음/);
+      expect(n.starts).toBe(0);
+      locked = false;
+      await backend.dumpUi(UDID);
+      expect(n.starts).toBe(1);
     });
 
     it('잠금 확인이 없으면 화면 상태를 모른다', async () => {
