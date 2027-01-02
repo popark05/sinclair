@@ -1,18 +1,24 @@
 // Studio 실행 상태(studio-2 04): 시작·중지와 작업 프로세스가 흘리는 test-run 이벤트를 스텝 줄·결과로.
 // 시작 응답(runId)보다 이벤트가 먼저 올 수 있다(러너가 곧바로 run.started 를 낸다) — 시작하는 동안 온 이벤트는 쌓아 두었다가 그 runId 것만 되돌린다.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AttemptResult } from '@sinclair/protocol';
 import type { StudioApi, StudioEvent, TestRunEvent } from '../../shared/studio-ipc.ts';
 
-export interface RunStepRow { key: string; testId?: string; attemptNo?: number; kind: string; instruction: string; durationMs?: number; failed: boolean; header?: boolean }
+/** 끝난 시도의 결과와 까닭(오류 코드) */
+export interface LiveResult { result: AttemptResult; errorCode?: string }
+export interface RunStepRow { key: string; testId?: string; attemptNo?: number; kind: string; instruction: string; durationMs?: number; failed: boolean; header?: boolean; /** 시도의 머리 줄: 러너가 알린 그 시도의 결과. 아직 돌면 없다 */ attemptId?: string; ended?: LiveResult }
 export interface TestRunState { runId?: string; running: boolean; rows: RunStepRow[]; done?: Extract<TestRunEvent, { type: 'done' }>; error?: string; /** 멈춤(05): 어디서·왜 */ paused?: Extract<TestRunEvent, { type: 'paused' }> | undefined }
 
-/** 도는 동안 이미 끝난 테스트의 결과(다음 테스트가 시작했으면 끝난 것)와 지금 도는 테스트 */
-export function liveOf({ running, rows }: TestRunState): { at?: string | undefined; ended: ReadonlyMap<string, 'passed' | 'failed'> } {
-  const ended = new Map<string, 'passed' | 'failed'>();
-  if (!running) return { ended };
+/** 도는 동안 이미 끝난 테스트의 결과(러너가 알린 것만. 짐작하지 않는다)와 지금 도는 테스트. 다시 시도하면 마지막 시도의 것 */
+export function liveOf({ running, rows }: TestRunState): { at?: string | undefined; ended: ReadonlyMap<string, LiveResult> } {
+  const ended = new Map<string, LiveResult>();
   let at: string | undefined;
-  for (const r of rows) { if (r.header) { at = r.testId ?? ''; ended.set(at, 'passed'); } else if (r.failed && at !== undefined) ended.set(at, 'failed'); }
-  if (at !== undefined) ended.delete(at);
+  if (running) for (const { header, testId = '', ended: r } of rows) {
+    if (!header) continue;
+    at = r ? undefined : testId;
+    // 중지해서 돌지 않은 것은 결과가 아니다
+    if (r && r.errorCode !== 'cancelled' && r.errorCode !== 'stopped') ended.set(testId, r); else ended.delete(testId);
+  }
   return { at, ended };
 }
 
@@ -29,7 +35,11 @@ export function useTestRun(api: StudioApi) {
       if (payload.type === 'paused') return { ...s, paused: payload };
       if (payload.type === 'resumed') return { ...s, paused: undefined };
       const e = payload.event;
-      if (e.type === 'attempt.started') return { ...s, rows: [...s.rows, { key: e.eventId, testId: e.testId, attemptNo: e.attemptNo, kind: 'test', instruction: e.testId, failed: false, header: true }] };
+      if (e.type === 'attempt.started') return { ...s, rows: [...s.rows, { key: e.eventId, attemptId: e.attemptId, testId: e.testId, attemptNo: e.attemptNo, kind: 'test', instruction: e.testId, failed: false, header: true }] };
+      if (e.type === 'attempt.finished') {
+        const ended: LiveResult = { result: e.result, ...(e.errorCode ? { errorCode: e.errorCode } : {}) };
+        return { ...s, rows: s.rows.map((r) => (r.header && r.attemptId === e.attemptId ? { ...r, ended } : r)) };
+      }
       if (e.type === 'step.recorded') {
         const instruction = e.instruction ?? '';
         return { ...s, rows: [...s.rows, { key: e.eventId, kind: e.kind, instruction, durationMs: e.durationMs, failed: instruction.includes('→ 실패') }] };

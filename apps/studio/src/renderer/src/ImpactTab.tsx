@@ -22,7 +22,7 @@ import { latestFor, mapLabel } from './map-model.ts';
 import { ProblemBanner, type Problem } from './problem.tsx';
 import { outcomeOf, statusText } from './RunPanel.tsx';
 import { useCommands } from './useCommands.ts';
-import { liveOf, useTestRun } from './useTestRun.ts';
+import { liveOf, useTestRun, type LiveResult } from './useTestRun.ts';
 
 const styles: Record<string, CSSProperties> = {
   page: { height: '100%', overflow: 'auto' },
@@ -135,10 +135,10 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
   const options = useMemo(() => (repo ? baseOptions(repo) : []), [repo]);
 
   const row = ({ id, noTest }: ImpactView['check'][number]) => {
-    const { name = id, from: via } = names?.get(id) ?? {}, s = impacted.get(id), reasons = reasonsOf(s), r = results.get(id), now = liveEnded.get(id), judged = now ? undefined : r?.recheck;
-    const outcome = running && liveAt === id ? 'running' as const : now ? outcomeOf(now) : judged ? VERDICTS[judged.verdict].outcome : r ? outcomeOf(r.result) : undefined;
-    const said = running && liveAt === id ? '테스트 중' : now ? RESULT_LABEL[now] : judged ? VERDICTS[judged.verdict].label : r ? RESULT_LABEL[r.result] ?? r.result : undefined;
-    const bad = !now && !judged && r && (r.result === 'failed' || r.result === 'blocked');
+    const { name = id, from: via } = names?.get(id) ?? {}, s = impacted.get(id), reasons = reasonsOf(s), now = liveEnded.get(id), r: LiveResult & Pick<TestRunResultView, 'error' | 'recheck'> | undefined = now ?? results.get(id), judged = r?.recheck;
+    const outcome = running && liveAt === id ? 'running' as const : judged ? VERDICTS[judged.verdict].outcome : r ? outcomeOf(r.result) : undefined;
+    const said = running && liveAt === id ? '테스트 중' : judged ? VERDICTS[judged.verdict].label : r ? RESULT_LABEL[r.result] ?? r.result : undefined;
+    const bad = !judged && r && (r.result === 'failed' || r.result === 'blocked');
     return (
       <ListItem key={id} align="start"
         startContent={<CheckboxInput label={`${name} 테스트하기`} isLabelHidden size="sm" value={chosen.has(id) && !noTest} isDisabled={!!noTest || running} onChange={(on) => setChosen((c) => { const next = new Set(c); if (on) next.add(id); else next.delete(id); return next; })} />}
@@ -150,7 +150,7 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
             {noTest ? <Text type="supporting" color="secondary">{`직접 봐 주세요. 테스트를 만들 수 없어요: ${noTest}`}</Text> : null}
             {kept.includes(id) ? <Text type="supporting" color="secondary">고쳐 쓴 테스트가 있어서 그대로 돌렸어요</Text> : null}
             {judged ? recheckLines(judged, (at) => names?.get(at)?.name ?? at).map((l) => <Text key={l} type="supporting" wordBreak="break-word">{l}</Text>) : null}
-            {bad ? <Text type="supporting" wordBreak="break-word">{`${r.errorCode ? `${errorCodeText(r.errorCode)}. ` : ''}${r.error?.split('\n')[0] ?? ''}`}</Text> : null}
+            {bad ? <Text type="supporting" wordBreak="break-word">{[r.errorCode && errorCodeText(r.errorCode), r.error?.split('\n')[0]].filter(Boolean).join('. ')}</Text> : null}
             {reasons.length ? (
               <Collapsible defaultIsOpen={false} trigger={<Text type="supporting" color="secondary">{`바뀐 파일 ${reasons.length}개`}</Text>}>
                 <List density="compact" aria-label={`${name} 화면의 까닭`}>{reasons.slice(0, SHOWN).map((x, i) => <ListItem key={i} label={<Text type="supporting" wordBreak="break-word">{x.file}</Text>} description={x.text} />)}</List>

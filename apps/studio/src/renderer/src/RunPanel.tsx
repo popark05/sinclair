@@ -44,7 +44,8 @@ export function RunPanel({ state, onOpenTrace, onOpenSettings }: { state: TestRu
       ) : null}
       <List aria-label="실행 단계">
         {state.rows.map((r) => r.header
-          ? <ListItem key={r.key} label={`${r.testId}${r.attemptNo && r.attemptNo > 1 ? ` (${r.attemptNo}번째 시도)` : ''}`} />
+          ? <ListItem key={r.key} label={`${r.testId}${r.attemptNo && r.attemptNo > 1 ? ` (${r.attemptNo}번째 시도)` : ''}`}
+              {...(r.ended ? { startContent: <OutcomeIcon outcome={outcomeOf(r.ended.result)} />, endContent: <Text type="supporting" color="secondary">{`${RESULT_LABEL[r.ended.result]}${r.ended.errorCode ? ` · ${errorCodeText(r.ended.errorCode)}` : ''}`}</Text> } : {})} />
           : <ListItem key={r.key} startContent={<OutcomeIcon outcome={r.failed ? 'fail' : 'ok'} />} label={r.instruction} endContent={<Text type="supporting" color="secondary">{secs(r.durationMs)}</Text>} />)}
       </List>
     </Stack>
