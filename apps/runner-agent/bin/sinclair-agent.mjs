@@ -27,6 +27,6 @@ if (!hasSource && existsSync(bundle)) {
   // 테스트 파일의 '@sinclair/runner' 를 이 에이전트가 쓰는 runner 로(리포 밖 테스트 폴더 — Studio ~/Sinclair/tests — 에서도 풀리고 test() 레지스트리가 하나다). 번들은 cli.ts 가 같은 훅을 등록한다
   const { register } = await import('node:module');
   register(pathToFileURL(path.join(here, '..', 'src', 'hooks.mjs')).href, { data: { runner: import.meta.resolve('@sinclair/runner') } });
-  const { main } = await import(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'main.ts'));
-  process.exitCode = await main();
+  const { main, endProcess } = await import(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'main.ts'));
+  endProcess(await main());
 }

@@ -14,3 +14,4 @@ export { routeBackends, type RoutedBackend, type RouteBackendsOptions } from './
 export { simctlSimulators, type IosSimulators, type Simulator, type SimctlOptions } from './ios/simulators.ts';
 export { resolveXctestrun, resolveSimulatorXctestrun, iosLauncherFromEnv, iosSimulatorsFromEnv, runnerProfileExpiry, REPO_IOS_RUNNER_PRODUCTS, REBUILD_HINT } from './ios/xctestrun.ts';
 export { devicectlApps, devicectlAppInstalled, devicectlCrashes, devicectlLocked, type DevicectlOptions } from './ios/devicectl.ts';
+export { endProcess } from './end-process.ts';

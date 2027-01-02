@@ -33,7 +33,7 @@ import {
   type ReverseRule
 } from './services/reverse.ts';
 import { AdbOperationFailedException } from './results.ts';
-import { AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException } from './errors.ts';
+import { AdbConnectException, AdbConnectionClosedException, AdbUsbAccessException, AdbUsbStuckException } from './errors.ts';
 
 export interface DadbOptions {
   /**
@@ -142,9 +142,9 @@ export class Dadb implements AdbOpener {
     return new Dadb(
       serial,
       async () => {
-        const device = await findUsbAdbDevice(serial, options.usbBackend);
-        if (!device) throw new AdbConnectException(`USB 기기를 찾을 수 없습니다(serial=${serial}).`);
-        return UsbTransport.open(device, {
+        const found = await findUsbAdbDevice(serial, options.usbBackend);
+        if (!found) throw new AdbConnectException(`USB 기기를 찾을 수 없습니다(serial=${serial}).`);
+        return UsbTransport.open(found, {
           ...options.usb,
           ...(options.writeTimeoutMs === undefined ? {} : { writeTimeoutMs: options.writeTimeoutMs })
         });
@@ -185,7 +185,9 @@ export class Dadb implements AdbOpener {
         for (const info of await listUsbAdbDevices(options.usbBackend)) {
           result.push(Dadb.fromUsb(info.serial, options));
         }
-      } catch {
+      } catch (e) {
+        // 목록이 돌아오지 않은 것은 기기가 없는 것이 아니다: 없다고 하면 잘 쓰던 연결까지 끊는다
+        if (e instanceof AdbUsbStuckException) throw e;
         // USB 네이티브 모듈을 쓸 수 없는 환경: USB 기기 없이 진행.
       }
     }

@@ -22,6 +22,9 @@ export class AdbConnectException extends AdbException {}
  */
 export class AdbUsbAccessException extends AdbConnectException {}
 
+/** 네이티브 USB 호출이 기한 안에 돌아오지 않음. 취소할 수 없으므로 곧바로 다시 하지 않는다(transport/usb-guard.ts). */
+export class AdbUsbStuckException extends AdbUsbAccessException {}
+
 /**
  * 첫 인사(CNXN)에 답이 없음. adbd 는 허용하지 않은 컴퓨터의 인사에도 곧바로 답하므로, 앞 프로그램이 메시지를 반만 보내고 끝나
  * 폰이 우리 인사를 그 나머지로 삼킨 것이다. 몇 번 더 말을 걸면 폰이 어긋난 것을 알아채고 USB 를 다시 붙인다.

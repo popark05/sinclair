@@ -83,6 +83,7 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 
 ## 알려진 실수
 
+- **네이티브 모듈의 속성(getter)을 메인 스레드에서 가볍게 읽지 않는다.** node-usb 의 `configuration`·`configurations`·`serialNumber`·`productName` 은 안에서 기기를 열고 이름마다 제어 전송을 보낸 뒤 기한 없이 기다린다. 맥의 데몬이 그 안에서 멈춰 포트 셋과 SIGTERM 이 모두 답하지 않았다(표본의 주소를 같은 바이너리와 맞춰 확인: `configurations` 의 인터페이스 이름 읽기. usb 3.2.1 의 nusb 0.2.7 은 완료 신호를 놓칠 수 있었고 0.2.9 가 고쳤다). 스레드가 막히면 JS 의 기한은 돌지 않는다. 비동기 호출만 쓰고(`usb-inspect.ts`) 호출마다 기한을 두며(`usb-guard.ts` `usbCall`), 새 USB 호출도 `usbCall` 을 거친다. 돌아오지 않는 호출은 프로세스도 붙잡으므로 CLI 는 `endProcess` 로 끝낸다. 2027-01-02.
 - **USB IN 엔드포인트의 잔여 데이터를 별도 `transferIn` 으로 비우지 않는다.** 타임아웃으로 취소된 전송이 뒤이어 오는 adbd 응답을 삼켜 핸드셰이크가 영영 멈춘다(실기기에서 확인). 읽기 루프를 그대로 돌리며 잠시 버리는 방식(`UsbTransport.discardStaleInput`)을 쓴다. 2026-11-07.
 - **앞 세션의 잔여는 메시지의 처음부터 남아 있지 않다.** 본문을 읽다 강제 종료되면 한가운데부터 남는다. 그것을 헤더로 읽어 엉뚱한 길이를 기다리느라, 다시 켠 Studio 가 40초 가까이 연결하지 못했다(실기 SM-F936N, 원인은 코드와 가짜 기기로 확인). 버리는 동안은 나누지 않고, 헤더는 magic 을 확인하고, 닫을 때도 받던 메시지는 끝까지 읽는다(`UsbTransport.runReadLoop`). 핸드셰이크에서는 앞 세션의 CLSE·OKAY·WRTE 를 넘긴다. 핸드셰이크 전의 adbd 는 wake OPEN 을 무시하므로 닫을 때 CNXN 으로 깨운다. 2026-12-30.
 - **폰에 메시지를 반만 보내고 끝나지 않는다.** 헤더만 받은 adbd 는 본문을 끝없이 기다리고, 다음 프로세스의 인사(CNXN)를 그 본문으로 삼켜 답하지 않는다. 더 보내면 어긋난 것을 알고 USB 를 끊었다 다시 붙이는데, 그때 adb server 가 먼저 잡는다(실기 SM-F936N: 끈 뒤 다시 켠 Studio 가 28번 중 10번 연결 실패. 기록과 맞고 가짜 기기로 재현했다). 하던 일은 연결이 끊기면 스스로 다시 연결하므로 끝낼 때는 `close` 가 아니라 `dispose` 를 쓴다. 메시지는 `transport.write(헤더, 본문)` 한 번으로 보내고, 닫기는 그것을 기다린다. 2026-12-30.
@@ -92,7 +93,7 @@ Plan(`intent/`) → Design(`specs/`, `/architect`로 타입 먼저) → Build(`t
 - **트리의 번호(ref)를 다음 트리까지 들고 가지 않는다.** 트리를 읽을 때마다 새로 매겨진다. Studio 가 고른 요소의 번호만 쥐고 있어, 화면이 바뀌면 같은 번호의 엉뚱한 요소에 선택 상자가 남았다(iPhone 실시간 화면). 고른 것은 그때의 화면과 함께 두고 견준다(`usePick.ts`). 2027-01-02.
 - **트리의 맨 바깥 노드에 적힌 이름은 화면의 글자가 아니다.** iOS 에서는 앱의 이름이라, 앱과 이름이 같은 화면이 있으면 어느 화면이든 그 화면으로 봤다(실기, Food Truck 의 글레이즈 메뉴). 2027-01-01.
 - **탭을 눌러 간 기록은 그대로 되풀이되지 않는다.** 탭은 그 탭에서 마지막에 본 화면을 다시 연다. 조작 수만 보고 그 길을 고르면 앞서 연 화면(검색)에 도착한다(실기, Now in Android). 같은 탭이 평소와 다른 곳으로 간 이동은 다른 길이 없을 때만 쓴다(`path.ts` `restoresLast`). 2026-12-30.
-- **USB 유휴 읽기를 짧은 timeout 으로 폴링하지 않는다.** node-usb 3(nusb) 는 timeout 취소 순간 도착한 패킷을 버려 스트림이 어긋난다(헬퍼 응답 ~1초와 1초 폴링이 겹쳐 재현). 유휴 timeout 은 60초, 종료는 `UsbTransport.shutdown` 의 wake OPEN 으로 끝낸다. 보류 읽기가 있으면 release/close 가 native borrow 오류로 실패한다. 2026-11-07.
+- **USB 유휴 읽기를 짧은 timeout 으로 폴링하지 않는다.** node-usb 3(nusb) 는 timeout 취소 순간 도착한 패킷을 버려 스트림이 어긋난다(헬퍼 응답 ~1초와 1초 폴링이 겹쳐 재현). 유휴 timeout 은 60초, 종료는 `UsbTransport.shutdown` 의 wake OPEN 으로 끝낸다. 보류 읽기가 있으면 release/close 가 native borrow 오류로 실패한다(usb 3.3 부터는 실패 대신 그 읽기를 취소한다). 2026-11-07.
 - **일부 adbd 는 헤더와 본문을 한 USB 전송으로 보낸다.** 헤더 24바이트만 요청하면 node-usb 가 잘라낸 나머지가 사라진다. 헤더 읽기는 패킷 하나를 통째로 요청하고 초과분은 `pending` 으로 넘긴다(`UsbTransport.readExact`). 2026-11-07.
 - **실기기 테스트에서 `settings put` 은 `--user 0`.** Secure Folder 가 있는 Samsung 은 기본 사용자가 150 으로 잡혀 설정이 엉뚱한 사용자에 쓰인다.
 - **막 설치한 접근성 서비스는 첫 `settings put … enabled_accessibility_services` 가 무시된다.** 접근성 관리자가 아직 모르는 컴포넌트를 목록에서 지운다(SM-N981N, Android 13). 1초 간격으로 몇 번 다시 쓴다(`android-backend.ts` `ACTIVATE_RETRIES`). 2026-11-08.

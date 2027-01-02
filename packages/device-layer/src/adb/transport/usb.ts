@@ -23,11 +23,14 @@ import {
   AdbConnectionClosedException,
   AdbProtocolException,
   AdbTimeoutException,
-  AdbUsbAccessException
+  AdbUsbAccessException,
+  AdbUsbStuckException
 } from '../errors.ts';
 import { CMD_CNXN, CMD_OPEN, CONNECT_MAXDATA, CONNECT_PAYLOAD, CONNECT_VERSION, HEADER_LENGTH } from '../protocol/constants.ts';
 import { encodeHeader } from '../protocol/message.ts';
 import { ADB_TRACE, adbTrace } from '../trace.ts';
+import { usbCall, usbLabel } from './usb-guard.ts';
+import type { UsbAdbDeviceInfo } from './usb-discovery.ts';
 
 /** ADB 인터페이스 식별자(AOSP adb: ADB_CLASS/ADB_SUBCLASS/ADB_PROTOCOL). */
 export const ADB_CLASS = 0xff;
@@ -61,17 +64,32 @@ export interface UsbConfigurationLike {
   interfaces: UsbInterfaceLike[];
 }
 
+export interface UsbControlSetup {
+  requestType: 'standard';
+  recipient: 'device';
+  request: number;
+  value: number;
+  index: number;
+}
+
 export interface UsbDeviceLike {
   readonly vendorId: number;
   readonly productId: number;
+  readonly deviceClass?: number;
+  /** node-usb 확장: 꽂을 때마다 새로 붙는 번호(Windows 는 자리마다 같다) */
+  readonly handle?: string;
+  readonly opened: boolean;
+  /**
+   * 아래 다섯 속성은 부른 스레드를 막고 기한 없이 기다릴 수 있다: 다른 길이 없는 Windows 에서만 읽는다(usb-inspect.ts).
+   */
   readonly serialNumber?: string | null;
   readonly productName?: string | null;
   readonly manufacturerName?: string | null;
-  readonly opened: boolean;
   /** 현재 선택된 구성. node-usb는 열려 있지 않으면 내부적으로 열어서 읽는다(실패/미선택 시 throw). */
   readonly configuration?: UsbConfigurationLike | null;
   /** 기기가 가진 모든 구성(선택 여부와 무관). */
   readonly configurations?: UsbConfigurationLike[];
+  controlTransferIn(setup: UsbControlSetup, length: number, timeout?: number): Promise<{ data?: DataView; status: string }>;
   open(): Promise<void>;
   close(): Promise<void>;
   /** Windows에서는 no-op(WebUSB 규약). */
@@ -106,30 +124,20 @@ export interface AdbUsbInterface {
 }
 
 /**
- * 기기에서 ADB 인터페이스(0xff/0x42/0x01 + bulk IN/OUT)를 찾는다. 없거나 읽을 수 없으면 undefined.
- * 현재 구성을 먼저 보고, 선택된 구성이 없거나 읽을 수 없으면 전체 구성 목록에서 찾는다.
+ * 기기에서 ADB 인터페이스를 속성으로 찾는다. 없거나 읽을 수 없으면 undefined. 부른 스레드를 막는다(usb-inspect.ts 만 쓴다).
  */
 export function findAdbInterface(device: UsbDeviceLike): AdbUsbInterface | undefined {
-  let active: UsbConfigurationLike | undefined;
-  try {
-    active = device.configuration ?? undefined;
-  } catch {
-    active = undefined;
-  }
-  if (active) {
-    const found = findInConfiguration(active);
-    if (found) return { ...found, needsConfiguration: false };
-  }
-  let all: UsbConfigurationLike[] = [];
-  try {
-    all = device.configurations ?? [];
-  } catch {
-    all = [];
-  }
-  for (const configuration of all) {
-    if (active && configuration.configurationValue === active.configurationValue) continue;
+  const active = safe(() => device.configuration);
+  return (active && pickAdbInterface([active], active.configurationValue))
+    ?? pickAdbInterface(safe(() => device.configurations) ?? [], active?.configurationValue);
+}
+
+/** 구성들에서 ADB 인터페이스(0xff/0x42/0x01 + bulk IN/OUT)를 고른다. 지금 고른 구성(active)에 있으면 그것, 없으면 나머지에서. */
+export function pickAdbInterface(configurations: UsbConfigurationLike[], active: number | undefined): AdbUsbInterface | undefined {
+  const isActive = (c: UsbConfigurationLike): boolean => c.configurationValue === active;
+  for (const configuration of [...configurations.filter(isActive), ...configurations.filter((c) => !isActive(c))]) {
     const found = findInConfiguration(configuration);
-    if (found) return { ...found, needsConfiguration: true };
+    if (found) return { ...found, needsConfiguration: !isActive(configuration) };
   }
   return undefined;
 }
@@ -197,6 +205,8 @@ const WAKE_REPLY_TIMEOUT = 500;
 const HELLO_REPLY_TIMEOUT = 1_500;
 /** 닫을 때 보내는 메시지의 쓰기 기한 */
 const WAKE_WRITE_TIMEOUT = 500;
+/** 놓기·닫기의 기한. 정상이면 수 ms 다. 위의 기다림과 더해도 작업 프로세스의 3초 안이어야 한다 */
+const RELEASE_TIMEOUT = 800;
 const DEFAULT_PAYLOAD_TIMEOUT = 30_000;
 const CLAIM_RETRY_DELAY = 300;
 
@@ -227,38 +237,36 @@ export class UsbTransport implements AdbTransport {
    * 기기를 열고 ADB 인터페이스를 점유한다.
    * adb server 등 다른 프로그램이 인터페이스를 잡고 있으면 AdbConnectException(원인 안내 포함).
    */
-  static async open(device: UsbDeviceLike, options: UsbTransportOptions = {}): Promise<UsbTransport> {
-    const adbInterface = findAdbInterface(device);
-    if (!adbInterface) {
-      throw new AdbConnectException(
-        `ADB 인터페이스를 찾을 수 없습니다(${describeDevice(device)}). 기기에서 USB 디버깅이 켜져 있는지 확인하세요.`
-      );
-    }
+  static async open(found: UsbAdbDeviceInfo, options: UsbTransportOptions = {}): Promise<UsbTransport> {
+    const { device, adbInterface } = found;
+    const call = (name: string, start: () => Promise<void>): Promise<void> => usbCall(device, name, start, { onLate: () => device.close() });
     const retries = options.claimRetries ?? (process.platform === 'win32' ? 2 : 0);
     for (let attempt = 0; ; attempt++) {
       try {
-        if (!device.opened) await device.open();
-        if (adbInterface.needsConfiguration) await device.selectConfiguration(adbInterface.configurationValue);
-        await device.claimInterface(adbInterface.interfaceNumber);
+        if (!device.opened) await call('open', () => device.open());
+        if (adbInterface.needsConfiguration) await call('selectConfiguration', () => device.selectConfiguration(adbInterface.configurationValue));
+        await call('claimInterface', () => device.claimInterface(adbInterface.interfaceNumber));
         if (adbInterface.alternateSetting !== 0) {
-          await device.selectAlternateInterface(adbInterface.interfaceNumber, adbInterface.alternateSetting);
+          await call('selectAlternateInterface', () => device.selectAlternateInterface(adbInterface.interfaceNumber, adbInterface.alternateSetting));
+        }
+        // 이전 세션이 남긴 halt 상태를 지운다(AOSP도 연결 시 clear_halt). 실패는 무시.
+        for (const [direction, endpoint] of [['in', adbInterface.inEndpoint], ['out', adbInterface.outEndpoint]] as const) {
+          await call('clearHalt', () => device.clearHalt(direction, endpoint)).catch((e: unknown) => { if (e instanceof AdbUsbStuckException) throw e; });
         }
         break;
       } catch (e) {
-        await device.close().catch(() => undefined);
+        if (e instanceof AdbUsbStuckException) throw e; // 걸린 호출이 기기를 쥐고 있어 닫을 수도 없다
+        await usbCall(device, 'close', () => device.close(), { always: true }).catch(() => undefined);
         if (attempt < retries) {
           await new Promise((r) => setTimeout(r, CLAIM_RETRY_DELAY));
           continue;
         }
         throw new AdbUsbAccessException(
-          `USB 기기의 ADB 인터페이스를 열지 못했습니다(${describeDevice(device)}). ${accessHint()}`,
+          `USB 기기의 ADB 인터페이스를 열지 못했습니다(${describeDevice(found)}). ${accessHint()}`,
           e
         );
       }
     }
-    // 이전 세션이 남긴 halt 상태를 지운다(AOSP도 연결 시 clear_halt). 실패는 무시.
-    await device.clearHalt('in', adbInterface.inEndpoint).catch(() => undefined);
-    await device.clearHalt('out', adbInterface.outEndpoint).catch(() => undefined);
 
     const transport = new UsbTransport(device, adbInterface, {
       writeTimeoutMs: options.writeTimeoutMs ?? DEFAULT_WRITE_TIMEOUT,
@@ -460,8 +468,10 @@ export class UsbTransport implements AdbTransport {
         await this.farewell(CMD_CNXN, CONNECT_VERSION, CONNECT_MAXDATA, CONNECT_PAYLOAD.toString());
         await settles(this.readLoop, HELLO_REPLY_TIMEOUT);
       }
-      await this.device.releaseInterface(this.adbInterface.interfaceNumber).catch(() => undefined);
-      await this.device.close().catch(() => undefined);
+      // 걸리면 그만둔다: 끝내는 일(다른 폰 닫기, 프로세스 끝내기)이 이 폰을 기다리지 않게
+      const call = (name: string, start: () => Promise<void>): Promise<void> => usbCall(this.device, name, start, { always: true, timeoutMs: RELEASE_TIMEOUT });
+      const released = await call('releaseInterface', () => this.device.releaseInterface(this.adbInterface.interfaceNumber)).catch((e: unknown) => !(e instanceof AdbUsbStuckException));
+      if (released !== false) await call('close', () => this.device.close()).catch(() => undefined);
       for (const listener of this.closeListeners.splice(0)) listener(error);
     })();
     return this.releasing;
@@ -494,15 +504,8 @@ function isCancelled(error: unknown): boolean {
   return error instanceof Error && /Cancelled/i.test(error.message);
 }
 
-export function describeDevice(device: UsbDeviceLike): string {
-  const id = `${hex4(device.vendorId)}:${hex4(device.productId)}`;
-  const name = safe(() => device.productName) ?? '';
-  const serial = safe(() => device.serialNumber) ?? '';
-  return [name, id, serial && `serial=${serial}`].filter(Boolean).join(' ');
-}
-
-function hex4(value: number): string {
-  return value.toString(16).padStart(4, '0');
+export function describeDevice(found: Pick<UsbAdbDeviceInfo, 'device' | 'productName' | 'serialNumber'>): string {
+  return [found.productName, usbLabel(found.device), found.serialNumber && `serial=${found.serialNumber}`].filter(Boolean).join(' ');
 }
 
 /** node-usb의 문자열 getter는 기기를 열다가 throw할 수 있다. */

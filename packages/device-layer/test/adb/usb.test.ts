@@ -38,6 +38,9 @@ function setup(options: { idlePollMs?: number; writeTimeoutMs?: number } = {}) {
   return { phone, usbDevice, backend, dadb };
 }
 
+/** 목록에서 찾은 대로의 기기(UsbTransport.open 이 받는 것) */
+const found = async (device: FakeUsbDevice) => (await listUsbAdbDevices(new FakeUsbBackend([device])))[0]!;
+
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 describe('findAdbInterface / listUsbAdbDevices', () => {
@@ -186,12 +189,12 @@ describe('UsbTransport + Dadb.fromUsb', () => {
     const phone = new FakeAndroid();
     const usbDevice = new FakeUsbDevice(phone.services);
     usbDevice.claimFailures = 2;
-    const transport = await UsbTransport.open(usbDevice, { claimRetries: 2, idlePollMs: 20 });
+    const transport = await UsbTransport.open(await found(usbDevice), { claimRetries: 2, idlePollMs: 20 });
     expect(usbDevice.claimed.has(1)).toBe(true);
     await transport.close();
 
     usbDevice.claimFailures = 1;
-    await expect(UsbTransport.open(usbDevice, { claimRetries: 0 })).rejects.toBeInstanceOf(AdbUsbAccessException);
+    await expect(UsbTransport.open(await found(usbDevice), { claimRetries: 0 })).rejects.toBeInstanceOf(AdbUsbAccessException);
   });
 
   it('점유 실패 안내는 Windows에서 WinUSB 드라이버를 함께 안내', () => {
@@ -229,7 +232,7 @@ describe('UsbTransport + Dadb.fromUsb', () => {
   it('close는 읽기 루프를 멈추고 인터페이스를 놓고 기기를 닫음', async () => {
     const phone = new FakeAndroid();
     const usbDevice = new FakeUsbDevice(phone.services);
-    const transport = await UsbTransport.open(usbDevice, { idlePollMs: 20 });
+    const transport = await UsbTransport.open(await found(usbDevice), { idlePollMs: 20 });
     let closed = false;
     transport.onClose(() => (closed = true));
 
@@ -295,7 +298,7 @@ describe('UsbTransport.open: 이전 세션 잔여 데이터', () => {
 
   it('실시간 화면처럼 메시지가 계속 오는 중에 닫아도, 받던 메시지는 끝까지 읽어 다음 연결에 조각을 남기지 않는다', async () => {
     const usbDevice = new FakeUsbDevice(new FakeAndroid().services);
-    const transport = await UsbTransport.open(usbDevice, { idlePollMs: 60_000 });
+    const transport = await UsbTransport.open(await found(usbDevice), { idlePollMs: 60_000 });
     const frame = Buffer.alloc(4_000, 0x41);
     const closing = transport.close();
     usbDevice.leaveBehind(encodeHeader(CMD_WRTE, 7, 1, frame), frame);

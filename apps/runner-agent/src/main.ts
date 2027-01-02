@@ -11,7 +11,8 @@ import { resumeSpool } from './spool.ts';
 import { runDaemon } from './daemon.ts';
 import { workerMain } from './worker.ts';
 import { createSignalPolicy } from './signals.ts';
-import { killLiveRunners } from '@sinclair/device-layer';
+import { endProcess, killLiveRunners } from '@sinclair/device-layer';
+export { endProcess };
 
 /** 명령 하나: 자기 옵션을 읽고(잘못되면 AgentConfigError) 끝 코드를 돌려준다. 명령을 더할 때는 자기 파일에 만들고 COMMANDS 에 한 줄만 더한다 */
 export interface Command { summary: string; help: string; run(argv: string[], env: NodeJS.ProcessEnv): Promise<number> }
