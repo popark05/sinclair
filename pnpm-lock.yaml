@@ -394,8 +394,8 @@ importers:
         specifier: workspace:*
         version: link:../protocol
       usb:
-        specifier: ^3.2.1
-        version: 3.2.1
+        specifier: ^3.3.1
+        version: 3.3.1
 
   packages/engine-mobile:
     dependencies:
@@ -1074,66 +1074,66 @@ packages:
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
     engines: {node: '>= 20.19.0'}
 
-  '@node-usb/usb-darwin-arm64@3.2.1':
-    resolution: {integrity: sha512-t4IzR3en2dRLaY7aFrzmTBywtsQkVOEiLvNAoqMVag7JrsRu9iYPKYwBnudQ7vDvuPnhMxv6r4PqJD6EBC4sEA==}
+  '@node-usb/usb-darwin-arm64@3.3.1':
+    resolution: {integrity: sha512-yq6emB/fECCLf6KA35IN3QHSooB/LeH/opciOcvjWb25h0dG04v+r7Hvb5LNtggn55WadjsdKmosAuP8nwM3XQ==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@node-usb/usb-darwin-x64@3.2.1':
-    resolution: {integrity: sha512-rgDmI5d7BeEs3tAv5XppJ8wi7Ft4afqVL06MIPKOsZHtR38NQhwWIzr3rXkkh2I6e05wuuPRQ3ApeGcbQQxSHA==}
+  '@node-usb/usb-darwin-x64@3.3.1':
+    resolution: {integrity: sha512-DaFuz0QjcBzu7qwH1aJMAHmms78iCCGWP1uwbBxJQhC49Tx5RsTxmFLLM1bNUmrkJSgbl1PxfnRjRpjkzllLHQ==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@node-usb/usb-linux-arm-gnueabihf@3.2.1':
-    resolution: {integrity: sha512-EMp0j3089f0TPV5pRCE7fNey9678fJ7ep7SsRBq6JQ8dU+Ow2x1cH2H3GMiXf9ibbyygCtxDy10PbllizJGZEw==}
+  '@node-usb/usb-linux-arm-gnueabihf@3.3.1':
+    resolution: {integrity: sha512-91zRBIBFgmp+7QLf/rz+0wyk3jEhgpB4cxAkuRea6dXn/CKGhWM8tfRQl2tqEW7GA/TR3cKIH4D7CFL8ZWMawg==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [arm]
     os: [linux]
 
-  '@node-usb/usb-linux-arm64-gnu@3.2.1':
-    resolution: {integrity: sha512-Va2Pu+CAfnLFI1RzfABPZHKAAkOnvrZ2jjWSabG3RgIAONOAWA7m/t0xBHnGsb+6l8UD7IcGAHt6UNN9WPNz+g==}
+  '@node-usb/usb-linux-arm64-gnu@3.3.1':
+    resolution: {integrity: sha512-F4UlioWQQzuFzJxax08c9uIBbc/OO9bY2ozYYpf5LO87cwb81II9DhodHNvmPZBOLlAgRicx5Et8wdy5ZbQcbQ==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@node-usb/usb-linux-arm64-musl@3.2.1':
-    resolution: {integrity: sha512-UrjSpuWSWUL3Bsew/PC9JmyNkNzdW+odMhPLHcGsxRaZ2HiXEK5o3Xax+5X9Tz/V58MqaB3uIJ3/hUr0PkH8WQ==}
+  '@node-usb/usb-linux-arm64-musl@3.3.1':
+    resolution: {integrity: sha512-3WCCbcukVE2d3+GUyr+c311CcIJ6mfLNp42hDgxypMkZU5+YRZMO9MhrJX/1egc1Mc8AX3pyhAl8o1CoWr8e6A==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@node-usb/usb-linux-x64-gnu@3.2.1':
-    resolution: {integrity: sha512-9q4UxzAIwSXCVr/r8Uy6YEMeHh0HymNBs8OEYz/e21bVSYJO01Q79ItZPbXIc3tOApEJ0sUutnZmGgfO03lpyA==}
+  '@node-usb/usb-linux-x64-gnu@3.3.1':
+    resolution: {integrity: sha512-UfLE8eu3D9f2JH29lSIB940S+MpLYJKQNizxXRnkDXTA/xFaO2RzO6s7kqDoTrw7y2dr9uRpEzzb3AKkO9mOQg==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@node-usb/usb-linux-x64-musl@3.2.1':
-    resolution: {integrity: sha512-mMKMRV3+eIBku+JzcWR+LSSWnB3rCvE3ZJQ03K+1ClKL4RlseFy645g6EsubN/5Dfs6pEBT/b7vt+2XODnsuEw==}
+  '@node-usb/usb-linux-x64-musl@3.3.1':
+    resolution: {integrity: sha512-SFf9F0rikvJxvxENT55UEsTuJPwceeURULxbSfNwYmRbzxAg3CzntuJ75VCZhRR4aDmSfxn0SPFPW7eNDdv6IA==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@node-usb/usb-win32-arm64-msvc@3.2.1':
-    resolution: {integrity: sha512-SBUxcBglxL6sMFc+5UnWaBx8YMdQ1/Tg/PCePwT4c+NSiP+Ee1Ze8cvCPkW5tR5tjLdHc46Si6suweFi5AX+yA==}
+  '@node-usb/usb-win32-arm64-msvc@3.3.1':
+    resolution: {integrity: sha512-qJOIHIV3OMUZC8FZ6MZzrEPGuQJtN/glcjKrJ1RjPDQx1u70/jlge6jb4XDv52MAYwtlzaDeQPmXqNYaPoMyGQ==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@node-usb/usb-win32-ia32-msvc@3.2.1':
-    resolution: {integrity: sha512-9yjDIzw0fVTA2MNtd8O8wkBB6aS7ePLRH/kRSCbht+uxGrTnD+X/ZyfjpCibTn6BqK/NSdo6SGqRlYEu5PF6rA==}
+  '@node-usb/usb-win32-ia32-msvc@3.3.1':
+    resolution: {integrity: sha512-pE0yVmBw0g+HfBGkfhNI2EcdVav0OoeWJIW4HVFlvNyY/5QJmLbeJFGHaeYZQiFXsmZZtWdcaoo/yrOvT8C5hg==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [ia32]
     os: [win32]
 
-  '@node-usb/usb-win32-x64-msvc@3.2.1':
-    resolution: {integrity: sha512-yOh9d9ystwKqnkX1feOa+jPu4OxmGLKHoSLoU5iD/ifNLXsQemKiWPchhBguTloXLKHZ6HiGRhgAoR6FGTc7OQ==}
+  '@node-usb/usb-win32-x64-msvc@3.3.1':
+    resolution: {integrity: sha512-sTOsmjOG1bnRhNatWFoEuVBY32NReF5WxmeAZTVE8i5YWmU5r+Kkjvg2tAZvEarDHiJA9/jEZf3NHZcNKl3hJw==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
     cpu: [x64]
     os: [win32]
@@ -3097,8 +3097,8 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
-  usb@3.2.1:
-    resolution: {integrity: sha512-A/H2ImRjhEYz3V3EpidTkpdQnVW2iBH1GNaAZjF01O2Upz3aGbI+1cV0el49sF7931xOU4hB6fcNO6/YN+/POg==}
+  usb@3.3.1:
+    resolution: {integrity: sha512-iNPU3dYXOzage4WSKbcrwvcygIm+H6m2JeJvK3Dh6i8CXXGj6STRykofqL4sQTbB6aiZmzXfM/yseIALZNQr0w==}
     engines: {node: '>= 12.22.0 < 13 || >= 14.17.0 < 15 || >= 15.12.0 < 16 || >= 16.0.0'}
 
   utf8-byte-length@1.0.5:
@@ -4002,34 +4002,34 @@ snapshots:
 
   '@noble/hashes@2.4.0': {}
 
-  '@node-usb/usb-darwin-arm64@3.2.1':
+  '@node-usb/usb-darwin-arm64@3.3.1':
     optional: true
 
-  '@node-usb/usb-darwin-x64@3.2.1':
+  '@node-usb/usb-darwin-x64@3.3.1':
     optional: true
 
-  '@node-usb/usb-linux-arm-gnueabihf@3.2.1':
+  '@node-usb/usb-linux-arm-gnueabihf@3.3.1':
     optional: true
 
-  '@node-usb/usb-linux-arm64-gnu@3.2.1':
+  '@node-usb/usb-linux-arm64-gnu@3.3.1':
     optional: true
 
-  '@node-usb/usb-linux-arm64-musl@3.2.1':
+  '@node-usb/usb-linux-arm64-musl@3.3.1':
     optional: true
 
-  '@node-usb/usb-linux-x64-gnu@3.2.1':
+  '@node-usb/usb-linux-x64-gnu@3.3.1':
     optional: true
 
-  '@node-usb/usb-linux-x64-musl@3.2.1':
+  '@node-usb/usb-linux-x64-musl@3.3.1':
     optional: true
 
-  '@node-usb/usb-win32-arm64-msvc@3.2.1':
+  '@node-usb/usb-win32-arm64-msvc@3.3.1':
     optional: true
 
-  '@node-usb/usb-win32-ia32-msvc@3.2.1':
+  '@node-usb/usb-win32-ia32-msvc@3.3.1':
     optional: true
 
-  '@node-usb/usb-win32-x64-msvc@3.2.1':
+  '@node-usb/usb-win32-x64-msvc@3.3.1':
     optional: true
 
   '@opentelemetry/api@1.10.0': {}
@@ -5966,20 +5966,20 @@ snapshots:
       escalade: 3.2.0
       picocolors: 1.1.1
 
-  usb@3.2.1:
+  usb@3.3.1:
     dependencies:
       '@types/w3c-web-usb': 1.0.14
     optionalDependencies:
-      '@node-usb/usb-darwin-arm64': 3.2.1
-      '@node-usb/usb-darwin-x64': 3.2.1
-      '@node-usb/usb-linux-arm-gnueabihf': 3.2.1
-      '@node-usb/usb-linux-arm64-gnu': 3.2.1
-      '@node-usb/usb-linux-arm64-musl': 3.2.1
-      '@node-usb/usb-linux-x64-gnu': 3.2.1
-      '@node-usb/usb-linux-x64-musl': 3.2.1
-      '@node-usb/usb-win32-arm64-msvc': 3.2.1
-      '@node-usb/usb-win32-ia32-msvc': 3.2.1
-      '@node-usb/usb-win32-x64-msvc': 3.2.1
+      '@node-usb/usb-darwin-arm64': 3.3.1
+      '@node-usb/usb-darwin-x64': 3.3.1
+      '@node-usb/usb-linux-arm-gnueabihf': 3.3.1
+      '@node-usb/usb-linux-arm64-gnu': 3.3.1
+      '@node-usb/usb-linux-arm64-musl': 3.3.1
+      '@node-usb/usb-linux-x64-gnu': 3.3.1
+      '@node-usb/usb-linux-x64-musl': 3.3.1
+      '@node-usb/usb-win32-arm64-msvc': 3.3.1
+      '@node-usb/usb-win32-ia32-msvc': 3.3.1
+      '@node-usb/usb-win32-x64-msvc': 3.3.1
 
   utf8-byte-length@1.0.5: {}
 

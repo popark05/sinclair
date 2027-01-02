@@ -11,6 +11,6 @@
   },
   "dependencies": {
     "@sinclair/protocol": "workspace:*",
-    "usb": "^3.2.1"
+    "usb": "^3.3.1"
   }
 }
