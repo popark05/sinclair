@@ -6,6 +6,7 @@ export { createAndroidBackend, parseScreenState, HELPER_VERSION, type AndroidBac
 export { Dadb, type DadbOptions, type DadbListOptions } from './adb/dadb.ts';
 export { publishDeviceRpc, readDeviceRpc, unpublishDeviceRpc, defaultDiscoveryFile, type DeviceRpcDiscovery } from './discovery.ts';
 export { createIosBackend, noLauncher, type IosRunnerLauncher, type IosBackendOptions } from './ios/ios-backend.ts';
+export { iosScreenBinary } from './ios/ios-screen.ts';
 export { xcodebuildLauncher, xcodebuildArgs, killLiveRunners } from './ios/xcodebuild-launcher.ts';
 export { createUsbmuxClient, readLockdownValues, forwardPort, type UsbmuxClient, type UsbmuxDevice } from './ios/usbmux.ts';
 export { IosRunnerClient, IOS_RUNNER_PORT } from './ios/runner-client.ts';

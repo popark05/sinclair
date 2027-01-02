@@ -23,7 +23,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchNode, NODE_VERSION, buildConsole, PLAYWRIGHT_CORE_DIR } from './dist.mjs';
+import { fetchNode, NODE_VERSION, buildConsole, buildIosScreen, PLAYWRIGHT_CORE_DIR } from './dist.mjs';
 import { buildBundles } from './build-bundles.mjs';
 import { ensureUsbPackage, USB_PACKAGE_DIR, USB_PLATFORM_PACKAGES } from './fetch-usb-binaries.mjs';
 import { buildStudioWorker } from './build-studio-worker.mjs';
@@ -44,12 +44,6 @@ export const RELEASE_MANIFEST = 'latest-mac.json';
 /** control-plane studio-releases.ts 의 ReleaseManifest(같은 모양 — 그쪽 parseReleaseManifest 가 검사한다) */
 export function releaseManifest({ version, zips, releasedAt = new Date().toISOString() }) {
   return { product: STUDIO_PRODUCT, version, releasedAt, files: zips.map(({ arch, path: p }) => { const buf = readFileSync(p); return { arch, name: path.basename(p), sha256: sha256(buf), size: buf.length }; }) };
-}
-
-/** iPhone 실시간 화면 도구(packages/device-layer/ios-screen/build.sh) — 아키텍처별로 outDir/sinclair-ios-screen */
-function buildIosScreen(arch, outDir) {
-  const r = spawnSync('bash', [path.join(root, 'packages/device-layer/ios-screen/build.sh'), '--arch', arch, '--out', outDir], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`sinclair-ios-screen 빌드 실패(${arch}): ${r.stderr}`);
 }
 
 /** electron-vite 빌드(out/) */

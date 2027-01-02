@@ -1,13 +1,15 @@
 // 엔진 팩토리: fake(로그인 시나리오), mobile(디바이스 레이어 Android 백엔드 위 engine-mobile) 또는 web(Chromium, web-node.ts). 엔진 수명은 run 하나,
 // 백엔드 수명은 그것을 연 쪽이 정한다(`run` 은 run 하나, 데몬은 데몬 수명 동안 openAndroidNode 로 하나를 연다).
+import { existsSync } from 'node:fs';
 import type { Engine, NodeDevice } from '@sinclair/protocol';
 // testing/index 는 vitest 계약 스위트를 끌어오므로(vitest 밖에서 import 불가) 파일 단위 export 를 쓴다
 import { FakeEngine } from '@sinclair/protocol/testing/fake-engine';
 import { HOME_SCREEN, LOGIN_SCREEN } from '@sinclair/protocol/testing/login-scenario';
-import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, devicectlCrashes, devicectlLocked, iosLauncherFromEnv, iosSimulatorsFromEnv, REBUILD_HINT, routeBackends, serveHttp, type DeviceBackend, type ScreenState } from '@sinclair/device-layer';
+import { createAndroidBackend, createDeviceServer, createIosBackend, devicectlApps, devicectlCrashes, devicectlLocked, iosLauncherFromEnv, iosScreenBinary, iosSimulatorsFromEnv, REBUILD_HINT, routeBackends, serveHttp, type DeviceBackend, type ScreenState } from '@sinclair/device-layer';
 import { createMobileEngine, rpcOverDispatcher } from '@sinclair/engine-mobile';
 import type { RunArgs } from './args.ts';
 import { resolveHelperApk } from './helper-apk.ts';
+import { resourcesDir } from './resources.ts';
 import { createUnlocker } from './unlock.ts';
 import { webEngineHandle } from './web-node.ts';
 // 기기 준비(깨우기)·정리(앱 종료, 홈) 시퀀스는 packages/runner/test/runner.device.test.ts 와 같다. device-layer 에 prepare/cleanup 헬퍼로 올리는 것은 05(헬퍼 APK) 에서.
@@ -219,6 +221,9 @@ export async function openAndroidNode(args: Pick<RunArgs, 'helperApk' | 'helperC
   return node;
 }
 
+/** iPhone 실시간 화면 도구: SINCLAIR_IOS_SCREEN, 다음 설치본의 자산 폴더(런처가 환경변수를 주지 않아도 번들 옆 resources/), 다음 리포 빌드 */
+export const iosScreenTool = (env: NodeJS.ProcessEnv = process.env): string => iosScreenBinary({ ...env, SINCLAIR_RESOURCES_DIR: resourcesDir() });
+
 function openIos(log: (line: string) => void, args: Pick<RunArgs, 'iosSimulators' | 'device'>): DeviceBackend & { close(): Promise<void> } {
   const { launcher, xctestrun, expiresAt } = iosLauncherFromEnv(process.env, { log });
   if (xctestrun) {
@@ -227,10 +232,12 @@ function openIos(log: (line: string) => void, args: Pick<RunArgs, 'iosSimulators
     log(`iOS 러너 빌드: ${xctestrun}${expiresAt ? ` (서명 만료 ${expiresAt.toISOString().slice(0, 16).replace('T', ' ')}Z, ${left! > 0 ? `${left!.toFixed(1)}일 남음` : '만료됨'})` : ''}`);
     if (left !== undefined && left < 1) log(`경고: iOS 러너 서명이 ${left > 0 ? '하루 안에 만료됨' : '만료됨'} — ${REBUILD_HINT}`);
   }
+  const screenBinary = iosScreenTool();
+  log(existsSync(screenBinary) ? `iPhone 실시간 화면 도구: ${screenBinary}` : `경고: iPhone 실시간 화면 도구가 없음(${screenBinary}) — iPhone 은 화면 사진으로만 보인다`);
   const apps = devicectlApps();
   // 시뮬레이터는 켰을 때만, 또는 --device 로 직접 고른 것만: 실기기로 확인할 Run 을 시뮬레이터가 받지 않게
   const simulators = args.iosSimulators === 'on' ? iosSimulatorsFromEnv(process.env, { log }) : args.device ? iosSimulatorsFromEnv(process.env, { log, only: args.device }) : undefined;
-  return createIosBackend({ launcher, ...(simulators ? { simulators } : {}), appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked(), crashes: devicectlCrashes(), onStep: (udid, text) => log(`iOS 러너(…${udid.slice(-4)}): ${text}`) });
+  return createIosBackend({ launcher, screenBinary, ...(simulators ? { simulators } : {}), appInstalled: apps.installed, installedApps: apps.list, locked: devicectlLocked(), crashes: devicectlCrashes(), onStep: (udid, text) => log(`iOS 러너(…${udid.slice(-4)}): ${text}`) });
 }
 
 /**

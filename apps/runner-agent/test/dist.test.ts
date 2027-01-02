@@ -9,6 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fetchNode, assembleDistributable, NODE_VERSION, TARGETS } from '../../../scripts/dist.mjs';
 import { helperApkFileName } from '../src/index.ts';
+import { iosScreenTool } from '../src/engines.ts';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 const HELPER_APK = path.join(repo, 'packages/device-layer/android-helper/app/build/outputs/apk/debug/app-debug.apk');
@@ -133,6 +134,9 @@ describe.skipIf(!canRun)('호스트 배포본 (동봉 Node 대신 현재 Node �
     const apk = fs.readdirSync(path.join(install, 'resources', 'helper')).sort();
     expect(apk).toEqual([helperApkFileName(), `${helperApkFileName()}.sha256`]); // 에이전트가 찾는 이름과 같다(단일 출처)
     expect(fs.existsSync(path.join(install, 'node', 'LICENSE'))).toBe(true);
+    // iPhone 실시간 화면 도구(mac 만): zip 을 거쳐도 실행할 수 있다
+    const tool = path.join(install, 'resources', 'ios-screen', 'sinclair-ios-screen');
+    if (process.platform === 'darwin') fs.accessSync(tool, fs.constants.X_OK); else expect(fs.existsSync(tool)).toBe(false);
     // Console(웹 대시보드) 정적 파일이 들어 있다
     expect(fs.readFileSync(path.join(install, 'resources', 'console', 'index.html'), 'utf8')).toMatch(/\/console\/assets\/[^"]+\.js/);
     const sum = fs.readFileSync(path.join(install, 'resources', 'helper', apk[1]!), 'utf8').slice(0, 64);
@@ -194,6 +198,35 @@ describe.skipIf(!canRun)('호스트 배포본 (동봉 Node 대신 현재 Node �
     expect(mobile.output()).toMatch(/기기 NO-SUCH-DEVICE 가 목록에 없음|꽂힌 Android 기기가 없음/); // usb 모듈이 로드돼 목록 조회까지 갔다
     await cp.stop();
   }, 120_000); // USB 열거 + 승인 대기 상한(기기 지정이라 목록 재시도 3초) 여유
+});
+
+// 데몬이 기기를 쥐면 iPhone 실시간 화면도 데몬이 낸다. 도구가 Studio 설치본에만 있어 CLI 설치본에서는 늘 사진이었다(맥, 2027-01-02)
+describe('mac 타깃의 iPhone 실시간 화면 도구(도구는 가짜로 대체 — 진짜는 macOS 의 swiftc 로만 만든다)', () => {
+  const assemble = async (out: string, iosScreen: (arch: string, dir: string) => void) => {
+    const file = (name: string, text: string) => { const p = path.join(out, name); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
+    return assembleDistributable({ target: 'mac-x64', outDir: out, version: '0.0.0-test', nodeBinary: file('fake/node', ''), nodeLicense: file('fake/LICENSE', ''), helperApk: file('fake/helper.apk', 'apk'), consoleDir: path.dirname(file('fake/console/index.html', '')), bundlesDir: path.dirname(file('fake/dist/runner-agent.mjs', '')), zip: false, log: () => {}, iosScreen });
+  };
+  it('타깃의 아키텍처로 만들어 resources/ios-screen 에 넣고 README 에 카메라 권한을 적는다', async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-dist-ios-'));
+    try {
+      const built: string[] = [];
+      const r = await assemble(out, (arch, dir) => { built.push(arch); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'sinclair-ios-screen'), '', { mode: 0o755 }); });
+      expect(built).toEqual(['x64']);
+      expect(r.files).toContain('resources/ios-screen/sinclair-ios-screen');
+      // 에이전트가 찾는 자리와 같다
+      const saved = process.env.SINCLAIR_RESOURCES_DIR;
+      process.env.SINCLAIR_RESOURCES_DIR = path.join(r.stageDir, 'resources');
+      try { expect(iosScreenTool({})).toBe(path.join(r.stageDir, 'resources', 'ios-screen', 'sinclair-ios-screen')); expect(iosScreenTool({ SINCLAIR_IOS_SCREEN: '/mine' })).toBe('/mine'); }
+      finally { if (saved === undefined) delete process.env.SINCLAIR_RESOURCES_DIR; else process.env.SINCLAIR_RESOURCES_DIR = saved; }
+      const readme = fs.readFileSync(path.join(r.stageDir, 'README.md'), 'utf8');
+      for (const t of ['## iPhone 실시간 화면', '카메라 권한']) expect(readme).toContain(t);
+    } finally { fs.rmSync(out, { recursive: true, force: true }); }
+  }, 60_000); // npm pack 으로 mac 플랫폼 패키지를 처음 받을 수 있다
+  it('도구를 만들지 못하면 조용히 빼지 않고 실패한다', async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'sinclair-dist-ios-'));
+    try { await expect(assemble(out, () => { throw new Error('swiftc 없음'); })).rejects.toThrow('swiftc 없음'); }
+    finally { fs.rmSync(out, { recursive: true, force: true }); }
+  }, 60_000);
 });
 
 describe('조립 실패 경로', () => {

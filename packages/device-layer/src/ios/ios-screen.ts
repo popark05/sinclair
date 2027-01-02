@@ -11,7 +11,7 @@ import type { DeviceStream, DeviceStreamOptions } from '../backend.ts';
 export const IOS_SCREEN_BUILD_HINT = 'packages/device-layer/ios-screen/build.sh 로 빌드하거나 SINCLAIR_IOS_SCREEN 에 경로를 준다(macOS 전용)';
 
 /**
- * 도구 위치: SINCLAIR_IOS_SCREEN(Studio 설치본의 작업 프로세스), 다음 설치본 자산 SINCLAIR_RESOURCES_DIR/ios-screen(Studio 안 CLI 데몬 — 있을 때만),
+ * 도구 위치: SINCLAIR_IOS_SCREEN(Studio 설치본의 작업 프로세스), 다음 설치본 자산 SINCLAIR_RESOURCES_DIR/ios-screen(데몬 — 있을 때만. 환경변수가 없어도 runner-agent 가 자기 자산 폴더를 넣어 부른다),
  * 없으면 리포 빌드 산출물(번들에서는 존재하지 않는 경로가 되어 빌드 안내 오류로 끝난다)
  */
 export function iosScreenBinary(env: NodeJS.ProcessEnv): string {

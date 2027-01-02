@@ -8,6 +8,7 @@
  *   node_modules/usb, node_modules/@node-usb/usb-<platform>      네이티브 USB(번들에서 external)
  *   node_modules/playwright-core                               웹 엔진의 브라우저 제어(번들에서 external, 의존성 없음)
  *   resources/helper/sinclair-helper-<V>.apk(+.sha256)          헬퍼 APK(리포 빌드에서 복사, 없으면 실패)
+ *   resources/ios-screen/sinclair-ios-screen                     iPhone 실시간 화면 도구(mac 타깃만: Swift, 아키텍처별 빌드·ad-hoc 서명) — 에이전트가 여기서 찾는다
  *   resources/console/                                           Console(웹 대시보드) 정적 빌드 — control-plane 이 /console 에서 서빙
  *   VERSION, README.md
  *
@@ -36,8 +37,8 @@ export const NODE_VERSION = '24.13.0';
 export const NODE_DIST_BASE = 'https://nodejs.org/dist';
 /** 타깃 → Node 배포 파일 접미사와 압축 형식 */
 export const TARGETS = {
-  'mac-arm64': { node: 'darwin-arm64', archive: 'tar.gz', exe: 'node', win: false },
-  'mac-x64': { node: 'darwin-x64', archive: 'tar.gz', exe: 'node', win: false },
+  'mac-arm64': { node: 'darwin-arm64', archive: 'tar.gz', exe: 'node', win: false, iosScreen: 'arm64' },
+  'mac-x64': { node: 'darwin-x64', archive: 'tar.gz', exe: 'node', win: false, iosScreen: 'x64' },
   'win-x64': { node: 'win-x64', archive: 'zip', exe: 'node.exe', win: true },
   'win-arm64': { node: 'win-arm64', archive: 'zip', exe: 'node.exe', win: true },
 };
@@ -114,6 +115,16 @@ function windowsNotes() {
 `;
 }
 
+function iosScreenNotes() {
+  return `
+## iPhone 실시간 화면
+케이블로 연결한 iPhone 의 화면을 macOS 의 화면 캡처로 받는다(macOS 14 이상). macOS 는 이것을 카메라로 다뤄, **데몬을 띄운 앱**(보통 터미널)에 카메라 권한이 있어야 한다.
+- Studio 에서 iPhone 을 고를 때 권한 창이 뜨면 '허용' 을 누른다. 어느 앱의 권한이 필요한지는 Studio 기기 패널의 "실시간 화면 대신 사진으로…" 말풍선에 나온다.
+- 창이 뜨지 않거나 거부했으면 시스템 설정 > 개인정보 보호 및 보안 > 카메라에서 그 앱을 켠 뒤 데몬을 다시 켠다. 그 목록에 없으면 데몬을 터미널 앱에서 직접 켠다(ssh·launchd·다른 도구가 켠 데몬은 권한 창을 띄우지 못할 수 있다).
+- 권한이 없어도 화면 사진과 조작은 된다. 실시간 화면만 나오지 않는다.
+`;
+}
+
 function readme(version, target, sizeMb) {
   return `# Sinclair ${version} (${target})
 
@@ -130,7 +141,7 @@ function readme(version, target, sizeMb) {
 - 도움말: 각 명령에 \`--help\`
 
 ## 구성
-bin/(런처) · node/(Node ${NODE_VERSION} + LICENSE) · dist/(앱 번들) · node_modules/(USB 네이티브 모듈·playwright-core) · resources/helper/(Android 헬퍼 APK ${HELPER_APK_VERSION} + sha256) · VERSION
+bin/(런처) · node/(Node ${NODE_VERSION} + LICENSE) · dist/(앱 번들) · node_modules/(USB 네이티브 모듈·playwright-core) · resources/helper/(Android 헬퍼 APK ${HELPER_APK_VERSION} + sha256)${TARGETS[target].iosScreen ? ' · resources/ios-screen/(iPhone 실시간 화면 도구)' : ''} · VERSION
 
 ## 설치
 zip 을 원하는 곳에 푼다(예: \`/opt/sinclair/<version>\`, \`C:\\sinclair\\<version>\`). 설치 디렉터리에는 아무것도 쓰지 않으므로 읽기 전용이어도 된다.
@@ -160,13 +171,19 @@ zip 을 원하는 곳에 푼다(예: \`/opt/sinclair/<version>\`, \`C:\\sinclair
 
 ## Android 기기
 USB 디버깅을 켜고 처음 연결 시 기기에서 "USB 디버깅 허용" 을 승인한다. adb 서버가 떠 있으면 USB 인터페이스를 점유하므로 \`adb kill-server\` 를 먼저 한다. 헬퍼 APK 설치·접근성 활성화는 에이전트가 자동으로 한다(Samsung Secure Folder 기기 포함).
-${TARGETS[target].win ? windowsNotes() : ''}`;
+${TARGETS[target].win ? windowsNotes() : ''}${TARGETS[target].iosScreen ? iosScreenNotes() : ''}`;
 }
 
 /**
  * 타깃 하나의 배포본을 조립한다. 돌려주는 값: { stageDir, zipPath? , files }
  * nodeBinary 를 주면 다운로드 없이 그 실행 파일을 쓴다(호스트 타깃 테스트). license 는 있으면 함께.
  */
+/** iPhone 실시간 화면 도구(packages/device-layer/ios-screen/build.sh) — 아키텍처별로 outDir/sinclair-ios-screen. Swift 라 macOS 에서만 된다 */
+export function buildIosScreen(arch, outDir) {
+  const r = spawnSync('bash', [path.join(root, 'packages/device-layer/ios-screen/build.sh'), '--arch', arch, '--out', outDir], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`sinclair-ios-screen 빌드 실패(${arch}) — mac 타깃은 macOS 와 Xcode 명령줄 도구(swiftc)가 있어야 만든다: ${r.error?.message ?? r.stderr}`);
+}
+
 /** Console(웹 대시보드) 정적 빌드. 한 번 만들어 여러 타깃이 같이 쓴다(플랫폼과 무관한 파일) */
 export function buildConsole(log = console.log) {
   const r = spawnSync('pnpm', ['--filter', '@sinclair/console', 'build'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });
@@ -178,7 +195,7 @@ export function buildConsole(log = console.log) {
   return dir;
 }
 
-export async function assembleDistributable({ target, outDir = path.join(root, 'release'), version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version, nodeBinary, nodeLicense, zip = true, log = console.log, bundlesDir, nodeFetchOptions = {}, helperApk = HELPER_REPO_BUILD, consoleDir }) {
+export async function assembleDistributable({ target, outDir = path.join(root, 'release'), version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version, nodeBinary, nodeLicense, zip = true, log = console.log, bundlesDir, nodeFetchOptions = {}, helperApk = HELPER_REPO_BUILD, consoleDir, iosScreen = buildIosScreen }) {
   const spec = TARGETS[target];
   if (!spec) throw new Error(`알 수 없는 대상: ${target} (${Object.keys(TARGETS).join(', ')})`);
   if (!helperApk || !existsSync(helperApk)) throw new Error(`헬퍼 APK 가 없음: ${helperApk ?? '(경로 없음)'}\n  packages/device-layer/android-helper 의 README 대로 ./gradlew assembleDebug 로 빌드한 뒤 다시 실행`);
@@ -227,6 +244,9 @@ export async function assembleDistributable({ target, outDir = path.join(root, '
 
   // 4-1) Console 정적 파일: control-plane 이 --console-dir 없이도 resources/console 을 /console 에서 서빙한다
   cpSync(consoleDir ?? buildConsole(log), path.join(stage, 'resources', 'console'), { recursive: true });
+
+  // 4-2) iPhone 실시간 화면 도구: 못 만들면 조립이 실패한다. 조용히 빠지면 받은 사람이 iPhone 을 꽂고서야 안다(맥, 2027-01-02)
+  if (spec.iosScreen) { iosScreen(spec.iosScreen, path.join(stage, 'resources', 'ios-screen')); log(`[ios-screen] ${target} swiftc`); }
 
   // 5) 런처·메타
   for (const app of ['control-plane', 'runner-agent']) {
