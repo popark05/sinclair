@@ -5,11 +5,12 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { APP_NOTES_DIR, createAppNotes } from '@sinclair/agent';
-import { traceFileOfKey, type Engine, type RunEvent, type ScreenRecheck, type SemanticNode } from '@sinclair/protocol';
+import type { RecheckedTest } from '@sinclair/explorer';
+import { traceFileOfKey, type Engine, type RunEvent, type SemanticNode, type StepRecorded } from '@sinclair/protocol';
 import { collectTests, createHttpCacheStore, runTests, DebugStop, type RunOptions, type TestResult } from '@sinclair/runner';
 import { resolveInside } from '../main/test-files.ts';
 import type { SessionAgent } from './sessions.ts';
-import type { TestRunEvent } from '../shared/studio-ipc.ts';
+import type { TestRunEvent, TestRunResultView } from '../shared/studio-ipc.ts';
 
 export type { TestRunEvent } from '../shared/studio-ipc.ts';
 
@@ -19,14 +20,16 @@ export interface TestRunDeps {
   agent(): Promise<SessionAgent>;
   emit(runId: string, ev: TestRunEvent): void;
 }
-export interface TestRunStart { deviceId: string; testsDir: string; /** 여럿이면 그 순서로 */ file: string | readonly string[]; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean; /** 끝난 테스트마다 화면의 판정(변경 영향). 마지막으로 남긴 화면을 준다 */ recheck?: (test: TestResult, last: LastScreen | undefined) => ScreenRecheck | undefined }
+export interface TestRunStart { deviceId: string; testsDir: string; /** 여럿이면 그 순서로 */ file: string | readonly string[]; only?: string[]; traceDir: string; controlPlane?: string; /** 스텝마다 앞에서 멈춤 */ stepMode?: boolean; /** 실패 직후 멈춤 */ pauseOnFailure?: boolean; /** 끝난 테스트마다 화면의 판정(변경 영향). 마지막으로 남긴 화면을 준다 */ recheck?: (test: FinishedTest, last: LastScreen | undefined) => RecheckedTest | undefined }
+/** 끝난 시도에서 판정에 쓰는 것. 실행이 끝나기를 기다리지 않고 러너 이벤트에서 모은다 */
+export type FinishedTest = Pick<TestResult, 'name' | 'result' | 'errorCode' | 'appCrash' | 'steps' | 'artifacts'>;
 /** 시도가 마지막으로 남긴 화면. app 은 실패한 자리에서 앞에 있던 앱 */
 export interface LastScreen { root: SemanticNode; app?: string }
 
 /** 화면으로 보내는 오류 글자 상한(러너 트레이스와 같은 값) */
 const ERROR_MAX = 2000;
 
-async function lastScreen(runDir: string, t: TestResult): Promise<LastScreen | undefined> {
+async function lastScreen(runDir: string, t: FinishedTest): Promise<LastScreen | undefined> {
   const at = t.artifacts.flatMap((a) => (a.kind === 'trace' && a.key.endsWith('.tree.json') ? [traceFileOfKey(a.key)!] : [])).at(-1);
   // 마지막 스텝의 화면을 못 남겼으면 그 앞의 것으로 판정하지 않는다
   if (!at || at.file !== `${String(t.steps.length - 1).padStart(3, '0')}.tree.json`) return undefined;
@@ -63,6 +66,26 @@ export function createTestRunManager(deps: TestRunDeps) {
       const runId = randomUUID();
       const state: RunState = { stop: false, ac: new AbortController(), stepMode: input.stepMode === true };
       runs.set(runId, state);
+      const runDir = path.join(input.traceDir, runId);
+      // 판정은 시도가 끝날 때마다: 도는 동안에도 실패를 열어 볼 수 있다. 다시 시도하면 마지막 시도의 것이 남는다
+      const attempts = new Map<string, FinishedTest>();
+      const judged = new Map<string, Promise<Pick<TestRunResultView, 'recheck' | 'scenes'>>>();
+      const judge = async (attemptId: string, t: FinishedTest): Promise<Pick<TestRunResultView, 'recheck' | 'scenes'>> => {
+        let view: Pick<TestRunResultView, 'recheck' | 'scenes'> = {};
+        try {
+          const { recheck, scenes } = input.recheck!(t, await lastScreen(runDir, t)) ?? {};
+          view = { ...(recheck ? { recheck } : {}), ...(scenes ? { scenes: { ...scenes, attemptId } } : {}) };
+        } catch { /* 판정을 못 해도 결과는 그대로 알린다 */ }
+        if (view.recheck || view.scenes) deps.emit(runId, { type: 'judged', name: t.name, attemptId, ...view });
+        return view;
+      };
+      const collect = (e: RunEvent): void => {
+        if (e.type === 'attempt.started') attempts.set(e.attemptId, { name: e.testId, result: 'skipped', steps: [], artifacts: [] });
+        const t = 'attemptId' in e ? attempts.get(e.attemptId) : undefined;
+        if (!t) return;
+        if (e.type === 'step.recorded') (t.steps as StepRecorded[]).push(e);
+        if (e.type === 'attempt.finished') judged.set(t.name, judge(e.attemptId, { ...t, result: e.result, artifacts: e.artifacts, ...(e.errorCode ? { errorCode: e.errorCode } : {}), ...(e.appCrash ? { appCrash: e.appCrash } : {}) }));
+      };
       const options: RunOptions = {
         engine, runId, deviceId: input.deviceId,
         ...(input.only?.length ? { only: input.only } : {}),
@@ -71,7 +94,7 @@ export function createTestRunManager(deps: TestRunDeps) {
         ...(input.controlPlane ? { cache: { store: createHttpCacheStore(input.controlPlane) } } : {}),
         trace: { dir: input.traceDir, mode: 'on' },
         signal: state.ac.signal,
-        reporter: { onEvent: (event: RunEvent) => { deps.emit(runId, { type: 'event', event }); } },
+        reporter: { onEvent: (event: RunEvent) => { deps.emit(runId, { type: 'event', event }); if (input.recheck) collect(event); } },
         debug: {
           beforeStep: async (st) => {
             if (state.stop) throw new DebugStop('Studio 에서 중지');
@@ -84,15 +107,10 @@ export function createTestRunManager(deps: TestRunDeps) {
         },
       };
       void runTests(files, options).then(async (report) => {
-        const runDir = path.join(input.traceDir, runId);
-        // 판정을 못 해도 결과는 그대로 알린다
-        const judge = async (t: TestResult): Promise<{ recheck?: ScreenRecheck }> => {
-          try { const recheck = input.recheck?.(t, await lastScreen(runDir, t)); return recheck ? { recheck } : {}; } catch { return {}; }
-        };
-        const judged = input.recheck ? await Promise.all(report.tests.map(judge)) : [];
+        const views = await Promise.all(report.tests.map((t) => judged.get(t.name)));
         deps.emit(runId, {
           type: 'done', cancelled: report.cancelled !== undefined, summary: report.summary, traceDir: runDir,
-          tests: report.tests.map((t, i) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.line !== undefined ? { line: t.line } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}), ...judged[i] })),
+          tests: report.tests.map((t, i) => ({ name: t.name, result: t.result, attempts: t.attempts, durationMs: t.durationMs, ...(t.errorCode ? { errorCode: t.errorCode } : {}), ...(t.line !== undefined ? { line: t.line } : {}), ...(t.error ? { error: t.error.slice(0, ERROR_MAX) } : {}), ...views[i] })),
           ...(report.warnings?.length ? { warnings: report.warnings } : {}),
         });
       }, (err: unknown) => { deps.emit(runId, { type: 'error', message: err instanceof Error ? err.message : String(err) }); })

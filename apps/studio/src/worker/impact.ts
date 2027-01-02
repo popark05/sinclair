@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { RepoSummary } from '@sinclair/change-impact';
-import { recheckScreen } from '@sinclair/explorer';
+import { recheckTest } from '@sinclair/explorer';
 import { screenOfTest, type ChangeImpact, type ImpactLevel, type ScreenGraph } from '@sinclair/protocol';
 import { GENERATED_MARK, graphId, restartScreen, screenTests } from '@sinclair/screen-graph';
 import { resolveInside } from '../main/test-files.ts';
@@ -35,10 +35,10 @@ export async function impactRepo(dir: string, since?: string): Promise<ImpactRep
 const routeOf = (graph: ScreenGraph, avoid: readonly string[]) => ({ avoid, from: restartScreen(graph) });
 const testsOf = (graph: ScreenGraph, screens: readonly string[], avoid: readonly string[]) => screenTests(graph, { screens, start: 'restart', ...routeOf(graph, avoid) });
 
-/** 끝난 화면별 테스트의 판정. 길은 테스트를 만들 때와 같은 것이어야 어디서 멈췄는지 안다. kept 는 사람이 고쳐 쓴 화면들 */
+/** 끝난 화면별 테스트의 판정과 화면으로 보일 것. 길은 테스트를 만들 때와 같은 것이어야 어디서 멈췄는지 안다. kept 는 사람이 고쳐 쓴 화면들 */
 export const recheckWith = ({ graph, avoid, kept, mask }: { graph: ScreenGraph; avoid: readonly string[]; kept: readonly string[]; mask: (text: string) => string }): NonNullable<TestRunStart['recheck']> => (t, last) => {
   const at = screenOfTest(t.name);
-  return at?.graphId === graphId(graph) ? recheckScreen(graph, at.screen, {
+  return at?.graphId === graphId(graph) ? recheckTest(graph, at.screen, {
     result: t.result, errorCode: t.errorCode, root: last?.root, app: last?.app, crashed: t.appCrash !== undefined, edited: kept.includes(at.screen),
     steps: t.steps.map((s, i) => ({ kind: s.kind, failed: t.result === 'failed' && i === t.steps.length - 1 && /→ 실패: /.test(s.instruction ?? '') })),
   }, { ...routeOf(graph, avoid), mask }) : undefined;

@@ -2,11 +2,14 @@
 // 모델이 쓴 입력 글자는 싣지 않는다(비밀값·개인정보일 수 있다) — 어느 칸인지만.
 import type { TurnView } from '../../shared/studio-ipc.ts';
 
-const ROLE: Record<string, string> = {
+export const ROLE: Readonly<Record<string, string>> = {
   button: '버튼', link: '링크', tab: '탭', textbox: '입력칸', searchbox: '검색칸', checkbox: '체크박스', radio: '선택 항목', switch: '스위치', combobox: '목록 상자', image: '그림', img: '그림', menuitem: '메뉴',
 };
+const hasFinal = (noun: string): boolean => { const c = noun.charCodeAt(noun.length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 > 0; };
 /** 받침이 있으면 '을', 없으면 '를' */
-const withObject = (noun: string): string => { const c = noun.charCodeAt(noun.length - 1); return `${noun}${c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'}`; };
+export const withObject = (noun: string): string => `${noun}${hasFinal(noun) ? '을' : '를'}`;
+/** 받침이 있으면 '이', 없으면 '가' */
+export const withSubject = (noun: string): string => `${noun}${hasFinal(noun) ? '이' : '가'}`;
 const short = (s: string): string => (s.length > 30 ? `${s.slice(0, 30)}…` : s);
 
 /** 대상: '‘검색’ 버튼', 이름이 없으면 '이름 없는 버튼', 화면을 모르면(옛 기록) '항목' */

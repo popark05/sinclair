@@ -18,7 +18,7 @@ import { fetchOpenRequests, ackOpenRequest } from './open-requests.ts';
 import * as runnerModule from '@sinclair/runner';
 import { installRunnerBridge } from './runner-bridge.ts';
 import { createTestRunManager } from './test-runs.ts';
-import { createTraceReader } from './trace-reader.ts';
+import { createTraceReader, traceShot } from './trace-reader.ts';
 import { createExplorationManager } from './explorations.ts';
 import { groupGraph } from './group-graph.ts';
 import { createGraphReader, readGraphDir } from './graph-reader.ts';
@@ -163,6 +163,7 @@ async function handle(req: StudioRequest): Promise<StudioResponses[StudioRequest
     if (!dir) throw new Error('트레이스 위치가 없음');
     return traces.load(dir);
   }
+  if (req.kind === 'trace-shot') { if (!req.traceRoot) throw new Error('트레이스 폴더를 모름'); return traceShot(req.traceRoot, req); }
   if (req.kind === 'trace-file') return traces.file(req.handle, req.attemptId, req.file);
   if (req.kind === 'test-run-resume') { testRuns.resume(req.runId, req.mode); return null; }
   // 탐색·화면 그래프(studio-graph)

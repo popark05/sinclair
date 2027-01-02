@@ -72,6 +72,7 @@ const api: StudioApi = {
   trace: {
     load: (runId) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'trace-load', runId }) as Promise<TraceLoad>,
     openDir: () => ipcRenderer.invoke(STUDIO_CHANNELS.traceOpenDir) as Promise<TraceLoad | null>,
+    shot: (runId, attemptId, step) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'trace-shot', runId, attemptId, step }) as Promise<GraphShotView | null>,
     file: (handle, attemptId, file) => ipcRenderer.invoke(STUDIO_CHANNELS.request, { kind: 'trace-file', handle, attemptId, file }) as Promise<TraceFileView>,
   },
   graphs: {

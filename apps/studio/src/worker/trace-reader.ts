@@ -5,10 +5,16 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseTrace, type Trace } from '@sinclair/runner';
 import type { SemanticNode } from '@sinclair/protocol';
-import type { TraceFileView as TraceFile } from '../shared/studio-ipc.ts';
+import type { GraphShotView, TraceFileView as TraceFile } from '../shared/studio-ipc.ts';
 
 export interface TraceAttemptView { attemptId: string; trace: Trace }
 const NAME = /^[\w.-]{1,128}$/;
+/** 실행 하나의 시도가 남긴 스텝 하나의 그림. 도는 중인 실행은 trace.json 이 없어 열 수 없으므로 손잡이 없이 읽는다. 남긴 것이 없으면 null */
+export async function traceShot(root: string, { runId, attemptId, step }: { runId: string; attemptId: string; step: number }): Promise<GraphShotView | null> {
+  if (!NAME.test(runId) || !NAME.test(attemptId) || [runId, attemptId].some((n) => n.startsWith('.'))) throw new Error('트레이스의 이름이 아님');
+  const data = await fs.readFile(path.join(root, runId, attemptId, `${String(step).padStart(3, '0')}.png`)).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return undefined; throw e; });
+  return data ? { type: 'image/png', data: data.toString('base64') } : null;
+}
 /** 기억하는 손잡이 수: 트레이스를 열 때마다 늘지 않게 최근 것만(코드 리뷰 c4) — 화면은 한 번에 하나를 본다 */
 export const TRACE_HANDLES = 5;
 

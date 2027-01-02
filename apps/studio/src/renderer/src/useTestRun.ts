@@ -2,10 +2,10 @@
 // 시작 응답(runId)보다 이벤트가 먼저 올 수 있다(러너가 곧바로 run.started 를 낸다) — 시작하는 동안 온 이벤트는 쌓아 두었다가 그 runId 것만 되돌린다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AttemptResult } from '@sinclair/protocol';
-import type { StudioApi, StudioEvent, TestRunEvent } from '../../shared/studio-ipc.ts';
+import type { StudioApi, StudioEvent, TestRunEvent, TestRunResultView } from '../../shared/studio-ipc.ts';
 
-/** 끝난 시도의 결과와 까닭(오류 코드) */
-export interface LiveResult { result: AttemptResult; errorCode?: string }
+/** 끝난 시도의 결과와 까닭(오류 코드). 변경 영향에서 돌린 것이면 판정이 뒤따라온다 */
+export interface LiveResult extends Pick<TestRunResultView, 'recheck' | 'scenes'> { result: AttemptResult; errorCode?: string }
 export interface RunStepRow { key: string; testId?: string; attemptNo?: number; kind: string; instruction: string; durationMs?: number; failed: boolean; header?: boolean; /** 시도의 머리 줄: 러너가 알린 그 시도의 결과. 아직 돌면 없다 */ attemptId?: string; ended?: LiveResult }
 export interface TestRunState { runId?: string; running: boolean; rows: RunStepRow[]; done?: Extract<TestRunEvent, { type: 'done' }>; error?: string; /** 멈춤(05): 어디서·왜 */ paused?: Extract<TestRunEvent, { type: 'paused' }> | undefined }
 
@@ -34,6 +34,10 @@ export function useTestRun(api: StudioApi) {
       if (payload.type === 'done') return { ...s, running: false, paused: undefined, done: payload };
       if (payload.type === 'paused') return { ...s, paused: payload };
       if (payload.type === 'resumed') return { ...s, paused: undefined };
+      if (payload.type === 'judged') {
+        const { attemptId, recheck, scenes } = payload;
+        return { ...s, rows: s.rows.map((r) => (r.header && r.attemptId === attemptId && r.ended ? { ...r, ended: { ...r.ended, ...(recheck ? { recheck } : {}), ...(scenes ? { scenes } : {}) } } : r)) };
+      }
       const e = payload.event;
       if (e.type === 'attempt.started') return { ...s, rows: [...s.rows, { key: e.eventId, attemptId: e.attemptId, testId: e.testId, attemptNo: e.attemptNo, kind: 'test', instruction: e.testId, failed: false, header: true }] };
       if (e.type === 'attempt.finished') {

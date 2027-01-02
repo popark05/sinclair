@@ -13,11 +13,12 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { screenOfTest } from '@sinclair/protocol';
 import { shownNames } from '@sinclair/ui';
-import type { GraphSummaryView, ImpactRepoView, ImpactView, StudioApi, TestRunResultView } from '../../shared/studio-ipc.ts';
+import type { GraphLoad, GraphSummaryView, ImpactRepoView, ImpactView, StudioApi, TestRunResultView } from '../../shared/studio-ipc.ts';
 import { OutcomeIcon, type Activity, type ActivityState } from './activity.tsx';
 import { avoidList, remembered } from './explore-prefs.ts';
-import { baseOptions, byScreen, firstBase, GROUPS, reasonsOf, recheckLines, recheckSummary, repoKey, summaryText, TYPED, VERDICTS } from './impact-model.ts';
-import { errorCodeText, RESULT_LABEL, whenText } from './labels.ts';
+import { ImpactScenes, type SceneShots } from './ImpactScenes.tsx';
+import { baseOptions, byScreen, firstBase, GROUPS, headline, needsLook, reasonsOf, recheckLines, recheckSummary, repoKey, summaryText, TYPED, VERDICTS } from './impact-model.ts';
+import { RESULT_LABEL, whenText } from './labels.ts';
 import { latestFor, mapLabel } from './map-model.ts';
 import { ProblemBanner, type Problem } from './problem.tsx';
 import { outcomeOf, statusText } from './RunPanel.tsx';
@@ -29,10 +30,14 @@ const styles: Record<string, CSSProperties> = {
   grow: { minWidth: 0 },
   /** 버튼은 줄이지 않는다: 창이 좁으면 옆의 글이 줄을 바꾼다. 줄이면 버튼의 글자가 잘린다 */
   keep: { flexShrink: 0 },
+  /** 바로 아래에 연 화면이 있으면 그 사이에 줄을 긋지 않는다 */
+  opened: { borderBlockEnd: 'none' },
   wide: { width: '100%', maxWidth: 'calc(var(--spacing-10) * 24)' },
 };
 /** 까닭과 파일을 이만큼만 펼친다: 앱 모듈의 변경은 수백 개가 되기도 한다 */
 const SHOWN = 100;
+/** 중지해서 돌지 않은 것은 결과가 아니다 */
+const ranIn = (tests: readonly TestRunResultView[]): TestRunResultView[] => tests.filter((t) => t.errorCode !== 'cancelled' && t.errorCode !== 'stopped');
 
 export interface ImpactTabProps {
   api: StudioApi; active: boolean; deviceId: string; deviceLabel: string; appId: string;
@@ -54,7 +59,9 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
   const [view, setView] = useState<ImpactView & { of: string }>();
   const [isAnalyzing, setAnalyzing] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [results, setResults] = useState<ReadonlyMap<string, TestRunResultView>>(new Map());
+  const [results, setResults] = useState<ReadonlyMap<string, TestRunResultView & { runId?: string | undefined }>>(new Map());
+  /** 화면으로 열어 본 줄. 한 번에 하나 */
+  const [opened, setOpened] = useState<string>();
   const [kept, setKept] = useState<readonly string[]>([]);
   const run = useTestRun(api), { running } = run.state;
 
@@ -68,7 +75,7 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
   /** 늦게 온 앞의 답이 나중에 고른 것을 덮지 않게 */
   const turn = useRef(0);
   const applyRepo = (r: ImpactRepoView | null): void => { setRepo(r); if (r) { setBase(firstBase(r)); setTyped(''); } };
-  const clear = (): void => { setView(undefined); setResults(new Map()); setKept([]); };
+  const clear = (): void => { setView(undefined); setResults(new Map()); setKept([]); setOpened(undefined); };
   useEffect(() => {
     if (!map) return;
     const mine = ++turn.current;
@@ -110,17 +117,23 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
   const cannotRun = !deviceId ? '위에서 기기를 고르면 테스트할 수 있어요' : isDeviceBusy ? '다른 일이 이 기기를 쓰고 있어요' : !toRun.length ? '테스트할 화면을 골라 주세요' : '';
   const start = async (): Promise<void> => {
     if (!view || cannotRun || running) return;
-    setResults((r) => new Map([...r].filter(([id]) => !toRun.includes(id)))); setKept([]);
+    setResults((r) => new Map([...r].filter(([id]) => !toRun.includes(id)))); setKept([]); setOpened((o) => (o && toRun.includes(o) ? undefined : o));
     await run.start(async () => { const r = await impactApi.run({ deviceId, graph: view.of, screens: toRun, avoid: avoid() }); setKept(r.kept); return r; });
   };
   const { done } = run.state;
+  /** 줄로 옮긴 실행. 옮기기 전에도 그 결과로 그려, 열어 둔 화면이 닫혔다 열리며 그림을 다시 받지 않는다 */
+  const [moved, setMoved] = useState<typeof done>();
+  const leaving = done && done !== moved ? byScreen(ranIn(done.tests)) : undefined;
   // 그리기 전에 옮긴다(useLayoutEffect): 실행이 끝나면 도는 동안의 결과가 사라져, 뒤에 옮기면 줄이 잠깐 비어 보인다
   useLayoutEffect(() => {
     if (!done) return;
-    // 중지해서 돌지 않은 것은 결과가 아니다
-    const ran = done.tests.filter((t) => t.errorCode !== 'cancelled' && t.errorCode !== 'stopped');
+    const ran = ranIn(done.tests);
+    setMoved(done);
     onResults(done.traceDir ? run.state.runId : undefined, ran);
-    setResults((r) => new Map([...r, ...byScreen(ran)]));
+    const now = byScreen(ran), { runId } = run.state;
+    setResults((r) => new Map([...r, ...[...now].map(([id, t]) => [id, { ...t, runId }] as const)]));
+    // 봐야 할 첫 화면을 펼쳐 둔다. 그 사이 연 것이 있으면 그대로
+    setOpened((o) => o ?? view?.check.find((c) => { const t = now.get(c.id); return t && needsLook(t); })?.id);
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onBusyChange(running); }, [running, onBusyChange]);
   const ended = done && !done.cancelled ? recheckSummary(done.tests) : undefined;
@@ -131,27 +144,39 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
 
   const live = liveOf(run.state), liveAt = live.at === undefined ? undefined : screenOfTest(live.at)?.screen;
   const liveEnded = new Map([...live.ended].flatMap(([name, r]) => { const at = screenOfTest(name); return at ? [[at.screen, r] as const] : []; }));
+  const openRun = opened ? (liveEnded.has(opened) || leaving?.has(opened) ? run.state.runId : results.get(opened)?.runId) : undefined, of = view?.of;
+  const shots = useMemo((): SceneShots => {
+    let load: Promise<GraphLoad> | undefined;
+    const ask = async (screen: string) => api.graphs!.shot((await (load ??= api.graphs!.load(of!))).handle, screen);
+    return {
+      // 손잡이는 다른 화면 흐름을 여럿 열면 놓인다: 그때는 한 번 다시 연다
+      expected: (screen) => ask(screen).catch(() => { load = undefined; return ask(screen); }),
+      actual: async (attemptId, step) => (openRun && api.trace ? api.trace.shot(openRun, attemptId, step) : null),
+    };
+  }, [api, of, openRun]);
   const names = useMemo(() => (view ? shownNames(view.graph) : undefined), [view]);
   const impacted = new Map(view?.impact.screens.map((s) => [s.id, s]));
   const options = useMemo(() => (repo ? baseOptions(repo) : []), [repo]);
 
   const row = ({ id, noTest }: ImpactView['check'][number]) => {
-    const { name = id, from: via } = names?.get(id) ?? {}, s = impacted.get(id), reasons = reasonsOf(s), now = liveEnded.get(id), r: LiveResult & Pick<TestRunResultView, 'error' | 'recheck'> | undefined = now ?? results.get(id), judged = r?.recheck;
+    const { name = id, from: via } = names?.get(id) ?? {}, s = impacted.get(id), reasons = reasonsOf(s), now = liveEnded.get(id) ?? leaving?.get(id), r: LiveResult & Pick<TestRunResultView, 'error'> | undefined = now ?? results.get(id), judged = r?.recheck, scenes = r?.scenes;
+    const nameOf = (at: string): string => names?.get(at)?.name ?? at, isOpen = opened === id && !!scenes;
     const outcome = running && liveAt === id ? 'running' as const : judged ? VERDICTS[judged.verdict].outcome : r ? outcomeOf(r.result) : undefined;
     const said = running && liveAt === id ? '테스트 중' : judged ? VERDICTS[judged.verdict].label : r ? RESULT_LABEL[r.result] ?? r.result : undefined;
     const bad = !judged && r && (r.result === 'failed' || r.result === 'blocked');
-    return (
-      <ListItem key={id} align="start"
+    const line = (
+      <ListItem key={id} align="start" {...(isOpen ? { style: styles.opened } : {})}
         startContent={<CheckboxInput label={`${name} 테스트하기`} isLabelHidden size="sm" value={chosen.has(id) && !noTest} isDisabled={!!noTest || running} onChange={(on) => setChosen((c) => { const next = new Set(c); if (on) next.add(id); else next.delete(id); return next; })} />}
         label={via ? `${name} (${via})` : name}
         description={
           <Stack direction="vertical" gap={1}>
+            {judged && judged.verdict !== 'same' ? (scenes ? [headline(r!, nameOf)] : recheckLines(judged, nameOf)).map((l) => <Text key={l} weight="semibold" wordBreak="break-word">{l}</Text>) : null}
+            {bad ? <Text weight="semibold" wordBreak="break-word">{headline(r, nameOf)}</Text> : null}
+            {scenes ? <Stack direction="horizontal"><Button label={`${name}: ${isOpen ? '화면 닫기' : '화면으로 보기'}`} style={styles.keep} size="sm" variant="secondary" aria-expanded={isOpen} onClick={() => setOpened(isOpen ? undefined : id)}>{isOpen ? '화면 닫기' : '화면으로 보기'}</Button></Stack> : null}
             {reasons[0] ? <Text type="supporting" color="secondary" wordBreak="break-word">{reasons[0].text}</Text> : null}
-            {s?.path.length ? <Text type="supporting" color="secondary" wordBreak="break-word">{`가는 길: ${s.path.join(' → ')}`}</Text> : null}
+            {s?.path.length && !scenes ? <Text type="supporting" color="secondary" wordBreak="break-word">{`가는 길: ${s.path.join(' → ')}`}</Text> : null}
             {noTest ? <Text type="supporting" color="secondary">{`직접 봐 주세요. 테스트를 만들 수 없어요: ${noTest}`}</Text> : null}
             {kept.includes(id) ? <Text type="supporting" color="secondary">고쳐 쓴 테스트가 있어서 그대로 돌렸어요</Text> : null}
-            {judged ? recheckLines(judged, (at) => names?.get(at)?.name ?? at).map((l) => <Text key={l} type="supporting" wordBreak="break-word">{l}</Text>) : null}
-            {bad ? <Text type="supporting" wordBreak="break-word">{[r.errorCode && errorCodeText(r.errorCode), r.error?.split('\n')[0]].filter(Boolean).join('. ')}</Text> : null}
             {reasons.length ? (
               <Collapsible defaultIsOpen={false} trigger={<Text type="supporting" color="secondary">{`바뀐 파일 ${reasons.length}개`}</Text>}>
                 <List density="compact" aria-label={`${name} 화면의 까닭`}>{reasons.slice(0, SHOWN).map((x, i) => <ListItem key={i} label={<Text type="supporting" wordBreak="break-word">{x.file}</Text>} description={x.text} />)}</List>
@@ -166,6 +191,7 @@ export function ImpactTab({ api, active, deviceId, deviceLabel, appId, isDeviceB
           </Stack>
         } />
     );
+    return isOpen ? [line, <ImpactScenes key={`${id}:${scenes.attemptId}`} name={name} result={{ ...r!, scenes }} shots={shots} graph={view!.graph} nameOf={nameOf} impacted={impacted} />] : line;
   };
   const files = (title: string, list: readonly string[]) => (list.length ? (
     <Collapsible defaultIsOpen={false} trigger={<Text>{title}</Text>}>

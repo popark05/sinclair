@@ -24,3 +24,30 @@ export interface ScreenRecheck {
   gone: string[];
   fresh: string[];
 }
+
+/** 화면에 짚어 보일 것 하나. expected 는 기록의 화면에, actual 은 남긴 화면에. pressed 는 눌렀는데 넘어가지 않은 버튼, gone·fresh 는 버튼 밖의 문구 */
+export interface RecheckMark {
+  on: 'expected' | 'actual';
+  kind: 'missing' | 'added' | 'gone' | 'fresh' | 'pressed' | 'disabled' | 'many';
+  /** 이름이 없으면 '' */
+  label: string;
+  role?: string;
+  /** 화면에서의 자리. 화면의 너비와 높이를 1 로 본 값이라 그림의 크기와 상관없다. 자리를 모르거나 화면 밖이면 없다 */
+  box?: { x: number; y: number; width: number; height: number };
+}
+/** 가는 길의 화면 하나 */
+export interface RecheckStop {
+  screen: string;
+  /** 다음 화면으로 넘어가려고 누르는 것의 이름 */
+  press?: string;
+  /** 이 화면을 남긴 스텝(트레이스의 번호). 남긴 그림이 없으면(앱을 켜고 처음 본 화면, 가지 못한 화면) 없다 */
+  step?: number;
+}
+/** 말 대신 화면으로 보이기 위한 것: 가는 길의 화면들과, 마지막으로 본 자리의 두 화면에서 다른 곳 */
+export interface RecheckScenes {
+  stops: RecheckStop[];
+  /** 마지막으로 본 자리(stops 의 번호). 앞은 지나온 화면, 뒤는 가지 못한 화면 */
+  at: number;
+  /** stops[at] 의 기록과 남긴 화면에서 다른 곳 */
+  marks: RecheckMark[];
+}

@@ -68,7 +68,7 @@ ipcMain.handle(STUDIO_CHANNELS.request, async (_e, raw: unknown) => {
   if (!req) throw new Error('알 수 없는 요청');
   // Cycle 로 실행·상태: control-plane 주소·테스트 폴더는 설정에서(렌더러가 경로·주소를 정하지 못한다)
   // Studio 실행(studio-2 04): 테스트 폴더·control-plane(녹화 캐시)·트레이스 폴더는 설정·userData 에서(렌더러가 정하지 못한다)
-  if (req.kind === 'trace-load') return worker.request({ ...req, traceRoot: tracesRoot() } as never);
+  if (req.kind === 'trace-load' || req.kind === 'trace-shot') return worker.request({ ...req, traceRoot: tracesRoot() } as never);
   if (req.kind === 'explore-start' || req.kind === 'graph-list' || req.kind === 'graph-load' || req.kind === 'graph-group') return worker.request({ ...req, graphsDir: graphsRoot() } as never);
   if (req.kind === 'test-list' || req.kind === 'test-run-start') {
     const s = await settings.get();

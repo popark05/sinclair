@@ -5,4 +5,4 @@ export type { AppSettings } from './actions.ts';
 export { groupCopies, type Grouped } from './group.ts';
 export { whyNotResume, type ResumeTarget } from './resume.ts';
 export { appOfWalk, watchSession, type SessionWalk, type SessionWatch } from './session-watch.ts';
-export { recheckScreen, type Retrace } from './recheck.ts';
+export { recheckScreen, recheckTest, type RecheckedTest, type Retrace } from './recheck.ts';

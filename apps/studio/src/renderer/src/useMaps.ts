@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { screenOfTest } from '@sinclair/protocol';
 import type { TestState } from '@sinclair/ui';
-import type { GraphLoad, GraphSummaryView, StudioApi } from '../../shared/studio-ipc.ts';
+import type { GraphLoad, GraphShotView, GraphSummaryView, StudioApi } from '../../shared/studio-ipc.ts';
 import type { Problem } from './problem.tsx';
 
 /** 그림을 한꺼번에 읽지 않는다(하나가 수 MB) */
@@ -69,6 +69,9 @@ function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
   for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
   return out;
 }
+
+/** 받은 그림의 주소. 다 쓰면 URL.revokeObjectURL 로 놓는다 */
+export const urlOf = (shot: GraphShotView): string => URL.createObjectURL(new Blob([bytesOf(shot.data)], { type: shot.type }));
 
 /** 카드에 쓰는 그림의 폭. 카드에서 그림의 폭은 160 이라, 2배 화면에서 1.5배로 확대할 때까지 또렷하다(ScreenMap 은 그보다 크게 보면 원본을 쓴다) */
 const SMALL_WIDTH = 480;
