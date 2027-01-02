@@ -36,4 +36,34 @@ describe('backButtonPoint', () => {
     // 이름 없는 전체 화면 묶음은 덮은 것으로 보지 않는다(iOS 는 투명한 묶음을 흔히 둔다)
     expect(backButtonPoint(app(under, el('Other', FULL)))).toEqual({ x: 40, y: 70 });
   });
+
+  // 실기 iPhone 11·iOS 27.2.1 의 설정 > 일반(2027-01-02): 바 바깥에 이름 있는 도구 막대 묶음 둘이 화면 전체 크기로 있다. 보이는 것은 아래쪽 막대뿐이다.
+  // 덮인 것으로 보아 열 번 모두 밀기로 넘어갔고, 네 번은 듣지 않았다
+  describe('화면 전체 크기의 이름 있는 묶음', () => {
+    const toolbar = (type: string, ...children: IosElement[]): IosElement => el(type, FULL, { identifier: 'Toolbar', label: '도구 막대', children });
+    const real = (type: string, ...children: IosElement[]): IosElement => app(el('Other', FULL, { children: [
+      el('Other', FULL, { children: [el('Other', FULL, { children: [bar(back({ label: '설정' }, [20, 48, 44, 44]), el('StaticText', [190.5, 58.5, 33, 23], { label: '일반' }))] }), toolbar(type)] }),
+      toolbar(type, ...children),
+    ] }));
+    it('덮은 것이 아니다: 러너가 도구 막대로 주든 그냥 묶음으로 주든', () => {
+      for (const type of ['Toolbar', 'Other', 'Group']) expect(backButtonPoint(real(type, el('SearchField', [20, 820, 374, 44], { label: '검색' })))).toEqual({ x: 42, y: 70 });
+    });
+    it('그 안의 버튼이나 글이 그 자리에 있으면 덮은 것이다', () => {
+      expect(backButtonPoint(real('Toolbar', el('Button', [8, 50, 80, 40], { label: '취소' })))).toBeUndefined();
+      expect(backButtonPoint(real('Toolbar', el('StaticText', [0, 48, 414, 44], { label: '새 메일' })))).toBeUndefined();
+    });
+    it('화면보다 작은 이름 있는 묶음(위에 뜬 알림 띠), 알림창, 전체 화면 버튼은 그대로 덮은 것이다', () => {
+      const under = nav(bar(back()));
+      expect(backButtonPoint(app(under, el('Other', [8, 44, 398, 70], { label: '저장했어요' })))).toBeUndefined();
+      expect(backButtonPoint(app(under, el('Other', [0, 54, 414, 842], { label: '공유' })))).toBeUndefined();
+      expect(backButtonPoint(app(under, el('Alert', FULL, { label: '지울까요?' })))).toBeUndefined();
+      expect(backButtonPoint(app(under, el('Button', FULL, { label: '닫기' })))).toBeUndefined();
+    });
+  });
+  it('목록이 바와 다른 묶음에 있어도, 같은 창의 화면 크기 목록이면 바 밑으로 흘러든 것이다. 따로 띄운 화면의 목록은 덮은 것이다', () => {
+    const list = el('CollectionView', FULL, { children: [el('Cell', [16, 40, 382, 52], { label: '정보' })] });
+    const wrapped = el('Other', FULL, { children: [el('Other', FULL, { children: [bar(back())] })] });
+    expect(backButtonPoint(app(el('Other', FULL, { children: [el('Other', FULL, { children: [list] }), wrapped] })))).toEqual({ x: 40, y: 70 });
+    expect(backButtonPoint(app(wrapped, el('Other', FULL, { children: [list] })))).toBeUndefined();
+  });
 });
