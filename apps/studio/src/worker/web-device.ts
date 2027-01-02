@@ -110,6 +110,7 @@ export function withWebDevice(conn: DeviceConnection, web: WebDevice): DeviceCon
   const isWeb = (id: string): boolean => id === WEB_DEVICE_ID;
   return {
     ...conn,
+    get connection() { return conn.connection; }, // 펼치면 그때의 값으로 굳는다(데몬이 다시 켜지면 바뀐다)
     listDevices: async () => {
       const [list, w] = await Promise.all([conn.listDevices(), web.info()]);
       return w.available ? [...list, w.device] : list;

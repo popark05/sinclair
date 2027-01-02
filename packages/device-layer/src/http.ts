@@ -28,7 +28,8 @@ export async function serveHttp(dispatcher: RpcDispatcher, opts: HttpServerOptio
   await new Promise<void>((r) => server.listen(opts.port ?? 0, '127.0.0.1', r));
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;
-  return { port, token, close: () => new Promise<void>((r) => server.close(() => r())) };
+  // 보고 있던 실시간 화면도 함께 끊는다: server.close 는 열린 응답이 끝나기를 기다려, Studio 가 화면을 보는 동안 데몬이 끝나지 않고 USB 를 쥐고 있었다
+  return { port, token, close: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }) };
 }
 
 /**

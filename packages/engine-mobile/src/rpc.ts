@@ -17,6 +17,12 @@ export class DeviceRpcError extends Error {
 /** 디바이스 레이어에 닿지 못함: 기한 초과·연결 실패. 답을 받지 못했으니 기기 문제로 다룬다(엔진이 device-unavailable 로 바꾼다) */
 export class DeviceRpcTransportError extends Error {
   override name = 'DeviceRpcTransportError';
+  /** 그 호출이 디바이스 레이어에 닿지 않은 것이 확실한가(연결이 거부됐거나 토큰이 안 맞음). 거짓이면 이미 했을 수도 있어, 입력을 다시 보내면 두 번 눌린다 */
+  readonly neverSent: boolean;
+  constructor(message: string, options: ErrorOptions & { neverSent?: boolean } = {}) {
+    super(message, options);
+    this.neverSent = options.neverSent ?? false;
+  }
 }
 
 function unwrap(response: JsonRpcResponse): unknown {
@@ -55,12 +61,15 @@ export function rpcOverHttp(options: { port: number; token: string; host?: strin
           body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
           signal: AbortSignal.timeout(limit),
         });
+        // 토큰·경로에서 거절되면 그 포트에 있는 것은 우리가 아는 디바이스 레이어가 아니다(다시 켜져 토큰이 바뀌었거나 다른 프로그램이 그 포트를 쓴다)
+        if (res.status === 401 || res.status === 404) throw new DeviceRpcTransportError(`디바이스 레이어에 연결하지 못함(${method}): HTTP ${res.status}`, { neverSent: true });
         if (!res.ok) throw new DeviceRpcError(-32603, `디바이스 레이어 HTTP ${res.status}`);
         return unwrap((await res.json()) as JsonRpcResponse);
       } catch (err) {
-        if (err instanceof DeviceRpcError) throw err;
+        if (err instanceof DeviceRpcError || err instanceof DeviceRpcTransportError) throw err;
         const cause = err instanceof Error && err.cause instanceof Error ? `: ${err.cause.message}` : '';
-        throw new DeviceRpcTransportError(err instanceof Error && err.name === 'TimeoutError' ? `디바이스 레이어가 ${limit}ms 안에 답하지 않음(${method})` : `디바이스 레이어에 연결하지 못함(${method})${cause}`, { cause: err });
+        const neverSent = err instanceof Error && (err.cause as NodeJS.ErrnoException | undefined)?.code === 'ECONNREFUSED';
+        throw new DeviceRpcTransportError(err instanceof Error && err.name === 'TimeoutError' ? `디바이스 레이어가 ${limit}ms 안에 답하지 않음(${method})` : `디바이스 레이어에 연결하지 못함(${method})${cause}`, { cause: err, neverSent });
       }
     },
   };

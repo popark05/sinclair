@@ -1,11 +1,11 @@
 // 작업 프로세스의 기기 연결(studio 02, ADR 0005): 같은 머신에 살아 있는 데몬이 디바이스 RPC 를 열어 두었으면 거기 붙고(USB 를 다투지 않게),
 // 없으면 직접 Android 백엔드와 디바이스 서버를 연다. 둘 다 안 되면 none 과 사유.
 import http from 'node:http';
-import { readDeviceRpc, type DeviceStream, type DeviceStreamOptions } from '@sinclair/device-layer';
+import { readDeviceRpc, type DeviceRpcDiscovery, type DeviceStream, type DeviceStreamOptions } from '@sinclair/device-layer';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
-import { rpcOverHttp, type DeviceRpc } from '@sinclair/engine-mobile';
+import { DeviceRpcTransportError, rpcOverHttp, type DeviceRpc } from '@sinclair/engine-mobile';
 import { appPackageOf, isLauncherPackage } from '@sinclair/agent';
-import type { DeviceInfo, SemanticNode } from '@sinclair/protocol';
+import type { DeviceInfo, DeviceRpcMethod, SemanticNode } from '@sinclair/protocol';
 import type { ConnectionInfo, StudioDevice, StudioKey, StudioSnapshot } from '../shared/studio-ipc.ts';
 import type { ForegroundAppResult, SnapshotResult } from '@sinclair/protocol';
 
@@ -18,7 +18,8 @@ export interface ConnectDeps {
   probeTimeoutMs?: number;
 }
 export interface DeviceConnection {
-  connection: ConnectionInfo;
+  /** 지금의 연결. 데몬이 다시 켜지면 바뀌므로 들고 있지 말고 물을 때마다 읽는다 */
+  readonly connection: ConnectionInfo;
   rpc?: DeviceRpc;
   listDevices(): Promise<StudioDevice[]>;
   foregroundApp(deviceId: string): Promise<string | null>;
@@ -43,11 +44,11 @@ const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(
 
 const toStudioDevice = (d: DeviceInfo): StudioDevice => ({ id: d.id, platform: d.platform, model: d.model, osVersion: d.osVersion, state: d.state, ...(d.stateDetail ? { stateDetail: d.stateDetail } : {}), ...(d.helper ? { helper: d.helper.state } : {}), ...(d.inUse ? { inUse: true } : {}) });
 
-function over(rpc: DeviceRpc, connection: ConnectionInfo, close: () => Promise<void>, openStream?: DeviceConnection['openStream']): DeviceConnection {
+function over(rpc: DeviceRpc, connection: () => ConnectionInfo, close: () => Promise<void>, openStream?: DeviceConnection['openStream']): DeviceConnection {
   const askForeground = async (deviceId: string): Promise<string | null | undefined> =>
     (await (rpc.call('device.apps.foreground', { deviceId }) as Promise<ForegroundAppResult>).catch(() => undefined))?.appId;
   return {
-    connection, rpc, close, ...(openStream ? { openStream } : {}),
+    get connection() { return connection(); }, rpc, close, ...(openStream ? { openStream } : {}),
     listDevices: async () => ((await rpc.call('devices.list', {})) as DeviceInfo[]).map(toStudioDevice),
     // 기기에 직접 묻고(화면 트리에 resource-id 가 없는 앱도), 모르거나 구버전 데몬(메서드 없음)이면 화면 트리의 resource-id 패키지로.
     // 홈 화면 런처는 앱이 아니다: 앱 id 로 채우면 세션·내보내기가 app.restart(런처)로 시작하고 Cycle 은 실행 실패(실기 SM-N981N)
@@ -69,19 +70,50 @@ function over(rpc: DeviceRpc, connection: ConnectionInfo, close: () => Promise<v
   };
 }
 
+/** 읽기만 하는 것: 데몬이 끊기며 답을 못 받았어도 새 데몬에 다시 물어도 된다. 입력은 이미 눌렸을 수 있어 다시 보내지 않는다 */
+const READS: ReadonlySet<DeviceRpcMethod> = new Set<DeviceRpcMethod>(['devices.list', 'device.snapshot', 'device.dump.ui', 'device.apps.foreground']);
+
+/**
+ * 데몬을 따라간다. 데몬은 켤 때마다 포트와 토큰이 바뀌므로, 닿지 않으면 발견 파일을 다시 읽어 새 데몬으로 옮긴다(Studio 는 켜 둔 채).
+ * 닿는 동안은 옮기지 않는다(같은 머신의 다른 데몬이 파일을 새로 쓸 수 있다). 데몬이 꺼진 동안 기기를 직접 열지도 않는다: 다시 켜진 데몬이 USB 를 못 잡는다
+ */
+function followDaemon(file: string, first: DeviceRpcDiscovery): { rpc: DeviceRpc; connection: () => ConnectionInfo; openStream: NonNullable<DeviceConnection['openStream']> } {
+  const linkTo = (d: DeviceRpcDiscovery) => ({ d, rpc: rpcOverHttp({ port: d.port, token: d.token }) });
+  let now = linkTo(first);
+  const through = async <T>(use: (link: typeof now) => Promise<T>, again: boolean): Promise<T> => {
+    const used = now;
+    try { return await use(used); } catch (err) {
+      if (!(err instanceof DeviceRpcTransportError)) throw err;
+      const found = await readDeviceRpc(file);
+      if (now === used) { // 함께 실패한 다른 호출이 먼저 옮겼으면 그대로 따른다
+        if (!found) throw new DeviceRpcTransportError(`데몬이 꺼져 있음(pid ${used.d.pid}) — 다시 켜지면 저절로 붙는다`, { cause: err, neverSent: err.neverSent });
+        if (found.port === used.d.port && found.token === used.d.token) throw err;
+        now = linkTo(found);
+      }
+      if (!again && !err.neverSent) throw err;
+      return use(now);
+    }
+  };
+  return {
+    rpc: { call: (method, params) => through((l) => l.rpc.call(method, params), READS.has(method)) },
+    connection: () => ({ mode: 'daemon', detail: `데몬${now.d.agentId ? ` ${now.d.agentId}` : ''}(pid ${now.d.pid})의 디바이스 RPC` }),
+    openStream: (id, o) => through((l) => httpStream(l.d.port, l.d.token, id, o), true),
+  };
+}
+
 export async function connectDevices(deps: ConnectDeps): Promise<DeviceConnection> {
   const found = await readDeviceRpc(deps.discoveryFile);
   let daemonProblem = '';
   if (found) {
-    const rpc = rpcOverHttp({ port: found.port, token: found.token });
     try {
-      await withTimeout(rpc.call('devices.list', {}), deps.probeTimeoutMs ?? 2_000);
-      return over(rpc, { mode: 'daemon', detail: `데몬${found.agentId ? ` ${found.agentId}` : ''}(pid ${found.pid})의 디바이스 RPC` }, async () => {}, (id, o) => httpStream(found.port, found.token, id, o));
+      await withTimeout(rpcOverHttp({ port: found.port, token: found.token }).call('devices.list', {}), deps.probeTimeoutMs ?? 2_000);
+      const daemon = followDaemon(deps.discoveryFile, found);
+      return over(daemon.rpc, daemon.connection, async () => {}, daemon.openStream);
     } catch (err) { daemonProblem = `데몬 디바이스 RPC 가 응답하지 않음(${errMsg(err)}) — 직접 연다. `; }
   }
   try {
     const own = await deps.openOwn();
-    return over(own.rpc, { mode: 'own', detail: `${daemonProblem}작업 프로세스가 직접 연 디바이스 서버` }, () => own.close(), own.openStream);
+    return over(own.rpc, () => ({ mode: 'own', detail: `${daemonProblem}작업 프로세스가 직접 연 디바이스 서버` }), () => own.close(), own.openStream);
   } catch (err) {
     return { connection: { mode: 'none', detail: `${daemonProblem}기기를 열 수 없음: ${errMsg(err)}` }, listDevices: async () => [], foregroundApp: async () => null, onHome: async () => false, snapshot: noDevice, tap: noDevice, swipe: noDevice, text: noDevice, key: noDevice, button: noDevice, close: async () => {} };
   }
@@ -94,7 +126,9 @@ export async function connectDevices(deps: ConnectDeps): Promise<DeviceConnectio
 async function httpStream(port: number, token: string, deviceId: string, opts: DeviceStreamOptions): Promise<DeviceStream> {
   const qs = new URLSearchParams({ ...(opts.maxSize ? { maxSize: String(opts.maxSize) } : {}), ...(opts.bitRate ? { bitRate: String(opts.bitRate) } : {}) });
   const req = http.get({ host: '127.0.0.1', port, path: `/stream/${encodeURIComponent(deviceId)}${qs.size ? `?${qs}` : ''}`, headers: { authorization: `Bearer ${token}` }, agent: false });
-  const res = await new Promise<http.IncomingMessage>((resolve, reject) => { req.once('response', resolve); req.on('error', reject); });
+  const res = await new Promise<http.IncomingMessage>((resolve, reject) => { req.once('response', resolve); req.on('error', reject); })
+    .catch((err: unknown) => { throw new DeviceRpcTransportError(`데몬 실시간 화면에 연결하지 못함: ${errMsg(err)}`, { cause: err }); });
+  if (res.statusCode === 401) { res.resume(); throw new DeviceRpcTransportError('데몬 실시간 화면에 연결하지 못함: HTTP 401'); }
   if (res.statusCode !== 200) {
     let why = '';
     try { for await (const c of res.setEncoding('utf8')) why += c as string; } catch { /* 사유를 다 못 받음 */ }

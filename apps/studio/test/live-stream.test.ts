@@ -5,7 +5,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createDeviceServer, publishDeviceRpc, serveHttp, type DeviceBackend, type DeviceStream } from '@sinclair/device-layer';
+import { createDeviceServer, publishDeviceRpc, serveHttp, unpublishDeviceRpc, type DeviceBackend, type DeviceStream } from '@sinclair/device-layer';
 import { rpcOverDispatcher } from '@sinclair/engine-mobile';
 import { createStreamFrameParser, type StreamFrame } from '@sinclair/protocol';
 import { connectDevices } from '../src/worker/device-session.ts';
@@ -89,6 +89,7 @@ describe('Studio 실시간 화면 중계', () => {
     const first = await fetch(live.urlFor('SER1'));
     const reader = first.body!.getReader();
     await reader.read();
+    await unpublishDeviceRpc(discoveryFile, process.pid);
     await a.close(); // 실시간 화면을 보고 있어도 데몬은 끝난다
     for (;;) if ((await reader.read().catch(() => ({ done: true }))).done) break; // 보던 것은 끝난다
     const gap = await fetch(live.urlFor('SER1'));
