@@ -51,10 +51,13 @@ g.fillStyle = { light: '#ffffff', dark: '#20242c', city: '#3f6b3a', map: '#e9efe
 if (back === 'city') { for (let y = 60; y < 700; y += 40) for (let x = 0; x < W; x += 52) { g.fillStyle = ['#4b7a44', '#386233', '#5a8a4e'][(x / 52 + y / 20) % 3 | 0]; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 26, y - 14); g.lineTo(x + 52, y); g.lineTo(x + 26, y + 14); g.fill(); } g.fillStyle = '#26323a'; g.fillRect(0, 0, W, 50); }
 if (back === 'map') { g.strokeStyle = '#ffffff'; g.lineWidth = 12; for (let i = -3; i < 9; i++) { g.beginPath(); g.moveTo(i * 90, 0); g.lineTo(i * 90 + 120, H); g.stroke(); g.beginPath(); g.moveTo(0, i * 120); g.lineTo(W, i * 120 + 50); g.stroke(); } g.fillStyle = '#a9cbe6'; g.fillRect(0, 560, W, 46); }
 if (back === 'dimmed') { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(36, 236, 340, 260, 16); g.fill(); }
-window.fits = [];
+const tooWide = [];
 for (const i of items) {
   if (i.fill) { g.fillStyle = i.fill; g.beginPath(); g.roundRect(i.x, i.y, i.w, i.h, 10); g.fill(); }
   if (i.kind === 'icon') { g.save(); const k = i.w * 0.55 / 24, m = i.w * 0.225; g.translate(i.x + m, i.y + m); g.scale(k, k); g.strokeStyle = i.ink; g.lineWidth = 2; g.stroke(new Path2D(i.path)); g.restore(); continue; }
   g.font = '500 ' + i.px + 'px sans-serif'; g.fillStyle = i.ink; g.textBaseline = 'middle'; g.textAlign = i.align; g.fillText(i.text, i.align === 'center' ? i.x + i.w / 2 : i.x, i.y + i.h / 2);
-  const w = g.measureText(i.text).width; if (w > i.w) window.fits.push(i.text + ' ' + Math.round(w) + ' > ' + i.w);
-}</script></html>`;
+  const w = g.measureText(i.text).width; if (w > i.w) tooWide.push(i.text + ' ' + Math.round(w) + ' > ' + i.w);
+}
+// 끝까지 그렸을 때만 생긴다. 칸 안이 한 가지 색이면 그려지지 않은 것이다
+const plainBox = (i) => { const d = new Uint32Array(g.getImageData(Math.ceil((i.x + 12) * r), Math.ceil((i.y + 4) * r), Math.floor((i.w - 24) * r), Math.floor((i.h - 8) * r)).data.buffer); return d.every((v) => v === d[0]); };
+window.drawn = { tooWide, blank: items.filter(plainBox).map((i) => i.text) };</script></html>`;

@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createWebEngine } from '@sinclair/engine-web';
 import type { SemanticNode } from '@sinclair/protocol';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import * as http from 'node:http';
 import * as path from 'node:path';
 
@@ -23,10 +24,12 @@ describe('글 읽기를 견주는 화면', async () => {
   it('트리에는 화면의 글이 하나도 없다', async () => {
     for (const s of SCREENS) for (const lang of LANGS) { await engine.session.restart(`${origin}/${s.id}.${lang}`); expect(words((await engine.observe()).root), `${s.id}.${lang}`).toEqual([]); }
   });
-  it('12장을 같은 크기로 찍고 글이 칸에 들어간다', async () => {
+  it('12장을 같은 크기로 찍고, 모두 그려졌고 글이 칸에 들어간다', async () => {
     const shots = await shoot(), keep = process.env['SINCLAIR_SHOT_KEEP'];
     if (keep) { mkdirSync(keep, { recursive: true }); for (const s of shots) writeFileSync(path.join(keep, `reading-${s.screen}.${s.lang}.png`), s.png); }
     expect(shots).toHaveLength(12);
+    // 하얀 그림이 섞이지 않게: 12장이 서로 다르다
+    expect(new Set(shots.map((s) => createHash('sha256').update(s.png).digest('hex'))).size).toBe(12);
     expect(new Set(shots.map((s) => s.height))).toEqual(new Set([1440]));
     expect(shots.flatMap((s) => s.tooWide)).toEqual([]);
   });

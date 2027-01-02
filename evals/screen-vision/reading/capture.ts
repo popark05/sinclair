@@ -10,11 +10,16 @@ export async function shoot(): Promise<Shot[]> {
   const choice = findBrowser(process.env); if (!choice) throw new Error('브라우저 없음');
   const browser = await launchBrowser(choice, { headless: true });
   try {
-    const page = await (await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1440 / VIEWPORT.height })).newPage(), shots: Shot[] = [];
+    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1440 / VIEWPORT.height }), shots: Shot[] = [];
     for (const s of SCREENS) for (const lang of LANGS) {
+      // 그림마다 새 페이지: 한 페이지에 거듭 넣으면 앞 화면의 const 가 남아 스크립트가 멈추고 하얀 그림이 나온다(맥에서 12장 중 11장, 2027-01-02)
+      const page = await context.newPage(), errors: string[] = []; page.on('pageerror', (e) => errors.push(e.message));
       await page.setContent(readingHtml(s, lang));
-      const png = await page.screenshot();
-      shots.push({ screen: s.id, lang, png, width: png.readUInt32BE(16), height: png.readUInt32BE(20), tooWide: await page.evaluate('window.fits') as string[] });
+      const drawn = await page.evaluate('window.drawn') as { tooWide: string[]; blank: string[] } | undefined;
+      if (errors.length || !drawn) throw new Error(`${s.id}.${lang} 화면을 그리지 못함: ${errors.join(', ') || '끝까지 그리지 않음'}`);
+      if (drawn.blank.length) throw new Error(`${s.id}.${lang} 에 그려지지 않은 것: ${drawn.blank.join(', ')}`);
+      const png = await page.screenshot(); await page.close();
+      shots.push({ screen: s.id, lang, png, width: png.readUInt32BE(16), height: png.readUInt32BE(20), tooWide: drawn.tooWide });
     }
     return shots;
   } finally { await browser.close(); }
