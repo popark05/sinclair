@@ -27,4 +27,4 @@
 
 ## 티켓
 
-`issues/` — 01 기기 쪽 StreamServer + device-layer `stream()`(실기) → 02 디바이스 RPC HTTP `/stream` → 03 Studio 작업 프로세스 중계 + 웹 screencast → 04 렌더러 LiveScreen·패널 연결·트리 느리게 → 05 verify-studio(웹 라이브, 실기 Android) → 06 iPhone(macOS 화면 캡처 JPEG, Swift 도구 `ios-screen`, 카메라 권한·ad-hoc 서명) → 07 멈춘 화면에서 끊기지 않기·끊기면 다시 잇기.
+`issues/` — 01 기기 쪽 StreamServer + device-layer `stream()`(실기) → 02 디바이스 RPC HTTP `/stream` → 03 Studio 작업 프로세스 중계 + 웹 screencast → 04 렌더러 LiveScreen·패널 연결·트리 느리게 → 05 verify-studio(웹 라이브, 실기 Android) → 06 iPhone(macOS 화면 캡처 JPEG, Swift 도구 `ios-screen`, 카메라 권한·ad-hoc 서명) → 07 멈춘 화면에서 끊기지 않기·끊기면 다시 잇기 → 08 데몬만 다시 켜도 이어지기·CLI 설치본의 iPhone 도구.

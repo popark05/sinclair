@@ -16,6 +16,6 @@
 
 **결과:** 실기 iPhone XS Max(iOS 17) — 리포 Studio verify-live `--platform ios` 3/3(13 fps, 첫 프레임 4.8초), 리포 밖 설치본(x64) 3/3(13.5 fps, 4.4초). 증거 `evidence/verify-live-ios-latest.json`·`verify-live-ios-installed-latest.json`. 개인 iPhone 이라 조작 지연은 재지 않음.
 
-**미룸:** CLI zip 설치본(Studio 없는 머신)의 ios-screen 동봉, iPhone 조작 반영 지연 측정(테스트용 iPhone 으로), H.264 전환(지금 JPEG 13 fps 로 충분).
+**미룸:** CLI zip 설치본(Studio 없는 머신)의 ios-screen 동봉(08 에서 함), iPhone 조작 반영 지연 측정(테스트용 iPhone 으로), H.264 전환(지금 JPEG 13 fps 로 충분).
 
 스펙: .scratch/live-stream/spec.md
