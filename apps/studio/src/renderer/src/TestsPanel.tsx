@@ -144,8 +144,7 @@ export function TestsPanel({ api, deviceId = '', onBusyChange, onActivity, onOpe
   /** 고른 테스트가 지도의 한 화면으로 만든 것이면 그 자리 */
   const onMap = onShowOnMap && pick ? screenOfTest(pick) : undefined;
   const testRow = (name: string) => {
-    const done = live.get(name);
-    const r = done ? { result: done } : openResults[name];
+    const r = live.get(name) ?? openResults[name];
     const isRunning = runningTest === name;
     return (
       <ListItem key={`test ${name}`} style={styles.testRow} label={name} isSelected={pick === name} isDisabled={running} onClick={() => { const off = pick === name; setPick(off ? '' : name); const line = off ? undefined : lineOfTest(open!.text, name); if (line) setReveal({ line, nonce: Date.now() }); }}
