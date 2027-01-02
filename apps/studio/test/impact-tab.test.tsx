@@ -3,6 +3,7 @@
 import './jsdom-polyfills.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { watchText } from './watch-text.ts';
 import { screenTestTags, type AttemptResult, type ChangeImpact, type ImpactedScreen, type RecheckWhy, type ScreenRecheck } from '@sinclair/protocol';
 import { readScreenGraph } from '@sinclair/screen-graph';
 import { ImpactTab, type ImpactTabProps } from '../src/renderer/src/ImpactTab.tsx';
@@ -37,8 +38,9 @@ function fake(over: Partial<NonNullable<StudioApi['impact']>> = {}, maps: GraphS
     ...over,
   };
   const api = { impact: impactApi, graphs: { list: async () => maps }, testRun: { stop: async (id: string) => { calls.push(['stop', id]); } }, onEvent: (cb: (e: StudioEvent) => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; } } as unknown as StudioApi;
-  const emit = (payload: TestRunEvent) => act(async () => { for (const l of listeners) l({ kind: 'test-run', runId: 'r1', payload }); });
-  return { api, calls, emit, of: (name: string) => calls.filter((c) => c[0] === name).map((c) => c.slice(1)) };
+  const emitRaw = (payload: TestRunEvent): void => { for (const l of listeners) l({ kind: 'test-run', runId: 'r1', payload }); };
+  const emit = (payload: TestRunEvent) => act(async () => emitRaw(payload));
+  return { api, calls, emit, emitRaw, of: (name: string) => calls.filter((c) => c[0] === name).map((c) => c.slice(1)) };
 }
 const seen = { map: vi.fn(), trace: vi.fn(), results: vi.fn(), busy: vi.fn() };
 beforeEach(() => { for (const f of Object.values(seen)) f.mockClear(); });
@@ -122,6 +124,19 @@ describe('변경 영향 탭', () => {
     await emit(finished(me.id, 'skipped', 'stopped')); // 중지해서 돌지 않은 것은 결과가 아니다
     await emit(finished(other.id, 'skipped', 'cancelled'));
     expect([line('볼 화면'), line('여유가 있으면 볼 화면')].join()).not.toMatch(/테스트 중|건너뜀|통과/);
+  });
+
+  it('실행이 끝나는 순간에도 이미 보이던 결과가 비지 않는다', async () => {
+    const { api, emit, emitRaw } = fake();
+    render(tab(api));
+    await ready();
+    await press('고른 화면 2개 테스트');
+    await emit(started(orders.id));
+    await emit(finished(orders.id, 'blocked', 'device-unavailable'));
+    await emit(started(me.id));
+    const seenTexts = await watchText(screen.getByRole('region', { name: '확인할 화면' }), () => screen.getByRole('list', { name: '꼭 볼 화면' }).textContent!, () => emitRaw({ type: 'done', tests: [{ ...ended(orders.id, 'failed', '연결할 수 없음'), result: 'blocked', errorCode: 'device-unavailable' }, { ...ended(me.id, 'passed'), result: 'skipped', errorCode: 'stopped' }], summary: { passed: 0, failed: 0, blocked: 1, skipped: 1 }, cancelled: true }));
+    expect(seenTexts.length).toBeGreaterThan(0);
+    expect(seenTexts.filter((t) => !/기기를 쓸 수 없어요.*막힘/.test(t))).toEqual([]);
   });
 
   it('끝나면 화면마다 판정과 달라진 것을 보인다. 판정이 없는 실패는 오류를 그대로 말한다', async () => {

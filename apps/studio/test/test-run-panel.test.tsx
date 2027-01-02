@@ -3,6 +3,7 @@
 // 실행 중에는 onBusyChange(true) — Workspace 가 화면 폴링을 멈춘다(같은 기기 줄을 다투지 않게).
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testing-library/react';
+import { watchText } from './watch-text.ts';
 import type { AttemptResult } from '@sinclair/protocol';
 import type { StudioApi, StudioEvent } from '../src/shared/studio-ipc.ts';
 
@@ -35,9 +36,10 @@ function setup(deviceId = 'D1') {
     onEvent: (cb: (e: StudioEvent) => void) => { push = cb; return () => {}; },
   } as unknown as StudioApi;
   render(<TestsPanel api={api} deviceId={deviceId} onBusyChange={(b) => busy.push(b)} onOpenTrace={(r) => traces.push(r)} />);
-  const ev = (payload: Extract<StudioEvent, { kind: 'test-run' }>['payload'], runId = 'r1') => act(() => { push({ kind: 'test-run', runId, payload }); });
+  const evRaw = (payload: Extract<StudioEvent, { kind: 'test-run' }>['payload'], runId = 'r1'): void => push({ kind: 'test-run', runId, payload });
+  const ev = (...a: Parameters<typeof evRaw>) => act(() => evRaw(...a));
   const base = { schema: 1 as const, runId: 'r1', at: '2026-11-29T00:00:00.000Z' };
-  return { calls, ev, base, busy, traces };
+  return { calls, ev, evRaw, base, busy, traces };
 }
 
 const openFile = async () => { fireEvent.click(await screen.findByRole('button', { name: 'a.sinclair.ts' })); await screen.findByLabelText('편집기 a.sinclair.ts'); };
@@ -120,6 +122,18 @@ describe('TestsPanel · 실행', () => {
     finished('검색', 'passed', undefined, 2);
     expect(row('검색')).toMatch(/통과/);
     expect(steps.textContent).toMatch(/검색.*실패 · 제한 시간을 넘겼어요.*검색 \(2번째 시도\).*통과/);
+  });
+
+  it('실행이 끝나는 순간에도 이미 보이던 결과가 비지 않는다', async () => {
+    const { ev, evRaw, base } = setup();
+    await openFile();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '모두 실행' })); });
+    ev({ type: 'event', event: { ...base, eventId: 's', type: 'attempt.started', attemptId: 'a', testId: '로그인', attemptNo: 1 } });
+    ev({ type: 'event', event: { ...base, eventId: 'f', type: 'attempt.finished', attemptId: 'a', result: 'blocked', errorCode: 'device-unavailable', artifacts: [] } });
+    const list = screen.getByRole('list', { name: '테스트 파일' });
+    const texts = await watchText(list, () => within(list).getByText('로그인').closest('li')!.textContent!, () => evRaw({ type: 'done', tests: [{ name: '로그인', result: 'blocked', attempts: 1, durationMs: 1, errorCode: 'device-unavailable' }], summary: { passed: 0, failed: 0, blocked: 1, skipped: 0 }, cancelled: false }));
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts.filter((t) => !t.includes('막힘'))).toEqual([]);
   });
 
   it('끝났다는 소식이 없는 테스트는 통과로 치지 않는다', async () => {
