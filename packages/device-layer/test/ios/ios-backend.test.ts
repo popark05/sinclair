@@ -14,8 +14,9 @@ const UDID = '00008020-000000000000002E';
 
 /** 기기 안 러너 흉내: 실행기가 띄워야(토큰을 받아야) 답한다 */
 function fakeRunner() {
-  const state = { token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, oldApp: false, alert: undefined as unknown, /** 키보드 포커스를 받은 칸이 없다 */ noFocus: false, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
+  const state = { /** 앞 화면 앱을 모를 때의 홈 화면 트리와, 앱을 알게 된 뒤의 트리 */ screens: undefined as undefined | { home: unknown; app: unknown; known: boolean }, token: '' as string, actions: [] as unknown[], apps: [] as unknown[], urls: [] as string[], urlStatus: 200, oldApp: false, alert: undefined as unknown, /** 키보드 포커스를 받은 칸이 없다 */ noFocus: false, foreground: 'com.apple.springboard', candidates: [] as string[], userApp: 'com.apple.calculator', /** 다음 요청(ping 빼고)을 답 없이 끊으며 부른다 */ drop: undefined as undefined | (() => void) };
   const tree = { type: 'Application', frame: { x: 0, y: 0, width: 414, height: 896 }, enabled: true, selected: false, children: [{ type: 'Button', label: '설정', identifier: 'settings', frame: { x: 10, y: 10, width: 100, height: 44 }, enabled: true, selected: false, children: [] }] };
+  const shown = (): unknown => (state.screens ? (state.screens.known ? state.screens.app : state.screens.home) : tree);
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => (raw += c));
@@ -25,11 +26,11 @@ function fakeRunner() {
       const body = raw ? JSON.parse(raw) : undefined;
       if (state.drop && req.url !== '/ping') { const cut = state.drop; state.drop = undefined; cut(); req.socket.destroy(); return; }
       if (req.url === '/ping') return send(200, { ok: true, version: '0.1.0', iosVersion: '17.6.1', model: 'iPhone11,6', screen: { width: 414, height: 896 }, scale: 3 });
-      if (req.url?.startsWith('/dump')) return send(200, { root: tree, ...(state.alert ? { alert: state.alert } : {}) });
-      if (req.url === '/snapshot') return send(200, { root: tree, ...(state.alert ? { alert: state.alert } : {}), screenshot: Buffer.from('PNG!').toString('base64') });
+      if (req.url?.startsWith('/dump')) return send(200, { root: shown(), ...(state.alert ? { alert: state.alert } : {}) });
+      if (req.url === '/snapshot') return send(200, { root: shown(), ...(state.alert ? { alert: state.alert } : {}), screenshot: Buffer.from('PNG!').toString('base64') });
       if (req.url === '/app/foreground') {
-        if (req.method === 'POST') { state.candidates = (body as { candidates: string[] }).candidates; return send(200, { bundleId: state.candidates.includes(state.userApp) ? state.userApp : null }); }
-        return send(200, { bundleId: state.foreground });
+        if (req.method === 'POST') { state.candidates = (body as { candidates: string[] }).candidates; const hit = state.candidates.includes(state.userApp); if (hit && state.screens) state.screens.known = true; return send(200, { bundleId: hit ? state.userApp : null }); }
+        return send(200, { bundleId: state.screens ? (state.screens.known ? state.userApp : null) : state.foreground });
       }
       if (req.url === '/action' && state.alert && ['type', 'key'].includes((body as { action: string }).action)) return send(409, { error: '시스템 알림창이 떠 있음' });
       // 실제 러너의 답(실기 iOS 27). 뒤에 화면 트리가 길게 붙는다
@@ -90,6 +91,51 @@ describe('createIosBackend', () => {
     ]);
     expect(runner.state.apps).toEqual([{ action: 'launch', bundleId: 'com.apple.Preferences' }, { action: 'terminate', bundleId: 'com.apple.Preferences' }]);
     await expect(backend.keys(UDID, ['KEYCODE_CAMERA'])).rejects.toThrow(/iOS 에서 지원하지 않는 키/);
+  });
+
+  // 실기 iPhone 11·iOS 27.2.1: 가장자리 밀기는 네 번 중 두 번만 들었다(오류 없음). 뒤로 버튼이 보이면 그것을 누른다
+  it('뒤로: 내비게이션 바에 뒤로 버튼이 있으면 밀지 않고 누른다. 시스템 알림창이 떠 있으면 전처럼 민다', async () => {
+    const { backend, runner } = await setup();
+    const el = (type: string, x: number, y: number, width: number, height: number, more: object = {}) => ({ type, frame: { x, y, width, height }, enabled: true, selected: false, children: [], ...more });
+    const app = el('Application', 0, 0, 414, 896, { children: [el('NavigationBar', 0, 48, 414, 44, { children: [el('Button', 0, 48, 80, 44, { identifier: 'BackButton', label: '설정' })] })] });
+    runner.state.screens = { home: app, app, known: true };
+    await backend.button(UDID, 'back');
+    await backend.keys(UDID, ['KEYCODE_BACK']);
+    expect(runner.state.actions).toEqual([{ action: 'tap', x: 40, y: 70 }, { action: 'tap', x: 40, y: 70 }]);
+    runner.state.actions.length = 0;
+    runner.state.alert = { type: 'Alert', label: '알림', frame: { x: 72, y: 364, width: 270, height: 178 }, enabled: true, selected: false, children: [] };
+    await backend.button(UDID, 'back');
+    expect(runner.state.actions).toEqual([{ action: 'swipe', fromX: 1, fromY: 448, toX: 276, toY: 448, durationMs: 300 }]);
+  });
+
+  // 실기 iOS 27.2.1 + Xcode 26.3: devicectl 이 빈 앱 목록을 줘 아이콘으로 연 설정 앱을 러너가 몰랐고, 어느 화면이든 홈 화면의 트리(노드 58개)만 왔다
+  describe('설치 앱 목록을 모르는데 사람이 앱을 열었으면', () => {
+    const box = { frame: { x: 0, y: 0, width: 414, height: 896 }, enabled: true, selected: false };
+    const home = (...cards: string[]) => ({ type: 'Application', ...box, children: [{ type: 'Other', identifier: 'SBSwitcherWindow:Main', ...box, children: cards.map((id) => ({ type: 'Other', identifier: `card:${id}:sceneID:${id}-default`, ...box, children: [] })) }] });
+    const app = { type: 'Application', label: '설정', ...box, children: [{ type: 'StaticText', label: '일반', ...box, children: [] }] };
+    const text = { role: 'root', children: [{ role: 'text', text: '일반' }] };
+    async function opened(...cards: string[]) {
+      const s = await setup();
+      s.runner.state.userApp = 'com.apple.Preferences';
+      s.runner.state.screens = { home: home(...cards), app, known: false };
+      return s;
+    }
+    it('홈 화면 트리의 카드에서 앱을 알아내 그 앱의 트리를 준다', async () => {
+      const { backend, runner } = await opened('com.apple.Preferences');
+      expect(await backend.dumpUi(UDID)).toMatchObject(text);
+      expect(runner.state.candidates).toEqual(['com.apple.Preferences']);
+    });
+    it('스냅샷과 앞 화면 앱도 같다', async () => {
+      const a = await opened('com.shop.old', 'com.apple.Preferences');
+      expect((await a.backend.snapshot(UDID)).root).toMatchObject(text);
+      const b = await opened('com.apple.Preferences');
+      expect(await b.backend.foregroundApp!(UDID)).toBe('com.apple.Preferences');
+    });
+    it('정말 홈 화면이면(카드의 앱이 앞에 없다) 홈 화면 트리 그대로', async () => {
+      const { backend } = await opened('com.shop.old');
+      expect(await backend.dumpUi(UDID)).toMatchObject({ role: 'root', children: [{ testId: 'SBSwitcherWindow:Main' }] });
+      expect(await backend.foregroundApp!(UDID)).toBeUndefined();
+    });
   });
 
   it('앱 위의 시스템 알림창을 트리·스냅샷에 싣고, 떠 있는 동안의 입력 거부(409)는 invalidParams 로 알린다 — XCUITest 가 입력하려고 알림창 버튼을 스스로 누른다', async () => {

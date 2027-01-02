@@ -35,6 +35,34 @@ describe('spawnIosScreen', () => {
     const s = await spawnIosScreen(FAKE, 'SLOW', { quietMs: 300 });
     await expect((async () => { for await (const _ of s.frames) { /* 없음 */ } })()).rejects.toThrow(/프레임을 내지 않음/);
   });
+  describe('도구가 떠 있는데 첫 그림이 오지 않으면', () => {
+    const mute = (times: number) => { const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ios-screen-mute-')), 'log'); return { udid: `MUTE:${times}:${log}`, runs: () => fs.readFileSync(log, 'utf8').length }; };
+    it('도구를 닫고 한 번 다시 연다. 다시 열기 전에 러너가 뜨기를 기다린다', async () => {
+      const m = mute(1);
+      let waited = 0;
+      const s = await spawnIosScreen(FAKE, m.udid, { quietMs: 300, firstMs: 500, beforeRetry: async () => { expect(m.runs()).toBe(1); waited++; } });
+      const kinds: string[] = [];
+      for await (const f of s.frames) { kinds.push(f.kind); if (kinds.length >= 2) break; }
+      await s.close();
+      expect(kinds).toEqual(['config', 'jpeg']);
+      expect([m.runs(), waited]).toEqual([2, 1]);
+      expect(s.exited()).toBe(true);
+    });
+    it('그래도 오지 않으면 끊긴 것. 더 열지 않는다', async () => {
+      const m = mute(9);
+      const s = await spawnIosScreen(FAKE, m.udid, { quietMs: 300, firstMs: 500 });
+      await expect((async () => { for await (const _ of s.frames) { /* 없음 */ } })()).rejects.toThrow(/프레임을 내지 않음/);
+      expect(m.runs()).toBe(2);
+      expect(s.exited()).toBe(true);
+    });
+    it('기다리는 사이 닫으면 다시 열지 않는다', async () => {
+      const m = mute(9);
+      const s = await spawnIosScreen(FAKE, m.udid, { quietMs: 300, firstMs: 500, beforeRetry: () => s.close() });
+      const got: unknown[] = [];
+      for await (const f of s.frames) got.push(f);
+      expect([got.length, m.runs(), s.exited()]).toEqual([0, 1, true]);
+    });
+  });
   it('도구 위치: SINCLAIR_IOS_SCREEN, 다음 설치본 자산(SINCLAIR_RESOURCES_DIR/ios-screen, 있을 때만), 없으면 리포 빌드', () => {
     expect(iosScreenBinary({ SINCLAIR_IOS_SCREEN: '/x/tool' })).toBe('/x/tool');
     const res = fs.mkdtempSync(path.join(os.tmpdir(), 'ios-screen-res-'));
